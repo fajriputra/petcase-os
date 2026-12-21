@@ -1,0 +1,29 @@
+{
+  "name": "@petcare/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Utilitas validasi environment Zod, serializer Decimal, konstanta antrean BullMQ, dan envelope error PetCare OS",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@petcare/types": "workspace:*",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@petcare/config": "workspace:*",
+    "vitest": "^3.2.4"
+  }
+}

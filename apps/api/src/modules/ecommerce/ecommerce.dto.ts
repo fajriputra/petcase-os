@@ -1,0 +1,322 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import type { CourierProvider, DeliveryMethod, StorefrontOrderStatus } from './ecommerce.types';
+
+const DELIVERY_METHODS: readonly DeliveryMethod[] = [
+  'PICKUP',
+  'BRANCH_COURIER',
+  'THIRD_PARTY_COURIER',
+];
+
+const COURIER_PROVIDERS: readonly CourierProvider[] = [
+  'SELF_PICKUP',
+  'BRANCH_DRIVER',
+  'GOSEND',
+  'GRABEXPRESS',
+  'JNE',
+  'JNT',
+  'SICEPAT',
+];
+
+const ORDER_STATUSES: readonly StorefrontOrderStatus[] = [
+  'PENDING_PAYMENT',
+  'PAID',
+  'PACKING',
+  'READY_FOR_PICKUP',
+  'SHIPPED',
+  'COMPLETED',
+  'CANCELLED',
+];
+
+export class UpsertBranchPublicProfileDto {
+  @IsBoolean()
+  is_listed!: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  headline?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1200)
+  description?: string;
+
+  @IsBoolean()
+  accepts_online_booking!: boolean;
+
+  @IsBoolean()
+  accepts_ecommerce!: boolean;
+
+  @IsOptional()
+  @Matches(/^\d+(\.\d{1,2})?$/)
+  delivery_radius_km?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsIn(COURIER_PROVIDERS, { each: true })
+  supported_couriers?: CourierProvider[];
+
+  @IsOptional()
+  @Matches(/^\d+(\.\d{1,4})?$/)
+  base_shipping_fee?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  district?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  subdistrict?: string;
+}
+
+export class PublicBookingCreateDto {
+  @IsString()
+  @IsNotEmpty()
+  org_slug!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  branch_code!: string;
+
+  @IsOptional()
+  @IsUUID()
+  service_id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  service_name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  customer_name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  customer_phone!: string;
+
+  @IsOptional()
+  @IsEmail()
+  customer_email?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  pet_name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  species_label!: string;
+
+  @IsISO8601()
+  requested_start_at!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+}
+
+export class StorefrontCheckoutItemDto {
+  @IsUUID()
+  product_variant_id!: string;
+
+  @Matches(/^\d+(\.\d{1,4})?$/)
+  quantity!: string;
+}
+
+export class CreatePublicStorefrontOrderDto {
+  @IsString()
+  @IsNotEmpty()
+  org_slug!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  branch_code!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  customer_name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  customer_phone!: string;
+
+  @IsOptional()
+  @IsEmail()
+  customer_email?: string;
+
+  @IsIn(DELIVERY_METHODS)
+  delivery_method!: DeliveryMethod;
+
+  @IsIn(COURIER_PROVIDERS)
+  courier_provider!: CourierProvider;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  shipping_address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
+  @IsOptional()
+  @IsIn(['QRIS_DYNAMIC', 'QRIS_STATIC', 'PAY_ON_DELIVERY'])
+  payment_method?: 'QRIS_DYNAMIC' | 'QRIS_STATIC' | 'PAY_ON_DELIVERY';
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => StorefrontCheckoutItemDto)
+  items!: StorefrontCheckoutItemDto[];
+}
+
+export class AdvanceStorefrontOrderDto {
+  @IsIn(ORDER_STATUSES)
+  status!: StorefrontOrderStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  tracking_number?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  location_note?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  description?: string;
+}
+
+export class CreatePublicReviewDto {
+  @IsString()
+  @IsNotEmpty()
+  org_slug!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  branch_code!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  customer_name!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  rating!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(800)
+  comment?: string;
+}
+
+export class ReplyBranchReviewDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(800)
+  reply_text!: string;
+}
+
+export class RejectPublicBookingDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300)
+  reason!: string;
+}
+
+export class CourierQuoteDto {
+  @IsString()
+  @IsNotEmpty()
+  org_slug!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  branch_code!: string;
+
+  @IsIn(DELIVERY_METHODS)
+  delivery_method!: DeliveryMethod;
+
+  @IsIn(COURIER_PROVIDERS)
+  courier_provider!: CourierProvider;
+
+  @IsOptional()
+  @Min(0)
+  @Max(200)
+  distance_km?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(100)
+  @Max(100000)
+  weight_grams?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  destination_latitude?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  destination_longitude?: number;
+}
+
+export class DispatchCourierDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  tracking_number?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  pickup_notes?: string;
+}
+
+export class UpsertGoogleReviewsConfigDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  google_place_id!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  google_maps_url?: string;
+}

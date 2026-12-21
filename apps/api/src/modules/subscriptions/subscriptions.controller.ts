@@ -1,0 +1,91 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import {
+  CurrentAuth,
+  PublicEndpoint,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
+import type { AuthContext } from '../../common/auth/auth.types';
+import { RequestMeta } from '../../common/http/request-meta.decorator';
+import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { ChangePlanDto, CheckoutSubscriptionDto } from './subscriptions.dto';
+import { SubscriptionsService } from './subscriptions.service';
+
+@Controller(['subscription', 'subscriptions'])
+export class SubscriptionsController {
+  constructor(private readonly subscriptionsService: SubscriptionsService) {}
+
+  @Get('plans')
+  @PublicEndpoint()
+  listPublicPlans() {
+    return this.subscriptionsService.listAvailablePlans();
+  }
+
+  @Get('current')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.read')
+  getCurrent(@CurrentAuth() auth: AuthContext) {
+    return this.subscriptionsService.getCurrentSubscription(auth.organizationId as string);
+  }
+
+  @Get('entitlements')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.read')
+  getEntitlements(@CurrentAuth() auth: AuthContext) {
+    return this.subscriptionsService.getEntitlements(auth.organizationId as string);
+  }
+
+  @Get('usage')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.read')
+  getUsage(@CurrentAuth() auth: AuthContext) {
+    return this.subscriptionsService.getUsage(auth.organizationId as string);
+  }
+
+  @Post('change-plan')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.manage')
+  @HttpCode(HttpStatus.OK)
+  changePlan(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: ChangePlanDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.subscriptionsService.changePlan(
+      auth,
+      dto,
+      meta.idempotencyKey,
+      meta.correlationId || undefined,
+    );
+  }
+
+  @Post('checkout')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.manage')
+  @HttpCode(HttpStatus.OK)
+  checkout(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CheckoutSubscriptionDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.subscriptionsService.checkoutSubscription(
+      auth,
+      dto,
+      meta.idempotencyKey,
+      meta.correlationId || undefined,
+    );
+  }
+
+  @Get('checkout/:paymentReference/status')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.read')
+  getCheckoutStatus(
+    @CurrentAuth() auth: AuthContext,
+    @Param('paymentReference') paymentReference: string,
+  ) {
+    return this.subscriptionsService.getCheckoutStatus(
+      auth.organizationId as string,
+      paymentReference,
+    );
+  }
+}

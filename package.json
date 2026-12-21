@@ -1,0 +1,41 @@
+{
+  "name": "petcare-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PetCare OS — Multi-Tenant Modular SaaS untuk Bisnis Hewan & Layanan Kesehatan Veteriner",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev:api": "pnpm --filter @petcare/api dev",
+    "dev:web": "pnpm --filter @petcare/web dev",
+    "lint": "pnpm -r --if-present lint",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,js,mjs,json,css}\" \"packages/**/*.{ts,tsx,js,mjs,json}\" \"infrastructure/**/*.{yml,yaml}\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,js,mjs,json,css}\" \"packages/**/*.{ts,tsx,js,mjs,json}\" \"infrastructure/**/*.{yml,yaml}\"",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:unit": "pnpm -r --if-present test:unit",
+    "test:integration": "pnpm -r --if-present test:integration",
+    "build": "pnpm --filter @petcare/types build && pnpm --filter @petcare/shared build && pnpm --filter @petcare/api build && pnpm --filter @petcare/web build",
+    "prisma:validate": "pnpm --filter @petcare/api prisma:validate",
+    "prisma:generate": "pnpm --filter @petcare/api prisma:generate",
+    "prisma:migrate:deploy": "pnpm --filter @petcare/api prisma:migrate:deploy",
+    "prisma:migrate:status": "pnpm --filter @petcare/api prisma:migrate:status",
+    "prisma:seed": "pnpm --filter @petcare/api prisma:seed",
+    "prisma:seed:demo": "pnpm --filter @petcare/api prisma:seed:demo",
+    "prisma:verify": "pnpm --filter @petcare/api prisma:verify",
+    "openapi:lint": "npx --yes @redocly/cli lint docs/api/OPENAPI.yaml",
+    "openapi:generate": "node scripts/generate-openapi-types.mjs",
+    "openapi:check": "node scripts/generate-openapi-types.mjs --check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.35.0",
+    "eslint": "^9.35.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.4.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.44.0"
+  }
+}

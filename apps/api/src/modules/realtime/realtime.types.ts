@@ -1,0 +1,28 @@
+export type RealtimeEventType =
+  | 'appointment.created'
+  | 'queue.updated'
+  | 'chat.message.received'
+  | 'chat.reply.received'
+  | 'grooming.updated'
+  | 'boarding.updated'
+  | 'ecommerce.order.created'
+  | 'ecommerce.booking.created'
+  | 'ecommerce.updated'
+  | 'subscription.updated';
+
+export interface RealtimeEventPayload {
+  event_type: RealtimeEventType;
+  organization_id?: string;
+  branch_id?: string;
+  user_id?: string;
+  title?: string;
+  message?: string;
+  invalidate_keys: string[];
+  occurred_at: string;
+}
+
+export interface VerifyBranchStreamAccessRow {
+  membership_id: string;
+  branch_scope_mode: 'EXPLICIT' | 'ALL_BRANCHES';
+  has_branch_access: boolean;
+}

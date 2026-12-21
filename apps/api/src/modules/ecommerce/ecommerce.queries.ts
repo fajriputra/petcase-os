@@ -1,0 +1,453 @@
+export const SELECT_PUBLIC_BRANCHES_SQL = `
+  SELECT *
+  FROM branch_public_profiles
+  WHERE is_listed = true
+  ORDER BY is_emergency_ready DESC, is_24_hours DESC, average_rating DESC, branch_name ASC
+`;
+
+export const SELECT_PUBLIC_BRANCH_BY_SLUG_CODE_SQL = `
+  SELECT *
+  FROM branch_public_profiles
+  WHERE org_slug = $1 AND branch_code = $2 AND is_listed = true
+  LIMIT 1
+`;
+
+export const SELECT_BRANCH_PROFILE_BY_BRANCH_SQL = `
+  SELECT *
+  FROM branch_public_profiles
+  WHERE organization_id = $1 AND branch_id = $2
+  LIMIT 1
+`;
+
+export const SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL = `
+  SELECT
+    o.slug AS org_slug,
+    o.name AS org_name,
+    o.business_type::text AS business_type,
+    b.id AS branch_id,
+    b.code AS branch_code,
+    b.name AS branch_name,
+    b.address,
+    b.city_code AS city,
+    b.province_code AS province,
+    COALESCE(b.emergency_phone, b.phone) AS phone,
+    b.latitude,
+    b.longitude,
+    b.is_24_hours,
+    b.is_emergency_ready
+  FROM branches b
+  JOIN organizations o ON o.id = b.organization_id
+  WHERE b.organization_id = $1 AND b.id = $2
+  LIMIT 1
+`;
+
+export const SELECT_BRANCH_HOURS_SQL = `
+  SELECT day_of_week, is_closed, open_time, close_time
+  FROM branch_operating_hours
+  WHERE organization_id = $1 AND branch_id = $2
+  ORDER BY day_of_week ASC
+`;
+
+export const UPSERT_BRANCH_PUBLIC_PROFILE_SQL = `
+  INSERT INTO branch_public_profiles (
+    id, organization_id, branch_id, org_slug, org_name, business_type,
+    branch_code, branch_name, address, city, province, district, subdistrict, phone,
+    latitude, longitude, is_24_hours, is_emergency_ready, operating_hours_json,
+    is_listed, headline, description, accepts_online_booking, accepts_ecommerce,
+    delivery_radius_km, supported_couriers_json, base_shipping_fee,
+    created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10, $25, $26, $11,
+    $12, $13, $14, $15, $16::jsonb,
+    $17, $18, $19, $20, $21,
+    $22, $23::jsonb, $24,
+    NOW(), NOW()
+  )
+  ON CONFLICT (branch_id) DO UPDATE SET
+    org_slug = EXCLUDED.org_slug,
+    org_name = EXCLUDED.org_name,
+    business_type = EXCLUDED.business_type,
+    branch_code = EXCLUDED.branch_code,
+    branch_name = EXCLUDED.branch_name,
+    address = EXCLUDED.address,
+    city = EXCLUDED.city,
+    province = EXCLUDED.province,
+    district = EXCLUDED.district,
+    subdistrict = EXCLUDED.subdistrict,
+    phone = EXCLUDED.phone,
+    latitude = EXCLUDED.latitude,
+    longitude = EXCLUDED.longitude,
+    is_24_hours = EXCLUDED.is_24_hours,
+    is_emergency_ready = EXCLUDED.is_emergency_ready,
+    operating_hours_json = EXCLUDED.operating_hours_json,
+    is_listed = EXCLUDED.is_listed,
+    headline = EXCLUDED.headline,
+    description = EXCLUDED.description,
+    accepts_online_booking = EXCLUDED.accepts_online_booking,
+    accepts_ecommerce = EXCLUDED.accepts_ecommerce,
+    delivery_radius_km = EXCLUDED.delivery_radius_km,
+    supported_couriers_json = EXCLUDED.supported_couriers_json,
+    base_shipping_fee = EXCLUDED.base_shipping_fee,
+    updated_at = NOW()
+  RETURNING *
+`;
+
+export const SELECT_PUBLIC_SERVICES_SQL = `
+  SELECT id, code, name, category::text AS category, duration_minutes, base_price::text AS base_price
+  FROM services
+  WHERE organization_id = $1 AND is_active = true
+  ORDER BY name ASC
+  LIMIT 50
+`;
+
+export const SELECT_PUBLIC_PRODUCTS_SQL = `
+  SELECT
+    pv.id AS variant_id,
+    p.id AS product_id,
+    pv.sku,
+    p.name AS product_name,
+    pv.name AS variant_name,
+    p.kind::text AS kind,
+    pv.base_unit,
+    pv.sell_price::text AS sell_price,
+    COALESCE((
+      SELECT SUM(sb.quantity_on_hand)
+      FROM stock_balances sb
+      JOIN warehouses w ON w.id = sb.warehouse_id AND w.organization_id = sb.organization_id
+      WHERE sb.organization_id = pv.organization_id
+        AND sb.product_variant_id = pv.id
+        AND (w.branch_id = $2 OR w.branch_id IS NULL)
+    ), 0)::text AS available_stock
+  FROM product_variants pv
+  JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+  WHERE pv.organization_id = $1
+    AND pv.is_active = true
+    AND p.is_active = true
+    AND p.kind = 'RETAIL'
+  ORDER BY p.name ASC, pv.name ASC
+  LIMIT 80
+`;
+
+export const SELECT_BRANCH_REVIEWS_SQL = `
+  SELECT id, branch_id, customer_name, rating, comment, verified_source_type,
+         is_published, reply_text, replied_at, created_at
+  FROM branch_reviews
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::boolean = false OR is_published = true)
+  ORDER BY created_at DESC
+  LIMIT 50
+`;
+
+export const INSERT_BRANCH_REVIEW_SQL = `
+  INSERT INTO branch_reviews (
+    id, organization_id, branch_id, customer_name, rating, comment,
+    verified_source_type, is_published, created_at, updated_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, true, NOW(), NOW())
+  RETURNING id, branch_id, customer_name, rating, comment, verified_source_type,
+            is_published, reply_text, replied_at, created_at
+`;
+
+export const REFRESH_BRANCH_RATING_SQL = `
+  UPDATE branch_public_profiles
+  SET
+    average_rating = COALESCE((
+      SELECT ROUND(AVG(rating)::numeric, 2)
+      FROM branch_reviews
+      WHERE organization_id = $1 AND branch_id = $2 AND is_published = true
+    ), 0),
+    review_count = (
+      SELECT COUNT(*)::int
+      FROM branch_reviews
+      WHERE organization_id = $1 AND branch_id = $2 AND is_published = true
+    ),
+    updated_at = NOW()
+  WHERE organization_id = $1 AND branch_id = $2
+`;
+
+export const REPLY_BRANCH_REVIEW_SQL = `
+  UPDATE branch_reviews
+  SET reply_text = $3, replied_at = NOW(), updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+  RETURNING id, branch_id, customer_name, rating, comment, verified_source_type,
+            is_published, reply_text, replied_at, created_at
+`;
+
+export const INSERT_PUBLIC_BOOKING_SQL = `
+  INSERT INTO public_booking_requests (
+    id, organization_id, branch_id, booking_code, service_id, service_name_snapshot,
+    customer_name, customer_phone, customer_email, pet_name, species_label,
+    requested_start_at, notes, status, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10,
+    $11, $12, 'PENDING', NOW(), NOW()
+  )
+  RETURNING *
+`;
+
+export const SELECT_PUBLIC_BOOKING_BY_CODE_SQL = `
+  SELECT *
+  FROM public_booking_requests
+  WHERE booking_code = $1
+  LIMIT 1
+`;
+
+export const LIST_BRANCH_ONLINE_BOOKINGS_SQL = `
+  SELECT *
+  FROM public_booking_requests
+  WHERE organization_id = $1 AND branch_id = $2
+  ORDER BY created_at DESC
+  LIMIT 100
+`;
+
+export const UPDATE_ONLINE_BOOKING_STATUS_SQL = `
+  UPDATE public_booking_requests
+  SET status = $3::"PublicBookingStatus",
+      rejection_reason = $4,
+      updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+  RETURNING *
+`;
+
+export const SELECT_BRANCH_DEFAULT_WAREHOUSE_SQL = `
+  SELECT id FROM warehouses
+  WHERE organization_id = $1 AND branch_id = $2 AND is_active = true
+  ORDER BY created_at ASC
+  LIMIT 1
+`;
+
+export const INSERT_STOREFRONT_ORDER_SQL = `
+  INSERT INTO storefront_orders (
+    id, organization_id, branch_id, order_number,
+    customer_name, customer_phone, customer_email,
+    status, delivery_method, courier_provider,
+    shipping_address, shipping_fee, subtotal_amount, total_amount,
+    notes, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3,
+    $4, $5, $6,
+    'PENDING_PAYMENT', $7::"DeliveryMethod", $8::"CourierProvider",
+    $9, $10::numeric, $11::numeric, $12::numeric,
+    $13, NOW(), NOW()
+  )
+  RETURNING *
+`;
+
+export const INSERT_STOREFRONT_ORDER_ITEM_SQL = `
+  INSERT INTO storefront_order_items (
+    id, organization_id, order_id, product_variant_id,
+    product_name, sku, quantity, unit_price, line_total, created_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::numeric, $7::numeric, $8::numeric, NOW())
+  RETURNING *
+`;
+
+export const INSERT_SHIPMENT_TRACKING_SQL = `
+  INSERT INTO shipment_tracking_events (
+    id, organization_id, order_id, status, location_note, description, occurred_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3::"StorefrontOrderStatus", $4, $5, NOW())
+  RETURNING *
+`;
+
+export const INSERT_STOCK_RESERVATION_SQL = `
+  INSERT INTO stock_reservations (
+    id, organization_id, branch_id, warehouse_id, product_variant_id,
+    source_type, source_id, quantity, status, notes, expires_at, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4,
+    $5::"StockReservationSource", $6, $7::numeric, 'ACTIVE', $8, NOW() + INTERVAL '24 hours', NOW(), NOW()
+  )
+  RETURNING *
+`;
+
+export const SELECT_STOREFRONT_ORDER_BY_NUMBER_SQL = `
+  SELECT * FROM storefront_orders WHERE order_number = $1 LIMIT 1
+`;
+
+export const SELECT_BRANCH_STATIC_QRIS_KEY_SQL = `
+  SELECT fa.object_key
+  FROM branches b
+  LEFT JOIN file_assets fa
+    ON fa.id = b.static_qris_file_asset_id AND fa.organization_id = b.organization_id AND fa.deleted_at IS NULL
+  WHERE b.organization_id = $1 AND b.id = $2
+  LIMIT 1
+`;
+
+export const UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL = `
+  INSERT INTO external_references (
+    id, organization_id, provider, entity_type, entity_id,
+    external_id, metadata, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, 'STOREFRONT_ORDER_PAYMENT', $3,
+    $4, $5::jsonb, NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
+    metadata = EXCLUDED.metadata,
+    updated_at = NOW()
+`;
+
+export const FIND_STOREFRONT_ORDER_PAYMENT_REF_SQL = `
+  SELECT external_id, provider, metadata
+  FROM external_references
+  WHERE organization_id = $1
+    AND entity_type = 'STOREFRONT_ORDER_PAYMENT'
+    AND entity_id = $2
+  ORDER BY created_at DESC
+  LIMIT 1
+`;
+
+export const SELECT_STOREFRONT_ORDER_BY_ID_SQL = `
+  SELECT * FROM storefront_orders WHERE organization_id = $1 AND id = $2 LIMIT 1
+`;
+
+export const LIST_STOREFRONT_ORDERS_SQL = `
+  SELECT * FROM storefront_orders
+  WHERE organization_id = $1 AND branch_id = $2
+  ORDER BY created_at DESC
+  LIMIT 100
+`;
+
+export const SELECT_STOREFRONT_ITEMS_SQL = `
+  SELECT id, product_variant_id, product_name, sku,
+         quantity::text AS quantity, unit_price::text AS unit_price, line_total::text AS line_total
+  FROM storefront_order_items
+  WHERE organization_id = $1 AND order_id = $2
+  ORDER BY created_at ASC
+`;
+
+export const SELECT_SHIPMENT_EVENTS_SQL = `
+  SELECT id, status::text AS status, location_note, description, occurred_at
+  FROM shipment_tracking_events
+  WHERE organization_id = $1 AND order_id = $2
+  ORDER BY occurred_at ASC
+`;
+
+export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_PRODUCT_VARIANTS_SQL = `SELECT pv.id, pv.sku, pv.name AS variant_name, p.name AS product_name, pv.sell_price::text AS sell_price
+         FROM product_variants pv
+         JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+         WHERE pv.organization_id = $1 AND pv.id = ANY($2::uuid[]) AND pv.is_active = true AND p.is_active = true`;
+
+export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_SQL = `SELECT ($1::numeric(20,4) * $2::numeric(20,4))::numeric(20,4)::text AS line_total,
+                  ($3::numeric(20,4) + ($1::numeric(20,4) * $2::numeric(20,4)))::numeric(20,4)::text AS running_subtotal`;
+
+export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_2_SQL = `SELECT ($1::numeric(20,4) + $2::numeric(20,4))::numeric(20,4)::text AS shipping_fee,
+                ($3::numeric(20,4) + $1::numeric(20,4) + $2::numeric(20,4))::numeric(20,4)::text AS total_amount`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PUBLIC_BOOKING_REQUESTS_SQL = `SELECT * FROM public_booking_requests WHERE organization_id = $1 AND id = $2 FOR UPDATE`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_CUSTOMERS_SQL = `SELECT id FROM customers WHERE organization_id = $1 AND phone = $2 AND deleted_at IS NULL LIMIT 1`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_CUSTOMERS_SQL = `INSERT INTO customers (id, organization_id, code, full_name, phone, email, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NOW(), NOW())
+           RETURNING id`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_SQL = `SELECT id FROM species
+         WHERE lower(name) LIKE '%' || lower($1) || '%' OR lower(code) = lower($1)
+         ORDER BY is_active DESC LIMIT 1`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_2_SQL = `SELECT id FROM species ORDER BY code ASC LIMIT 1`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PETS_SQL = `SELECT p.id FROM pets p
+         JOIN pet_owners po ON po.pet_id = p.id AND po.organization_id = p.organization_id
+         WHERE p.organization_id = $1 AND po.customer_id = $2 AND lower(p.name) = lower($3) AND p.deleted_at IS NULL
+         LIMIT 1`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PETS_SQL = `INSERT INTO pets (id, organization_id, species_id, name, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, NOW(), NOW())
+           RETURNING id`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PET_OWNERS_SQL = `INSERT INTO pet_owners (id, organization_id, pet_id, customer_id, relationship_type, is_primary, created_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, 'OWNER', true, NOW())
+           ON CONFLICT DO NOTHING`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SERVICES_SQL = `SELECT duration_minutes, base_price::text AS base_price FROM services WHERE organization_id = $1 AND id = $2 LIMIT 1`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENTS_SQL = `INSERT INTO appointments (
+           id, organization_id, branch_id, customer_id, pet_id, status,
+           starts_at, ends_at, reason, notes, created_at, updated_at
+         )
+         VALUES (
+           gen_random_uuid(), $1, $2, $3, $4, 'CONFIRMED',
+           $5, $6, $7, $8, NOW(), NOW()
+         )
+         RETURNING id`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENT_SERVICES_SQL = `INSERT INTO appointment_services (
+             id, organization_id, appointment_id, service_id, duration_minutes, price_snapshot, created_at
+           )
+           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::numeric, NOW())`;
+
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_UPDATE_PUBLIC_BOOKING_REQUESTS_SQL = `UPDATE public_booking_requests
+         SET status = 'CONVERTED', converted_appointment_id = $3, updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2
+         RETURNING *`;
+
+export const ADVANCE_STOREFRONT_ORDER_UPDATE_STOREFRONT_ORDERS_SQL = `UPDATE storefront_orders
+         SET status = $3::"StorefrontOrderStatus",
+             tracking_number = COALESCE($4, tracking_number),
+             updated_at = NOW()
+         WHERE organization_id = $1 AND id = $2
+         RETURNING *`;
+
+export const ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_SQL = `UPDATE stock_reservations
+           SET status = 'RELEASED', released_at = NOW(), updated_at = NOW()
+           WHERE organization_id = $1 AND source_type = 'ECOMMERCE_ORDER' AND source_id = $2 AND status = 'ACTIVE'`;
+
+export const ADVANCE_STOREFRONT_ORDER_SELECT_STOCK_RESERVATIONS_SQL = `SELECT id, warehouse_id, product_variant_id, quantity::text AS quantity
+           FROM stock_reservations
+           WHERE organization_id = $1 AND source_type = 'ECOMMERCE_ORDER' AND source_id = $2 AND status = 'ACTIVE'`;
+
+export const ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_2_SQL = `UPDATE stock_reservations
+             SET status = 'CONSUMED', released_at = NOW(), updated_at = NOW()
+             WHERE organization_id = $1 AND source_type = 'ECOMMERCE_ORDER' AND source_id = $2 AND status = 'ACTIVE'`;
+
+export const FIND_BRANCH_GOOGLE_PLACE_CONFIG_SQL = `
+  SELECT id, external_id, metadata
+  FROM external_references
+  WHERE organization_id = $1
+    AND provider = 'GOOGLE_PLACES'
+    AND entity_type = 'BRANCH_GOOGLE_PLACE'
+    AND entity_id = $2
+  ORDER BY updated_at DESC
+  LIMIT 1`;
+
+export const UPSERT_BRANCH_GOOGLE_PLACE_CONFIG_SQL = `
+  INSERT INTO external_references (
+    id, organization_id, provider, entity_type, entity_id,
+    external_id, metadata, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, 'GOOGLE_PLACES', 'BRANCH_GOOGLE_PLACE', $2,
+    $3, $4::jsonb, NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
+    metadata = COALESCE(external_references.metadata, '{}'::jsonb) || EXCLUDED.metadata,
+    updated_at = NOW()`;
+
+export const CHECK_GOOGLE_REVIEW_EXISTS_SQL = `
+  SELECT id
+  FROM branch_reviews
+  WHERE organization_id = $1
+    AND branch_id = $2
+    AND verified_source_type = 'GOOGLE_REVIEWS'
+    AND customer_name = $3
+    AND COALESCE(comment, '') = $4
+  LIMIT 1`;
+
+export const LIST_ALL_ACTIVE_ORGS_FOR_SHIPPING_WEBHOOK_SQL = `
+  SELECT id FROM organizations WHERE deleted_at IS NULL`;
+
+export const FIND_STOREFRONT_ORDER_BY_TRACKING_SQL = `
+  SELECT *
+  FROM storefront_orders
+  WHERE organization_id = $1
+    AND (tracking_number = $2 OR order_number = $2)
+  LIMIT 1`;

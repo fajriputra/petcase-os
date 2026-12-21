@@ -1,0 +1,289 @@
+export type DeliveryMethod = 'PICKUP' | 'BRANCH_COURIER' | 'THIRD_PARTY_COURIER';
+
+export type CourierProvider =
+  'SELF_PICKUP' | 'BRANCH_DRIVER' | 'GOSEND' | 'GRABEXPRESS' | 'JNE' | 'JNT' | 'SICEPAT';
+
+export type StorefrontOrderStatus =
+  | 'PENDING_PAYMENT'
+  | 'PAID'
+  | 'PACKING'
+  | 'READY_FOR_PICKUP'
+  | 'SHIPPED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type PublicBookingStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CONVERTED';
+
+export interface PublicDirectoryBranchView {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  org_slug: string;
+  org_name: string;
+  business_type: string;
+  branch_code: string;
+  branch_name: string;
+  address: string | null;
+  city: string | null;
+  province: string | null;
+  district: string | null;
+  subdistrict: string | null;
+  phone: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  distance_km: number | null;
+  is_24_hours: boolean;
+  is_emergency_ready: boolean;
+  is_listed: boolean;
+  headline: string | null;
+  description: string | null;
+  accepts_online_booking: boolean;
+  accepts_ecommerce: boolean;
+  delivery_radius_km: string | null;
+  supported_couriers: string[];
+  base_shipping_fee: string;
+  average_rating: string;
+  review_count: number;
+}
+
+export interface BranchReviewView {
+  id: string;
+  branch_id: string;
+  customer_name: string;
+  rating: number;
+  comment: string | null;
+  verified_source_type: string;
+  is_published: boolean;
+  reply_text: string | null;
+  replied_at: string | null;
+  created_at: string;
+}
+
+export interface PublicStorefrontCatalogItem {
+  variant_id: string;
+  product_id: string;
+  sku: string;
+  product_name: string;
+  variant_name: string;
+  kind: string;
+  base_unit: string;
+  sell_price: string;
+  available_stock: string;
+}
+
+export interface PublicGlobalProductView extends PublicStorefrontCatalogItem {
+  organization_id: string;
+  branch_id: string;
+  org_slug: string;
+  org_name: string;
+  branch_code: string;
+  branch_name: string;
+  city: string | null;
+  province: string | null;
+  distance_km: number | null;
+  base_shipping_fee: string;
+}
+
+export interface PublicRegionHierarchyView {
+  provinces: string[];
+  cities: string[];
+  districts: string[];
+  subdistricts: string[];
+}
+
+export interface CourierQuoteView {
+  delivery_method: DeliveryMethod;
+  courier_provider: CourierProvider;
+  base_shipping_fee: string;
+  courier_surcharge: string;
+  distance_fee: string;
+  total_shipping_fee: string;
+  eta_label: string;
+  mode: 'LIVE' | 'ESTIMATED';
+}
+
+export interface ConvertBookingResultView {
+  booking: PublicBookingView;
+  appointment_id: string;
+  customer_id: string;
+  pet_id: string;
+}
+
+export interface PublicServiceCatalogItem {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  duration_minutes: number;
+  base_price: string;
+}
+
+export interface PublicBranchDetailView {
+  profile: PublicDirectoryBranchView;
+  operating_hours: Array<{
+    day_of_week: number;
+    is_closed: boolean;
+    open_time: string | null;
+    close_time: string | null;
+  }>;
+  services: PublicServiceCatalogItem[];
+  products: PublicStorefrontCatalogItem[];
+  reviews: BranchReviewView[];
+}
+
+export interface PublicBookingView {
+  id: string;
+  branch_id: string;
+  booking_code: string;
+  service_id: string | null;
+  service_name_snapshot: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  pet_name: string;
+  species_label: string;
+  requested_start_at: string;
+  notes: string | null;
+  status: PublicBookingStatus;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+export interface StorefrontOrderItemView {
+  id: string;
+  product_variant_id: string;
+  product_name: string;
+  sku: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface ShipmentTrackingEventView {
+  id: string;
+  status: StorefrontOrderStatus;
+  location_note: string | null;
+  description: string;
+  occurred_at: string;
+}
+
+export interface StorefrontOrderPaymentInstructionView {
+  payment_method: 'QRIS_DYNAMIC' | 'QRIS_STATIC' | 'PAY_ON_DELIVERY';
+  payment_status: 'PENDING' | 'PAID';
+  payment_reference: string | null;
+  provider: string | null;
+  mode: 'LIVE' | 'SANDBOX' | 'STATIC' | null;
+  qr_string: string | null;
+  static_qris_url: string | null;
+  amount: string;
+  expires_at: string | null;
+}
+
+export interface BranchStaticQrisKeyRow {
+  object_key: string | null;
+}
+
+export interface StorefrontOrderPaymentRefRow {
+  external_id: string;
+  provider: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface StorefrontOrderView {
+  id: string;
+  branch_id: string;
+  order_number: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  status: StorefrontOrderStatus;
+  delivery_method: DeliveryMethod;
+  courier_provider: CourierProvider;
+  shipping_address: string | null;
+  shipping_fee: string;
+  subtotal_amount: string;
+  total_amount: string;
+  tracking_number: string | null;
+  notes: string | null;
+  payment_instruction?: StorefrontOrderPaymentInstructionView | null;
+  created_at: string;
+  updated_at: string;
+  items: StorefrontOrderItemView[];
+  tracking_events: ShipmentTrackingEventView[];
+}
+
+export interface GetPublicBranchDetailQueryRow {
+  day_of_week: number;
+  is_closed: boolean;
+  open_time: string | null;
+  close_time: string | null;
+}
+
+export interface CreatePublicStorefrontOrderQueryRow {
+  id: string;
+  sku: string;
+  variant_name: string;
+  product_name: string;
+  sell_price: string;
+}
+
+export interface CreatePublicStorefrontOrderQueryRow2 {
+  line_total: string;
+  running_subtotal: string;
+}
+
+export interface CreatePublicStorefrontOrderQueryRow3 {
+  shipping_fee: string;
+  total_amount: string;
+}
+
+export interface CreatePublicStorefrontOrderQueryRow4 {
+  id: string;
+}
+
+export interface ConvertOnlineBookingToAppointmentQueryRow {
+  duration_minutes: number;
+  base_price: string;
+}
+
+export interface AdvanceStorefrontOrderQueryRow {
+  id: string;
+  warehouse_id: string;
+  product_variant_id: string;
+  quantity: string;
+}
+
+export interface BranchGooglePlaceConfigRow {
+  id: string;
+  external_id: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface ReviewExistsQueryRow {
+  id: string;
+}
+
+export interface GoogleReviewsStatusView {
+  configured: boolean;
+  api_key_configured: boolean;
+  google_place_id: string | null;
+  google_maps_url: string | null;
+  google_rating: number | null;
+  google_review_count: number | null;
+  last_synced_at: string | null;
+  mode: 'LIVE' | 'READY' | 'PENDING_API_KEY';
+  message: string;
+}
+
+export interface BiteshipWebhookPayload {
+  event?: string;
+  order_id?: string;
+  courier_waybill_id?: string;
+  courier_tracking_id?: string;
+  status?: string;
+  note?: string;
+}
+
+export interface OrgIdRow {
+  id: string;
+}

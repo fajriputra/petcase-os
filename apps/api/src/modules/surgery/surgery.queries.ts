@@ -1,0 +1,243 @@
+export const CREATE_SURGERY_SELECT_PETS_SQL = `SELECT id FROM pets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`;
+
+export const CREATE_SURGERY_INSERT_SURGERIES_SQL = `
+  INSERT INTO surgeries (
+    id, organization_id, branch_id, pet_id, encounter_id, admission_id,
+    operating_room_id, status, procedure_name, scheduled_at, notes,
+    version, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4, $5,
+    $6, $7::"SurgeryStatus", $8, $9::timestamptz, $10,
+    1, NOW(), NOW()
+  )
+  RETURNING id
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_SURGERIES_SQL = `
+  SELECT s.id, s.organization_id, s.branch_id, s.pet_id, p.name AS pet_name,
+         s.encounter_id, s.admission_id, s.operating_room_id, s.status::text AS status,
+         s.procedure_name, s.scheduled_at, s.started_at, s.completed_at, s.notes,
+         s.version, s.created_at, s.updated_at
+  FROM surgeries s
+  JOIN pets p ON p.id = s.pet_id AND p.organization_id = s.organization_id
+  WHERE s.id = $1 AND s.organization_id = $2
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_SURGERY_TEAM_MEMBERS_SQL = `
+  SELECT tm.id, tm.surgery_id, tm.user_id, u.full_name AS user_name,
+         tm.role_in_surgery, tm.created_at
+  FROM surgery_team_members tm
+  LEFT JOIN users u ON u.id = tm.user_id
+  WHERE tm.surgery_id = $1 AND tm.organization_id = $2
+  ORDER BY tm.created_at ASC
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_SURGERY_CHECKLISTS_SQL = `
+  SELECT id, surgery_id, phase, items_json, completed_by_user_id, completed_at
+  FROM surgery_checklists
+  WHERE surgery_id = $1 AND organization_id = $2
+  ORDER BY completed_at ASC
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_ANESTHESIA_RECORDS_SQL = `
+  SELECT id, surgery_id, clinician_user_id, protocol_summary, induction_at,
+         extubation_at, complications, finalized_at, created_at
+  FROM anesthesia_records
+  WHERE surgery_id = $1 AND organization_id = $2
+  ORDER BY created_at ASC
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_SURGICAL_NOTES_SQL = `
+  SELECT id, surgery_id, author_user_id, findings, procedure_steps,
+         closure_notes, finalized_at, created_at
+  FROM surgical_notes
+  WHERE surgery_id = $1 AND organization_id = $2
+  ORDER BY created_at ASC
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_RECOVERY_RECORDS_SQL = `
+  SELECT id, surgery_id, status_summary, pain_score_notes, recorded_by_user_id, recorded_at
+  FROM recovery_records
+  WHERE surgery_id = $1 AND organization_id = $2
+  ORDER BY recorded_at ASC
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_SURGERY_MATERIAL_USAGES_SQL = `
+  SELECT id, surgery_id, warehouse_id, product_variant_id, product_batch_id,
+         quantity::text AS quantity, created_at
+  FROM surgery_material_usages
+  WHERE surgery_id = $1 AND organization_id = $2
+  ORDER BY created_at ASC
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_CONSENTS_SQL = `
+  SELECT COUNT(*)::text AS cnt
+  FROM consents
+  WHERE organization_id = $1 AND surgery_id = $2 AND status = 'SIGNED'::"ConsentStatus"
+`;
+
+export const GET_SURGERY_IN_TX_SELECT_ANESTHESIA_OBSERVATIONS_SQL = `
+  SELECT id, anesthesia_record_id, metric_code, numeric_value::text AS numeric_value,
+         text_value, unit, observed_at, recorded_by_user_id
+  FROM anesthesia_observations
+  WHERE organization_id = $1 AND anesthesia_record_id = ANY($2::uuid[])
+  ORDER BY observed_at ASC
+`;
+
+export const LOCK_MUTABLE_SURGERY_SELECT_SURGERIES_SQL = `
+  SELECT status::text AS status, version, pet_id
+  FROM surgeries
+  WHERE id = $1 AND organization_id = $2 AND branch_id = $3
+  FOR UPDATE
+`;
+
+export const SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL = `DELETE FROM surgery_team_members WHERE organization_id = $1 AND surgery_id = $2`;
+
+export const SET_TEAM_INSERT_SURGERY_TEAM_MEMBERS_SQL = `
+  INSERT INTO surgery_team_members (id, organization_id, surgery_id, user_id, role_in_surgery, created_at)
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, NOW())
+  ON CONFLICT (organization_id, surgery_id, user_id, role_in_surgery) DO UPDATE
+    SET role_in_surgery = EXCLUDED.role_in_surgery
+  RETURNING id, surgery_id, user_id, role_in_surgery, created_at
+`;
+
+export const ADD_CHECKLIST_INSERT_SURGERY_CHECKLISTS_SQL = `
+  INSERT INTO surgery_checklists (
+    id, organization_id, surgery_id, phase, items_json, completed_by_user_id, completed_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3, $4::jsonb, $5, NOW())
+  RETURNING id, surgery_id, phase, items_json, completed_by_user_id, completed_at
+`;
+
+export const ADD_CHECKLIST_UPDATE_SURGERIES_SQL = `
+  UPDATE surgeries
+  SET status = 'PREPARATION'::"SurgeryStatus", version = version + 1, updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const START_SURGERY_SELECT_SURGERY_CHECKLISTS_SQL = `
+  SELECT COUNT(*)::text AS cnt FROM surgery_checklists
+  WHERE organization_id = $1 AND surgery_id = $2 AND phase = 'PRE_OP'
+`;
+
+export const START_SURGERY_UPDATE_SURGERIES_SQL = `
+  UPDATE surgeries
+  SET status = 'IN_PROGRESS'::"SurgeryStatus",
+      started_at = COALESCE(started_at, NOW()),
+      version = version + 1,
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const ADD_ANESTHESIA_RECORD_INSERT_ANESTHESIA_RECORDS_SQL = `
+  INSERT INTO anesthesia_records (
+    id, organization_id, surgery_id, clinician_user_id, protocol_summary,
+    induction_at, extubation_at, complications, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4,
+    $5::timestamptz, $6::timestamptz, $7, NOW(), NOW()
+  )
+  RETURNING id, surgery_id, clinician_user_id, protocol_summary,
+            induction_at, extubation_at, complications, finalized_at, created_at
+`;
+
+export const ADD_ANESTHESIA_OBSERVATION_SELECT_ANESTHESIA_RECORDS_SQL = `
+  SELECT ar.id, ar.finalized_at
+  FROM anesthesia_records ar
+  JOIN surgeries s ON s.id = ar.surgery_id AND s.organization_id = ar.organization_id
+  WHERE ar.id = $1 AND ar.organization_id = $2 AND s.branch_id = $3
+`;
+
+export const ADD_ANESTHESIA_OBSERVATION_INSERT_ANESTHESIA_OBSERVATIONS_SQL = `
+  INSERT INTO anesthesia_observations (
+    id, organization_id, anesthesia_record_id, metric_code,
+    numeric_value, text_value, unit, observed_at, recorded_by_user_id
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3,
+    $4::numeric(20,6), $5, $6, COALESCE($7::timestamptz, NOW()), $8
+  )
+  RETURNING id, anesthesia_record_id, metric_code, numeric_value::text AS numeric_value,
+            text_value, unit, observed_at, recorded_by_user_id
+`;
+
+export const ADD_SURGICAL_NOTE_INSERT_SURGICAL_NOTES_SQL = `
+  INSERT INTO surgical_notes (
+    id, organization_id, surgery_id, author_user_id,
+    findings, procedure_steps, closure_notes, created_at, updated_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, NOW(), NOW())
+  RETURNING id, surgery_id, author_user_id, findings, procedure_steps,
+            closure_notes, finalized_at, created_at
+`;
+
+export const RECORD_MATERIAL_USAGE_INSERT_SURGERY_MATERIAL_USAGES_SQL = `
+  INSERT INTO surgery_material_usages (
+    id, organization_id, surgery_id, warehouse_id,
+    product_variant_id, product_batch_id, quantity, created_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6::numeric(20,6), NOW())
+  RETURNING id, surgery_id, warehouse_id, product_variant_id, product_batch_id,
+            quantity::text AS quantity, created_at
+`;
+
+export const ADD_RECOVERY_RECORD_INSERT_RECOVERY_RECORDS_SQL = `
+  INSERT INTO recovery_records (
+    id, organization_id, surgery_id, status_summary, pain_score_notes, recorded_by_user_id, recorded_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NOW())
+  RETURNING id, surgery_id, status_summary, pain_score_notes, recorded_by_user_id, recorded_at
+`;
+
+export const ADD_RECOVERY_RECORD_UPDATE_SURGERIES_SQL = `
+  UPDATE surgeries
+  SET status = 'RECOVERY'::"SurgeryStatus", version = version + 1, updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const COMPLETE_SURGERY_UPDATE_SURGERIES_SQL = `
+  UPDATE surgeries
+  SET status = 'COMPLETED'::"SurgeryStatus",
+      completed_at = NOW(),
+      version = version + 1,
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const COMPLETE_SURGERY_UPDATE_ANESTHESIA_RECORDS_SQL = `
+  UPDATE anesthesia_records
+  SET finalized_at = COALESCE(finalized_at, NOW()), updated_at = NOW()
+  WHERE organization_id = $1 AND surgery_id = $2
+`;
+
+export const COMPLETE_SURGERY_UPDATE_SURGICAL_NOTES_SQL = `
+  UPDATE surgical_notes
+  SET finalized_at = COALESCE(finalized_at, NOW()), updated_at = NOW()
+  WHERE organization_id = $1 AND surgery_id = $2
+`;
+
+export const COMPLETE_SURGERY_UPDATE_FILE_ASSETS_SQL = `
+  UPDATE file_assets
+  SET is_locked_by_finalized_record = true, updated_at = NOW()
+  WHERE organization_id = $1 AND owner_resource_type = 'SURGERY' AND owner_resource_id = $2
+`;
+
+export const CANCEL_SURGERY_UPDATE_SURGERIES_SQL = `
+  UPDATE surgeries
+  SET status = 'CANCELLED'::"SurgeryStatus", version = version + 1, updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export function buildListSurgeriesSELECTSurgeriesSql(whereClause: string): string {
+  return `SELECT s.id, s.organization_id, s.branch_id, s.pet_id, p.name AS pet_name,
+                s.encounter_id, s.admission_id, s.operating_room_id, s.status::text AS status,
+                s.procedure_name, s.scheduled_at, s.started_at, s.completed_at, s.notes,
+                s.version, s.created_at, s.updated_at
+         FROM surgeries s
+         JOIN pets p ON p.id = s.pet_id AND p.organization_id = s.organization_id
+         WHERE ${whereClause}
+         ORDER BY COALESCE(s.scheduled_at, s.created_at) DESC
+         LIMIT 200`;
+}

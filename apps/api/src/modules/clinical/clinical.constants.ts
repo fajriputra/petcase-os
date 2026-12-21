@@ -1,0 +1,35 @@
+export const ENCOUNTER_STATUSES = [
+  'DRAFT',
+  'IN_PROGRESS',
+  'PENDING_REVIEW',
+  'FINALIZED',
+  'AMENDED',
+  'VOIDED',
+] as const;
+
+export const DIAGNOSIS_CERTAINTIES = ['DIFFERENTIAL', 'WORKING', 'CONFIRMED', 'RULED_OUT'] as const;
+
+export const TREATMENT_PLAN_STATUSES = [
+  'DRAFT',
+  'PROPOSED',
+  'ACCEPTED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CANCELLED',
+] as const;
+
+export const AMENDMENT_TYPES = ['ADDENDUM', 'CORRECTION', 'ENTERED_IN_ERROR'] as const;
+
+export const AMENDMENT_TARGET_SECTIONS = [
+  'SUBJECTIVE',
+  'OBJECTIVE',
+  'ASSESSMENT',
+  'PLAN',
+  'OBSERVATION',
+  'DIAGNOSIS',
+  'PROCEDURE',
+] as const;
+
+export const SIGNER_ROLES = ['OWNER', 'CAREGIVER', 'WITNESS', 'CLINICIAN'] as const;
+export const SIGNATURE_METHODS = ['DIGITAL_DRAW', 'OTP_ATTESTATION', 'WET_SCAN'] as const;
+export const CLINICAL_PROVENANCES = ['CLINICIAN_VERIFIED', 'OWNER_REPORTED', 'IMPORTED'] as const;

@@ -1,0 +1,6 @@
+{
+  "name": "@petcare/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Konfigurasi bersama TypeScript strict dan ESLint untuk monorepo PetCare OS"
+}

@@ -1,0 +1,352 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Printer, QrCode, ShoppingBag, ShoppingCart, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Input, Select } from '@/components/ui/field';
+import { Panel } from '@/components/ui/panel';
+import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime, formatMoney } from '@/lib/format';
+import { printThermalPosReceipt } from '@/lib/print-document';
+import { toast } from '@/stores/toast.store';
+import { POS_PAYMENT_METHOD_OPTIONS } from './finance.constants';
+import type { CartRow, CompletedSaleReceipt } from './finance.types';
+
+interface MemberQrLookup {
+  customer_id: string;
+  customer_code: string;
+  full_name: string;
+  qr_token: string;
+  loyalty_points_balance: number;
+  tier_name: string;
+  discount_percent: number;
+  perk_label: string | null;
+}
+
+interface PosCheckoutPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+}
+
+export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [voucherCode, setVoucherCode] = useState('');
+  const [memberQrInput, setMemberQrInput] = useState('');
+  const [activeMember, setActiveMember] = useState<MemberQrLookup | null>(null);
+  const [cart, setCart] = useState<CartRow[]>([]);
+  const [receipt, setReceipt] = useState<CompletedSaleReceipt | null>(null);
+
+  const memberLookupMutation = useMutation({
+    mutationFn: async (token: string) =>
+      (
+        await apiRequest<MemberQrLookup>(
+          `/loyalty/member-card/${encodeURIComponent(token.trim())}`,
+          {
+            organizationId: orgId,
+          },
+        )
+      ).data,
+    onSuccess: (m) => {
+      setActiveMember(m);
+      setMemberQrInput('');
+      toast.success(
+        `Member ${m.full_name} (${m.tier_name}${m.discount_percent > 0 ? ` · Diskon ${m.discount_percent}%` : ''}) terpilih.`,
+      );
+    },
+    onError: (e) => toast.error(describeApiError(e, 'Kartu member QR tidak ditemukan.')),
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ['products', orgId, 'pos'],
+    queryFn: async () =>
+      (await apiRequest<{ items: ProductItem[] }>('/products', { organizationId: orgId })).data
+        .items,
+  });
+
+  const warehousesQuery = useQuery({
+    queryKey: ['inventory', orgId, 'warehouses'],
+    queryFn: async () =>
+      (await apiRequest<{ items: WarehouseItem[] }>('/warehouses', { organizationId: orgId })).data
+        .items,
+  });
+
+  const activeWhId = warehouseId || warehousesQuery.data?.[0]?.id || '';
+
+  const checkoutMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<CompletedSaleReceipt>('/sales/complete', {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+        idempotencyKey: `pos-${branchId}-${Date.now()}`,
+        body: {
+          warehouse_id: activeWhId,
+          customer_id: activeMember?.customer_id || undefined,
+          payment_method: paymentMethod,
+          qris_mode: paymentMethod === 'QRIS' ? 'STATIC' : undefined,
+          voucher_code: voucherCode.trim() || undefined,
+          lines: cart.map((c) => ({ product_variant_id: c.variantId, quantity: String(c.qty) })),
+        },
+      }),
+    onSuccess: (res) => {
+      toast.success(`Transaksi ${res.data.sale_number} selesai!`);
+      setReceipt(res.data);
+      setCart([]);
+      setVoucherCode('');
+      setActiveMember(null);
+      void queryClient.invalidateQueries({ queryKey: ['inventory', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['finance', orgId] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal menyelesaikan transaksi POS.')),
+  });
+
+  const catalogVariants = (productsQuery.data ?? [])
+    .flatMap((p) =>
+      p.variants.map((v) => ({
+        variantId: v.id,
+        sku: v.sku,
+        name: `${p.name} — ${v.name}`,
+        price: v.sell_price,
+      })),
+    )
+    .filter(
+      (v) =>
+        !search.trim() ||
+        v.name.toLowerCase().includes(search.toLowerCase()) ||
+        v.sku.toLowerCase().includes(search.toLowerCase()),
+    );
+
+  function addToCart(v: { variantId: string; sku: string; name: string; price: string }) {
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.variantId === v.variantId);
+      if (idx >= 0) {
+        return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
+      }
+      return [...prev, { ...v, qty: 1 }];
+    });
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+      <Panel title="Katalog produk POS" className="print:hidden">
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Input
+            placeholder="Cari nama produk atau pindai SKU..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="flex-1"
+          />
+          <Select
+            placeholder="Pilih gudang sumber pos…"
+            value={activeWhId}
+            onChange={(e) => setWarehouseId(e.target.value)}
+            className="w-48"
+            aria-label="Gudang sumber POS"
+          >
+            {(warehousesQuery.data ?? []).map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {catalogVariants.length === 0 ? (
+          <EmptyState
+            compact
+            icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />}
+            title="Tidak ada produk yang cocok"
+            description="Coba ubah kata kunci pencarian atau tambahkan produk di menu Inventaris."
+          />
+        ) : (
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {catalogVariants.map((v) => (
+              <button
+                key={v.variantId}
+                type="button"
+                onClick={() => addToCart(v)}
+                className="flex flex-col items-start rounded-lg border border-line bg-white p-3 text-left transition-colors hover:border-forest-500 hover:bg-forest-50/40"
+              >
+                <span className="font-mono text-[11px] text-ink-mute">{v.sku}</span>
+                <span className="mt-0.5 text-sm font-medium text-ink">{v.name}</span>
+                <span className="mt-1 font-mono text-xs font-semibold text-forest-800">
+                  {formatMoney(v.price)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <div className="space-y-5">
+        <Panel title="Keranjang & pembayaran" className="print:hidden">
+          {cart.length === 0 ? (
+            <p className="py-6 text-center text-sm text-ink-mute">
+              Klik produk di sebelah kiri untuk menambahkan ke keranjang kasir.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <ul className="divide-y divide-line text-sm">
+                {cart.map((c) => (
+                  <li key={c.variantId} className="flex items-center justify-between gap-2 py-2.5">
+                    <div>
+                      <div className="font-medium text-ink">{c.name}</div>
+                      <div className="text-xs text-ink-mute">
+                        {c.qty} × {formatMoney(c.price)}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setCart((p) => p.filter((x) => x.variantId !== c.variantId))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="rounded-lg border border-line bg-paper/45 p-3 space-y-2">
+                <p className="text-xs font-semibold text-ink">
+                  Kartu Member QR & Diskon Level Otomatis
+                </p>
+                {activeMember ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-forest-200 bg-forest-50/60 px-3 py-2 text-xs">
+                    <div>
+                      <p className="font-semibold text-forest-900">
+                        {activeMember.full_name} ·{' '}
+                        <Badge tone="forest">{activeMember.tier_name}</Badge>
+                      </p>
+                      <p className="text-forest-800">
+                        {activeMember.loyalty_points_balance} poin
+                        {activeMember.discount_percent > 0
+                          ? ` · Diskon otomatis ${activeMember.discount_percent}%`
+                          : ''}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setActiveMember(null)}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Pindai / ketik PCO-MBR-XXXX atau kode pelanggan…"
+                      value={memberQrInput}
+                      onChange={(e) => setMemberQrInput(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={memberLookupMutation.isPending}
+                      disabled={!memberQrInput.trim()}
+                      iconLeft={<QrCode className="h-3.5 w-3.5" />}
+                      onClick={() => memberLookupMutation.mutate(memberQrInput)}
+                    >
+                      Cek QR
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Select
+                  placeholder="Pilih metode pembayaran pos…"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  aria-label="Metode pembayaran POS"
+                >
+                  {POS_PAYMENT_METHOD_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  placeholder="Kode voucher (opsional)"
+                  value={voucherCode}
+                  onChange={(e) => setVoucherCode(e.target.value)}
+                />
+              </div>
+
+              <Button
+                className="w-full"
+                disabled={!activeWhId}
+                loading={checkoutMutation.isPending}
+                onClick={() => checkoutMutation.mutate()}
+              >
+                <ShoppingCart className="h-4 w-4" />
+                Bayar & selesaikan transaksi
+              </Button>
+            </div>
+          )}
+        </Panel>
+
+        {receipt && (
+          <Panel
+            title={`Struk ${receipt.sale_number}`}
+            description={formatDateTime(receipt.completed_at)}
+            actions={
+              <div className="flex flex-wrap gap-1.5 print:hidden">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => printThermalPosReceipt({ ...receipt, width: '58' })}
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Termal 58mm
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => printThermalPosReceipt({ ...receipt, width: '80' })}
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Termal 80mm
+                </Button>
+              </div>
+            }
+          >
+            <ul className="space-y-1 text-xs">
+              {receipt.lines.map((l) => (
+                <li key={l.id} className="flex justify-between">
+                  <span>
+                    {l.description} × {Number(l.quantity)}
+                  </span>
+                  <span className="font-mono">{formatMoney(l.line_total)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 space-y-1 border-t border-line pt-2 text-xs">
+              <div className="flex justify-between">
+                <span>Subtotal</span>
+                <span className="font-mono">{formatMoney(receipt.subtotal)}</span>
+              </div>
+              <div className="flex justify-between text-forest-700">
+                <span>Diskon</span>
+                <span className="font-mono">-{formatMoney(receipt.discount_total)}</span>
+              </div>
+              <div className="flex justify-between text-sm font-semibold text-ink">
+                <span>Total dibayar</span>
+                <span className="font-mono">{formatMoney(receipt.grand_total)}</span>
+              </div>
+            </div>
+          </Panel>
+        )}
+      </div>
+    </div>
+  );
+}

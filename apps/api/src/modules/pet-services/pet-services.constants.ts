@@ -1,0 +1,21 @@
+export const GROOMING_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
+  BOOKED: ['CHECKED_IN', 'CANCELLED', 'NO_SHOW'],
+  CHECKED_IN: ['IN_PROGRESS', 'CANCELLED'],
+  IN_PROGRESS: ['COMPLETED'],
+  COMPLETED: [],
+  CANCELLED: [],
+  NO_SHOW: [],
+};
+
+export const GROOMING_CHECKLIST_PHASES = ['INTAKE', 'COMPLETION'] as const;
+
+export const BOARDING_ROOM_TIERS = ['STANDARD', 'VIP', 'CAT_CONDO', 'LARGE_DOG'] as const;
+
+export const BOARDING_RESERVATION_TRANSITIONS: Record<string, readonly string[]> = {
+  BOOKED: ['CONFIRMED', 'CHECKED_IN', 'CANCELLED', 'NO_SHOW'],
+  CONFIRMED: ['CHECKED_IN', 'CANCELLED', 'NO_SHOW'],
+  CHECKED_IN: ['CHECKED_OUT'],
+  CHECKED_OUT: [],
+  CANCELLED: [],
+  NO_SHOW: [],
+};

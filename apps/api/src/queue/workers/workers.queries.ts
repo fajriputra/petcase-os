@@ -1,0 +1,243 @@
+export const LIST_ACTIVE_ORGANIZATION_IDS_SQL = `
+  SELECT id FROM organizations WHERE deleted_at IS NULL ORDER BY created_at ASC
+`;
+
+export const ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL = `
+  INSERT INTO webhook_deliveries (
+    id, organization_id, webhook_endpoint_id, outbox_event_id,
+    event_type, attempt_number, status, attempted_at
+  )
+  SELECT
+    gen_random_uuid(),
+    e.organization_id,
+    w.id,
+    e.id,
+    e.event_type,
+    1,
+    'PENDING'::"DeliveryStatus",
+    NOW()
+  FROM outbox_events e
+  JOIN webhook_endpoints w
+    ON w.organization_id = e.organization_id
+   AND w.is_active = true
+   AND w.disabled_at IS NULL
+   AND (e.event_type = ANY(w.subscribed_events) OR '*' = ANY(w.subscribed_events))
+  WHERE e.organization_id = $1
+    AND e.created_at >= NOW() - INTERVAL '24 hours'
+    AND NOT EXISTS (
+      SELECT 1
+      FROM webhook_deliveries d
+      WHERE d.organization_id = e.organization_id
+        AND d.webhook_endpoint_id = w.id
+        AND d.outbox_event_id = e.id
+    )
+  RETURNING id
+`;
+
+export const LIST_PENDING_WEBHOOK_DELIVERIES_SQL = `
+  SELECT
+    d.id AS delivery_id,
+    d.organization_id,
+    d.webhook_endpoint_id,
+    d.outbox_event_id,
+    d.event_type,
+    d.attempt_number,
+    w.url AS endpoint_url,
+    w.encrypted_signing_key,
+    w.consecutive_failures,
+    e.payload AS event_payload
+  FROM webhook_deliveries d
+  JOIN webhook_endpoints w
+    ON w.id = d.webhook_endpoint_id AND w.organization_id = d.organization_id
+  LEFT JOIN outbox_events e
+    ON e.id = d.outbox_event_id AND e.organization_id = d.organization_id
+  WHERE d.organization_id = $1
+    AND d.status = 'PENDING'::"DeliveryStatus"
+    AND w.is_active = true
+    AND w.disabled_at IS NULL
+  ORDER BY d.attempted_at ASC
+  LIMIT $2
+  FOR UPDATE OF d SKIP LOCKED
+`;
+
+export const UPDATE_WEBHOOK_DELIVERY_RESULT_SQL = `
+  UPDATE webhook_deliveries
+  SET status = $3::"DeliveryStatus",
+      http_status_code = $4,
+      response_excerpt = $5,
+      duration_ms = $6,
+      attempted_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const RESET_WEBHOOK_ENDPOINT_FAILURES_SQL = `
+  UPDATE webhook_endpoints
+  SET consecutive_failures = 0,
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const RECORD_WEBHOOK_ENDPOINT_FAILURE_SQL = `
+  UPDATE webhook_endpoints
+  SET consecutive_failures = consecutive_failures + 1,
+      is_active = CASE WHEN consecutive_failures + 1 >= $3 THEN false ELSE is_active END,
+      disabled_at = CASE WHEN consecutive_failures + 1 >= $3 THEN NOW() ELSE disabled_at END,
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+  RETURNING consecutive_failures, is_active
+`;
+
+export const COUNT_ALL_PENDING_WHATSAPP_SQL = `
+  SELECT count(*)::int AS count
+  FROM notification_deliveries
+  WHERE organization_id = $1
+    AND channel = 'WHATSAPP'::"NotificationChannel"
+    AND status = 'PENDING'::"DeliveryStatus"
+`;
+
+export const FIND_ACTIVE_WHATSAPP_CHANNEL_SQL = `
+  SELECT
+    c.id,
+    c.adapter_type::text AS adapter_type,
+    c.sender_identifier,
+    c.connection_status::text AS connection_status,
+    ic.encrypted_config
+  FROM tenant_whatsapp_channels c
+  LEFT JOIN integration_credentials ic
+    ON ic.id = c.credential_id
+   AND ic.organization_id = c.organization_id
+   AND ic.is_active = true
+  WHERE c.organization_id = $1
+    AND c.is_active = true
+  ORDER BY
+    CASE WHEN c.connection_status = 'CONNECTED' THEN 0 ELSE 1 END ASC,
+    c.created_at ASC
+  LIMIT 1
+`;
+
+export const LIST_PENDING_WHATSAPP_DELIVERIES_SQL = `
+  SELECT id, organization_id, destination, subject, rendered_body
+  FROM notification_deliveries
+  WHERE organization_id = $1
+    AND channel = 'WHATSAPP'::"NotificationChannel"
+    AND status = 'PENDING'::"DeliveryStatus"
+  ORDER BY created_at ASC
+  LIMIT $2
+  FOR UPDATE SKIP LOCKED
+`;
+
+export const MARK_WHATSAPP_DELIVERY_SENT_SQL = `
+  UPDATE notification_deliveries
+  SET status = 'SENT'::"DeliveryStatus",
+      provider_message_id = $3,
+      error_detail = NULL,
+      sent_at = NOW(),
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const MARK_WHATSAPP_DELIVERY_FAILED_SQL = `
+  UPDATE notification_deliveries
+  SET status = 'FAILED'::"DeliveryStatus",
+      error_detail = $3,
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const EXPIRE_ORPHAN_PENDING_FILES_SQL = `
+  UPDATE file_assets
+  SET upload_status = 'DELETED'::"FileUploadStatus",
+      deleted_at = NOW(),
+      updated_at = NOW()
+  WHERE organization_id = $1
+    AND upload_status = 'PENDING'::"FileUploadStatus"
+    AND created_at < NOW() - INTERVAL '24 hours'
+  RETURNING id
+`;
+
+export const LIST_QUARANTINED_FILES_SQL = `
+  SELECT id, object_key, declared_mime_type, verified_mime_type
+  FROM file_assets
+  WHERE organization_id = $1
+    AND deleted_at IS NULL
+    AND (
+      upload_status = 'QUARANTINED'::"FileUploadStatus"
+      OR (upload_status = 'READY'::"FileUploadStatus" AND verified_mime_type IS NULL)
+    )
+  ORDER BY created_at ASC
+  LIMIT $2
+  FOR UPDATE SKIP LOCKED
+`;
+
+export const MARK_FILE_SCAN_CLEAN_SQL = `
+  UPDATE file_assets
+  SET upload_status = 'READY'::"FileUploadStatus",
+      verified_mime_type = COALESCE(verified_mime_type, $3),
+      confirmed_at = COALESCE(confirmed_at, NOW()),
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const MARK_FILE_SCAN_REJECTED_SQL = `
+  UPDATE file_assets
+  SET upload_status = 'REJECTED'::"FileUploadStatus",
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const DELETE_EXPIRED_SESSIONS_SQL = `
+  DELETE FROM user_sessions
+  WHERE expires_at < NOW() - INTERVAL '7 days'
+  RETURNING id
+`;
+
+export const EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL = `
+  UPDATE subscriptions
+  SET status = 'PAST_DUE'::"SubscriptionStatus",
+      grace_ends_at = COALESCE(grace_ends_at, NOW() + INTERVAL '7 days'),
+      updated_at = NOW()
+  WHERE organization_id = $1
+    AND (
+      (status = 'TRIALING'::"SubscriptionStatus" AND trial_ends_at IS NOT NULL AND trial_ends_at < NOW())
+      OR (status = 'ACTIVE'::"SubscriptionStatus" AND current_period_end < NOW())
+    )
+  RETURNING id
+`;
+
+export const SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL = `
+  UPDATE subscriptions
+  SET status = 'SUSPENDED'::"SubscriptionStatus",
+      updated_at = NOW()
+  WHERE organization_id = $1
+    AND status = 'PAST_DUE'::"SubscriptionStatus"
+    AND grace_ends_at IS NOT NULL
+    AND grace_ends_at < NOW()
+  RETURNING id
+`;
+
+export const LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL = `
+  SELECT external_id AS scope_key, metadata
+  FROM external_references
+  WHERE organization_id = $1
+    AND provider = 'INTERNAL_INTEGRATIONS'
+    AND entity_type = 'REENGAGEMENT_AUTO_SCHEDULE'
+    AND (metadata->>'enabled')::boolean = true
+`;
+
+export const LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL = `
+  SELECT c.id AS customer_id, c.full_name, c.phone
+  FROM customers c
+  WHERE c.organization_id = $1
+    AND c.is_active = true
+    AND c.is_pseudonymized = false
+    AND c.deleted_at IS NULL
+    AND c.phone IS NOT NULL
+    AND COALESCE(
+      GREATEST(
+        (SELECT MAX(a.starts_at) FROM pet_owners po JOIN appointments a ON a.pet_id = po.pet_id AND a.organization_id = po.organization_id WHERE po.organization_id = c.organization_id AND po.customer_id = c.id AND po.valid_until IS NULL),
+        (SELECT MAX(s.created_at) FROM sales s WHERE s.organization_id = c.organization_id AND s.customer_id = c.id)
+      ),
+      c.created_at
+    ) < NOW() - ($2::int * INTERVAL '1 day')
+  LIMIT 50
+`;

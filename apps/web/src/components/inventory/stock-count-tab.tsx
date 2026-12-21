@@ -1,0 +1,184 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { EyeOff, Package, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/feedback';
+import { Select } from '@/components/ui/field';
+import { Panel } from '@/components/ui/panel';
+import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
+import { toast } from '@/stores/toast.store';
+import type { StockCountItem, WarehouseItem } from './inventory.types';
+
+interface StockCountTabProps {
+  orgId: string;
+  branchId: string | undefined;
+  warehouses: WarehouseItem[];
+  canExecute: boolean;
+  canApprove: boolean;
+}
+
+export function StockCountTab({
+  orgId,
+  branchId,
+  warehouses,
+  canExecute,
+  canApprove,
+}: StockCountTabProps) {
+  const queryClient = useQueryClient();
+  const [selectedWh, setSelectedWh] = useState(warehouses[0]?.id ?? '');
+  const [blindMode, setBlindMode] = useState(true);
+
+  const query = useQuery({
+    queryKey: ['inventory', orgId, 'stock-counts'],
+    queryFn: async () =>
+      (await apiRequest<{ items: StockCountItem[] }>('/stock-counts', { organizationId: orgId }))
+        .data.items,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/stock-counts', {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+        body: { warehouse_id: selectedWh || warehouses[0]?.id, is_blind_count: blindMode },
+      }),
+    onSuccess: () => {
+      toast.success('Sesi stock opname baru dibuat.');
+      void queryClient.invalidateQueries({ queryKey: ['inventory', orgId, 'stock-counts'] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal memulai stock opname.')),
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      apiRequest(`/stock-counts/${id}/submit`, {
+        method: 'POST',
+        organizationId: orgId,
+        body: { version },
+      }),
+    onSuccess: () => {
+      toast.success('Stock opname diajukan untuk persetujuan.');
+      void queryClient.invalidateQueries({ queryKey: ['inventory', orgId, 'stock-counts'] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal mengajukan opname.')),
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      apiRequest(`/stock-counts/${id}/approve`, {
+        method: 'POST',
+        organizationId: orgId,
+        idempotencyKey: `approve-sc-${id}-v${version}`,
+        body: { version },
+      }),
+    onSuccess: () => {
+      toast.success('Opname disetujui dan selisih stok dicatat ke ledger.');
+      void queryClient.invalidateQueries({ queryKey: ['inventory', orgId] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal menyetujui opname.')),
+  });
+
+  return (
+    <div className="space-y-5">
+      {canExecute && warehouses.length > 0 && (
+        <Panel
+          title="Mulai stock opname baru"
+          description="Pada mode Blind Opname, stok sistem disembunyikan di sisi server sampai dokumen diajukan."
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <Select
+              placeholder="Pilih gudang opname…"
+              value={selectedWh || warehouses[0]?.id || ''}
+              onChange={(e) => setSelectedWh(e.target.value)}
+              className="w-64"
+              aria-label="Pilih gudang opname"
+            >
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.code})
+                </option>
+              ))}
+            </Select>
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={blindMode}
+                onChange={(e) => setBlindMode(e.target.checked)}
+                className="h-4 w-4 rounded border-line text-forest-700"
+              />
+              Mode Blind Opname
+            </label>
+            <Button onClick={() => createMutation.mutate()} loading={createMutation.isPending}>
+              <Plus className="h-4 w-4" />
+              Buat opname
+            </Button>
+          </div>
+        </Panel>
+      )}
+
+      <Panel title="Riwayat dokumen stock opname">
+        {query.isLoading ? (
+          <p className="text-sm text-ink-soft">Memuat stock opname...</p>
+        ) : !query.data || query.data.length === 0 ? (
+          <EmptyState
+            compact
+            icon={<Package className="h-5 w-5" aria-hidden="true" />}
+            title="Belum ada sesi stock opname"
+            description="Mulai sesi perhitungan stok fisik berkala untuk menjaga keakuratan inventaris."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {query.data.map((sc) => (
+              <li
+                key={sc.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-semibold text-ink">{sc.count_number}</span>
+                    <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>{sc.status}</Badge>
+                    {sc.is_blind_count && (
+                      <Badge tone="neutral">
+                        <EyeOff className="mr-1 h-3 w-3" />
+                        Blind
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-ink-mute">
+                    {sc.warehouse_name} · {sc.lines.length} baris · {formatDateTime(sc.created_at)}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {canExecute && sc.status === 'IN_PROGRESS' && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => submitMutation.mutate({ id: sc.id, version: sc.version })}
+                      loading={submitMutation.isPending}
+                    >
+                      Ajukan
+                    </Button>
+                  )}
+                  {canApprove && sc.status === 'SUBMITTED' && (
+                    <Button
+                      size="sm"
+                      onClick={() => approveMutation.mutate({ id: sc.id, version: sc.version })}
+                      loading={approveMutation.isPending}
+                    >
+                      Setujui & posting
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </div>
+  );
+}

@@ -1,0 +1,208 @@
+import type { LucideIcon } from 'lucide-react';
+
+export interface PublicNavItem {
+  readonly href: string;
+  readonly label: string;
+  readonly icon?: LucideIcon;
+  readonly urgent?: boolean;
+}
+
+export type DeliveryMethod = 'PICKUP' | 'BRANCH_COURIER' | 'THIRD_PARTY_COURIER';
+
+export type CourierProvider =
+  'SELF_PICKUP' | 'BRANCH_DRIVER' | 'GOSEND' | 'GRABEXPRESS' | 'JNE' | 'JNT' | 'SICEPAT';
+
+export type StorefrontOrderStatus =
+  | 'PENDING_PAYMENT'
+  | 'PAID'
+  | 'PACKING'
+  | 'READY_FOR_PICKUP'
+  | 'SHIPPED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type PublicBookingStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CONVERTED';
+
+export interface PublicDirectoryBranch {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  org_slug: string;
+  org_name: string;
+  business_type: string;
+  branch_code: string;
+  branch_name: string;
+  address: string | null;
+  city: string | null;
+  province: string | null;
+  district?: string | null;
+  subdistrict?: string | null;
+  phone: string | null;
+  latitude: string | null;
+  longitude: string | null;
+  distance_km: number | null;
+  is_24_hours: boolean;
+  is_emergency_ready: boolean;
+  is_listed: boolean;
+  headline: string | null;
+  description: string | null;
+  accepts_online_booking: boolean;
+  accepts_ecommerce: boolean;
+  delivery_radius_km: string | null;
+  supported_couriers: string[];
+  base_shipping_fee: string;
+  average_rating: string;
+  review_count: number;
+}
+
+export interface BranchReviewItem {
+  id: string;
+  branch_id: string;
+  customer_name: string;
+  rating: number;
+  comment: string | null;
+  verified_source_type: string;
+  is_published: boolean;
+  reply_text: string | null;
+  replied_at: string | null;
+  created_at: string;
+}
+
+export interface PublicProductItem {
+  variant_id: string;
+  product_id: string;
+  sku: string;
+  product_name: string;
+  variant_name: string;
+  kind: string;
+  base_unit: string;
+  sell_price: string;
+  available_stock: string;
+}
+
+export interface PublicGlobalProductItem extends PublicProductItem {
+  organization_id: string;
+  branch_id: string;
+  org_slug: string;
+  org_name: string;
+  branch_code: string;
+  branch_name: string;
+  city: string | null;
+  province: string | null;
+  distance_km: number | null;
+  base_shipping_fee: string;
+}
+
+export interface PublicServiceItem {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  duration_minutes: number;
+  base_price: string;
+}
+
+export interface PublicBranchDetail {
+  profile: PublicDirectoryBranch;
+  operating_hours: Array<{
+    day_of_week: number;
+    is_closed: boolean;
+    open_time: string | null;
+    close_time: string | null;
+  }>;
+  services: PublicServiceItem[];
+  products: PublicProductItem[];
+  reviews: BranchReviewItem[];
+}
+
+export interface PublicBookingItem {
+  id: string;
+  branch_id: string;
+  booking_code: string;
+  service_id: string | null;
+  service_name_snapshot: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  pet_name: string;
+  species_label: string;
+  requested_start_at: string;
+  notes: string | null;
+  status: PublicBookingStatus;
+  rejection_reason: string | null;
+  created_at: string;
+}
+
+export interface StorefrontOrderItem {
+  id: string;
+  product_variant_id: string;
+  product_name: string;
+  sku: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface ShipmentTrackingEvent {
+  id: string;
+  status: StorefrontOrderStatus;
+  location_note: string | null;
+  description: string;
+  occurred_at: string;
+}
+
+export type StorefrontPaymentMethod = 'QRIS_DYNAMIC' | 'QRIS_STATIC' | 'PAY_ON_DELIVERY';
+
+export interface StorefrontOrderPaymentInstruction {
+  payment_method: StorefrontPaymentMethod;
+  payment_status: 'PENDING' | 'PAID';
+  payment_reference: string | null;
+  provider: string | null;
+  mode: 'LIVE' | 'SANDBOX' | 'STATIC' | null;
+  qr_string: string | null;
+  static_qris_url: string | null;
+  amount: string;
+  expires_at: string | null;
+}
+
+export interface StorefrontOrder {
+  id: string;
+  branch_id: string;
+  order_number: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string | null;
+  status: StorefrontOrderStatus;
+  delivery_method: DeliveryMethod;
+  courier_provider: CourierProvider;
+  shipping_address: string | null;
+  shipping_fee: string;
+  subtotal_amount: string;
+  total_amount: string;
+  tracking_number: string | null;
+  notes: string | null;
+  payment_instruction?: StorefrontOrderPaymentInstruction | null;
+  created_at: string;
+  updated_at: string;
+  items: StorefrontOrderItem[];
+  tracking_events: ShipmentTrackingEvent[];
+}
+
+export interface AccountDeletionRequestItem {
+  id: string;
+  user_id: string;
+  reason: string | null;
+  status: 'REQUESTED' | 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+  scheduled_purge_at: string;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface StorefrontCartEntry {
+  variant_id: string;
+  product_name: string;
+  variant_name: string;
+  sku: string;
+  sell_price: string;
+  quantity: number;
+}

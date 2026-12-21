@@ -1,0 +1,17 @@
+export const PRODUCT_KINDS = ['RETAIL', 'DRUG', 'CONSUMABLE', 'SERVICE'] as const;
+export const WAREHOUSE_TYPES = ['GENERAL', 'PHARMACY', 'WARD_STOCK', 'CENTRAL'] as const;
+export const STOCK_MOVEMENT_TYPES = [
+  'OPENING',
+  'PURCHASE_RECEIPT',
+  'SALE',
+  'DISPENSING',
+  'CONSUMPTION',
+  'TRANSFER_OUT',
+  'TRANSFER_IN',
+  'ADJUSTMENT',
+  'RETURN',
+  'WASTAGE',
+] as const;
+
+export const STOCK_COUNT_DOC_TYPE = 'STOCK_COUNT';
+export const STOCK_TRANSFER_DOC_TYPE = 'STOCK_TRANSFER';

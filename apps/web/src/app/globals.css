@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper font-sans text-[15px] leading-relaxed text-ink antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply text-ink;
+  }
+
+  ::selection {
+    @apply bg-forest-100 text-forest-900;
+  }
+
+  :focus-visible:not([cmdk-input]) {
+    @apply outline-none ring-2 ring-forest-600 ring-offset-2 ring-offset-paper;
+  }
+
+  [cmdk-input],
+  [cmdk-input]:focus,
+  [cmdk-input]:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Kertas bergaris halus untuk panel gelap — alternatif dari gradien/blob dekoratif. */
+  .bg-ruled {
+    background-image:
+      linear-gradient(to right, rgb(245 242 234 / 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(245 242 234 / 0.045) 1px, transparent 1px);
+    background-size: 44px 44px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  .print-only-card {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+  }
+}

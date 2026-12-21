@@ -1,0 +1,226 @@
+'use client';
+
+import { useMutation } from '@tanstack/react-query';
+import { CalendarCheck2 } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Alert, EmptyState } from '@/components/ui/feedback';
+import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { Panel } from '@/components/ui/panel';
+import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatMoney } from '@/lib/format';
+import { useZodForm } from '@/lib/forms/use-zod-form';
+import { toast } from '@/stores/toast.store';
+import { PUBLIC_BOOKING_INITIAL } from './public.constants';
+import { publicBookingSchema, type PublicBookingValues } from './public.schemas';
+import type { PublicBookingItem, PublicDirectoryBranch, PublicServiceItem } from './public.types';
+
+export function BranchStorefrontBookingTab({
+  profile,
+  services,
+}: {
+  profile: PublicDirectoryBranch;
+  services: PublicServiceItem[];
+}) {
+  const [createdBooking, setCreatedBooking] = useState<PublicBookingItem | null>(null);
+  const form = useZodForm(publicBookingSchema, PUBLIC_BOOKING_INITIAL);
+
+  const mutation = useMutation({
+    mutationFn: (values: PublicBookingValues) => {
+      const matched = services.find((s) => s.name === values.service_name);
+      return apiRequest<PublicBookingItem>('/public/bookings', {
+        method: 'POST',
+        body: {
+          org_slug: profile.org_slug,
+          branch_code: profile.branch_code,
+          service_id: matched?.id,
+          service_name: values.service_name,
+          customer_name: values.customer_name,
+          customer_phone: values.customer_phone,
+          customer_email: values.customer_email || undefined,
+          pet_name: values.pet_name,
+          species_label: values.species_label,
+          requested_start_at: new Date(values.requested_start_at).toISOString(),
+          notes: values.notes || undefined,
+        },
+      });
+    },
+    onSuccess: (res) => {
+      setCreatedBooking(res.data);
+      form.reset(PUBLIC_BOOKING_INITIAL);
+      toast.success(`Permintaan booking ${res.data.booking_code} berhasil dikirim!`);
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal mengirim permintaan booking.')),
+  });
+
+  if (!profile.accepts_online_booking) {
+    return (
+      <EmptyState
+        icon={<CalendarCheck2 className="h-5 w-5" aria-hidden="true" />}
+        title="Booking online belum diaktifkan"
+        description="Silakan hubungi nomor telepon cabang untuk menjadwalkan kunjungan."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {createdBooking && (
+        <Alert tone="ok">
+          Kode booking Anda: <strong className="font-mono">{createdBooking.booking_code}</strong>.
+          Tim resepsionis {profile.branch_name} akan segera mengonfirmasi jadwal Anda.
+        </Alert>
+      )}
+
+      <Panel
+        title="Booking Kunjungan Online 24/7"
+        description="Pesan jadwal konsultasi dokter hewan, vaksinasi, atau grooming kapan saja tanpa antre."
+      >
+        <form
+          noValidate
+          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          className="space-y-4"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            {services.length > 0 ? (
+              <Field
+                label="Pilih layanan"
+                htmlFor="bk-svc"
+                required
+                error={form.errors.service_name}
+              >
+                <Select
+                  id="bk-svc"
+                  placeholder="Pilih layanan cabang…"
+                  invalid={Boolean(form.errors.service_name)}
+                  value={form.values.service_name}
+                  options={services.map((s) => ({
+                    value: s.name,
+                    label: `${s.name} (${formatMoney(s.base_price)})`,
+                  }))}
+                  onChange={(e) => form.setValue('service_name', e.target.value)}
+                />
+              </Field>
+            ) : (
+              <Field
+                label="Layanan yang diinginkan"
+                htmlFor="bk-svc-txt"
+                required
+                error={form.errors.service_name}
+              >
+                <Input
+                  id="bk-svc-txt"
+                  placeholder="Contoh: Konsultasi Dokter Hewan / Vaksinasi / Grooming"
+                  invalid={Boolean(form.errors.service_name)}
+                  value={form.values.service_name}
+                  onChange={(e) => form.setValue('service_name', e.target.value)}
+                />
+              </Field>
+            )}
+            <Field
+              label="Rencana waktu kunjungan"
+              htmlFor="bk-time"
+              required
+              error={form.errors.requested_start_at}
+            >
+              <Input
+                id="bk-time"
+                type="datetime-local"
+                invalid={Boolean(form.errors.requested_start_at)}
+                value={form.values.requested_start_at}
+                onChange={(e) => form.setValue('requested_start_at', e.target.value)}
+              />
+            </Field>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Nama pemilik hewan"
+              htmlFor="bk-owner"
+              required
+              error={form.errors.customer_name}
+            >
+              <Input
+                id="bk-owner"
+                placeholder="Masukkan nama lengkap Anda"
+                invalid={Boolean(form.errors.customer_name)}
+                value={form.values.customer_name}
+                onChange={(e) => form.setValue('customer_name', e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Nomor WhatsApp"
+              htmlFor="bk-phone"
+              required
+              error={form.errors.customer_phone}
+            >
+              <Input
+                id="bk-phone"
+                placeholder="Contoh: 081234567890"
+                invalid={Boolean(form.errors.customer_phone)}
+                value={form.values.customer_phone}
+                onChange={(e) => form.setValue('customer_phone', e.target.value)}
+              />
+            </Field>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Email (opsional)" htmlFor="bk-email" error={form.errors.customer_email}>
+              <Input
+                id="bk-email"
+                type="email"
+                placeholder="contoh@email.com"
+                invalid={Boolean(form.errors.customer_email)}
+                value={form.values.customer_email}
+                onChange={(e) => form.setValue('customer_email', e.target.value)}
+              />
+            </Field>
+            <Field label="Nama hewan" htmlFor="bk-pet" required error={form.errors.pet_name}>
+              <Input
+                id="bk-pet"
+                placeholder="Contoh: Mochi"
+                invalid={Boolean(form.errors.pet_name)}
+                value={form.values.pet_name}
+                onChange={(e) => form.setValue('pet_name', e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Jenis hewan"
+              htmlFor="bk-species"
+              required
+              error={form.errors.species_label}
+            >
+              <Input
+                id="bk-species"
+                placeholder="Contoh: Kucing Persia / Anjing Poodle"
+                invalid={Boolean(form.errors.species_label)}
+                value={form.values.species_label}
+                onChange={(e) => form.setValue('species_label', e.target.value)}
+              />
+            </Field>
+          </div>
+
+          <Field label="Keluhan atau catatan tambahan (opsional)" htmlFor="bk-notes">
+            <Textarea
+              id="bk-notes"
+              rows={3}
+              placeholder="Ceritakan keluhan singkat, jadwal vaksin sebelumnya, atau permintaan khusus grooming…"
+              value={form.values.notes}
+              onChange={(e) => form.setValue('notes', e.target.value)}
+            />
+          </Field>
+
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              loading={mutation.isPending}
+              iconLeft={<CalendarCheck2 className="h-4 w-4" />}
+            >
+              Kirim Permintaan Booking
+            </Button>
+          </div>
+        </form>
+      </Panel>
+    </div>
+  );
+}

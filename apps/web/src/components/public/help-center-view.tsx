@@ -1,0 +1,91 @@
+import { Clock, Mail, MessageSquare, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
+import { HomeFooter } from '@/components/home/home-footer';
+import { HELP_BUSINESS_GUIDES, HELP_PAWRENT_GUIDES } from './public-pages.constants';
+import { PublicNavbar } from './public-navbar';
+
+export function HelpCenterView() {
+  return (
+    <div className="flex min-h-screen flex-col bg-paper">
+      <PublicNavbar />
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-8 px-4 py-12 sm:px-6">
+        <div className="rounded-2xl border border-line bg-white p-7">
+          <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
+            Pusat Bantuan & Dukungan
+          </p>
+          <h1 className="mt-1.5 font-display text-3xl text-ink">
+            Kami Siap Membantu Tim Bisnis & Pemilik Anabul
+          </h1>
+          <div className="mt-5 grid gap-4 sm:grid-cols-3">
+            <div className="rounded-xl border border-line bg-paper/45 p-4">
+              <MessageSquare className="h-5 w-5 text-forest-700" aria-hidden="true" />
+              <p className="mt-2 text-sm font-semibold text-ink">WhatsApp Operasional</p>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                Estimasi balas ±15 menit pada jam kerja
+              </p>
+            </div>
+            <div className="rounded-xl border border-line bg-paper/45 p-4">
+              <Mail className="h-5 w-5 text-forest-700" aria-hidden="true" />
+              <p className="mt-2 text-sm font-semibold text-ink">support@petcare-os.id</p>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                Bantuan teknis, billing & kepatuhan data
+              </p>
+            </div>
+            <div className="rounded-xl border border-line bg-paper/45 p-4">
+              <Clock className="h-5 w-5 text-forest-700" aria-hidden="true" />
+              <p className="mt-2 text-sm font-semibold text-ink">Senin–Sabtu, 08.00–20.00 WIB</p>
+              <p className="mt-0.5 text-xs text-ink-soft">Dukungan seluruh zona waktu Indonesia</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="rounded-2xl border border-line bg-white p-6">
+            <h2 className="font-display text-xl text-ink">Panduan Pemilik Bisnis</h2>
+            <div className="mt-4 space-y-4">
+              {HELP_BUSINESS_GUIDES.map((g) => (
+                <div key={g.title} className="rounded-xl border border-line bg-paper/35 p-4">
+                  <p className="text-sm font-semibold text-ink">{g.title}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-soft">{g.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-white p-6">
+            <h2 className="font-display text-xl text-ink">Panduan Pemilik Hewan</h2>
+            <div className="mt-4 space-y-4">
+              {HELP_PAWRENT_GUIDES.map((g) => (
+                <div key={g.title} className="rounded-xl border border-line bg-paper/35 p-4">
+                  <p className="text-sm font-semibold text-ink">{g.title}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-soft">{g.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-forest-700/20 bg-forest-50/55 p-6">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-5 w-5 text-forest-700" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-ink">
+                Butuh menghapus akun atau data pribadi?
+              </p>
+              <p className="text-xs text-ink-soft">
+                Sesuai UU PDP, Anda dapat mengajukan penghapusan akun mandiri kapan saja.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/hapus-akun"
+            className="inline-flex h-9 items-center rounded-lg bg-forest-700 px-4 text-xs font-medium text-white hover:bg-forest-800"
+          >
+            Buka Halaman Penghapusan Akun
+          </Link>
+        </div>
+      </main>
+      <HomeFooter />
+    </div>
+  );
+}

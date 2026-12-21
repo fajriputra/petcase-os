@@ -1,0 +1,251 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ColumnDef } from '@tanstack/react-table';
+import { Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { CustomerDetailDrawer } from '@/components/customers/customer-detail-drawer';
+import {
+  CUSTOMER_SORT_OPTIONS,
+  CUSTOMER_STATUS_OPTIONS,
+} from '@/components/customers/customers.constants';
+import type { CustomerItem, CustomerListPayload } from '@/components/customers/customers.types';
+import { DataTable } from '@/components/data-table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Input, Select } from '@/components/ui/field';
+import { Panel } from '@/components/ui/panel';
+import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
+import { toast } from '@/stores/toast.store';
+
+export function CustomersPageContent({
+  orgId,
+  orgSlug,
+  can,
+}: {
+  orgId: string;
+  orgSlug: string;
+  can: (p: string) => boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [isActive, setIsActive] = useState<string>('all');
+  const [sort, setSort] = useState<string>('created_at');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<CustomerItem | null>(null);
+
+  const canManage = can('customer.manage');
+  const canPseudonymize = can('customer.privacy.pseudonymize');
+
+  const query = useQuery({
+    queryKey: ['customers', orgId, search, isActive, sort],
+    queryFn: async () => {
+      const qs = new URLSearchParams({ sort, limit: '50' });
+      if (search.trim()) qs.set('search', search.trim());
+      if (isActive !== 'all') qs.set('is_active', isActive);
+      return (
+        await apiRequest<CustomerListPayload>(`/customers?${qs.toString()}`, {
+          organizationId: orgId,
+        })
+      ).data;
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/customers/${id}`, { method: 'DELETE', organizationId: orgId }),
+    onSuccess: () => {
+      toast.success('Pelanggan berhasil dihapus dari daftar aktif.');
+      setPendingDelete(null);
+      void queryClient.invalidateQueries({ queryKey: ['customers', orgId] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal menghapus pelanggan.')),
+  });
+
+  const columns = useMemo<ColumnDef<CustomerItem>[]>(
+    () => [
+      {
+        accessorKey: 'code',
+        header: 'Kode',
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-ink-soft">{row.original.code}</span>
+        ),
+      },
+      {
+        accessorKey: 'full_name',
+        header: 'Nama pelanggan',
+        cell: ({ row }) => (
+          <button
+            type="button"
+            onClick={() => setSelectedId(row.original.id)}
+            className="text-left font-medium text-ink hover:text-forest-700 hover:underline"
+          >
+            {row.original.full_name}
+          </button>
+        ),
+      },
+      {
+        accessorKey: 'phone',
+        header: 'Kontak',
+        cell: ({ row }) => (
+          <div className="text-xs">
+            <div>{row.original.phone ?? '—'}</div>
+            {row.original.email && <div className="text-ink-mute">{row.original.email}</div>}
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'pet_count',
+        header: 'Hewan',
+        cell: ({ row }) => <Badge tone="neutral">{row.original.pet_count ?? 0} ekor</Badge>,
+      },
+      {
+        accessorKey: 'is_active',
+        header: 'Status',
+        cell: ({ row }) =>
+          row.original.is_pseudonymized ? (
+            <Badge tone="clay">Disamarkan</Badge>
+          ) : (
+            <Badge tone={row.original.is_active ? 'forest' : 'neutral'}>
+              {row.original.is_active ? 'Aktif' : 'Nonaktif'}
+            </Badge>
+          ),
+      },
+      {
+        accessorKey: 'created_at',
+        header: 'Terdaftar',
+        cell: ({ row }) => (
+          <span className="text-xs text-ink-mute">{formatDateTime(row.original.created_at)}</span>
+        ),
+      },
+      ...(canManage
+        ? [
+            {
+              id: 'actions',
+              header: '',
+              enableSorting: false,
+              cell: ({ row }) => (
+                <div className="flex justify-end gap-1.5">
+                  {!row.original.is_pseudonymized && (
+                    <Link
+                      href={`/org/${orgSlug}/customers/${row.original.id}/edit`}
+                      className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-white px-2.5 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      Ubah
+                    </Link>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setPendingDelete(row.original)}
+                    aria-label={`Hapus ${row.original.full_name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-danger-600" aria-hidden="true" />
+                  </Button>
+                </div>
+              ),
+            } as ColumnDef<CustomerItem>,
+          ]
+        : []),
+    ],
+    [canManage, orgSlug],
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[240px] max-w-sm flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nama, telepon, email, atau kode..."
+              className="pl-9"
+            />
+          </div>
+          <Select
+            placeholder="Filter status pelanggan…"
+            value={isActive}
+            onChange={(e) => setIsActive(e.target.value)}
+            className="w-40"
+            aria-label="Filter status pelanggan"
+            options={CUSTOMER_STATUS_OPTIONS}
+          />
+          <Select
+            placeholder="Pilih urutkan pelanggan…"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="w-40"
+            aria-label="Urutkan pelanggan"
+            options={CUSTOMER_SORT_OPTIONS}
+          />
+        </div>
+
+        {canManage && (
+          <Link
+            href={`/org/${orgSlug}/customers/new`}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Tambah pelanggan
+          </Link>
+        )}
+      </div>
+
+      <Panel flush>
+        <DataTable
+          columns={columns}
+          data={query.data?.items ?? []}
+          isLoading={query.isLoading}
+          emptyIcon={<UsersRound className="h-5 w-5" aria-hidden="true" />}
+          emptyTitle="Belum ada pelanggan"
+          emptyDescription="Tambahkan pemilik hewan pertama untuk mulai menjadwalkan layanan atau transaksi."
+          emptyAction={
+            canManage ? (
+              <Link
+                href={`/org/${orgSlug}/customers/new`}
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper hover:bg-forest-800"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Tambah pelanggan
+              </Link>
+            ) : undefined
+          }
+        />
+      </Panel>
+
+      <CustomerDetailDrawer
+        open={Boolean(selectedId)}
+        onClose={() => setSelectedId(null)}
+        orgId={orgId}
+        orgSlug={orgSlug}
+        customerId={selectedId}
+        canManage={canManage}
+        canPseudonymize={canPseudonymize}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (pendingDelete) deleteMutation.mutate(pendingDelete.id);
+        }}
+        loading={deleteMutation.isPending}
+        tone="danger"
+        title="Hapus data pelanggan?"
+        description={
+          pendingDelete
+            ? `Pelanggan "${pendingDelete.full_name}" akan dihapus dari daftar aktif. Riwayat transaksi dan rekam medis yang sudah tercatat tetap terjaga.`
+            : null
+        }
+        confirmLabel="Ya, hapus pelanggan"
+      />
+    </div>
+  );
+}

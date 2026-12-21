@@ -1,0 +1,16 @@
+'use client';
+
+import { useEffect } from 'react';
+
+/** Menampilkan peringatan bawaan peramban saat pengguna menutup/memuat ulang halaman dengan form belum disimpan. */
+export function useUnsavedChangesWarning(enabled: boolean): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [enabled]);
+}

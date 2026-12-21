@@ -1,0 +1,812 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
+import type { AuthContext } from '../../common/auth/auth.types';
+import { DomainException } from '../../common/exceptions/domain.exception';
+import { IdempotencyService } from '../../common/idempotency/idempotency.service';
+import { OutboxService } from '../../common/outbox/outbox.service';
+import { toIso, toIsoOrNull } from '../../common/utils/format.util';
+import { PrismaService } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { InventoryService } from '../inventory/inventory.service';
+import type {
+  CreateAnesthesiaObservationDto,
+  CreateAnesthesiaRecordDto,
+  CreateRecoveryRecordDto,
+  CreateSurgeryChecklistDto,
+  CreateSurgeryDto,
+  CreateSurgicalNoteDto,
+  RecordSurgeryMaterialDto,
+  SetSurgeryTeamDto,
+  SurgeryVersionDto,
+} from './surgery.dto';
+import type {
+  AddAnesthesiaObservationQueryRow,
+  AnesthesiaObservationView,
+  AnesthesiaRecordView,
+  CreateSurgeryQueryRow,
+  GetSurgeryInTxQueryRow,
+  GetSurgeryInTxQueryRow2,
+  GetSurgeryInTxQueryRow3,
+  GetSurgeryInTxQueryRow4,
+  GetSurgeryInTxQueryRow5,
+  GetSurgeryInTxQueryRow6,
+  GetSurgeryInTxQueryRow7,
+  GetSurgeryInTxQueryRow8,
+  ListSurgeriesQueryRow,
+  LockMutableSurgeryQueryRow,
+  RecoveryRecordView,
+  SetTeamQueryRow,
+  SurgeryChecklistView,
+  SurgeryMaterialUsageView,
+  SurgeryTeamMemberView,
+  SurgeryView,
+  SurgicalNoteView,
+} from './surgery.types';
+import {
+  ADD_ANESTHESIA_OBSERVATION_INSERT_ANESTHESIA_OBSERVATIONS_SQL,
+  ADD_ANESTHESIA_OBSERVATION_SELECT_ANESTHESIA_RECORDS_SQL,
+  ADD_ANESTHESIA_RECORD_INSERT_ANESTHESIA_RECORDS_SQL,
+  ADD_CHECKLIST_INSERT_SURGERY_CHECKLISTS_SQL,
+  ADD_CHECKLIST_UPDATE_SURGERIES_SQL,
+  ADD_RECOVERY_RECORD_INSERT_RECOVERY_RECORDS_SQL,
+  ADD_RECOVERY_RECORD_UPDATE_SURGERIES_SQL,
+  ADD_SURGICAL_NOTE_INSERT_SURGICAL_NOTES_SQL,
+  CANCEL_SURGERY_UPDATE_SURGERIES_SQL,
+  COMPLETE_SURGERY_UPDATE_ANESTHESIA_RECORDS_SQL,
+  COMPLETE_SURGERY_UPDATE_FILE_ASSETS_SQL,
+  COMPLETE_SURGERY_UPDATE_SURGERIES_SQL,
+  COMPLETE_SURGERY_UPDATE_SURGICAL_NOTES_SQL,
+  CREATE_SURGERY_INSERT_SURGERIES_SQL,
+  CREATE_SURGERY_SELECT_PETS_SQL,
+  GET_SURGERY_IN_TX_SELECT_ANESTHESIA_OBSERVATIONS_SQL,
+  GET_SURGERY_IN_TX_SELECT_ANESTHESIA_RECORDS_SQL,
+  GET_SURGERY_IN_TX_SELECT_CONSENTS_SQL,
+  GET_SURGERY_IN_TX_SELECT_RECOVERY_RECORDS_SQL,
+  GET_SURGERY_IN_TX_SELECT_SURGERIES_SQL,
+  GET_SURGERY_IN_TX_SELECT_SURGERY_CHECKLISTS_SQL,
+  GET_SURGERY_IN_TX_SELECT_SURGERY_MATERIAL_USAGES_SQL,
+  GET_SURGERY_IN_TX_SELECT_SURGERY_TEAM_MEMBERS_SQL,
+  GET_SURGERY_IN_TX_SELECT_SURGICAL_NOTES_SQL,
+  LOCK_MUTABLE_SURGERY_SELECT_SURGERIES_SQL,
+  RECORD_MATERIAL_USAGE_INSERT_SURGERY_MATERIAL_USAGES_SQL,
+  SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL,
+  SET_TEAM_INSERT_SURGERY_TEAM_MEMBERS_SQL,
+  START_SURGERY_SELECT_SURGERY_CHECKLISTS_SQL,
+  START_SURGERY_UPDATE_SURGERIES_SQL,
+  buildListSurgeriesSELECTSurgeriesSql,
+} from './surgery.queries';
+
+@Injectable()
+export class SurgeryService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventory: InventoryService,
+    private readonly idempotency: IdempotencyService,
+    private readonly outbox: OutboxService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private requireOrgBranch(auth: AuthContext): { orgId: string; branchId: string } {
+    if (!auth.organizationId || !auth.activeBranchId) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Konteks organisasi dan cabang wajib diisi.',
+      });
+    }
+    return { orgId: auth.organizationId, branchId: auth.activeBranchId };
+  }
+
+  private requireOrg(auth: AuthContext): string {
+    if (!auth.organizationId) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Konteks organisasi wajib diisi.',
+      });
+    }
+    return auth.organizationId;
+  }
+
+  async listSurgeries(
+    auth: AuthContext,
+    query: { status?: string; pet_id?: string },
+  ): Promise<SurgeryView[]> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const clauses = ['s.organization_id = $1', 's.branch_id = $2'];
+      const params: unknown[] = [orgId, branchId];
+      if (query.status) {
+        params.push(query.status);
+        clauses.push(`s.status = $${params.length}::"SurgeryStatus"`);
+      }
+      if (query.pet_id) {
+        params.push(query.pet_id);
+        clauses.push(`s.pet_id = $${params.length}`);
+      }
+
+      const res = await client.query<ListSurgeriesQueryRow>(
+        buildListSurgeriesSELECTSurgeriesSql(clauses.join(' AND ')),
+        params,
+      );
+
+      return res.rows.map((r) => ({
+        ...r,
+        scheduled_at: toIsoOrNull(r.scheduled_at),
+        started_at: toIsoOrNull(r.started_at),
+        completed_at: toIsoOrNull(r.completed_at),
+        created_at: toIso(r.created_at),
+        updated_at: toIso(r.updated_at),
+      }));
+    });
+  }
+
+  async createSurgery(
+    auth: AuthContext,
+    dto: CreateSurgeryDto,
+    correlationId: string,
+  ): Promise<SurgeryView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const petRes = await client.query<CreateSurgeryQueryRow>(CREATE_SURGERY_SELECT_PETS_SQL, [
+        dto.pet_id,
+        orgId,
+      ]);
+      if (petRes.rows.length === 0) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Pasien hewan tidak ditemukan.',
+        });
+      }
+
+      const initialStatus = dto.scheduled_at ? 'SCHEDULED' : 'REQUESTED';
+      const ins = await client.query<CreateSurgeryQueryRow>(CREATE_SURGERY_INSERT_SURGERIES_SQL, [
+        orgId,
+        branchId,
+        dto.pet_id,
+        dto.encounter_id ?? null,
+        dto.admission_id ?? null,
+        dto.operating_room_id ?? null,
+        initialStatus,
+        dto.procedure_name.trim(),
+        dto.scheduled_at ?? null,
+        dto.notes ?? null,
+      ]);
+
+      const surgeryId = ins.rows[0]!.id;
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.created',
+        resourceType: 'Surgery',
+        resourceId: surgeryId,
+        correlationId,
+        metadata: { pet_id: dto.pet_id, procedure_name: dto.procedure_name },
+      });
+
+      return this.getSurgeryInTx(client, orgId, surgeryId);
+    });
+  }
+
+  async getSurgery(
+    auth: AuthContext,
+    surgeryId: string,
+    correlationId: string,
+    ipAddress?: string,
+  ): Promise<SurgeryView> {
+    const orgId = this.requireOrg(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const view = await this.getSurgeryInTx(client, orgId, surgeryId);
+      await this.audit.recordMedicalAccessInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? view.branch_id,
+        actorUserId: auth.userId,
+        petId: view.pet_id,
+        resourceType: 'SURGERY',
+        resourceId: view.id,
+        accessAction: 'VIEW',
+        correlationId,
+        ipAddress,
+      });
+      return view;
+    });
+  }
+
+  private async getSurgeryInTx(
+    client: PoolClient,
+    orgId: string,
+    surgeryId: string,
+  ): Promise<SurgeryView> {
+    const res = await client.query<ListSurgeriesQueryRow>(GET_SURGERY_IN_TX_SELECT_SURGERIES_SQL, [
+      surgeryId,
+      orgId,
+    ]);
+    const row = res.rows[0];
+    if (!row) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Data pembedahan tidak ditemukan.',
+      });
+    }
+
+    const [teamRes, clRes, anesRes, noteRes, recRes, matRes, consentRes] = await Promise.all([
+      client.query<GetSurgeryInTxQueryRow>(GET_SURGERY_IN_TX_SELECT_SURGERY_TEAM_MEMBERS_SQL, [
+        surgeryId,
+        orgId,
+      ]),
+      client.query<GetSurgeryInTxQueryRow2>(GET_SURGERY_IN_TX_SELECT_SURGERY_CHECKLISTS_SQL, [
+        surgeryId,
+        orgId,
+      ]),
+      client.query<GetSurgeryInTxQueryRow3>(GET_SURGERY_IN_TX_SELECT_ANESTHESIA_RECORDS_SQL, [
+        surgeryId,
+        orgId,
+      ]),
+      client.query<GetSurgeryInTxQueryRow4>(GET_SURGERY_IN_TX_SELECT_SURGICAL_NOTES_SQL, [
+        surgeryId,
+        orgId,
+      ]),
+      client.query<GetSurgeryInTxQueryRow5>(GET_SURGERY_IN_TX_SELECT_RECOVERY_RECORDS_SQL, [
+        surgeryId,
+        orgId,
+      ]),
+      client.query<GetSurgeryInTxQueryRow6>(GET_SURGERY_IN_TX_SELECT_SURGERY_MATERIAL_USAGES_SQL, [
+        surgeryId,
+        orgId,
+      ]),
+      client.query<GetSurgeryInTxQueryRow7>(GET_SURGERY_IN_TX_SELECT_CONSENTS_SQL, [
+        orgId,
+        surgeryId,
+      ]),
+    ]);
+
+    const anesIds = anesRes.rows.map((a) => a.id);
+    const obsByRecord = new Map<string, AnesthesiaObservationView[]>();
+    if (anesIds.length > 0) {
+      const obsRes = await client.query<GetSurgeryInTxQueryRow8>(
+        GET_SURGERY_IN_TX_SELECT_ANESTHESIA_OBSERVATIONS_SQL,
+        [orgId, anesIds],
+      );
+      for (const o of obsRes.rows) {
+        const list = obsByRecord.get(o.anesthesia_record_id) ?? [];
+        list.push({ ...o, observed_at: toIso(o.observed_at) });
+        obsByRecord.set(o.anesthesia_record_id, list);
+      }
+    }
+
+    return {
+      ...row,
+      scheduled_at: toIsoOrNull(row.scheduled_at),
+      started_at: toIsoOrNull(row.started_at),
+      completed_at: toIsoOrNull(row.completed_at),
+      created_at: toIso(row.created_at),
+      updated_at: toIso(row.updated_at),
+      signed_consents_count: Number(consentRes.rows[0]?.cnt ?? 0),
+      team_members: teamRes.rows.map((t) => ({
+        id: t.id,
+        surgery_id: t.surgery_id,
+        user_id: t.user_id,
+        user_name: t.user_name ?? undefined,
+        role_in_surgery: t.role_in_surgery,
+        created_at: toIso(t.created_at),
+      })),
+      checklists: clRes.rows.map((c) => ({ ...c, completed_at: toIso(c.completed_at) })),
+      anesthesia_records: anesRes.rows.map((a) => ({
+        ...a,
+        induction_at: toIsoOrNull(a.induction_at),
+        extubation_at: toIsoOrNull(a.extubation_at),
+        finalized_at: toIsoOrNull(a.finalized_at),
+        created_at: toIso(a.created_at),
+        observations: obsByRecord.get(a.id) ?? [],
+      })),
+      surgical_notes: noteRes.rows.map((n) => ({
+        ...n,
+        finalized_at: toIsoOrNull(n.finalized_at),
+        created_at: toIso(n.created_at),
+      })),
+      recovery_records: recRes.rows.map((r) => ({ ...r, recorded_at: toIso(r.recorded_at) })),
+      material_usages: matRes.rows.map((m) => ({ ...m, created_at: toIso(m.created_at) })),
+    };
+  }
+
+  private async lockMutableSurgery(
+    client: PoolClient,
+    orgId: string,
+    branchId: string,
+    surgeryId: string,
+  ): Promise<{ status: string; version: number; pet_id: string }> {
+    const res = await client.query<LockMutableSurgeryQueryRow>(
+      LOCK_MUTABLE_SURGERY_SELECT_SURGERIES_SQL,
+      [surgeryId, orgId, branchId],
+    );
+    const cur = res.rows[0];
+    if (!cur) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Data pembedahan tidak ditemukan pada cabang ini.',
+      });
+    }
+    if (cur.status === 'COMPLETED' || cur.status === 'CANCELLED') {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'INVALID_STATE_TRANSITION',
+        message: `Pembedahan berstatus ${cur.status} telah dibekukan dan tidak dapat diubah.`,
+      });
+    }
+    return cur;
+  }
+
+  async setTeam(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: SetSurgeryTeamDto,
+    correlationId: string,
+  ): Promise<SurgeryTeamMemberView[]> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      await client.query(SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL, [orgId, surgeryId]);
+
+      const inserted: SurgeryTeamMemberView[] = [];
+      for (const m of dto.members) {
+        const ins = await client.query<SetTeamQueryRow>(SET_TEAM_INSERT_SURGERY_TEAM_MEMBERS_SQL, [
+          orgId,
+          surgeryId,
+          m.user_id,
+          m.role_in_surgery,
+        ]);
+        const r = ins.rows[0]!;
+        inserted.push({ ...r, created_at: toIso(r.created_at) });
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.team.updated',
+        resourceType: 'Surgery',
+        resourceId: surgeryId,
+        correlationId,
+        metadata: { member_count: inserted.length },
+      });
+
+      return inserted;
+    });
+  }
+
+  async addChecklist(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: CreateSurgeryChecklistDto,
+    correlationId: string,
+  ): Promise<SurgeryChecklistView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      const ins = await client.query<GetSurgeryInTxQueryRow2>(
+        ADD_CHECKLIST_INSERT_SURGERY_CHECKLISTS_SQL,
+        [orgId, surgeryId, dto.phase, JSON.stringify(dto.items_json), auth.userId],
+      );
+
+      if (dto.phase === 'PRE_OP' && (cur.status === 'REQUESTED' || cur.status === 'SCHEDULED')) {
+        await client.query(ADD_CHECKLIST_UPDATE_SURGERIES_SQL, [surgeryId, orgId]);
+      }
+
+      const r = ins.rows[0]!;
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.checklist.recorded',
+        resourceType: 'SurgeryChecklist',
+        resourceId: r.id,
+        correlationId,
+        metadata: { surgery_id: surgeryId, phase: dto.phase },
+      });
+      return { ...r, completed_at: toIso(r.completed_at) };
+    });
+  }
+
+  async startSurgery(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: SurgeryVersionDto,
+    correlationId: string,
+  ): Promise<SurgeryView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      if (cur.version !== dto.version) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'OPTIMISTIC_LOCK_CONFLICT',
+          subCode: 'STALE_VERSION',
+          message: 'Data pembedahan telah berubah. Muat ulang terlebih dahulu.',
+        });
+      }
+      if (!['REQUESTED', 'SCHEDULED', 'PREPARATION'].includes(cur.status)) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: `Pembedahan berstatus ${cur.status} tidak dapat dimulai ulang.`,
+        });
+      }
+
+      // Gerbang pra-operasi: wajib minimal 1 consent SIGNED ATAU checklist PRE_OP lengkap
+      const [consentCheck, preOpCheck] = await Promise.all([
+        client.query<GetSurgeryInTxQueryRow7>(GET_SURGERY_IN_TX_SELECT_CONSENTS_SQL, [
+          orgId,
+          surgeryId,
+        ]),
+        client.query<GetSurgeryInTxQueryRow7>(START_SURGERY_SELECT_SURGERY_CHECKLISTS_SQL, [
+          orgId,
+          surgeryId,
+        ]),
+      ]);
+
+      const hasConsent = Number(consentCheck.rows[0]?.cnt ?? 0) > 0;
+      const hasPreOp = Number(preOpCheck.rows[0]?.cnt ?? 0) > 0;
+      if (!hasConsent && !hasPreOp) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'SURGERY_PREOP_GATE_UNMET',
+          message:
+            'Gerbang pra-operasi belum terpenuhi: lengkapi checklist PRE_OP atau persetujuan tindakan (consent) yang ditandatangani terlebih dahulu.',
+        });
+      }
+
+      await client.query(START_SURGERY_UPDATE_SURGERIES_SQL, [surgeryId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.started',
+        resourceType: 'Surgery',
+        resourceId: surgeryId,
+        correlationId,
+      });
+
+      return this.getSurgeryInTx(client, orgId, surgeryId);
+    });
+  }
+
+  async addAnesthesiaRecord(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: CreateAnesthesiaRecordDto,
+    correlationId: string,
+  ): Promise<AnesthesiaRecordView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      const ins = await client.query<GetSurgeryInTxQueryRow3>(
+        ADD_ANESTHESIA_RECORD_INSERT_ANESTHESIA_RECORDS_SQL,
+        [
+          orgId,
+          surgeryId,
+          dto.clinician_user_id ?? auth.userId,
+          dto.protocol_summary,
+          dto.induction_at ?? null,
+          dto.extubation_at ?? null,
+          dto.complications ?? null,
+        ],
+      );
+      const r = ins.rows[0]!;
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.anesthesia.recorded',
+        resourceType: 'AnesthesiaRecord',
+        resourceId: r.id,
+        correlationId,
+        metadata: { surgery_id: surgeryId },
+      });
+      return {
+        ...r,
+        induction_at: toIsoOrNull(r.induction_at),
+        extubation_at: toIsoOrNull(r.extubation_at),
+        finalized_at: toIsoOrNull(r.finalized_at),
+        created_at: toIso(r.created_at),
+        observations: [],
+      };
+    });
+  }
+
+  async addAnesthesiaObservation(
+    auth: AuthContext,
+    anesthesiaRecordId: string,
+    dto: CreateAnesthesiaObservationDto,
+  ): Promise<AnesthesiaObservationView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const recRes = await client.query<AddAnesthesiaObservationQueryRow>(
+        ADD_ANESTHESIA_OBSERVATION_SELECT_ANESTHESIA_RECORDS_SQL,
+        [anesthesiaRecordId, orgId, branchId],
+      );
+      const rec = recRes.rows[0];
+      if (!rec) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Rekam anestesi tidak ditemukan.',
+        });
+      }
+      if (rec.finalized_at) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Rekam anestesi telah dibekukan setelah pembedahan selesai.',
+        });
+      }
+
+      const ins = await client.query<GetSurgeryInTxQueryRow8>(
+        ADD_ANESTHESIA_OBSERVATION_INSERT_ANESTHESIA_OBSERVATIONS_SQL,
+        [
+          orgId,
+          anesthesiaRecordId,
+          dto.metric_code.trim().toUpperCase(),
+          dto.numeric_value ?? null,
+          dto.text_value ?? null,
+          dto.unit ?? null,
+          dto.observed_at ?? null,
+          auth.userId,
+        ],
+      );
+      const r = ins.rows[0]!;
+      return { ...r, observed_at: toIso(r.observed_at) };
+    });
+  }
+
+  async addSurgicalNote(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: CreateSurgicalNoteDto,
+    correlationId: string,
+  ): Promise<SurgicalNoteView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      const ins = await client.query<GetSurgeryInTxQueryRow4>(
+        ADD_SURGICAL_NOTE_INSERT_SURGICAL_NOTES_SQL,
+        [
+          orgId,
+          surgeryId,
+          auth.userId,
+          dto.findings,
+          dto.procedure_steps,
+          dto.closure_notes ?? null,
+        ],
+      );
+      const r = ins.rows[0]!;
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.note.recorded',
+        resourceType: 'SurgicalNote',
+        resourceId: r.id,
+        correlationId,
+        metadata: { surgery_id: surgeryId },
+      });
+      return { ...r, finalized_at: toIsoOrNull(r.finalized_at), created_at: toIso(r.created_at) };
+    });
+  }
+
+  async recordMaterialUsage(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: RecordSurgeryMaterialDto,
+    idempotencyKey: string,
+    correlationId: string,
+  ): Promise<SurgeryMaterialUsageView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+
+    const result = await this.prisma.withTenantTransaction(orgId, (client) =>
+      this.idempotency.executeInTenantTx<SurgeryMaterialUsageView>(client, {
+        organizationId: orgId,
+        idempotencyKey,
+        endpointKey: `POST:/api/v1/surgeries/${surgeryId}/materials`,
+        payload: dto,
+        statusCode: HttpStatus.CREATED,
+        handler: async () => {
+          await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+
+          const ins = await client.query<GetSurgeryInTxQueryRow6>(
+            RECORD_MATERIAL_USAGE_INSERT_SURGERY_MATERIAL_USAGES_SQL,
+            [
+              orgId,
+              surgeryId,
+              dto.warehouse_id,
+              dto.product_variant_id,
+              dto.product_batch_id ?? null,
+              dto.quantity,
+            ],
+          );
+          const usage = ins.rows[0]!;
+
+          // Pengurangan stok wajib melalui facade InventoryService (ADR-0004)
+          await this.inventory.postMovementsInTx(client, {
+            organizationId: orgId,
+            actorUserId: auth.userId,
+            correlationId,
+            lines: [
+              {
+                warehouseId: dto.warehouse_id,
+                productVariantId: dto.product_variant_id,
+                batchId: dto.product_batch_id ?? null,
+                movementType: 'CONSUMPTION',
+                quantityDelta: `-${dto.quantity}`,
+                referenceType: 'SURGERY',
+                referenceId: surgeryId,
+                reason: `Pemakaian material pembedahan ${surgeryId}`,
+              },
+            ],
+          });
+
+          await this.audit.recordInTx(client, {
+            organizationId: orgId,
+            branchId,
+            actorUserId: auth.userId,
+            action: 'surgery.material.consumed',
+            resourceType: 'SurgeryMaterialUsage',
+            resourceId: usage.id,
+            correlationId,
+            metadata: {
+              surgery_id: surgeryId,
+              product_variant_id: dto.product_variant_id,
+              quantity: dto.quantity,
+            },
+          });
+
+          return { ...usage, created_at: toIso(usage.created_at) };
+        },
+      }),
+    );
+
+    return result.body;
+  }
+
+  async addRecoveryRecord(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: CreateRecoveryRecordDto,
+    correlationId: string,
+  ): Promise<RecoveryRecordView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      const ins = await client.query<GetSurgeryInTxQueryRow5>(
+        ADD_RECOVERY_RECORD_INSERT_RECOVERY_RECORDS_SQL,
+        [orgId, surgeryId, dto.status_summary, dto.pain_score_notes ?? null, auth.userId],
+      );
+
+      if (cur.status === 'IN_PROGRESS') {
+        await client.query(ADD_RECOVERY_RECORD_UPDATE_SURGERIES_SQL, [surgeryId, orgId]);
+      }
+
+      const r = ins.rows[0]!;
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.recovery.recorded',
+        resourceType: 'RecoveryRecord',
+        resourceId: r.id,
+        correlationId,
+        metadata: { surgery_id: surgeryId },
+      });
+      return { ...r, recorded_at: toIso(r.recorded_at) };
+    });
+  }
+
+  async completeSurgery(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: SurgeryVersionDto,
+    correlationId: string,
+  ): Promise<SurgeryView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      if (cur.version !== dto.version) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'OPTIMISTIC_LOCK_CONFLICT',
+          subCode: 'STALE_VERSION',
+          message: 'Data pembedahan telah berubah. Muat ulang terlebih dahulu.',
+        });
+      }
+      if (!['IN_PROGRESS', 'RECOVERY'].includes(cur.status)) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: `Pembedahan berstatus ${cur.status} belum dimulai sehingga tidak dapat diselesaikan.`,
+        });
+      }
+
+      // Pembekuan atomik: Surgery + AnesthesiaRecord + SurgicalNote + FileAsset bedah
+      await client.query(COMPLETE_SURGERY_UPDATE_SURGERIES_SQL, [surgeryId, orgId]);
+
+      await client.query(COMPLETE_SURGERY_UPDATE_ANESTHESIA_RECORDS_SQL, [orgId, surgeryId]);
+
+      await client.query(COMPLETE_SURGERY_UPDATE_SURGICAL_NOTES_SQL, [orgId, surgeryId]);
+
+      await client.query(COMPLETE_SURGERY_UPDATE_FILE_ASSETS_SQL, [orgId, surgeryId]);
+
+      await this.outbox.publishInTx(client, {
+        organizationId: orgId,
+        branchId,
+        aggregateType: 'Surgery',
+        aggregateId: surgeryId,
+        eventType: 'surgery.completed',
+        correlationId,
+        payload: { surgery_id: surgeryId, pet_id: cur.pet_id, branch_id: branchId },
+      });
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.completed_and_frozen',
+        resourceType: 'Surgery',
+        resourceId: surgeryId,
+        correlationId,
+      });
+
+      return this.getSurgeryInTx(client, orgId, surgeryId);
+    });
+  }
+
+  async cancelSurgery(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: SurgeryVersionDto,
+    correlationId: string,
+  ): Promise<SurgeryView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      if (cur.version !== dto.version) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'OPTIMISTIC_LOCK_CONFLICT',
+          subCode: 'STALE_VERSION',
+          message: 'Data pembedahan telah berubah. Muat ulang terlebih dahulu.',
+        });
+      }
+      if (!['REQUESTED', 'SCHEDULED', 'PREPARATION'].includes(cur.status)) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: `Pembedahan berstatus ${cur.status} tidak dapat dibatalkan setelah dimulai.`,
+        });
+      }
+
+      await client.query(CANCEL_SURGERY_UPDATE_SURGERIES_SQL, [surgeryId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.cancelled',
+        resourceType: 'Surgery',
+        resourceId: surgeryId,
+        correlationId,
+      });
+
+      return this.getSurgeryInTx(client, orgId, surgeryId);
+    });
+  }
+}

@@ -1,0 +1,108 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: petcare-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: petcare_os
+      POSTGRES_USER: petcare_owner
+      POSTGRES_PASSWORD: petcare_owner_dev_password
+    ports:
+      - '${POSTGRES_HOST_PORT:-5433}:5432'
+    volumes:
+      - petcare_pg_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U petcare_owner -d petcare_os']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Redis khusus BullMQ: WAJIB AOF + maxmemory-policy noeviction (ADR-0010)
+  redis-bullmq:
+    image: redis:7-alpine
+    container_name: petcare-redis-bullmq
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '6379:6379'
+    volumes:
+      - petcare_redis_bullmq_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Redis terpisah untuk cache izin RBAC & revokasi sesi (ADR-0008 & ADR-0011)
+  redis-cache:
+    image: redis:7-alpine
+    container_name: petcare-redis-cache
+    restart: unless-stopped
+    command: ['redis-server', '--maxmemory', '256mb', '--maxmemory-policy', 'allkeys-lru']
+    ports:
+      - '6380:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Object storage S3-compatible lokal (MinIO) — target produksi adalah Cloudflare R2 (ADR-0007)
+  minio:
+    image: pgsty/minio:latest
+    container_name: petcare-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: petcare_minio
+      MINIO_ROOT_PASSWORD: petcare_minio_dev_password
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - petcare_minio_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: petcare-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 petcare_minio petcare_minio_dev_password;
+      mc mb --ignore-existing local/petcare-os-private;
+      mc anonymous set none local/petcare-os-private;
+      exit 0;
+      "
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: petcare-mailpit
+    restart: unless-stopped
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  # Pemindai antivirus ClamAV opsional (ADR-0007): jalankan dengan `docker compose --profile security up -d`
+  clamav:
+    image: clamav/clamav-debian:stable
+    container_name: petcare-clamav
+    profiles: ['security']
+    restart: unless-stopped
+    ports:
+      - '3310:3310'
+    volumes:
+      - petcare_clamav_data:/var/lib/clamav
+
+volumes:
+  petcare_pg_data:
+  petcare_redis_bullmq_data:
+  petcare_minio_data:
+  petcare_clamav_data:

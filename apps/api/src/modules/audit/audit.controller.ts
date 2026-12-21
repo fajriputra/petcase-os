@@ -1,0 +1,22 @@
+import { Controller, Get, Query } from '@nestjs/common';
+import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import type { AuthContext } from '../../common/auth/auth.types';
+import { AuditService } from './audit.service';
+
+@Controller('audit-logs')
+export class AuditController {
+  constructor(private readonly auditService: AuditService) {}
+
+  @Get()
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('governance.audit.read')
+  listAuditLogs(
+    @CurrentAuth() auth: AuthContext,
+    @Query('action') action?: string,
+    @Query('outcome') outcome?: string,
+    @Query('limit') limitRaw?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.auditService.listAuditLogsEnvelope(auth, { action, outcome, limitRaw, cursor });
+  }
+}

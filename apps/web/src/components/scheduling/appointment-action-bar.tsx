@@ -1,0 +1,121 @@
+﻿'use client';
+
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Button } from '@/components/ui/button';
+import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
+import { toast } from '@/stores/toast.store';
+import type { AppointmentItem } from './scheduling.types';
+
+interface AppointmentActionBarProps {
+  orgId: string;
+  branchId: string | undefined;
+  appointment: AppointmentItem;
+  canManage: boolean;
+}
+
+export function AppointmentActionBar({
+  orgId,
+  branchId,
+  appointment,
+  canManage,
+}: AppointmentActionBarProps) {
+  const queryClient = useQueryClient();
+
+  const runAction = useMutation({
+    mutationFn: ({ path, body }: { path: string; body: Record<string, unknown> }) =>
+      apiRequest<AppointmentItem>(`/appointments/${appointment.id}/${path}`, {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+        body,
+      }),
+    onSuccess: (_res, vars) => {
+      const labelMap: Record<string, string> = {
+        confirm: 'Janji temu dikonfirmasi.',
+        'check-in': 'Pasien berhasil check-in & tiket antrean diterbitkan.',
+        complete: 'Janji temu diselesaikan.',
+        cancel: 'Janji temu dibatalkan dan slot sumber daya dilepaskan.',
+        'no-show': 'Janji temu ditandai tidak hadir.',
+      };
+      toast.success(labelMap[vars.path] ?? 'Status janji temu diperbarui.');
+      void queryClient.invalidateQueries({ queryKey: ['appointments', orgId, branchId] });
+      void queryClient.invalidateQueries({ queryKey: ['queues', orgId, branchId] });
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.subCode === 'STALE_VERSION') {
+        toast.error('Data jadwal sudah berubah di tab/pengguna lain. Memuat ulang daftar...');
+        void queryClient.invalidateQueries({ queryKey: ['appointments', orgId, branchId] });
+        return;
+      }
+      toast.error(describeApiError(err, 'Gagal memperbarui status janji temu.'));
+    },
+  });
+
+  if (!canManage) return null;
+  const st = appointment.status;
+  const busy = runAction.isPending;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {st === 'PENDING' && (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          onClick={() =>
+            runAction.mutate({ path: 'confirm', body: { version: appointment.version } })
+          }
+        >
+          Konfirmasi
+        </Button>
+      )}
+      {(st === 'PENDING' || st === 'CONFIRMED') && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() =>
+            runAction.mutate({
+              path: 'check-in',
+              body: {
+                version: appointment.version,
+                create_queue_ticket: true,
+                service_type: 'CLINICAL',
+              },
+            })
+          }
+        >
+          Check-in + Antrean
+        </Button>
+      )}
+      {(st === 'CHECKED_IN' || st === 'IN_PROGRESS') && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() =>
+            runAction.mutate({ path: 'complete', body: { version: appointment.version } })
+          }
+        >
+          Selesaikan
+        </Button>
+      )}
+      {(st === 'PENDING' || st === 'CONFIRMED') && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() =>
+            runAction.mutate({
+              path: 'cancel',
+              body: {
+                version: appointment.version,
+                cancel_reason: 'Dibatalkan oleh staf resepsionis',
+              },
+            })
+          }
+        >
+          Batalkan
+        </Button>
+      )}
+    </div>
+  );
+}

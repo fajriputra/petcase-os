@@ -1,0 +1,31 @@
+{
+  "product": "PetCare OS",
+  "package_version": "1.1.0",
+  "generated_date": "2026-11-23",
+  "status": "architecture baseline for review; all included ADRs are PROPOSED",
+  "files": [
+    "00-PROJECT-CONTEXT.md",
+    "01-DATA-ARCHITECTURE.md",
+    "02-PRISMA-SCHEMA.md",
+    "03-API-CONTRACT.md",
+    "04-UI-UX-WIREFRAMES.md",
+    "CLAUDE.md",
+    "IMPLEMENTATION-PLAN.md",
+    "README.md",
+    "SCHEMA-COVERAGE.md",
+    "SESSION-HANDOFF.md",
+    "docs/adr/0001-modular-monolith.md",
+    "docs/adr/0002-multi-tenant-isolation.md",
+    "docs/adr/0003-organization-branch-model.md",
+    "docs/adr/0004-inventory-ledger.md",
+    "docs/adr/0005-medical-record-immutability.md",
+    "docs/adr/0006-financial-posting.md",
+    "docs/adr/0007-object-storage.md",
+    "docs/adr/0008-authorization.md",
+    "docs/adr/0009-rest-api.md",
+    "docs/adr/0010-background-processing.md",
+    "docs/adr/README.md",
+    "schema.prisma"
+  ],
+  "important_caveat": "schema.prisma is an initial foundational schema, not complete production coverage for all modules."
+}

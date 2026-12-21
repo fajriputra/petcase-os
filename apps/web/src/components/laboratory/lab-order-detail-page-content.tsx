@@ -1,0 +1,389 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, CheckCircle2, Lock, Plus, Printer } from 'lucide-react';
+import Link from 'next/link';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Alert, ErrorState, Skeleton } from '@/components/ui/feedback';
+import { Field, Input, Select } from '@/components/ui/field';
+import { Badge, Panel } from '@/components/ui/panel';
+import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
+import { useZodForm } from '@/lib/forms/use-zod-form';
+import { toast } from '@/stores/toast.store';
+import {
+  LAB_RESULT_CREATE_INITIAL,
+  LAB_RESULT_FLAG_OPTIONS,
+  LAB_SAMPLE_CREATE_INITIAL,
+  LAB_STATUS_LABELS,
+} from './laboratory.constants';
+import {
+  createLabResultSchema,
+  createLabSampleSchema,
+  type CreateLabResultValues,
+  type CreateLabSampleValues,
+} from './laboratory.schemas';
+import type { LabOrderItem, LabResultFlag } from './laboratory.types';
+
+export function LabOrderDetailPageContent({
+  orgId,
+  orgSlug,
+  branchId,
+  orderId,
+  canManage,
+  canVerify,
+}: {
+  orgId: string;
+  orgSlug: string;
+  branchId: string | undefined;
+  orderId: string;
+  canManage: boolean;
+  canVerify: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [confirmVerify, setConfirmVerify] = useState(false);
+
+  const sampleForm = useZodForm(createLabSampleSchema, LAB_SAMPLE_CREATE_INITIAL);
+  const resultForm = useZodForm(createLabResultSchema, LAB_RESULT_CREATE_INITIAL);
+
+  const orderQuery = useQuery({
+    queryKey: ['lab-order', orgId, orderId],
+    queryFn: async () =>
+      (await apiRequest<LabOrderItem>(`/laboratory/orders/${orderId}`, { organizationId: orgId }))
+        .data,
+  });
+
+  const addSampleMutation = useMutation({
+    mutationFn: (values: CreateLabSampleValues) =>
+      apiRequest(`/laboratory/orders/${orderId}/samples`, {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+        body: { sample_type: values.sample_type, notes: values.notes || undefined },
+      }),
+    onSuccess: () => {
+      sampleForm.reset(LAB_SAMPLE_CREATE_INITIAL);
+      toast.success('Sampel laboratorium berhasil dicatat.');
+      void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal mencatat sampel.')),
+  });
+
+  const addResultMutation = useMutation({
+    mutationFn: (values: CreateLabResultValues) =>
+      apiRequest(`/laboratory/orders/${orderId}/results`, {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+        body: {
+          parameter_code: values.parameter_code,
+          parameter_name: values.parameter_name,
+          result_value: values.result_value,
+          unit: values.unit || undefined,
+          reference_range: values.reference_range || undefined,
+          flag: values.flag,
+          notes: values.notes || undefined,
+        },
+      }),
+    onSuccess: () => {
+      resultForm.reset(LAB_RESULT_CREATE_INITIAL);
+      toast.success('Parameter hasil laboratorium berhasil ditambahkan.');
+      void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal menyimpan hasil parameter.')),
+  });
+
+  const verifyMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<LabOrderItem>(`/laboratory/orders/${orderId}/verify`, {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+      }),
+    onSuccess: () => {
+      setConfirmVerify(false);
+      toast.success('Hasil laboratorium terverifikasi dan dikunci secara permanen.');
+      void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
+    },
+    onError: (err) => {
+      setConfirmVerify(false);
+      toast.error(describeApiError(err, 'Gagal memverifikasi hasil laboratorium.'));
+    },
+  });
+
+  if (orderQuery.isLoading) return <Skeleton className="h-72 w-full" />;
+  if (orderQuery.isError || !orderQuery.data) {
+    return <ErrorState error={orderQuery.error} onRetry={() => void orderQuery.refetch()} />;
+  }
+
+  const order = orderQuery.data;
+  const isLocked = order.status === 'VERIFIED' || order.status === 'CANCELLED';
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <Link
+          href={`/org/${orgSlug}/laboratory`}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-paper-deep hover:text-ink"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Kembali ke daftar lab</span>
+        </Link>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            iconLeft={<Printer className="h-4 w-4" />}
+            onClick={() => window.print()}
+          >
+            Cetak Hasil Lab
+          </Button>
+          {canVerify && !isLocked && order.results.length > 0 && (
+            <Button
+              size="sm"
+              iconLeft={<CheckCircle2 className="h-4 w-4" />}
+              onClick={() => setConfirmVerify(true)}
+            >
+              Verifikasi & Kunci Hasil
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {isLocked && (
+        <Alert tone="ok">
+          <span className="inline-flex items-center gap-1.5">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+            Hasil laboratorium ini sudah diverifikasi pada{' '}
+            <strong>{order.verified_at ? formatDateTime(order.verified_at) : '—'}</strong> dan
+            bersifat permanen (tidak dapat diubah).
+          </span>
+        </Alert>
+      )}
+
+      <Panel
+        title={`${order.order_number} · ${order.panel_name}`}
+        description={`Pasien: ${order.pet_name} · Dibuat ${formatDateTime(order.created_at)}`}
+        actions={
+          <div className="flex items-center gap-2">
+            <Badge tone={order.priority === 'STAT' ? 'danger' : 'neutral'}>{order.priority}</Badge>
+            <Badge tone={order.status === 'VERIFIED' ? 'ok' : 'forest'}>
+              {LAB_STATUS_LABELS[order.status]}
+            </Badge>
+          </div>
+        }
+      >
+        {order.clinical_notes && (
+          <p className="text-sm text-ink-soft">Catatan klinis: {order.clinical_notes}</p>
+        )}
+      </Panel>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel title={`Sampel Tercatat (${order.samples.length})`}>
+          {order.samples.length === 0 ? (
+            <p className="text-sm text-ink-mute">Belum ada sampel yang dicatat.</p>
+          ) : (
+            <ul className="divide-y divide-line text-sm">
+              {order.samples.map((s) => (
+                <li key={s.id} className="flex items-center justify-between gap-2 py-2.5">
+                  <div>
+                    <p className="font-medium text-ink">
+                      <span className="font-mono text-xs text-forest-800">{s.sample_code}</span> ·{' '}
+                      {s.sample_type}
+                    </p>
+                    {s.notes && <p className="text-xs text-ink-mute">{s.notes}</p>}
+                  </div>
+                  <Badge tone="neutral">{s.status}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {canManage && !isLocked && (
+            <form
+              noValidate
+              onSubmit={sampleForm.handleSubmit((v) => addSampleMutation.mutate(v))}
+              className="mt-4 space-y-3 border-t border-line pt-4 print:hidden"
+            >
+              <Field
+                label="Jenis sampel"
+                htmlFor="smp-type"
+                required
+                error={sampleForm.errors.sample_type}
+              >
+                <Input
+                  id="smp-type"
+                  placeholder="Contoh: Darah EDTA 2 mL / Urin / Swab"
+                  value={sampleForm.values.sample_type}
+                  onChange={(e) => sampleForm.setValue('sample_type', e.target.value)}
+                />
+              </Field>
+              <Field label="Catatan pengambilan (opsional)" htmlFor="smp-note">
+                <Input
+                  id="smp-note"
+                  placeholder="Contoh: Diambil dari vena sefalika, kondisi baik"
+                  value={sampleForm.values.notes}
+                  onChange={(e) => sampleForm.setValue('notes', e.target.value)}
+                />
+              </Field>
+              <Button
+                type="submit"
+                size="sm"
+                variant="secondary"
+                iconLeft={<Plus className="h-3.5 w-3.5" />}
+                loading={addSampleMutation.isPending}
+              >
+                Catat Sampel
+              </Button>
+            </form>
+          )}
+        </Panel>
+
+        <Panel title={`Hasil Parameter Pemeriksaan (${order.results.length})`}>
+          {order.results.length === 0 ? (
+            <p className="text-sm text-ink-mute">Belum ada parameter hasil yang diinput.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-line text-xs text-ink-mute">
+                  <tr>
+                    <th className="py-2 pr-3">Parameter</th>
+                    <th className="py-2 pr-3">Hasil</th>
+                    <th className="py-2 pr-3">Rujukan</th>
+                    <th className="py-2">Flag</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {order.results.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2.5 pr-3">
+                        <p className="font-medium text-ink">{r.parameter_name}</p>
+                        <p className="font-mono text-[11px] text-ink-mute">{r.parameter_code}</p>
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-ink">
+                        {r.result_value} {r.unit ?? ''}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-mute">
+                        {r.reference_range ?? '—'}
+                      </td>
+                      <td className="py-2.5">
+                        <Badge
+                          tone={
+                            r.flag === 'CRITICAL'
+                              ? 'danger'
+                              : r.flag === 'HIGH' || r.flag === 'LOW'
+                                ? 'warn'
+                                : 'ok'
+                          }
+                        >
+                          {r.flag}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {canManage && !isLocked && (
+            <form
+              noValidate
+              onSubmit={resultForm.handleSubmit((v) => addResultMutation.mutate(v))}
+              className="mt-4 space-y-3 border-t border-line pt-4 print:hidden"
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field
+                  label="Kode parameter"
+                  htmlFor="res-code"
+                  required
+                  error={resultForm.errors.parameter_code}
+                >
+                  <Input
+                    id="res-code"
+                    placeholder="Contoh: WBC"
+                    value={resultForm.values.parameter_code}
+                    onChange={(e) => resultForm.setValue('parameter_code', e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label="Nama parameter"
+                  htmlFor="res-name"
+                  required
+                  error={resultForm.errors.parameter_name}
+                >
+                  <Input
+                    id="res-name"
+                    placeholder="Contoh: Leukosit (Sel Darah Putih)"
+                    value={resultForm.values.parameter_name}
+                    onChange={(e) => resultForm.setValue('parameter_name', e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field
+                  label="Nilai hasil"
+                  htmlFor="res-val"
+                  required
+                  error={resultForm.errors.result_value}
+                >
+                  <Input
+                    id="res-val"
+                    placeholder="Contoh: 12.4"
+                    value={resultForm.values.result_value}
+                    onChange={(e) => resultForm.setValue('result_value', e.target.value)}
+                  />
+                </Field>
+                <Field label="Satuan" htmlFor="res-unit">
+                  <Input
+                    id="res-unit"
+                    placeholder="Contoh: 10^9/L"
+                    value={resultForm.values.unit}
+                    onChange={(e) => resultForm.setValue('unit', e.target.value)}
+                  />
+                </Field>
+                <Field label="Rentang rujukan" htmlFor="res-ref">
+                  <Input
+                    id="res-ref"
+                    placeholder="Contoh: 5.5 - 19.5"
+                    value={resultForm.values.reference_range}
+                    onChange={(e) => resultForm.setValue('reference_range', e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field label="Penanda klinis (Flag)" htmlFor="res-flag">
+                <Select
+                  id="res-flag"
+                  placeholder="Pilih flag hasil…"
+                  value={resultForm.values.flag}
+                  options={LAB_RESULT_FLAG_OPTIONS}
+                  onChange={(e) => resultForm.setValue('flag', e.target.value as LabResultFlag)}
+                />
+              </Field>
+              <Button
+                type="submit"
+                size="sm"
+                iconLeft={<Plus className="h-3.5 w-3.5" />}
+                loading={addResultMutation.isPending}
+              >
+                Tambah Parameter Hasil
+              </Button>
+            </form>
+          )}
+        </Panel>
+      </div>
+
+      <ConfirmDialog
+        open={confirmVerify}
+        title="Verifikasi dan kunci hasil laboratorium?"
+        description="Setelah diverifikasi oleh dokter/tenaga berwenang, hasil laboratorium akan bersifat permanen dan tidak dapat diubah lagi."
+        confirmLabel="Ya, verifikasi & kunci"
+        loading={verifyMutation.isPending}
+        onCancel={() => setConfirmVerify(false)}
+        onConfirm={() => verifyMutation.mutate()}
+      />
+    </div>
+  );
+}

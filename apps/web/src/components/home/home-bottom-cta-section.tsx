@@ -1,0 +1,48 @@
+import { ArrowRight, Compass, HeartHandshake } from 'lucide-react';
+import Link from 'next/link';
+
+export function HomeBottomCtaSection() {
+  return (
+    <section className="mx-auto max-w-6xl px-4 pb-14 sm:px-6 sm:pb-16">
+      <div className="bg-ruled rounded-2xl bg-forest-950 p-7 text-paper sm:p-10">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-2xl">
+            <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-50">
+              Mulai Bersama PetCare OS
+            </p>
+            <h2 className="mt-2 font-display text-2xl leading-snug text-paper sm:text-3xl">
+              Bangun standar pelayanan hewan yang modern, tertib, dan terukur dari hari pertama
+            </h2>
+            <p className="mt-2 text-sm text-paper/75">
+              Daftar sebagai Pemilik Bisnis untuk mulai mengelola toko/klinik, atau jelajahi
+              direktori mitra & Portal Anabul secara gratis.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2.5">
+            <Link
+              href="/auth/register?type=business"
+              className="inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-forest-500 px-5 text-sm font-semibold text-white transition-colors hover:bg-forest-600"
+            >
+              <span>Daftar Bisnis Pet Care Gratis</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/discover"
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
+            >
+              <Compass className="h-4 w-4" aria-hidden="true" />
+              <span>Cari Petshop Terdekat</span>
+            </Link>
+            <Link
+              href="/auth/register?type=pet_parent"
+              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/15 px-4 text-sm font-medium text-forest-200 hover:border-paper/35 hover:text-white"
+            >
+              <HeartHandshake className="h-4 w-4" aria-hidden="true" />
+              <span>Portal Anabul</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

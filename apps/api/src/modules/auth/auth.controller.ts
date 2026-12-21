@@ -1,0 +1,233 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import {
+  CurrentAuth,
+  PrincipalSurface,
+  PublicEndpoint,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
+import type { AuthContext } from '../../common/auth/auth.types';
+import { RequestMeta } from '../../common/http/request-meta.decorator';
+import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { AuthTransportService } from './auth-transport.service';
+import {
+  ForgotPasswordDto,
+  GoogleOAuthCallbackDto,
+  LoginDto,
+  MfaConfirmDto,
+  MfaVerifyDto,
+  PasskeyLoginOptionsDto,
+  PasskeyLoginVerifyDto,
+  PasskeyRegisterVerifyDto,
+  RefreshTokenDto,
+  RegisterDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './auth.dto';
+
+@Controller()
+export class AuthController {
+  constructor(private readonly authTransport: AuthTransportService) {}
+
+  @Post('auth/register')
+  @PublicEndpoint()
+  register(
+    @Body() dto: RegisterDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.register(dto, meta, res);
+  }
+
+  @Post('auth/verify-email')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.authTransport.verifyEmail(dto);
+  }
+
+  @Post('auth/resend-verification')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  @HttpCode(HttpStatus.OK)
+  resendVerification(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.resendVerification(auth);
+  }
+
+  @Post('auth/login')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  login(
+    @Body() dto: LoginDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.login(dto, meta, res);
+  }
+
+  @Post('auth/mfa/verify')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  verifyMfa(
+    @Body() dto: MfaVerifyDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.verifyMfa(dto, meta, res);
+  }
+
+  @Post('auth/refresh')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  refresh(
+    @Body() dto: RefreshTokenDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.refresh(dto, meta, res);
+  }
+
+  @Post('auth/logout')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  @HttpCode(HttpStatus.OK)
+  logout(
+    @CurrentAuth() auth: AuthContext,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.logout(auth, meta, res);
+  }
+
+  @Post('auth/forgot-password')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.authTransport.forgotPassword(dto);
+  }
+
+  @Post('auth/reset-password')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authTransport.resetPassword(dto);
+  }
+
+  @Get('me')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  getMe(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.getMe(auth);
+  }
+
+  @Get('auth/me')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  getAuthMe(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.getMe(auth);
+  }
+
+  @Get('auth/oauth/google/url')
+  @PublicEndpoint()
+  getGoogleOAuthUrl(@Query('account_type') accountType?: string) {
+    return this.authTransport.getGoogleOAuthUrl(accountType);
+  }
+
+  @Post('auth/oauth/google/callback')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  googleOAuthCallback(
+    @Body() dto: GoogleOAuthCallbackDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.handleGoogleOAuthCallback(dto, meta, res);
+  }
+
+  @Post('auth/passkeys/register/options')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  @HttpCode(HttpStatus.OK)
+  getPasskeyRegisterOptions(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.getPasskeyRegisterOptions(auth);
+  }
+
+  @Post('auth/passkeys/register/verify')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  verifyPasskeyRegister(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: PasskeyRegisterVerifyDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.authTransport.verifyPasskeyRegister(auth, dto, meta);
+  }
+
+  @Get('auth/passkeys')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  listPasskeys(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.listPasskeys(auth);
+  }
+
+  @Delete('auth/passkeys/:id')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  deletePasskey(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.authTransport.deletePasskey(auth, id, meta);
+  }
+
+  @Post('auth/passkeys/login/options')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  getPasskeyLoginOptions(@Body() dto: PasskeyLoginOptionsDto) {
+    return this.authTransport.getPasskeyLoginOptions(dto);
+  }
+
+  @Post('auth/passkeys/login/verify')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  verifyPasskeyLogin(
+    @Body() dto: PasskeyLoginVerifyDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.verifyPasskeyLogin(dto, meta, res);
+  }
+
+  @Post('me/mfa/enroll')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  enrollMfa(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.enrollMfa(auth);
+  }
+
+  @Post('me/mfa/confirm')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  @HttpCode(HttpStatus.OK)
+  confirmMfa(@CurrentAuth() auth: AuthContext, @Body() dto: MfaConfirmDto) {
+    return this.authTransport.confirmMfa(auth, dto);
+  }
+
+  @Get('me/organizations')
+  @RouteScope('AUTH_ONLY')
+  getMyOrganizations(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.getMyOrganizations(auth);
+  }
+}

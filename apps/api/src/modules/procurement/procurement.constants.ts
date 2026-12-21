@@ -1,0 +1,3 @@
+export const PO_DOC_TYPE = 'PURCHASE_ORDER';
+export const GRN_DOC_TYPE = 'GOODS_RECEIPT';
+export const SUPPLIER_RETURN_DOC_TYPE = 'SUPPLIER_RETURN';

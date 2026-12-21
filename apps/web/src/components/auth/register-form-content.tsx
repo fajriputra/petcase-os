@@ -1,0 +1,259 @@
+'use client';
+
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Building2, HeartHandshake } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { type FormEvent, useState } from 'react';
+import { AuthShell } from '@/components/auth/auth-shell';
+import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
+import { Button } from '@/components/ui/button';
+import { Alert } from '@/components/ui/feedback';
+import { PasswordField, TextField } from '@/components/ui/field';
+import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
+import { registerSchema } from '@/lib/forms/schemas';
+import { useZodForm } from '@/lib/forms/use-zod-form';
+import { toast } from '@/stores/toast.store';
+
+export function RegisterFormContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const [accountType, setAccountType] = useState<'business' | 'pet_parent'>(() =>
+    searchParams.get('type') === 'pet_parent' ? 'pet_parent' : 'business',
+  );
+  const selectedPlanParam = searchParams.get('plan');
+  const form = useZodForm(registerSchema, {
+    fullName: '',
+    email: '',
+    phone: '',
+    password: '',
+    confirmPassword: '',
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [duplicateEmail, setDuplicateEmail] = useState(false);
+
+  const registerMutation = useMutation({
+    mutationFn: (input: { fullName: string; email: string; phone: string; password: string }) =>
+      apiRequest('/auth/register', {
+        method: 'POST',
+        body: {
+          full_name: input.fullName,
+          email: input.email,
+          phone: input.phone || undefined,
+          password: input.password,
+          account_type: accountType,
+          transport: 'COOKIE',
+        },
+      }),
+    onSuccess: () => {
+      queryClient.clear();
+      if (accountType === 'pet_parent') {
+        toast.success('Akun Pemilik Hewan aktif! Selamat datang di Portal Anabul.');
+        router.replace('/portal');
+      } else {
+        toast.info(
+          'Akun siap! Cek kotak masuk email Anda untuk verifikasi sambil menyiapkan bisnis.',
+        );
+        const onboardingTarget = selectedPlanParam
+          ? `/onboarding?plan=${encodeURIComponent(selectedPlanParam)}`
+          : '/onboarding';
+        router.replace(onboardingTarget);
+      }
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.subCode === 'EMAIL_ALREADY_REGISTERED') {
+        setDuplicateEmail(true);
+        form.setFieldError('email', 'Email ini sudah terdaftar.');
+        return;
+      }
+      setDuplicateEmail(false);
+      setFormError(describeApiError(err, 'Pendaftaran gagal. Silakan coba lagi.'));
+    },
+  });
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setDuplicateEmail(false);
+    const parsed = form.validate();
+    if (parsed) {
+      registerMutation.mutate(parsed);
+    }
+  }
+
+  return (
+    <AuthShell wide variant={accountType}>
+      <div className="rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h1 className="font-display text-2xl leading-tight tracking-tight text-ink sm:text-[28px]">
+              {accountType === 'pet_parent'
+                ? 'Daftar Akun Pemilik Hewan'
+                : 'Daftar Akun Mitra Bisnis'}
+            </h1>
+            <p className="mt-1 text-sm text-ink-soft">
+              {accountType === 'pet_parent'
+                ? 'Gratis selamanya untuk booking, buku vaksin & chat cabang.'
+                : 'Langsung siapkan ruang kerja bisnis dengan uji coba gratis 14 hari.'}
+            </p>
+          </div>
+        </div>
+
+        {/* Pemilih Jenis Akun — langsung mengubah panel kiri */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setAccountType('business')}
+            className={cn(
+              'flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-all',
+              accountType === 'business'
+                ? 'border-forest-700 bg-forest-50/75 ring-1 ring-forest-700/20'
+                : 'border-line bg-paper/35 hover:border-line-strong',
+            )}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-forest-700 text-white">
+              <Building2 className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-xs font-semibold text-ink sm:text-sm">
+                Pemilik Bisnis
+              </span>
+              <span className="block truncate text-[11px] text-ink-soft">
+                Petshop, Grooming & Klinik
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAccountType('pet_parent')}
+            className={cn(
+              'flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-all',
+              accountType === 'pet_parent'
+                ? 'border-forest-700 bg-forest-50/75 ring-1 ring-forest-700/20'
+                : 'border-line bg-paper/35 hover:border-line-strong',
+            )}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-clay-500 text-white">
+              <HeartHandshake className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-xs font-semibold text-ink sm:text-sm">
+                Pemilik Hewan
+              </span>
+              <span className="block truncate text-[11px] text-ink-soft">
+                Portal Anabul & Booking
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <AuthSocialPasskeyPanel
+          emailHint={form.values.email}
+          accountType={accountType}
+          showPasskey={false}
+        />
+
+        {/* Tata letak ringkas 2 kolom agar tidak terlalu panjang ke bawah */}
+        <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+          {duplicateEmail && (
+            <Alert>
+              Email ini sudah terdaftar.{' '}
+              <Link href="/auth/login" className="font-semibold underline">
+                Masuk di sini
+              </Link>{' '}
+              atau{' '}
+              <Link href="/auth/forgot-password" className="font-semibold underline">
+                atur ulang kata sandi
+              </Link>
+              .
+            </Alert>
+          )}
+          {formError && <Alert>{formError}</Alert>}
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <TextField
+              placeholder="Masukkan nama lengkap"
+              name="fullName"
+              label="Nama lengkap"
+              autoComplete="name"
+              value={form.values.fullName}
+              error={form.errors.fullName}
+              onChange={(e) => form.setValue('fullName', e.target.value)}
+              onBlur={() => form.blur('fullName')}
+            />
+            <TextField
+              name="phone"
+              label="No. WhatsApp"
+              type="tel"
+              autoComplete="tel"
+              optional={accountType === 'business'}
+              placeholder="0812 3456 7890"
+              value={form.values.phone}
+              error={form.errors.phone}
+              onChange={(e) => form.setValue('phone', e.target.value)}
+              onBlur={() => form.blur('phone')}
+            />
+          </div>
+
+          <TextField
+            name="email"
+            label="Alamat email"
+            type="email"
+            autoComplete="email"
+            placeholder="nama@email.id"
+            value={form.values.email}
+            error={form.errors.email}
+            onChange={(e) => form.setValue('email', e.target.value)}
+            onBlur={() => form.blur('email')}
+          />
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <PasswordField
+              placeholder="Minimal 8 karakter"
+              name="password"
+              label="Kata sandi"
+              autoComplete="new-password"
+              value={form.values.password}
+              error={form.errors.password}
+              onChange={(e) => form.setValue('password', e.target.value)}
+              onBlur={() => form.blur('password')}
+            />
+            <PasswordField
+              placeholder="Ulangi kata sandi"
+              name="confirmPassword"
+              label="Ulangi kata sandi"
+              autoComplete="new-password"
+              value={form.values.confirmPassword}
+              error={form.errors.confirmPassword}
+              onChange={(e) => form.setValue('confirmPassword', e.target.value)}
+              onBlur={() => form.blur('confirmPassword')}
+            />
+          </div>
+
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            loading={registerMutation.isPending}
+            loadingText="Membuat akun…"
+            iconRight={<ArrowRight className="h-4 w-4" />}
+          >
+            {accountType === 'pet_parent' ? 'Buat Akun Pemilik Hewan' : 'Daftar & Siapkan Bisnis'}
+          </Button>
+        </form>
+
+        <p className="mt-4 text-center text-sm text-ink-soft">
+          Sudah punya akun?{' '}
+          <Link
+            href="/auth/login"
+            className="font-medium text-forest-700 underline underline-offset-4 hover:text-forest-900"
+          >
+            Masuk sekarang
+          </Link>
+        </p>
+      </div>
+    </AuthShell>
+  );
+}

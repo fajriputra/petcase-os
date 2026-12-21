@@ -1,0 +1,30 @@
+export const APPROVAL_TARGET_TYPES = [
+  'PURCHASE_ORDER',
+  'STOCK_COUNT',
+  'REFUND',
+  'STOCK_TRANSFER',
+] as const;
+
+export const PROTOCOL_CATEGORIES = [
+  'TRIAGE',
+  'SURGERY_CHECKLIST',
+  'MONITORING',
+  'ANESTHESIA',
+] as const;
+
+export const INCIDENT_TYPES = [
+  'MEDICATION_ERROR',
+  'SURGERY_COMPLICATION',
+  'BOARDING_INCIDENT',
+  'SAFETY',
+] as const;
+
+export const SEVERITY_LEVELS = ['MILD', 'MODERATE', 'SEVERE', 'CRITICAL'] as const;
+
+export const INCIDENT_STATUSES = [
+  'REPORTED',
+  'UNDER_INVESTIGATION',
+  'ACTION_REQUIRED',
+  'RESOLVED',
+  'CLOSED',
+] as const;
