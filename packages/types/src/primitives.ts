@@ -14,4 +14,4 @@ export type WeightDecimalString = string;
 /** String numerik basis-10 untuk DECIMAL(20,8) — kurs / persentase pajak. */
 export type RateDecimalString = string;
 
-export type StorageProvider = 'CLOUDFLARE_R2' | 'MINIO_LOCAL' | 'AWS_S3_JAKARTA';
+export type StorageProvider = 'CLOUDFLARE_R2' | 'MINIO_LOCAL' | 'AWS_S3_JAKARTA' | 'AWS_S3';

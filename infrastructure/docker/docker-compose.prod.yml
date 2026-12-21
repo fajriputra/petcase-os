@@ -1,0 +1,223 @@
+# =============================================================================
+# PetCare OS / Pawsnora — Docker Compose Produksi (AWS EC2 t3.small + S3)
+# Layanan: PostgreSQL 16, Redis BullMQ (AOF+noeviction), Redis Cache, API, Web, Caddy
+# Tanpa MinIO & tanpa Mailpit — penyimpanan berkas memakai Amazon S3 / R2 privat.
+#
+# Perintah deploy:
+#   docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.prod up -d --build
+# Perintah migrasi + seed awal (sekali saat pertama deploy / tiap ada migrasi baru):
+#   docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.prod --profile tools run --rm migrator
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pawsnora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: petcare_os
+      POSTGRES_USER: petcare_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD wajib diisi}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD wajib diisi}
+    volumes:
+      - pawsnora_pg_data:/var/lib/postgresql/data
+      - ./init-prod:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U petcare_owner -d petcare_os']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - pawsnora_internal
+
+  # Redis khusus BullMQ: WAJIB AOF + maxmemory-policy noeviction (ADR-0010)
+  redis-bullmq:
+    image: redis:7-alpine
+    container_name: pawsnora-redis-bullmq
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - pawsnora_redis_bullmq_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - pawsnora_internal
+
+  # Redis terpisah untuk cache izin RBAC & revokasi sesi (ADR-0008 & ADR-0011)
+  redis-cache:
+    image: redis:7-alpine
+    container_name: pawsnora-redis-cache
+    restart: unless-stopped
+    command: ['redis-server', '--maxmemory', '128mb', '--maxmemory-policy', 'allkeys-lru']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - pawsnora_internal
+
+  # One-shot migrator & seed (menggunakan peran owner, terpisah dari container API runtime)
+  migrator:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.api
+    image: pawsnora-api:latest
+    profiles: ['tools']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DIRECT_DATABASE_URL: postgresql://petcare_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/petcare_os?schema=public
+      DATABASE_URL: postgresql://petcare_app:${POSTGRES_APP_PASSWORD}@postgres:5432/petcare_os?schema=public
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - 'pnpm --filter @petcare/api prisma:migrate:deploy && pnpm --filter @petcare/api prisma:seed'
+    networks:
+      - pawsnora_internal
+
+  # Backend NestJS Modular Monolith + BullMQ Workers in-process (hanya memakai peran petcare_app NOBYPASSRLS)
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.api
+    image: pawsnora-api:latest
+    container_name: pawsnora-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-bullmq:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      API_PORT: 3001
+      API_HOST: 0.0.0.0
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS wajib diisi}
+      WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL wajib diisi}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DATABASE_URL: postgresql://petcare_app:${POSTGRES_APP_PASSWORD}@postgres:5432/petcare_os?schema=public
+      REDIS_BULLMQ_URL: redis://redis-bullmq:6379/0
+      REDIS_CACHE_URL: redis://redis-cache:6379/0
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-AWS_S3}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?STORAGE_BUCKET wajib diisi}
+      STORAGE_REGION: ${STORAGE_REGION:-ap-southeast-2}
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-https://s3.ap-southeast-2.amazonaws.com}
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID wajib diisi}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY wajib diisi}
+      STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-false}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET wajib diisi}
+      CREDENTIAL_ENCRYPTION_KEY_BASE64: ${CREDENTIAL_ENCRYPTION_KEY_BASE64:?CREDENTIAL_ENCRYPTION_KEY_BASE64 wajib diisi}
+      SMTP_HOST: ${SMTP_HOST:-localhost}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-Pawsnora <no-reply@pawsnora.com>}
+      MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      MIDTRANS_CLIENT_KEY: ${MIDTRANS_CLIENT_KEY:-}
+      MIDTRANS_IS_PRODUCTION: ${MIDTRANS_IS_PRODUCTION:-false}
+      XENDIT_SECRET_KEY: ${XENDIT_SECRET_KEY:-}
+      XENDIT_WEBHOOK_TOKEN: ${XENDIT_WEBHOOK_TOKEN:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      ALLOW_DIRECT_PLAN_CHANGE: ${ALLOW_DIRECT_PLAN_CHANGE:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Pawsnora}
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
+      WHATSAPP_CLOUD_ACCESS_TOKEN: ${WHATSAPP_CLOUD_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      BITESHIP_API_KEY: ${BITESHIP_API_KEY:-}
+      BITESHIP_WEBHOOK_SECRET: ${BITESHIP_WEBHOOK_SECRET:-}
+      GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
+      CLAMAV_HOST: ${CLAMAV_HOST:-}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+      WHATSAPP_QR_GATEWAY_URL: ${WHATSAPP_QR_GATEWAY_URL:-}
+      WHATSAPP_QR_GATEWAY_API_KEY: ${WHATSAPP_QR_GATEWAY_API_KEY:-}
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(\"http://127.0.0.1:3001/api/v1/health/live\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pawsnora_internal
+
+  # Frontend Next.js Standalone
+  web:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Pawsnora}
+        NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL wajib diisi}
+    image: pawsnora-web:latest
+    container_name: pawsnora-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Pawsnora}
+      NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL wajib diisi}
+    networks:
+      - pawsnora_internal
+
+  # Reverse Proxy Caddy (Port 80 & 443; otomatis HTTPS Let's Encrypt saat SITE_ADDRESS=domain)
+  caddy:
+    image: caddy:2-alpine
+    container_name: pawsnora-caddy
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - pawsnora_caddy_data:/data
+      - pawsnora_caddy_config:/config
+    networks:
+      - pawsnora_internal
+
+  # Antivirus ClamAV opsional (butuh RAM >= 4 GB — aktifkan hanya jika upgrade instance ke t3.medium+)
+  clamav:
+    image: clamav/clamav-debian:stable
+    container_name: pawsnora-clamav
+    profiles: ['security']
+    restart: unless-stopped
+    volumes:
+      - pawsnora_clamav_data:/var/lib/clamav
+    networks:
+      - pawsnora_internal
+
+networks:
+  pawsnora_internal:
+    driver: bridge
+
+volumes:
+  pawsnora_pg_data:
+  pawsnora_redis_bullmq_data:
+  pawsnora_caddy_data:
+  pawsnora_caddy_config:
+  pawsnora_clamav_data:

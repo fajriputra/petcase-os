@@ -1,0 +1,27 @@
+# =============================================================================
+# Caddy Reverse Proxy — Mendukung HTTP IP Publik (sementara) & Auto-HTTPS Domain
+# - Sebelum punya domain : set SITE_ADDRESS=:80 di .env.prod
+# - Setelah punya domain : set SITE_ADDRESS=pawsnora.com di .env.prod
+#   (Caddy otomatis menerbitkan & memperbarui sertifikat SSL Let's Encrypt)
+# =============================================================================
+
+{$SITE_ADDRESS::80} {
+	encode gzip zstd
+
+	# Proxy seluruh API NestJS & SSE Real-time pada origin yang sama (nol masalah CORS)
+	handle /api/* {
+		reverse_proxy api:3001 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Proxy seluruh halaman Next.js (Publik, Direktori, Toko Online, Portal, Dashboard)
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}

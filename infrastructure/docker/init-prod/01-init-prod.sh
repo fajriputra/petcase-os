@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+# =============================================================================
+# PetCare OS / Pawsnora — Bootstrap PostgreSQL 16 Produksi
+# Membuat ekstensi btree_gist + pg_trgm dan peran runtime NOBYPASSRLS (ADR-0002)
+# Password petcare_app diambil dari variabel environment POSTGRES_APP_PASSWORD.
+# =============================================================================
+
+APP_PASS="${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD wajib diisi di .env.prod}"
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+  -v app_pass="$APP_PASS" <<'EOSQL'
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+SELECT format(
+  'CREATE ROLE petcare_app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'app_pass'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'petcare_app')\gexec
+
+SELECT format(
+  'ALTER ROLE petcare_app WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'app_pass'
+)\gexec
+
+GRANT CONNECT ON DATABASE petcare_os TO petcare_app;
+GRANT USAGE ON SCHEMA public TO petcare_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO petcare_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO petcare_app;
+EOSQL

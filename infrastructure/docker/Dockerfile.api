@@ -1,14 +1,17 @@
+# =============================================================================
+# PetCare OS / Pawsnora — Production Dockerfile Backend NestJS (Node 24 + pnpm)
+# =============================================================================
 FROM node:24-alpine AS base
 RUN corepack enable
 WORKDIR /app
 
 FROM base AS deps
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/config/package.json packages/config/
 COPY packages/types/package.json packages/types/
 COPY packages/shared/package.json packages/shared/
 COPY apps/api/package.json apps/api/
-RUN pnpm install --frozen-lockfile || pnpm install
+RUN pnpm install --frozen-lockfile --filter @petcare/api... --filter @petcare/types --filter @petcare/shared
 
 FROM deps AS builder
 COPY schema.prisma ./
@@ -20,12 +23,21 @@ RUN pnpm --filter @petcare/types build \
   && pnpm --filter @petcare/api build
 
 FROM node:24-alpine AS runner
+RUN corepack enable
 WORKDIR /app
 ENV NODE_ENV=production
+
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
+COPY --from=builder /app/schema.prisma ./schema.prisma
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
+COPY --from=builder /app/apps/api/prisma.config.ts ./apps/api/prisma.config.ts
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
+
 USER node
 EXPOSE 3001
 CMD ["node", "apps/api/dist/main.js"]

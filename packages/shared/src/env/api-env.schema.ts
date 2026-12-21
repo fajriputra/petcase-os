@@ -40,7 +40,7 @@ export const ApiEnvSchema = z.object({
   REDIS_CACHE_URL: z.string().url('REDIS_CACHE_URL wajib berupa URL Redis yang valid'),
 
   STORAGE_PROVIDER: z
-    .enum(['CLOUDFLARE_R2', 'MINIO_LOCAL', 'AWS_S3_JAKARTA'])
+    .enum(['CLOUDFLARE_R2', 'MINIO_LOCAL', 'AWS_S3_JAKARTA', 'AWS_S3'])
     .default('CLOUDFLARE_R2'),
   STORAGE_BUCKET: z.string().min(1).default('petcare-os-private'),
   STORAGE_REGION: z.string().min(1).default('auto'),
@@ -53,6 +53,7 @@ export const ApiEnvSchema = z.object({
   CREDENTIAL_ENCRYPTION_KEY_BASE64: z
     .string()
     .min(32, 'CREDENTIAL_ENCRYPTION_KEY_BASE64 wajib kunci AES-256 base64 yang valid'),
+  COOKIE_SECURE: booleanFromEnv.optional(),
 
   // Payment Gateway Platform SaaS (Midtrans & Xendit — otomatis LIVE bila key terisi)
   MIDTRANS_SERVER_KEY: optionalNonEmptyString,

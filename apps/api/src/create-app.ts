@@ -12,6 +12,10 @@ export function configureApiApp(app: INestApplication): void {
   const config = app.get(AppConfigService);
 
   app.useLogger(app.get(Logger));
+  const httpServer = app.getHttpAdapter().getInstance() as {
+    set?: (key: string, value: unknown) => void;
+  };
+  httpServer.set?.('trust proxy', 1);
   app.use(helmet());
   app.enableCors({
     origin: config.corsOrigins,

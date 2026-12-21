@@ -285,24 +285,28 @@ export class AuthTransportService {
   }
 
   setAuthCookies(res: Response, tokens: SessionTokensResult): void {
-    const isProd = this.config.get('NODE_ENV') === 'production';
+    const cookieSecureOverride = this.config.get('COOKIE_SECURE');
+    const isSecure =
+      cookieSecureOverride !== undefined
+        ? cookieSecureOverride
+        : this.config.get('WEB_BASE_URL').startsWith('https://');
     res.cookie('pc_access', tokens.accessToken, {
       httpOnly: true,
-      secure: isProd,
+      secure: isSecure,
       sameSite: 'lax',
       path: '/',
       maxAge: 15 * 60 * 1000,
     });
     res.cookie('pc_refresh', tokens.refreshToken, {
       httpOnly: true,
-      secure: isProd,
+      secure: isSecure,
       sameSite: 'lax',
       path: '/api/v1/auth',
       maxAge: 14 * 24 * 60 * 60 * 1000,
     });
     res.cookie('pc_csrf', tokens.csrfToken, {
       httpOnly: false,
-      secure: isProd,
+      secure: isSecure,
       sameSite: 'lax',
       path: '/',
       maxAge: 14 * 24 * 60 * 60 * 1000,
