@@ -112,6 +112,7 @@ Pilih 1 perintah sesuai jenis perubahan Anda:
 | **Hanya ubah Backend (`apps/api`)** | `./scripts/deploy-ec2.sh api` |
 | **Hanya ubah Frontend (`apps/web`)** | `./scripts/deploy-ec2.sh web` |
 | **Hanya ubah API key di `.env.prod`** *(Midtrans, Resend, Google, dll.)* | `./scripts/deploy-ec2.sh env` |
+| **Aktifkan / update Evolution API v2 (WhatsApp Scan QR)** | `./scripts/deploy-ec2.sh whatsapp` |
 | **Isi ulang data demo** | `./scripts/deploy-ec2.sh demo` |
 
 *(Atau versi manual tanpa skrip:)*

@@ -352,29 +352,74 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<{ delivery_id: string; status: string; provider_message_id: string }> {
     const orgId = this.requireOrg(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const isTestEnv = this.config.get('NODE_ENV') === 'test';
+    const gatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
+    const gatewayApiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY') || null;
+    let providerMsgId = `wa_test_${generateOpaqueToken(8)}`;
+    let liveSent = false;
+
+    const channel = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const chRes = await client.query<TestWhatsappChannelQueryRow>(
         TEST_WHATSAPP_CHANNEL_SELECT_TENANT_WHATSAPP_CHANNELS_SQL,
         [channelId, orgId],
       );
-      const ch = chRes.rows[0];
-      if (!ch) {
-        throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Kanal WhatsApp tidak ditemukan.',
-        });
-      }
-      if (!ch.is_active || ch.connection_status !== 'CONNECTED') {
-        throw new DomainException({
-          status: HttpStatus.UNPROCESSABLE_ENTITY,
-          code: 'BUSINESS_RULE_VIOLATION',
-          subCode: 'WHATSAPP_CHANNEL_DISCONNECTED',
-          message: `Kanal WhatsApp berstatus ${ch.connection_status}. Hubungkan kanal terlebih dahulu sebelum mengirim pesan uji.`,
-        });
-      }
+      return chRes.rows[0] ?? null;
+    });
 
-      const providerMsgId = `wa_test_${generateOpaqueToken(8)}`;
+    if (!channel) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Kanal WhatsApp tidak ditemukan.',
+      });
+    }
+    if (!channel.is_active || channel.connection_status !== 'CONNECTED') {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'WHATSAPP_CHANNEL_DISCONNECTED',
+        message: `Kanal WhatsApp berstatus ${channel.connection_status}. Hubungkan kanal terlebih dahulu sebelum mengirim pesan uji.`,
+      });
+    }
+
+    if (!isTestEnv && gatewayUrl) {
+      const rawDigits = dto.recipient_phone.replace(/[^\d]/g, '');
+      const normalizedNumber = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
+      const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channelId.slice(0, 8)}`;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (gatewayApiKey) headers['apikey'] = gatewayApiKey;
+
+      const resp = await fetch(
+        `${gatewayUrl}/message/sendText/${encodeURIComponent(sessionName)}`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            number: normalizedNumber,
+            text: dto.message.trim(),
+          }),
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      const rawText = await resp.text().catch(() => '');
+      if (!resp.ok) {
+        throw new DomainException({
+          status: HttpStatus.BAD_GATEWAY,
+          code: 'INTERNAL_ERROR',
+          message: `Evolution API gagal mengirim pesan uji (HTTP ${resp.status}). Pastikan QR WhatsApp pada kanal ini sudah dipindai & tersambung. Detail: ${rawText.slice(0, 200)}`,
+        });
+      }
+      liveSent = true;
+      providerMsgId = `evo_live_${generateOpaqueToken(6)}`;
+      try {
+        const parsed = JSON.parse(rawText) as { key?: { id?: string } };
+        if (parsed.key?.id) providerMsgId = parsed.key.id;
+      } catch {
+        // fallback ke generated id
+      }
+    }
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
       const ins = await client.query<DeleteCredentialQueryRow>(
         TEST_WHATSAPP_CHANNEL_INSERT_NOTIFICATION_DELIVERIES_SQL,
         [orgId, dto.recipient_phone.trim(), dto.message.trim(), providerMsgId],
@@ -387,7 +432,7 @@ export class IntegrationsService {
         resourceType: 'TenantWhatsappChannel',
         resourceId: channelId,
         correlationId,
-        metadata: { delivery_id: ins.rows[0]!.id },
+        metadata: { delivery_id: ins.rows[0]!.id, mode: liveSent ? 'LIVE_EVOLUTION' : 'SANDBOX' },
       });
 
       return {
@@ -1048,13 +1093,18 @@ export class IntegrationsService {
         }
 
         if (qrCodeText || qrBase64) {
+          const normalizedQrDataUrl = qrBase64
+            ? qrBase64.startsWith('data:image/')
+              ? qrBase64
+              : `data:image/png;base64,${qrBase64}`
+            : null;
           return {
             channel_id: channel.id,
             session_name: sessionName,
             mode: 'LIVE',
             connection_status: channel.connection_status,
             qr_code_text: qrCodeText,
-            qr_image_data_url: qrBase64,
+            qr_image_data_url: normalizedQrDataUrl,
             expires_at: expiresAt,
             instructions: liveInstructions,
           };
@@ -1095,7 +1145,7 @@ export class IntegrationsService {
       session_name: sessionName,
       mode: 'SANDBOX',
       connection_status: channel.connection_status,
-      qr_code_text: `2@${sandboxToken},petcare-os-wa,${channel.phone_number_display}`,
+      qr_code_text: `2@${sandboxToken},pawsnora-wa,${channel.phone_number_display}`,
       qr_image_data_url: null,
       expires_at: expiresAt,
       instructions: [

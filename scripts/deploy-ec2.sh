@@ -58,9 +58,10 @@ case "$MODE" in
     dc up -d api
     ;;
   whatsapp)
-    echo "==> Menyalakan Evolution API v2 (WhatsApp Scan QR Multi-Cabang)..."
+    echo "==> Menyiapkan schema PostgreSQL evolution_api & menyalakan Evolution API v2..."
+    dc exec -T postgres psql -U petcare_owner -d petcare_os -c "CREATE SCHEMA IF NOT EXISTS evolution_api;"
     dc --profile whatsapp up -d evolution-api
-    dc up -d api
+    dc up -d --build api
     ;;
   demo)
     echo "==> Mengisi data demo..."
