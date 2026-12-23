@@ -15,7 +15,7 @@ export function HomeFooter() {
             </p>
             <div className="pt-1 text-xs text-ink-mute">
               <p>Dukungan Operasional: Senin–Sabtu 08.00–20.00 WIB</p>
-              <p className="mt-0.5 font-mono text-ink-soft">hello@pawsnora.com</p>
+              <p className="mt-0.5 font-mono text-ink-soft">hellopawsnora@gmail.com</p>
             </div>
           </div>
 
