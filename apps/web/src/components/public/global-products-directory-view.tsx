@@ -178,7 +178,7 @@ export function GlobalProductsDirectoryView() {
                 </div>
 
                 <Link
-                  href={`/toko/${item.org_slug}/${item.branch_code}?tab=shop`}
+                  href={`/stores/${item.org_slug}/${item.branch_code}?tab=shop`}
                   className="mt-4 inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-forest-800"
                 >
                   <span>Beli di Cabang Ini</span>

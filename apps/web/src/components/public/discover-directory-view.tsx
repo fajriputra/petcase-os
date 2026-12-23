@@ -110,7 +110,7 @@ export function DiscoverDirectoryView() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
-                Direktori Lokasi PetCare OS
+                Direktori Lokasi Pawsnora
               </p>
               <h1 className="mt-1.5 font-display text-3xl tracking-tight text-ink">
                 Temukan klinik hewan, petshop & grooming terdekat

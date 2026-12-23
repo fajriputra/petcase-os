@@ -56,7 +56,7 @@ export class CourierGatewayAdapterService {
           couriers: courierCode,
           items: [
             {
-              name: 'Produk PetCare OS',
+              name: 'Produk Pawsnora',
               weight: Math.max(100, params.weightGrams),
               quantity: 1,
               value: 50000,
@@ -125,7 +125,7 @@ export class CourierGatewayAdapterService {
           courier_company: courierCode,
           courier_type: courierCode === 'gojek' || courierCode === 'grab' ? 'instant' : 'reg',
           delivery_type: 'now',
-          order_note: params.pickupNotes || `Pesanan PetCare OS ${params.orderNumber}`,
+          order_note: params.pickupNotes || `Pesanan Pawsnora ${params.orderNumber}`,
           items: [
             {
               name: `Pesanan ${params.orderNumber}`,

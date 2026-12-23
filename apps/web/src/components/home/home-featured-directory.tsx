@@ -60,7 +60,7 @@ export function HomeFeaturedDirectory({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
-            Mitra Terverifikasi di PetCare OS
+            Mitra Terverifikasi di Pawsnora
           </p>
           <h2 className="mt-1.5 font-display text-2xl tracking-tight text-ink sm:text-3xl">
             Klinik hewan, petshop & grooming siap melayani

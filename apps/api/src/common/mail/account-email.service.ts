@@ -41,12 +41,12 @@ export class AccountEmailService {
     const url = `${this.mail.webBaseUrl}/auth/verify-email?token=${encodeURIComponent(token)}`;
     const sent = await this.mail.sendActionEmail({
       to: email,
-      subject: 'Verifikasi email akun PetCare OS Anda',
+      subject: 'Verifikasi email akun Pawsnora Anda',
       heading: `Halo ${fullName}, verifikasi email Anda`,
-      body: 'Satu langkah lagi untuk membuka fitur penuh PetCare OS, seperti mengundang staf dan mengelola langganan. Tautan berlaku 24 jam.',
+      body: 'Satu langkah lagi untuk membuka fitur penuh Pawsnora, seperti mengundang staf dan mengelola langganan. Tautan berlaku 24 jam.',
       actionLabel: 'Verifikasi email',
       actionUrl: url,
-      footnote: 'Jika Anda tidak merasa mendaftar di PetCare OS, abaikan email ini.',
+      footnote: 'Jika Anda tidak merasa mendaftar di Pawsnora, abaikan email ini.',
     });
     return { sent, cooldown: false };
   }
@@ -76,7 +76,7 @@ export class AccountEmailService {
     const url = `${this.mail.webBaseUrl}/auth/reset-password?token=${encodeURIComponent(token)}`;
     return this.mail.sendActionEmail({
       to: email,
-      subject: 'Atur ulang kata sandi PetCare OS',
+      subject: 'Atur ulang kata sandi Pawsnora',
       heading: 'Atur ulang kata sandi',
       body: 'Kami menerima permintaan untuk mengatur ulang kata sandi akun Anda. Tautan berlaku 30 menit dan hanya dapat dipakai sekali.',
       actionLabel: 'Atur kata sandi baru',
@@ -113,7 +113,7 @@ export class AccountEmailService {
       subject: `Anda ditambahkan ke ${params.organizationName}`,
       heading: `Anda kini bagian dari ${params.organizationName}`,
       body: `${params.inviterName} menambahkan Anda sebagai staf. Masuk dengan akun yang sudah ada untuk mulai bekerja.`,
-      actionLabel: 'Masuk ke PetCare OS',
+      actionLabel: 'Masuk ke Pawsnora',
       actionUrl: `${this.mail.webBaseUrl}/auth/login`,
       footnote: 'Jika Anda tidak mengenal pengundang ini, abaikan email ini.',
     });

@@ -131,7 +131,7 @@ export function VaccinationsRegistryInner({
                 String(lastSaved?.pet_name ?? 'Pasien');
               printClinicalDocumentA4({
                 heading: 'SERTIFIKAT VAKSINASI HEWAN',
-                subtitle: 'Dokumen Resmi PetCare OS — Buku Vaksin Digital',
+                subtitle: 'Dokumen Resmi Pawsnora — Buku Vaksin Digital',
                 rows: [
                   { label: 'Nama Pasien', value: petName },
                   {

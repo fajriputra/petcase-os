@@ -638,7 +638,7 @@ export class AuthService {
       JSON.stringify(recoveryHashes),
     ]);
 
-    const issuer = encodeURIComponent('PetCare OS');
+    const issuer = encodeURIComponent('Pawsnora');
     const account = encodeURIComponent(auth.email);
     return {
       secret,
@@ -1041,7 +1041,7 @@ export class AuthService {
     } else if (isNonProd && dto.email) {
       authMode = 'SANDBOX';
       email = dto.email.trim().toLowerCase();
-      fullName = dto.full_name?.trim() || email.split('@')[0] || 'Pengguna PetCare';
+      fullName = dto.full_name?.trim() || email.split('@')[0] || 'Pengguna Pawsnora';
       googleSub = `sandbox-google-${sha256Hex(email).slice(0, 24)}`;
     } else {
       throw new DomainException({
@@ -1131,7 +1131,7 @@ export class AuthService {
     );
 
     const rpID = this.resolveWebAuthnRpId();
-    const rpName = process.env['WEBAUTHN_RP_NAME']?.trim() || 'PetCare OS';
+    const rpName = process.env['WEBAUTHN_RP_NAME']?.trim() || 'Pawsnora';
     const webauthnOptions = await generateRegistrationOptions({
       rpName,
       rpID,

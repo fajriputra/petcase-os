@@ -69,7 +69,7 @@ export class MailService {
   }): Promise<boolean> {
     const html = `<!doctype html><html lang="id"><body style="margin:0;background:#F5F2EA;font-family:Arial,Helvetica,sans-serif;color:#17211D">
 <div style="max-width:520px;margin:0 auto;padding:32px 24px">
-<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0F5C4B;margin:0 0 16px">PetCare OS</p>
+<p style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#0F5C4B;margin:0 0 16px">Pawsnora</p>
 <h1 style="font-size:22px;line-height:1.3;margin:0 0 12px">${escapeHtml(params.heading)}</h1>
 <p style="font-size:15px;line-height:1.6;margin:0 0 24px">${escapeHtml(params.body)}</p>
 <a href="${escapeHtml(params.actionUrl)}" style="display:inline-block;background:#0F5C4B;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-size:15px;font-weight:600">${escapeHtml(params.actionLabel)}</a>

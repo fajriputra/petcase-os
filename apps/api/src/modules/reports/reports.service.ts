@@ -92,7 +92,7 @@ export class ReportsService {
     if (dataset === 'inventory') {
       const rows = await this.getInventoryValuation(auth, query.branch_id);
       return {
-        filename: `petcare-valuasi-stok-${stamp}.csv`,
+        filename: `pawsnora-valuasi-stok-${stamp}.csv`,
         content: buildExcelFriendlyCsv(
           [
             'Gudang',
@@ -127,7 +127,7 @@ export class ReportsService {
         return res.rows;
       });
       return {
-        filename: `petcare-laboratorium-${stamp}.csv`,
+        filename: `pawsnora-laboratorium-${stamp}.csv`,
         content: buildExcelFriendlyCsv(
           ['No Order Lab', 'Pasien', 'Panel', 'Prioritas', 'Status', 'Dibuat', 'Diverifikasi'],
           rows.map((r) => [
@@ -152,7 +152,7 @@ export class ReportsService {
         return res.rows;
       });
       return {
-        filename: `petcare-toko-online-${stamp}.csv`,
+        filename: `pawsnora-toko-online-${stamp}.csv`,
         content: buildExcelFriendlyCsv(
           [
             'No Pesanan',
@@ -184,7 +184,7 @@ export class ReportsService {
 
     const overview = await this.getOverview(auth, query);
     return {
-      filename: `petcare-ringkasan-cabang-${stamp}.csv`,
+      filename: `pawsnora-ringkasan-cabang-${stamp}.csv`,
       content: buildExcelFriendlyCsv(
         [
           'Kode Cabang',
@@ -325,7 +325,7 @@ export class ReportsService {
     ]);
 
     return {
-      filename: `petcare-laporan-lengkap-${stamp}.xlsx`,
+      filename: `pawsnora-laporan-lengkap-${stamp}.xlsx`,
       buffer,
     };
   }

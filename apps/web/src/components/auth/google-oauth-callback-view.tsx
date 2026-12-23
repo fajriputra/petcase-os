@@ -100,7 +100,7 @@ export function GoogleOAuthCallbackView() {
               <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
             </span>
             <h1 className="font-display text-xl text-ink">Otorisasi Google Berhasil</h1>
-            <p className="text-sm text-ink-soft">Mengalihkan Anda ke ruang kerja PetCare OS…</p>
+            <p className="text-sm text-ink-soft">Mengalihkan Anda ke ruang kerja Pawsnora…</p>
           </div>
         ) : (
           <div className="space-y-3 py-4">

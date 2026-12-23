@@ -116,7 +116,7 @@ export function ReferralsRegistryInner({
               const petName = (petsQuery.data ?? []).find((p) => p.id === petId)?.name ?? 'Pasien';
               printClinicalDocumentA4({
                 heading: 'SURAT RUJUKAN KLINIS VETERINER',
-                subtitle: 'Dokumen Rujukan Resmi PetCare OS',
+                subtitle: 'Dokumen Rujukan Resmi Pawsnora',
                 rows: [
                   { label: 'Pasien Hewan', value: petName },
                   {

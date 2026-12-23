@@ -5,6 +5,19 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   distDir: process.env.NEXT_DIST_DIR || '.next',
   transpilePackages: ['@petcare/shared', '@petcare/types'],
+  async redirects() {
+    return [
+      { source: '/aplikasi', destination: '/app', permanent: true },
+      { source: '/bantuan', destination: '/help', permanent: true },
+      { source: '/hapus-akun', destination: '/account-deletion', permanent: true },
+      { source: '/tentang', destination: '/about', permanent: true },
+      {
+        source: '/toko/:orgSlug/:branchCode',
+        destination: '/stores/:orgSlug/:branchCode',
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

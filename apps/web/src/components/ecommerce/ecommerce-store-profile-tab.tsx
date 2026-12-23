@@ -111,7 +111,7 @@ export function EcommerceStoreProfileTab({
       actions={
         branchCode ? (
           <Link
-            href={`/toko/${orgSlug}/${branchCode}`}
+            href={`/stores/${orgSlug}/${branchCode}`}
             target="_blank"
             className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink hover:bg-paper-deep"
           >

@@ -151,7 +151,7 @@ export class PaymentGatewayAdapterService {
           id: input.planCode,
           price: grossAmount,
           quantity: 1,
-          name: `PetCare OS ${input.planName} (${input.billingInterval})`.slice(0, 50),
+          name: `Pawsnora ${input.planName} (${input.billingInterval})`.slice(0, 50),
         },
       ],
     };
@@ -169,7 +169,7 @@ export class PaymentGatewayAdapterService {
         ...base,
         payment_type: 'echannel',
         echannel: {
-          bill_info1: 'PetCare OS Subscription',
+          bill_info1: 'Pawsnora Subscription',
           bill_info2: input.planCode.slice(0, 30),
         },
       };
@@ -302,7 +302,7 @@ export class PaymentGatewayAdapterService {
 
     if (input.paymentMethod === 'QRIS') {
       const amountInt = Math.max(1, Math.round(Number(input.amount)));
-      const qrString = `00020101021226610016ID.CO.PETCAREOS.WWW0118936009143${digest.slice(0, 10).toUpperCase()}520480995303360540${String(amountInt).length}${amountInt}5802ID5910PETCARE OS6007JAKARTA62180514${paymentReference.slice(-14)}6304${digest.slice(16, 20).toUpperCase()}`;
+      const qrString = `00020101021226610016ID.CO.PAWSNORA.WWW0118936009143${digest.slice(0, 10).toUpperCase()}520480995303360540${String(amountInt).length}${amountInt}5802ID5908PAWSNORA6007JAKARTA62180514${paymentReference.slice(-14)}6304${digest.slice(16, 20).toUpperCase()}`;
       return {
         payment_reference: paymentReference,
         provider,
@@ -356,7 +356,7 @@ export class PaymentGatewayAdapterService {
       return [
         'Buka aplikasi mobile banking atau e-wallet (BCA Mobile, Livin, GoPay, OVO, Dana, ShopeePay).',
         'Pilih menu Scan QRIS dan pindai kode QR sebelum waktu kedaluwarsa.',
-        'Konfirmasi nominal tagihan PetCare OS dan selesaikan pembayaran.',
+        'Konfirmasi nominal tagihan Pawsnora dan selesaikan pembayaran.',
       ];
     }
     return [

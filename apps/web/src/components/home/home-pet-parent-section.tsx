@@ -55,7 +55,7 @@ export function HomePetParentSection() {
                 <span>Klinik Darurat 24 Jam</span>
               </Link>
               <Link
-                href="/aplikasi"
+                href="/app"
                 className="inline-flex h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-forest-800 underline-offset-4 hover:underline"
               >
                 Lihat Semua Fitur Pawrents

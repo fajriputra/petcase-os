@@ -41,7 +41,7 @@ describe('@petcare/shared foundation utilities', () => {
     const webEnv = parseWebEnv({
       NEXT_PUBLIC_API_BASE_URL: 'http://localhost:3001/api/v1',
     });
-    expect(webEnv.NEXT_PUBLIC_APP_NAME).toBe('PetCare OS');
+    expect(webEnv.NEXT_PUBLIC_APP_NAME).toBe('Pawsnora');
     expect(webEnv.NEXT_PUBLIC_APP_ENV).toBe('development');
   });
 
@@ -78,8 +78,8 @@ describe('@petcare/shared foundation utilities', () => {
     });
   });
 
-  it('mengekspor tepat 50 sub_code error kanonis dan 3 jalur antrean BullMQ', () => {
-    expect(Object.keys(ERROR_SUB_CODES)).toHaveLength(50);
+  it('mengekspor tepat 55 sub_code error kanonis dan 3 jalur antrean BullMQ', () => {
+    expect(Object.keys(ERROR_SUB_CODES)).toHaveLength(55);
     expect(Object.values(BULLMQ_QUEUES)).toEqual([
       'petcare.critical',
       'petcare.default',

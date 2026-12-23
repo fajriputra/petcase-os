@@ -290,7 +290,7 @@ export function MeSecurityView() {
             </p>
           </div>
           <Link
-            href="/hapus-akun"
+            href="/account-deletion"
             className="inline-flex h-9 items-center rounded-lg border border-danger-500/40 bg-danger-50 px-3.5 text-xs font-medium text-danger-600 hover:bg-danger-100"
           >
             Kelola Penghapusan Akun

@@ -99,7 +99,7 @@ export function GoogleReviewsSyncPanel({
   return (
     <Panel
       title="Sinkronisasi Google Reviews Cabang"
-      description="Hubungkan Google Place ID cabang untuk menarik rating & ulasan Google berdampingan dengan ulasan terverifikasi PetCare OS."
+      description="Hubungkan Google Place ID cabang untuk menarik rating & ulasan Google berdampingan dengan ulasan terverifikasi Pawsnora."
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-paper/45 px-4 py-3 text-xs">

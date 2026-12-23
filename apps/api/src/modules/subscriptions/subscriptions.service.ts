@@ -404,7 +404,7 @@ export class SubscriptionsService {
         paymentMethod: dto.payment_method,
         amount: checkoutAmount,
         currencyCode: targetPlan.currency_code || 'IDR',
-        customerName: auth.fullName || 'PetCare OS Owner',
+        customerName: auth.fullName || 'Pawsnora Owner',
         customerEmail: auth.email,
         preferredProvider: dto.provider,
       });
@@ -661,12 +661,12 @@ export class SubscriptionsService {
       void this.mail
         .sendActionEmail({
           to: params.ownerContact.email,
-          subject: `Langganan ${params.planName} PetCare OS Aktif`,
+          subject: `Langganan ${params.planName} Pawsnora Aktif`,
           heading: `Pembayaran langganan ${params.ownerContact.organization_name} telah diterima`,
           body: `Terima kasih ${params.ownerContact.full_name}. Paket ${params.planName} Anda kini berstatus AKTIF dan seluruh modul pada paket tersebut sudah terbuka otomatis.`,
           actionLabel: 'Buka Ruang Kerja',
           actionUrl: `${this.mail.webBaseUrl}/select-org`,
-          footnote: 'Email ini dikirim otomatis oleh sistem penagihan PetCare OS.',
+          footnote: 'Email ini dikirim otomatis oleh sistem penagihan Pawsnora.',
         })
         .catch(() => undefined);
     }

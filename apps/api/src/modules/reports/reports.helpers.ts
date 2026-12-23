@@ -35,7 +35,7 @@ export async function buildMultiSheetExcelWorkbook(
   sheets: readonly ExcelSheetDefinition[],
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'PetCare OS';
+  workbook.creator = 'Pawsnora';
   workbook.created = new Date();
 
   for (const sheetDef of sheets) {

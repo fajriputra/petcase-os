@@ -73,7 +73,7 @@ export function OnboardingForm({ email, emailVerifiedAt }: OnboardingFormProps) 
       ),
     onSuccess: (res) => {
       queryClient.clear();
-      toast.success('Bisnis Anda siap digunakan! Selamat datang di PetCare OS.');
+      toast.success('Bisnis Anda siap digunakan! Selamat datang di Pawsnora.');
       router.replace(
         `/org/${res.data.organization.slug}/dashboard?branch=${encodeURIComponent(res.data.default_branch.code)}`,
       );

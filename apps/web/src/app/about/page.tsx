@@ -1,5 +1,5 @@
 import { AboutPetCareView } from '@/components/public/about-pet-care-view';
 
-export default function TentangPage() {
+export default function AboutPage() {
   return <AboutPetCareView />;
 }

@@ -118,7 +118,7 @@ export function DischargesRegistryInner({
               const petName = (petsQuery.data ?? []).find((p) => p.id === petId)?.name ?? 'Pasien';
               printClinicalDocumentA4({
                 heading: 'RINGKASAN PULANG PASIEN (DISCHARGE SUMMARY)',
-                subtitle: 'Panduan Perawatan Rumah — PetCare OS',
+                subtitle: 'Panduan Perawatan Rumah — Pawsnora',
                 rows: [
                   { label: 'Pasien Hewan', value: petName },
                   {

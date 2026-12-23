@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const WebEnvSchema = z.object({
-  NEXT_PUBLIC_APP_NAME: z.string().min(1).default('PetCare OS'),
+  NEXT_PUBLIC_APP_NAME: z.string().min(1).default('Pawsnora'),
   NEXT_PUBLIC_APP_ENV: z
     .enum(['development', 'staging', 'production', 'test'])
     .default('development'),

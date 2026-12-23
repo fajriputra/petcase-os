@@ -280,11 +280,11 @@ export const HOME_MODULE_TABS: readonly HomeModuleTab[] = [
     label: 'Klinik & RS Hewan',
     headline: 'Rekam medis SOAP terkunci, farmasi FEFO, lab, ICU & bedah',
     summary:
-      'Dirancang untuk praktik dokter hewan hingga RS hewan penuh: triase IGD, rekam medis immutable, racikan obat, lab HL7/ASTM, bank darah & bedah.',
+      'Dirancang untuk praktik dokter hewan hingga RS hewan penuh: triase IGD, rekam medis immutable, racikan obat, order laboratorium, lampiran radiologi, bank darah & bedah.',
     bullets: [
       'Rekam medis SOAP terstruktur & terkunci pasca-finalisasi dengan amandemen kronologis',
       'Resep digital terhubung farmasi FEFO, obat racikan (compounding) & obat terkendali',
-      'Order laboratorium, verifikasi hasil, radiologi DICOM/PACS & rawat inap ICU/Bedah',
+      'Order laboratorium, verifikasi hasil, lampiran radiologi & rawat inap ICU/Bedah',
       'Pengingat booster vaksin otomatis + buku kesehatan digital bagi pemilik anabul',
     ],
     previewTitle: 'Klinik & Rawat Inap · Ruang Periksa 1',
@@ -403,7 +403,7 @@ export const HOME_ADVANTAGE_CARDS: readonly HomeAdvantageCard[] = [
     badge: 'Realtime',
     title: 'Chat Cabang & Tele-Triage Dokter',
     description:
-      'Percakapan dua arah antara pemilik hewan dan resepsionis atau dokter hewan langsung di dalam ekosistem PetCare OS.',
+      'Percakapan dua arah antara pemilik hewan dan resepsionis atau dokter hewan langsung di dalam ekosistem Pawsnora.',
     icon: HeartHandshake,
   },
   {
@@ -591,7 +591,7 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
     staffLimit: 'Hingga 200 Anggota Tim',
     features: [
       'Seluruh fitur Klinik Pro + Rawat Inap Bangsal/ICU, IGD 24 Jam & Bedah 8-Langkah',
-      'Bank darah, monitor ICU lanjutan, laboratorium HL7/ASTM & radiologi DICOM',
+      'Bank darah, monitor ICU lanjutan, order laboratorium & lampiran radiologi',
       'Akuntansi Buku Besar Double-Entry, Neraca, Laba Rugi & e-Faktur DJP',
       'Asisten AI terkendali, Demand Forecasting & EDI Pemasok multi-cabang',
     ],
@@ -681,7 +681,7 @@ export const HOME_PRICING_COMPARISON: readonly HomePricingComparisonRow[] = [
     enterprise: true,
   },
   {
-    feature: 'Bank Darah, Lab/DICOM, Akuntansi GL, e-Faktur & AI Terkendali',
+    feature: 'Bank Darah, Lab & Radiologi, Akuntansi GL, e-Faktur & AI Terkendali',
     starter: false,
     professional: false,
     enterprise: true,
@@ -705,7 +705,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     id: 'easy-ui',
     question: 'Apakah antarmukanya mudah dipakai oleh kasir dan groomer?',
     answer:
-      'Seluruh menu PetCare OS berbahasa Indonesia yang jelas, responsif untuk HP/tablet/komputer, serta hanya menampilkan menu sesuai peran masing-masing staf agar operasional harian tidak membingungkan.',
+      'Seluruh menu Pawsnora berbahasa Indonesia yang jelas, responsif untuk HP/tablet/komputer, serta hanya menampilkan menu sesuai peran masing-masing staf agar operasional harian tidak membingungkan.',
   },
   {
     id: 'chat-triage',
@@ -735,7 +735,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     id: 'security',
     question: 'Bagaimana keamanan data antar-bisnis dan kepatuhan UU PDP?',
     answer:
-      'PetCare OS menerapkan isolasi data per organisasi hingga tingkat baris database (PostgreSQL RLS), otorisasi RBAC 9 peran per cabang, dukungan MFA TOTP & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
+      'Pawsnora menerapkan isolasi data per organisasi hingga tingkat baris database (PostgreSQL RLS), otorisasi RBAC 9 peran per cabang, dukungan MFA TOTP & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
   },
 ];
 

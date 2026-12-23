@@ -168,14 +168,14 @@ export function PublicNavbar() {
               </Link>
             ))}
             <Link
-              href="/aplikasi"
+              href="/app"
               onClick={() => setMobileOpen(false)}
               className="rounded-lg px-3 py-2 text-sm font-medium text-ink hover:bg-paper"
             >
               Portal Pemilik Hewan
             </Link>
             <Link
-              href="/bantuan"
+              href="/help"
               onClick={() => setMobileOpen(false)}
               className="rounded-lg px-3 py-2 text-sm font-medium text-ink hover:bg-paper"
             >

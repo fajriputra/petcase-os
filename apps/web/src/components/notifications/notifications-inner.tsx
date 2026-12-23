@@ -72,7 +72,7 @@ export function NotificationsInner({
         organizationId: orgId,
         branchId,
         body: {
-          subject: 'Uji Notifikasi In-App PetCare OS',
+          subject: 'Uji Notifikasi In-App Pawsnora',
           body: 'Kanal notifikasi operasional cabang aktif dan siap menerima pembaruan.',
         },
       }),

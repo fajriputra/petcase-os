@@ -31,7 +31,7 @@ export const ApiEnvSchema = z.object({
   SMTP_SECURE: booleanFromEnv.default(false),
   SMTP_USER: optionalNonEmptyString,
   SMTP_PASSWORD: optionalNonEmptyString,
-  MAIL_FROM: z.string().min(3).default('PetCare OS <no-reply@petcare.local>'),
+  MAIL_FROM: z.string().min(3).default('Pawsnora <no-reply@pawsnora.com>'),
 
   DATABASE_URL: z.string().url('DATABASE_URL wajib berupa URL PostgreSQL yang valid'),
   DIRECT_DATABASE_URL: optionalUrl,
@@ -71,7 +71,7 @@ export const ApiEnvSchema = z.object({
 
   // Passkey / WebAuthn (otomatis menggunakan domain produksi bila diisi)
   WEBAUTHN_RP_ID: optionalNonEmptyString,
-  WEBAUTHN_RP_NAME: z.string().min(1).default('PetCare OS'),
+  WEBAUTHN_RP_NAME: z.string().min(1).default('Pawsnora'),
   WEBAUTHN_ORIGIN: optionalUrl,
 
   // WhatsApp Cloud API Fallback Level Platform (opsional; tenant bisa atur WA masing-masing di UI)

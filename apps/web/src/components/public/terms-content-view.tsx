@@ -13,14 +13,14 @@ export function TermsContentView() {
             </p>
             <h1 className="mt-1.5 font-display text-3xl text-ink">Syarat & Ketentuan Layanan</h1>
             <p className="mt-1 text-xs text-ink-mute">
-              Berlaku efektif untuk platform web PetCare OS
+              Berlaku efektif untuk platform web Pawsnora
             </p>
           </div>
 
           <section className="space-y-2 text-sm leading-relaxed text-ink-soft">
             <h2 className="text-base font-semibold text-ink">1. Ruang Lingkup Layanan</h2>
             <p>
-              PetCare OS menyediakan perangkat lunak operasional SaaS bagi bisnis perawatan hewan
+              Pawsnora menyediakan perangkat lunak operasional SaaS bagi bisnis perawatan hewan
               (POS, inventaris, grooming, pet hotel, rekam medis veteriner, laboratorium, rawat
               inap, bedah, akuntansi) serta direktori publik, toko online cabang, dan Portal Anabul
               bagi pemilik hewan.

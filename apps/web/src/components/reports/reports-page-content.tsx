@@ -53,7 +53,7 @@ export function ReportsPageContent({ orgId, canExport }: { orgId: string; canExp
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'petcare-laporan-lengkap.xlsx';
+      a.download = 'pawsnora-laporan-lengkap.xlsx';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -81,7 +81,7 @@ export function ReportsPageContent({ orgId, canExport }: { orgId: string; canExp
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `petcare-laporan-${dataset}.csv`;
+      a.download = `pawsnora-laporan-${dataset}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();

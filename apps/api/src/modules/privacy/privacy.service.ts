@@ -80,9 +80,9 @@ export class PrivacyAccountService {
 
     await this.mail.send({
       to: user.email,
-      subject: `Kode Masuk PetCare OS: ${code}`,
-      text: `Halo ${user.full_name},\n\nGunakan kode OTP berikut untuk masuk ke PetCare OS: ${code}\nKode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.`,
-      html: `<p>Halo <strong>${user.full_name}</strong>,</p><p>Gunakan kode OTP berikut untuk masuk ke PetCare OS:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px;">${code}</p><p>Kode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.</p>`,
+      subject: `Kode Masuk Pawsnora: ${code}`,
+      text: `Halo ${user.full_name},\n\nGunakan kode OTP berikut untuk masuk ke Pawsnora: ${code}\nKode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.`,
+      html: `<p>Halo <strong>${user.full_name}</strong>,</p><p>Gunakan kode OTP berikut untuk masuk ke Pawsnora:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px;">${code}</p><p>Kode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.</p>`,
     });
 
     const isDevOrTest = this.config.get('NODE_ENV') !== 'production';

@@ -84,7 +84,7 @@ export function EcommerceReviewsTab({
                     <Badge tone={rev.verified_source_type === 'GOOGLE_REVIEWS' ? 'warn' : 'forest'}>
                       {rev.verified_source_type === 'GOOGLE_REVIEWS'
                         ? 'Google Reviews'
-                        : 'Ulasan PetCare OS'}
+                        : 'Ulasan Pawsnora'}
                     </Badge>
                   </div>
                   <div className="flex items-center gap-0.5 text-warn-500">

@@ -5,11 +5,11 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: {
-    default: 'PetCare OS',
-    template: '%s · PetCare OS',
+    default: 'Pawsnora',
+    template: '%s · Pawsnora',
   },
   description:
-    'Sistem operasional untuk petshop, grooming, boarding, praktik dokter hewan, klinik, dan rumah sakit hewan.',
+    'Platform operasional modern untuk petshop, grooming, pet hotel, praktik dokter hewan, klinik, dan rumah sakit hewan.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

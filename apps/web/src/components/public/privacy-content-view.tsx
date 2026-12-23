@@ -40,7 +40,7 @@ export function PrivacyContentView() {
             <p>
               Sesuai UU PDP, Anda berhak mengakses, memperbaiki, atau mengajukan penghapusan akun
               secara mandiri melalui{' '}
-              <Link href="/hapus-akun" className="font-medium text-forest-700 underline">
+              <Link href="/account-deletion" className="font-medium text-forest-700 underline">
                 halaman Penghapusan Akun Mandiri
               </Link>
               . Data transaksi keuangan dan rekam medis yang tunduk pada kewajiban retensi hukum

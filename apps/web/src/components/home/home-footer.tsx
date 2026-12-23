@@ -15,7 +15,7 @@ export function HomeFooter() {
             </p>
             <div className="pt-1 text-xs text-ink-mute">
               <p>Dukungan Operasional: Senin–Sabtu 08.00–20.00 WIB</p>
-              <p className="mt-0.5 font-mono text-ink-soft">support@petcare-os.id</p>
+              <p className="mt-0.5 font-mono text-ink-soft">hello@pawsnora.com</p>
             </div>
           </div>
 
@@ -58,7 +58,7 @@ export function HomeFooter() {
             </p>
             <ul className="mt-3 space-y-2 text-sm text-ink-soft">
               <li>
-                <Link href="/aplikasi" className="hover:text-forest-700 hover:underline">
+                <Link href="/app" className="hover:text-forest-700 hover:underline">
                   Aplikasi & Portal Anabul
                 </Link>
               </li>
@@ -91,13 +91,13 @@ export function HomeFooter() {
             </p>
             <ul className="mt-3 space-y-2 text-sm text-ink-soft">
               <li>
-                <Link href="/bantuan" className="hover:text-forest-700 hover:underline">
+                <Link href="/help" className="hover:text-forest-700 hover:underline">
                   Pusat Bantuan & Kontak
                 </Link>
               </li>
               <li>
-                <Link href="/tentang" className="hover:text-forest-700 hover:underline">
-                  Tentang PetCare OS
+                <Link href="/about" className="hover:text-forest-700 hover:underline">
+                  Tentang Pawsnora
                 </Link>
               </li>
               <li>
@@ -111,7 +111,7 @@ export function HomeFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/hapus-akun" className="hover:text-forest-700 hover:underline">
+                <Link href="/account-deletion" className="hover:text-forest-700 hover:underline">
                   Penghapusan Akun & Data
                 </Link>
               </li>
@@ -120,7 +120,7 @@ export function HomeFooter() {
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-5 text-xs text-ink-mute">
-          <span>© {new Date().getFullYear()} PetCare OS. Seluruh hak cipta dilindungi.</span>
+          <span>© {new Date().getFullYear()} Pawsnora. Seluruh hak cipta dilindungi.</span>
           <span>Dirancang untuk petshop, grooming, boarding, klinik & RS hewan Indonesia.</span>
         </div>
       </div>

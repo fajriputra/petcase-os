@@ -71,7 +71,7 @@ export function HomeHeroSection({
             <div>
               <div className="inline-flex items-center gap-2 rounded-full border border-clay-500/30 bg-clay-50 px-3.5 py-1 text-xs font-semibold text-clay-600">
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>PetCare OS · Ekosistem Digital Perawatan Hewan Indonesia</span>
+                <span>Pawsnora · Ekosistem Digital Perawatan Hewan Indonesia</span>
               </div>
 
               <h1 className="mt-5 font-display text-[36px] leading-[1.08] tracking-tight text-ink sm:text-[48px] lg:text-[52px]">

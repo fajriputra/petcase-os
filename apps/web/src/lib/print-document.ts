@@ -90,7 +90,7 @@ export function printThermalPosReceipt(receipt: {
     preset: receipt.width === '58' ? 'thermal-58' : 'thermal-80',
     bodyHtml: `
       <div class="hdr">
-        <h1>PetCare OS</h1>
+        <h1>Pawsnora</h1>
         <p>Struk Penjualan Kasir</p>
         <p>${escapeHtml(receipt.sale_number)}</p>
         ${receipt.completed_at ? `<p>${escapeHtml(new Date(receipt.completed_at).toLocaleString('id-ID'))}</p>` : ''}

@@ -16,7 +16,7 @@ export interface AuthShellConfig {
 
 export const AUTH_SHELL_CONFIGS: Readonly<Record<AuthShellVariant, AuthShellConfig>> = {
   login: {
-    eyebrow: 'Akses Satu Pintu · PetCare OS',
+    eyebrow: 'Akses Satu Pintu · Pawsnora',
     headline: 'Satu akun untuk merawat anabul atau menggerakkan operasional cabang.',
     description:
       'Sistem mengenali peran Anda secara otomatis—pemilik hewan langsung diarahkan ke Portal Anabul, sedangkan pemilik bisnis & staf ke ruang kerja cabang.',

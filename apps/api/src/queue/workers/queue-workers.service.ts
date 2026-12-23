@@ -528,7 +528,7 @@ export class QueueWorkersService {
             recipientCustomerId: row.customer_id,
             recipientPhone: row.customer_phone,
             subject: `Pengingat Vaksin ${row.pet_name}`,
-            body: `Halo ${row.customer_name}, jadwal vaksin ${row.label} untuk ${row.pet_name} jatuh tempo pada ${row.target_date}. Silakan jadwalkan kunjungan di ${row.branch_name} melalui PetCare OS.`,
+            body: `Halo ${row.customer_name}, jadwal vaksin ${row.label} untuk ${row.pet_name} jatuh tempo pada ${row.target_date}. Silakan jadwalkan kunjungan di ${row.branch_name} melalui Pawsnora.`,
             idempotencyKey: `auto:vac-reminder:${row.ref_id}:${todayKey}`,
           });
           if (inserted) vaccinesEnqueued += 1;

@@ -22,7 +22,7 @@ describe('@petcare/web foundation', () => {
 
   it('memvalidasi environment frontend', () => {
     const env = getWebEnv();
-    expect(env.NEXT_PUBLIC_APP_NAME).toBe('PetCare OS');
+    expect(env.NEXT_PUBLIC_APP_NAME).toBe('Pawsnora');
     expect(env.NEXT_PUBLIC_API_BASE_URL).toContain('/api/v1');
   });
 });

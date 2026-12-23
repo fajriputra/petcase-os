@@ -103,7 +103,7 @@ export function PublicBranchCard({
           <span />
         )}
         <Link
-          href={`/toko/${branch.org_slug}/${branch.branch_code}`}
+          href={`/stores/${branch.org_slug}/${branch.branch_code}`}
           className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-forest-800"
         >
           <span>Buka Toko & Booking</span>

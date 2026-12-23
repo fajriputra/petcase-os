@@ -7,7 +7,7 @@ export function HomeAdvantageGridSection() {
       <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
         <div className="max-w-2xl">
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-600">
-            Kapabilitas Ekosistem PetCare OS
+            Kapabilitas Ekosistem Pawsnora
           </p>
           <h2 className="mt-1.5 font-display text-2xl tracking-tight text-ink sm:text-3xl">
             Dua belas fondasi modern untuk operasional klinik, petshop & pelayanan pelanggan

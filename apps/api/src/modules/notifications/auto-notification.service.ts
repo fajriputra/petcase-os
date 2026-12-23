@@ -88,7 +88,7 @@ export class AutoNotificationService {
         body: params.body,
         actionLabel: params.actionLabel ?? 'Buka Portal Anabul',
         actionUrl: params.actionUrl ?? `${this.mail.webBaseUrl}/portal`,
-        footnote: 'Notifikasi otomatis dari PetCare OS.',
+        footnote: 'Notifikasi otomatis dari Pawsnora.',
       })
       .catch(() => undefined);
   }

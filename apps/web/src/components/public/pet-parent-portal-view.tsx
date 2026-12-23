@@ -234,7 +234,7 @@ export function PetParentPortalView() {
               </p>
               <p className="mt-1">
                 Anda dapat mengajukan permintaan penghapusan akun mandiri melalui halaman{' '}
-                <a href="/hapus-akun" className="font-medium text-forest-700 underline">
+                <a href="/account-deletion" className="font-medium text-forest-700 underline">
                   Penghapusan Akun Mandiri
                 </a>
                 .

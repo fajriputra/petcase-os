@@ -26,7 +26,7 @@ export function HelpCenterView() {
             </div>
             <div className="rounded-xl border border-line bg-paper/45 p-4">
               <Mail className="h-5 w-5 text-forest-700" aria-hidden="true" />
-              <p className="mt-2 text-sm font-semibold text-ink">support@petcare-os.id</p>
+              <p className="mt-2 text-sm font-semibold text-ink">hello@pawsnora.com</p>
               <p className="mt-0.5 text-xs text-ink-soft">
                 Bantuan teknis, billing & kepatuhan data
               </p>
@@ -78,7 +78,7 @@ export function HelpCenterView() {
             </div>
           </div>
           <Link
-            href="/hapus-akun"
+            href="/account-deletion"
             className="inline-flex h-9 items-center rounded-lg bg-forest-700 px-4 text-xs font-medium text-white hover:bg-forest-800"
           >
             Buka Halaman Penghapusan Akun

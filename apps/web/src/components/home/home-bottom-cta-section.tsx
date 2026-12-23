@@ -8,7 +8,7 @@ export function HomeBottomCtaSection() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-2xl">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-50">
-              Mulai Bersama PetCare OS
+              Mulai Bersama Pawsnora
             </p>
             <h2 className="mt-2 font-display text-2xl leading-snug text-paper sm:text-3xl">
               Bangun standar pelayanan hewan yang modern, tertib, dan terukur dari hari pertama

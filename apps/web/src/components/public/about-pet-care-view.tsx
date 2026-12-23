@@ -9,13 +9,13 @@ export function AboutPetCareView() {
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-12 sm:px-6">
         <article className="rounded-2xl border border-line bg-white p-7 sm:p-9">
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
-            Tentang PetCare OS
+            Tentang Pawsnora
           </p>
           <h1 className="mt-2 font-display text-3xl text-ink">
             Infrastruktur Digital Terpadu untuk Ekosistem Perawatan Hewan Indonesia
           </h1>
           <p className="mt-4 text-sm leading-relaxed text-ink-soft">
-            PetCare OS dibangun untuk menjembatani dua sisi utama industri pet care di Indonesia:
+            Pawsnora dibangun untuk menjembatani dua sisi utama industri pet care di Indonesia:
             pelaku usaha (petshop, salon grooming, pet hotel, praktik dokter hewan, klinik hewan,
             hingga rumah sakit hewan multi-cabang) dan jutaan pemilik hewan yang membutuhkan akses
             layanan terpercaya secara cepat.

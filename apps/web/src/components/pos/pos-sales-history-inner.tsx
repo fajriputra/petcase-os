@@ -141,7 +141,7 @@ export function PosSalesHistoryInner({
           }
         >
           <div className="max-w-sm space-y-1.5 rounded-xl border border-dashed border-line-strong bg-paper/45 p-5 font-mono text-xs text-ink">
-            <p className="text-center text-sm font-bold">PETCARE OS · STRUK RESMI</p>
+            <p className="text-center text-sm font-bold">PAWSNORA · STRUK RESMI</p>
             <p>Nomor: {selected.invoice_number}</p>
             <p>Waktu: {formatDateTime(selected.created_at)}</p>
             <p>Status: {selected.status}</p>

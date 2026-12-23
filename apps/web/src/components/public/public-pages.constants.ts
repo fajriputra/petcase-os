@@ -127,6 +127,6 @@ export const HELP_PAWRENT_GUIDES: readonly { readonly title: string; readonly de
   {
     title: 'Hak Privasi & Penghapusan Akun Mandiri (UU PDP)',
     detail:
-      'Anda dapat mengajukan penghapusan akun & data pribadi kapan saja melalui halaman Penghapusan Akun Mandiri (/hapus-akun) dengan masa tenggang pembatalan 14 hari.',
+      'Anda dapat mengajukan penghapusan akun & data pribadi kapan saja melalui halaman Penghapusan Akun Mandiri (/account-deletion) dengan masa tenggang pembatalan 14 hari.',
   },
 ];

@@ -499,7 +499,7 @@ export class EcommerceService {
           amount: totalAmount,
           currencyCode: 'IDR',
           customerName: dto.customer_name.trim(),
-          customerEmail: dto.customer_email?.trim() || 'guest@petcare.local',
+          customerEmail: dto.customer_email?.trim() || 'guest@pawsnora.com',
         });
         await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
           profile.organization_id,
@@ -804,7 +804,7 @@ export class EcommerceService {
       const liveShipment = await this.courierGateway.createBiteshipShipment({
         orderNumber: String(orderRow.order_number),
         courierProvider: provider,
-        originName: profile?.branch_name ?? 'Cabang PetCare OS',
+        originName: profile?.branch_name ?? 'Cabang Pawsnora',
         originPhone: profile?.phone ?? '081200000000',
         originAddress: profile?.address ?? 'Indonesia',
         destinationName: String(orderRow.customer_name),
@@ -909,7 +909,7 @@ export class EcommerceService {
             organizationId: org.id,
             recipientPhone: String(order.customer_phone ?? ''),
             subject: `Pesanan ${orderNumber} Telah Diterima`,
-            body: `Halo ${String(order.customer_name ?? 'Pelanggan')}, pesanan ${orderNumber} (Resi ${trackingRef}) telah berstatus DITERIMA oleh kurir. Terima kasih telah berbelanja di PetCare OS!`,
+            body: `Halo ${String(order.customer_name ?? 'Pelanggan')}, pesanan ${orderNumber} (Resi ${trackingRef}) telah berstatus DITERIMA oleh kurir. Terima kasih telah berbelanja di Pawsnora!`,
             idempotencyKey: `auto:biteship-delivered:${orderId}`,
           });
         }
