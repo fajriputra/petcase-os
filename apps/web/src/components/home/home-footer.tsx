@@ -25,27 +25,27 @@ export function HomeFooter() {
             </p>
             <ul className="mt-3 space-y-2 text-sm text-ink-soft">
               <li>
-                <Link href="/#modul" className="hover:text-forest-700 hover:underline">
+                <Link href="/#module" className="hover:text-forest-700 hover:underline">
                   Salon Grooming & Spa
                 </Link>
               </li>
               <li>
-                <Link href="/#modul" className="hover:text-forest-700 hover:underline">
+                <Link href="/#module" className="hover:text-forest-700 hover:underline">
                   Kasir POS, Stok & Toko Online
                 </Link>
               </li>
               <li>
-                <Link href="/#modul" className="hover:text-forest-700 hover:underline">
+                <Link href="/#module" className="hover:text-forest-700 hover:underline">
                   Penitipan Pet Hotel
                 </Link>
               </li>
               <li>
-                <Link href="/#modul" className="hover:text-forest-700 hover:underline">
+                <Link href="/#module" className="hover:text-forest-700 hover:underline">
                   Klinik & Rumah Sakit Hewan
                 </Link>
               </li>
               <li>
-                <Link href="/#harga" className="hover:text-forest-700 hover:underline">
+                <Link href="/#pricing" className="hover:text-forest-700 hover:underline">
                   Paket & Harga Langganan
                 </Link>
               </li>

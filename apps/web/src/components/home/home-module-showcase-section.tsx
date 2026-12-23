@@ -80,7 +80,7 @@ export function HomeModuleShowcaseSection() {
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <a
-              href="#harga"
+              href="#pricing"
               className="inline-flex h-10 items-center whitespace-nowrap rounded-lg border border-line-strong bg-paper/50 px-4 text-sm font-medium text-ink hover:bg-paper-deep"
             >
               Lihat Paket Harga
