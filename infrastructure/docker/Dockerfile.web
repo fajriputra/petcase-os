@@ -1,5 +1,5 @@
 # =============================================================================
-# PetCare OS / Pawsnora — Production Dockerfile Frontend Next.js Standalone
+# Pawsnora / Pawsnora — Production Dockerfile Frontend Next.js Standalone
 # =============================================================================
 FROM node:24-alpine AS base
 RUN npm install -g pnpm@10

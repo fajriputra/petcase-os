@@ -1,7 +1,7 @@
 import type { Config } from 'tailwindcss';
 
 /**
- * Token desain PetCare OS.
+ * Token desain Pawsnora.
  * Palet hangat-klinis: kertas tulang (paper), tinta hijau gelap (ink/forest), dan satu warna aksen tanah liat (clay).
  * Sengaja tanpa gradien ungu/biru, tanpa kaca (glassmorphism), dan tanpa bayangan tebal — pemisahan memakai garis tipis.
  */

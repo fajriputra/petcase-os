@@ -2,7 +2,7 @@
   "name": "@petcare/types",
   "version": "0.1.0",
   "private": true,
-  "description": "Tipe kontrak bersama snake_case untuk API, envelope error, dan kesehatan sistem PetCare OS",
+  "description": "Tipe kontrak bersama snake_case untuk API, envelope error, dan kesehatan sistem Pawsnora",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

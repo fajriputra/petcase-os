@@ -1,4 +1,4 @@
-name: PetCare OS CI
+name: Pawsnora CI
 
 on:
   push:

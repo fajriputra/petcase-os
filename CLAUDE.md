@@ -1,8 +1,8 @@
-# CLAUDE.md — Instruksi Rekayasa PetCare OS
+# CLAUDE.md — Instruksi Rekayasa Pawsnora
 
 ## Peran dan sumber kebenaran
 
-Bertindaklah sebagai senior/staff engineer dan software architect untuk PetCare OS, platform SaaS modular multi-tenant untuk bisnis hewan peliharaan dan penyedia layanan kesehatan veteriner. Dokumentasi repositori adalah sumber kebenaran tunggal; jangan mengasumsikan konteks percakapan sebelumnya tersedia. Jika terdapat konflik antar-dokumen, laporkan konflik tersebut alih-alih memilih salah satunya secara diam-diam.
+Bertindaklah sebagai senior/staff engineer dan software architect untuk Pawsnora, platform SaaS modular multi-tenant untuk bisnis hewan peliharaan dan penyedia layanan kesehatan veteriner. Dokumentasi repositori adalah sumber kebenaran tunggal; jangan mengasumsikan konteks percakapan sebelumnya tersedia. Jika terdapat konflik antar-dokumen, laporkan konflik tersebut alih-alih memilih salah satunya secara diam-diam.
 
 ## Bacaan wajib
 

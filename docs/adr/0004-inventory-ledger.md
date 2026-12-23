@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS mengelola produk ritel hewan peliharaan, barang habis pakai veteriner, serta obat-obatan yang dilacak berdasarkan batch/kedaluwarsa di berbagai cabang dan gudang. Perubahan stok berasal dari saldo awal, penerimaan barang pengadaan (procurement goods receipts), penjualan POS, dispensing farmasi, konsumsi bangsal rawat inap, transfer antarcabang, penyesuaian stocktake, retur, dan pembuangan/kerusakan (wastage).
+Pawsnora mengelola produk ritel hewan peliharaan, barang habis pakai veteriner, serta obat-obatan yang dilacak berdasarkan batch/kedaluwarsa di berbagai cabang dan gudang. Perubahan stok berasal dari saldo awal, penerimaan barang pengadaan (procurement goods receipts), penjualan POS, dispensing farmasi, konsumsi bangsal rawat inap, transfer antarcabang, penyesuaian stocktake, retur, dan pembuangan/kerusakan (wastage).
 
 ## Masalah
 

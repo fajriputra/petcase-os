@@ -9,7 +9,7 @@ import { configureApiApp } from './create-app';
 async function bootstrap(): Promise<void> {
   if (typeof crypto.argon2Sync !== 'function') {
     throw new Error(
-      `PetCare OS API mewajibkan Node.js 24 LTS (ADR-0012) untuk dukungan Argon2id bawaan. Versi saat ini: ${process.version}. Jalankan dengan Node 24 (mis. nvm use 24.11.1).`,
+      `Pawsnora API mewajibkan Node.js 24 LTS (ADR-0012) untuk dukungan Argon2id bawaan. Versi saat ini: ${process.version}. Jalankan dengan Node 24 (mis. nvm use 24.11.1).`,
     );
   }
 
@@ -27,7 +27,7 @@ async function bootstrap(): Promise<void> {
   const host = config.get('API_HOST');
 
   await app.listen(port, host);
-  logger.log(`PetCare OS API listening on http://${host}:${port}/api/v1`);
+  logger.log(`Pawsnora API listening on http://${host}:${port}/api/v1`);
 }
 
 void bootstrap();

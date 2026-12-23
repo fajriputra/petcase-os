@@ -1,4 +1,4 @@
-# PetCare OS — Katalog User Stories Terukur (Fase 6)
+# Pawsnora — Katalog User Stories Terukur (Fase 6)
 
 - **Format Baku Wajib:** Setiap story ditulis menggunakan pola `Sebagai [user role], Saya ingin [capability], Sehingga [business value].`
 - **Cakupan:** **42 User Stories** (`US-001` s.d. `US-042`) mencakup seluruh 13 Epics MVP Fase 1 (`P0`/`P1`), 2 Epics Pasca-MVP Fase 2 (`P2`), dan 1 Epic Enterprise (`P3`).

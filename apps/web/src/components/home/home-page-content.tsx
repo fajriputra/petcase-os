@@ -14,7 +14,7 @@ import { HomePricingSection } from './home-pricing-section';
 import { HomeTrustSection } from './home-trust-section';
 
 /**
- * Alur beranda orisinal PetCare OS:
+ * Alur beranda orisinal Pawsnora:
  * Hero Bento Asimetris -> Mitra Terverifikasi Live -> Simulasi 6 Modul -> Portal Anabul ->
  * 12 Kapabilitas -> Arsitektur & Keamanan -> Paket Modular -> FAQ -> CTA & Footer.
  */

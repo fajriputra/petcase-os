@@ -1,4 +1,4 @@
-# PetCare OS — Security Architecture & Multi-Tenancy Threat Review (Phase 1)
+# Pawsnora — Security Architecture & Multi-Tenancy Threat Review (Phase 1)
 
 - **Fase:** Phase 1 — Deep Architecture Audit & Gap Analysis (Non-Implementation)
 - **Cakupan Audit Keamanan:** Authentication, RBAC, Hak Akses Organization & Branch, Isolasi Multi-Tenant, Audit Logs, Perlindungan Data Sensitif, Keamanan Akses File, Keamanan API/Webhook, Platform Admin, dan Customer Portal.
@@ -22,7 +22,7 @@ Total **16 temuan keamanan** (`SEC-01` s.d. `SEC-16`) teridentifikasi dari audit
 
 ## Bagian 1 — Model Ancaman (*Threat Actors* & Permukaan Serangan)
 
-| Aktor Ancaman | Vektor Serangan Utama pada PetCare OS | Dampak Bisnis / Klinis |
+| Aktor Ancaman | Vektor Serangan Utama pada Pawsnora | Dampak Bisnis / Klinis |
 |---|---|---|
 | **Pengguna Staf Tenant Nakal / Terkompromi** | Memanipulasi `X-Organization-Id`, `X-Branch-Id`, atau UUID resource milik tenant/cabang lain (IDOR); memanfaatkan token lama setelah membership dicabut; mengubah/menghapus catatan medis final atau manipulasi kas/stok. | Kebocoran data pasien & pendapatan lintas klinik, manipulasi rekam medis, penggelapan kas/obat. |
 | **Tenant Admin Nakal** | Mendaftarkan URL jaringan internal/cloud metadata pada `WebhookEndpoint` (**SSRF**); memodifikasi `Role.isSystem`; mengunggah file HTML/SVG/malware lewat fitur lampiran. | Eksfiltrasi kredensial infrastruktur, kompromi lintas tenant, serangan XSS terhadap staf lain. |

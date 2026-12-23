@@ -1,4 +1,4 @@
-# PetCare OS — Alur Kerja Claude Code yang Direkomendasikan
+# Pawsnora — Alur Kerja Claude Code yang Direkomendasikan
 
 ADR terintegrasi sejak awal. 10 ADR yang ada di paket ini merupakan usulan awal, bukan keputusan yang telah disetujui.
 
@@ -63,7 +63,7 @@ Jalankan pengujian unit/integrasi/E2E/kontrak; pengujian isolasi tenant dan otor
 ## Prompt 1 — Ingesti konteks awal
 
 ```text
-Anda adalah staff software architect untuk PetCare OS.
+Anda adalah staff software architect untuk Pawsnora.
 
 Baca CLAUDE.md, README.md, seluruh dokumen konteks proyek, SCHEMA-COVERAGE.md,
 SESSION-HANDOFF.md, dan setiap ADR di docs/adr/.

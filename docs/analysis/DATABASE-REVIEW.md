@@ -1,4 +1,4 @@
-# PetCare OS — Phase 3 Database Architecture Review & Readiness Report
+# Pawsnora — Phase 3 Database Architecture Review & Readiness Report
 
 - **Fase:** Phase 3 — Data Architecture & Prisma Finalization (Node.js 24 LTS, Prisma 7.x, 100% `snake_case` DB Tables & Columns)
 - **Tanggal Review:** 2026-12-16

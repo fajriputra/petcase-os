@@ -1,4 +1,4 @@
-# PetCare OS — Arsitektur UI/UX Kanonis, Tata Letak & Wireframe (v2.0.0 — Finalisasi Fase 5)
+# Pawsnora — Arsitektur UI/UX Kanonis, Tata Letak & Wireframe (v2.0.0 — Finalisasi Fase 5)
 
 - **Versi:** `2.1.0` (Finalisasi Fase 5 + Paket Pelengkap Fase 1 — Disinkronkan dengan `schema.prisma` [161 model, 59 enum], `03-API-CONTRACT.md` & `docs/api/OPENAPI.yaml` [306 endpoint, simetri wire `snake_case` penuh, 21 rute idempoten, 46 `error.sub_code`], serta seluruh 14 ADR berstatus `ACCEPTED` `0001`–`0014`).
 - **Target & Tech Stack Frontend:** Next.js App Router + TypeScript + **TanStack Query (React Query)** untuk *server-state fetching & caching* + **TanStack Table (`@tanstack/react-table`)** untuk seluruh *DataTable* & grid operasional + **Zustand** untuk *client/UI state* — *Responsive Web First* (Desktop `>=1280px`, Tablet Lanskap `1024–1279px` sebagai perangkat utama klinis, Tablet Potret `768–1023px`, Seluler `<768px`).
@@ -29,7 +29,7 @@
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [PetCare OS]  Org: PawCare Group ▼  [● Cabang: Kemang (KMG) ▼]  [Cmd+K ...]  │
+│ [Pawsnora]  Org: PawCare Group ▼  [● Cabang: Kemang (KMG) ▼]  [Cmd+K ...]  │
 │                                      [Shift: OPEN] [Notif (3)] [drh. Andi ▼] │
 ├──────────────────┬───────────────────────────────────────────────────────────┤
 │ [Banner Opsional: GRACE_PERIOD / SUBSCRIPTION_SUSPENDED (Baca-Saja)/OFFLINE] │
@@ -96,7 +96,7 @@
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Selamat Datang di PetCare OS       Langkah 1 dari 4: Pilih Tipe Bisnis Anda  │
+│ Selamat Datang di Pawsnora       Langkah 1 dari 4: Pilih Tipe Bisnis Anda  │
 │ [● Tipe Bisnis] ─ [○ Profil Org] ─ [○ Lokal & Pajak] ─ [○ Cabang Pertama]    │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Pilih prasetel terdekat dengan bisnis Anda (modul tetap dapat dikonfigurasi):│

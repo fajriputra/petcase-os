@@ -11,7 +11,7 @@ export interface EmptyStateProps {
 }
 
 /**
- * Tampilan kosong terstandar untuk seluruh modul & fitur PetCare OS.
+ * Tampilan kosong terstandar untuk seluruh modul & fitur Pawsnora.
  * Menggunakan latar hangat `bg-paper-deep/55` yang selaras di seluruh halaman & tabel.
  */
 export function EmptyState({ title, description, action, icon, compact = false }: EmptyStateProps) {

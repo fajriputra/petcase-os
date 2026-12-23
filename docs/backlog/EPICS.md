@@ -1,4 +1,4 @@
-# PetCare OS — Daftar Product Epics & Features (Fase 6)
+# Pawsnora — Daftar Product Epics & Features (Fase 6)
 
 - **Skala Prioritas:** `P0` (Fondasi kritis), `P1` (Kebutuhan utama MVP), `P2` (Pengembangan penting berikutnya / Fase 2), `P3` (Fitur lanjutan / Enterprise).
 - **Skala Estimasi Kompleksitas:** `XS` (1–2 SP), `S` (3–5 SP), `M` (8–13 SP), `L` (20–34 SP), `XL` (40+ SP).

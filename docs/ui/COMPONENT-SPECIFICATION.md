@@ -1,4 +1,4 @@
-# PetCare OS — Spesifikasi Sistem Desain, Komponen Pakai Ulang, Formulir, Tabel, Status, Responsivitas & Aksesibilitas (v1)
+# Pawsnora — Spesifikasi Sistem Desain, Komponen Pakai Ulang, Formulir, Tabel, Status, Responsivitas & Aksesibilitas (v1)
 
 - **Acuan Terselaraskan:** `03-API-CONTRACT.md` (JSON `snake_case`, `Decimal` sebagai string, 19 rute idempoten, 14 agregat berversi), `docs/api/API-ERROR-CATALOG.md` (42 `error.sub_code` kanonis), `docs/api/OPENAPI.yaml` (`v1.0.0`), dan penutupan audit `AR-36`–`AR-39`.
 - **Tech Stack Frontend Terkunci:** **Next.js App Router + TypeScript**, **TanStack Query (`@tanstack/react-query`)** untuk *fetching, caching & mutations*, **TanStack Table (`@tanstack/react-table`)** untuk seluruh *DataTable* & grid operasional, serta **Zustand** untuk *client-only / ephemeral UI state*.

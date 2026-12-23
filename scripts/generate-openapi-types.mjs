@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency OpenAPI 3.1 -> TypeScript contract generator for PetCare OS.
+ * Zero-dependency OpenAPI 3.1 -> TypeScript contract generator for Pawsnora.
  *
  * Usage:
  *   node scripts/generate-openapi-types.mjs          # Generates packages/types/src/generated-openapi.ts
@@ -38,7 +38,7 @@ function parseOpenApiSpec(content) {
   const lines = content.split(/\r?\n/);
 
   let openapiVersion = '3.1.0';
-  let title = 'PetCare OS REST API';
+  let title = 'Pawsnora REST API';
   let apiVersion = '1.0.0';
 
   let topSection = null;

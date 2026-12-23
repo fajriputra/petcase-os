@@ -1,4 +1,4 @@
-# PetCare OS — Peta Jalan Produk & Urutan Implementasi Milestone (Fase 6)
+# Pawsnora — Peta Jalan Produk & Urutan Implementasi Milestone (Fase 6)
 
 - **Versi:** `1.0.0` (Disinkronkan dengan 14 ADR `ACCEPTED`, `schema.prisma` [161 model, 59 enum], `03-API-CONTRACT.md` & `OPENAPI.yaml` [306 operasi, `snake_case`, 21 rute idempoten, 46 `error.sub_code`], serta `04-UI-UX-WIREFRAMES.md` & `PAGE-INVENTORY.md` [73 halaman v1, Next.js + TanStack Query + TanStack Table + Zustand]).
 - **Strategi Eksekusi:** Implementasi *Vertical-Slice* dari fondasi aman-tenant hingga operasional klinis, inventaris, farmasi, POS, rawat inap, bedah, dan tata kelola — sehingga setiap milestone menghasilkan kapabilitas *end-to-end* yang dapat diuji (DB + API + UI + Tes Isolasi Tenant).

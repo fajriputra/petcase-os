@@ -1,7 +1,7 @@
-# PetCare OS — Context Summary
+# Pawsnora — Context Summary
 
 - **Fase:** Phase 0 — Context Ingestion (Non-Implementation Review)
-- **Basis Dokumen:** PetCare OS Engineering Context Package `v1.1.0` (`generated_date: 2026-11-23`)
+- **Basis Dokumen:** Pawsnora Engineering Context Package `v1.1.0` (`generated_date: 2026-11-23`)
 - **Status Dokumen:** Hasil analisis awal untuk review Product Owner / Tim Engineering sebelum memasuki Phase 1.
 - **Catatan Tata Kelola:** Seluruh 10 ADR di `docs/adr/` masih berstatus `PROPOSED`. Tidak ada kode aplikasi, `schema.prisma`, migrasi database, maupun status ADR yang diubah dalam tahap ini.
 
@@ -24,7 +24,7 @@ Seluruh dokumen dalam paket konteks telah dibaca secara penuh:
 ## 2. Visi Produk, Target Pasar, dan Model Bisnis
 
 ### 2.1 Visi Produk
-PetCare OS dirancang sebagai **sistem operasi digital terpadu (*unified digital operating system*)** berbasis SaaS modular untuk bisnis perawatan hewan dan penyedia layanan kesehatan veteriner — mencakup petshop, grooming/boarding, praktik dokter hewan, klinik hewan, rumah sakit hewan, hingga grup multi-cabang.
+Pawsnora dirancang sebagai **sistem operasi digital terpadu (*unified digital operating system*)** berbasis SaaS modular untuk bisnis perawatan hewan dan penyedia layanan kesehatan veteriner — mencakup petshop, grooming/boarding, praktik dokter hewan, klinik hewan, rumah sakit hewan, hingga grup multi-cabang.
 
 ### 2.2 Target Pasar & Strategi Geografis
 - **Fokus awal:** Indonesia-first, namun arsitektur disiapkan **global-ready** (mata uang ISO 4217, negara ISO 3166-1 alpha-2, locale BCP 47, zona waktu IANA, penyimpanan timestamp UTC `timestamptz`, dan konfigurasi pajak per negara).

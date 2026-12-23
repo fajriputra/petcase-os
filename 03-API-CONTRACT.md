@@ -1,4 +1,4 @@
-# PetCare OS — Kontrak REST API Kanonis v1 (Finalisasi Fase 4)
+# Pawsnora — Kontrak REST API Kanonis v1 (Finalisasi Fase 4)
 
 - **Versi:** `2.1.0` (Finalisasi Fase 4 + Paket Pelengkap Fase 1 — Disinkronkan dengan `schema.prisma` [161 model, 59 enum] & 14 ADR `ACCEPTED` `0001`–`0014`)
 - **Status Implementasi Aktual:** **Milestone M1A (Slice 1 Core — 30 endpoint Modul 1, Modul 2 & Audit Log)** telah diimplementasikan pada `apps/api` dan terverifikasi penuh melalui pengujian integrasi live PostgreSQL 16 + Redis (`m1-slice1.integration.spec.ts`); endpoint `M1B` (Files, Master Catalogs, Platform Break-Glass) serta `M2`–`M7` menyusul pada milestone berikutnya.

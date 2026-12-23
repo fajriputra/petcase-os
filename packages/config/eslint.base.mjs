@@ -4,7 +4,7 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 import globals from 'globals';
 
 /**
- * Konfigurasi dasar ESLint 9 (flat config) bersama untuk seluruh paket dan aplikasi PetCare OS.
+ * Konfigurasi dasar ESLint 9 (flat config) bersama untuk seluruh paket dan aplikasi Pawsnora.
  */
 export function createBaseEslintConfig({ files = ['**/*.{ts,tsx,mts,cts}'], ignores = [] } = {}) {
   return [

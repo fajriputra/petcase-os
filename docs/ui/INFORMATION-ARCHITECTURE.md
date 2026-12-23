@@ -1,4 +1,4 @@
-# PetCare OS — Arsitektur Informasi & Hierarki Navigasi (v1)
+# Pawsnora — Arsitektur Informasi & Hierarki Navigasi (v1)
 
 - **Versi:** `2.0.0` (Finalisasi Fase 5 — Disinkronkan dengan `schema.prisma` Fase 3, `03-API-CONTRACT.md` / `OPENAPI.yaml` Fase 4 [280 endpoint, `snake_case`], dan 14 ADR berstatus `ACCEPTED` `0001`–`0014`)
 - **Target & Tech Stack Frontend:** Next.js App Router + TypeScript + **TanStack Query (React Query)** (*data fetching & server cache*) + **TanStack Table** (`@tanstack/react-table`) + **Zustand** (*client/UI state*), *Responsive Web First* (Desktop `>=1280px`, Tablet Lanskap `1024–1279px`, Tablet Potret `768–1023px`, Seluler `<768px`).
@@ -30,7 +30,7 @@
 
 ```mermaid
 flowchart TD
-  ROOT["Aplikasi Web PetCare OS"]
+  ROOT["Aplikasi Web Pawsnora"]
 
   ROOT --> AUTH["Area Autentikasi Publik (/auth/*)"]
   ROOT --> ONBOARD["Onboarding & Pemilih Organisasi (/select-org, /onboarding)"]
@@ -89,7 +89,7 @@ flowchart TD
 ## 4. Hierarki Navigasi (Arsitektur Shell 4-Tingkat)
 
 ### Tingkat 1 — Bilah Atas Aplikasi Global (tinggi tetap `56px`)
-- **Kiri:** Tanda merek PetCare OS + **Pemilih Organisasi** (hanya ditampilkan jika pengguna memiliki keanggotaan `> 1` organisasi; jika tidak, berupa nama organisasi statis) + **Pemilih Konteks Cabang** (pil berkontras tinggi ketika `branches.length > 1`; label cabang statis ringkas saat cabang tunggal; mengklik akan membuka pemilih cabang dengan penjaga draf belum tersimpan).
+- **Kiri:** Tanda merek Pawsnora + **Pemilih Organisasi** (hanya ditampilkan jika pengguna memiliki keanggotaan `> 1` organisasi; jika tidak, berupa nama organisasi statis) + **Pemilih Konteks Cabang** (pil berkontras tinggi ketika `branches.length > 1`; label cabang statis ringkas saat cabang tunggal; mengklik akan membuka pemilih cabang dengan penjaga draf belum tersimpan).
 - **Tengah:** **Perintah Global & Pencarian Pasien/Pelanggan (`Cmd/Ctrl + K`)** — memicu pencarian `pg_trgm` dengan debounce melintasi Pelanggan, Hewan (nama/mikrocip), Produk (SKU/barkode), serta pintasan navigasi cepat yang disaring berdasarkan entitlement & izin aktif.
 - **Kanan:**
   - **Indikator Sesi Kas Aktif** *(terlihat bagi peran POS/Kasir: tombol cepat `Shift Terbuka` hijau atau `Belum Ada Shift` kuning amber)*.

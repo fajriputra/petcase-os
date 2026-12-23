@@ -1,4 +1,4 @@
-# PetCare OS — Katalog Error API Kanonis (v1)
+# Pawsnora — Katalog Error API Kanonis (v1)
 
 - **Berlaku Untuk:** `/api/v1/*` (`03-API-CONTRACT.md`, `docs/api/OPENAPI.yaml`)
 - **ADR yang Selaras:** `ADR-0002`, `ADR-0005`, `ADR-0006`, `ADR-0008`, `ADR-0009`, `ADR-0011`, `ADR-0012`, `ADR-0013`, `ADR-0014` (`ACCEPTED`).

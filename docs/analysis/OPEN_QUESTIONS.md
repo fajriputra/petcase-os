@@ -1,4 +1,4 @@
-# PetCare OS — Open Questions & Unresolved Decisions
+# Pawsnora — Open Questions & Unresolved Decisions
 
 - **Fase:** Phase 0 — Context Ingestion
 - **Tujuan:** Mencatat secara eksplisit seluruh informasi yang belum tersedia dan keputusan yang belum ditentukan — dikelompokkan berdasarkan pemilik keputusan (*stakeholder*) yang tepat — agar tidak ada asumsi tersembunyi, rekayasa kebutuhan bisnis, rekayasa protokol klinis, ataupun rekayasa regulasi.

@@ -5,7 +5,7 @@
 
 export const OPENAPI_METADATA = {
   openapi: '3.1.0',
-  title: 'PetCare OS REST API',
+  title: 'Pawsnora REST API',
   version: '1.0.0',
   source_sha256: '0d134ed9f746d1c0b9e8d4dba771cf32fcecc2b867e8bc6288d11de6e7d41f90',
   path_count: 245,

@@ -1,4 +1,4 @@
-# PetCare OS — Alur Pengguna End-to-End & Diagram Interaksi (v1)
+# Pawsnora — Alur Pengguna End-to-End & Diagram Interaksi (v1)
 
 - **Kontrak API Terselaraskan:** `03-API-CONTRACT.md` & `docs/api/OPENAPI.yaml` (`v1.0.0`, `snake_case`, 19 rute idempoten, 42 `error.sub_code` kanonis).
 - **Cakupan:** Seluruh **13 alur kerja operasional prioritas** di seluruh 7 tipe bisnis yang didukung.

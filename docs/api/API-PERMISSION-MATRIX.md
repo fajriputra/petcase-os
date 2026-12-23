@@ -1,4 +1,4 @@
-# PetCare OS — Matriks Permission, Cakupan (Scope) & Entitlement API (v1)
+# Pawsnora — Matriks Permission, Cakupan (Scope) & Entitlement API (v1)
 
 - **ADR yang Selaras:** `ADR-0002`, `ADR-0003`, `ADR-0008`, `ADR-0011`, `ADR-0014` (`ACCEPTED`).
 - **Kebijakan Default:** **Fail-Closed Default-Deny.** Setiap rute controller ditolak secara default kecuali secara eksplisit diberi anotasi `@Scope(...)`, `@RequirePermission(...)`, dan (jika modular) `@RequireEntitlement(...)`, atau dikecualikan secara eksplisit melalui `@PublicEndpoint()`.

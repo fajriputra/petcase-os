@@ -1,4 +1,4 @@
-# PetCare OS — Domain Map & Cross-Module Dependencies
+# Pawsnora — Domain Map & Cross-Module Dependencies
 
 - **Fase:** Phase 0 — Context Ingestion
 - **Sumber Acuan:** `00-PROJECT-CONTEXT.md`, `01-DATA-ARCHITECTURE.md`, `schema.prisma`, `SCHEMA-COVERAGE.md`, `03-API-CONTRACT.md`, `04-UI-UX-WIREFRAMES.md`, `IMPLEMENTATION-PLAN.md`.

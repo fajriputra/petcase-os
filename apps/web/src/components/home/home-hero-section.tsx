@@ -19,7 +19,7 @@ import { toast } from '@/stores/toast.store';
 import { HOME_CATEGORY_SHORTCUTS } from './home.constants';
 
 /**
- * Hero editorial asimetris khas PetCare OS:
+ * Hero editorial asimetris khas Pawsnora:
  * latar kertas hangat (paper) di kiri dengan pencarian terpadu + kartu bento hijau gelap & aksen tanah liat di kanan.
  */
 export function HomeHeroSection({
@@ -179,7 +179,7 @@ export function HomeHeroSection({
             </div>
           </div>
 
-          {/* Kolom Kanan — Kartu Bento Botani Gelap (Ikonik PetCare OS) */}
+          {/* Kolom Kanan — Kartu Bento Botani Gelap (Ikonik Pawsnora) */}
           <div className="bg-ruled flex flex-col justify-between rounded-2xl border border-forest-900 bg-forest-950 p-5 text-paper shadow-sm sm:p-6">
             <div>
               <div className="flex items-center justify-between gap-2">

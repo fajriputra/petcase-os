@@ -1,8 +1,8 @@
-# PetCare OS --- Konteks Proyek Kanonis
+# Pawsnora --- Konteks Proyek Kanonis
 
 ## 1. Visi produk
 
-PetCare OS adalah sistem operasi digital terpadu untuk bisnis hewan
+Pawsnora adalah sistem operasi digital terpadu untuk bisnis hewan
 peliharaan dan penyedia layanan kesehatan veteriner. Platform ini
 melayani petshop, bisnis grooming dan boarding, praktik dokter hewan,
 klinik hewan, rumah sakit hewan, serta grup usaha multi-cabang melalui
@@ -60,7 +60,7 @@ memaksa rumah sakit beroperasi dengan struktur data khusus ritel saja.
 
 | Topik | Keputusan |
 | :--- | :--- |
-| Produk | PetCare OS |
+| Produk | Pawsnora |
 | Model produk | SaaS modular terpadu |
 | Pasar | Indonesia terlebih dahulu, siap global |
 | Ecommerce | Termasuk dalam cakupan utama; rilis bertahap |

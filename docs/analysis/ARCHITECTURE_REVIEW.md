@@ -1,4 +1,4 @@
-# PetCare OS — Comprehensive Architecture Review (Phase 1)
+# Pawsnora — Comprehensive Architecture Review (Phase 1)
 
 - **Fase:** Phase 1 — Deep Architecture Audit & Gap Analysis (Non-Implementation)
 - **Basis Audit:** Seluruh 22 dokumen paket konteks `v1.1.0` + 5 dokumen analisis Phase 0 (`CONTEXT_SUMMARY.md`, `DOMAIN_MAP.md`, `OPEN_QUESTIONS.md`, `PROPOSED_ADRS.md`).
@@ -236,7 +236,7 @@
 - **Dokumen & Modul Terdampak:** `00-PROJECT-CONTEXT.md`, `01-DATA-ARCHITECTURE.md`, `SCHEMA-COVERAGE.md`, `03-API-CONTRACT.md`, `04-UI-UX-WIREFRAMES.md`, modul `Grooming/Boarding`, `Scheduling`, `Finance`.
 
 ### `AR-27` — Platform SaaS & Modular Entitlements: Absennya Model & Kebijakan Downgrade/Expiry
-- **Permasalahan:** Strategi produk inti PetCare OS (`00-PROJECT-CONTEXT.md` §4) adalah aktivasi modul berbasis `OrganizationEntitlement`. Namun `Plan`, `PlanEntitlement`, `Subscription`, `SubscriptionItem`, `OrganizationEntitlement`, dan `UsageRecord` seluruhnya absen dari `schema.prisma`, hubungan `Organization.businessType` vs `OrganizationEntitlement` tidak dijelaskan, dan belum ada kebijakan mengenai akses baca/ekspor rekam medis historis saat langganan kedaluwarsa atau turun paket.
+- **Permasalahan:** Strategi produk inti Pawsnora (`00-PROJECT-CONTEXT.md` §4) adalah aktivasi modul berbasis `OrganizationEntitlement`. Namun `Plan`, `PlanEntitlement`, `Subscription`, `SubscriptionItem`, `OrganizationEntitlement`, dan `UsageRecord` seluruhnya absen dari `schema.prisma`, hubungan `Organization.businessType` vs `OrganizationEntitlement` tidak dijelaskan, dan belum ada kebijakan mengenai akses baca/ekspor rekam medis historis saat langganan kedaluwarsa atau turun paket.
 - **Dampak:** Pembatasan fitur paket tidak dapat ditegakkan di backend (melanggar `CLAUDE.md` bahwa UI bukan batas otorisasi), dan pemblokiran total saat keterlambatan bayar berisiko mengganggu keselamatan pasien serta kepatuhan hukum retensi medis.
 - **Prioritas:** `BLOCKER`
 - **Rekomendasi Solusi:** Buat kandidat `ADR-0014` pada Phase 2 yang menetapkan model entitlement backend guard, interaksi `BusinessType` sebagai template awal (bukan pengganti entitlement), serta kebijakan *grace period + read-only/export* atas rekam medis dan invoice historis saat langganan berakhir (`OQ-03`).

@@ -34,7 +34,7 @@ export interface DataTableProps<TData> {
 }
 
 /**
- * Tabel data standar PetCare OS berbasis TanStack Table (@tanstack/react-table).
+ * Tabel data standar Pawsnora berbasis TanStack Table (@tanstack/react-table).
  * Mendukung pencarian, pengurutan, paginasi range dots (1 ... 4 5 6 ... 12), dan kartu responsif mobile.
  */
 export function DataTable<TData>({

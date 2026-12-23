@@ -1,4 +1,4 @@
-# PetCare OS — Matriks Dependensi & Jalur Kritis (Fase 6)
+# Pawsnora — Matriks Dependensi & Jalur Kritis (Fase 6)
 
 - **Tujuan:** Memetakan seluruh ketergantungan antar-Epic, urutan migrasi database (`M00`–`M08`), ketergantungan lintas modul backend, serta ketergantungan integrasi eksternal dan gerbang ahli agar tim engineering dapat bekerja paralel tanpa saling memblokir.
 

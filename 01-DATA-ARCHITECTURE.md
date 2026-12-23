@@ -1,4 +1,4 @@
-# PetCare OS — Arsitektur Data (Draf Finalisasi Fase 3)
+# Pawsnora — Arsitektur Data (Draf Finalisasi Fase 3)
 
 - **Versi:** 2.3.0 (Finalisasi Fase 3 + Tambahan Paket Fase 1 — Node.js 24 LTS, Prisma 7.x, Penamaan DB 100% `snake_case`)
 - **Target Runtime, Basis Data & ORM:** Node.js **24 LTS (`v24.x`)** + PostgreSQL **16 LTS (minimum 15+)** + Prisma **7.x** (`prisma-client` + `@prisma/adapter-pg` + `prisma.config.ts`)

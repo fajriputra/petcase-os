@@ -2,7 +2,7 @@
 set -eu
 
 # =============================================================================
-# PetCare OS / Pawsnora — Bootstrap PostgreSQL 16 Produksi
+# Pawsnora / Pawsnora — Bootstrap PostgreSQL 16 Produksi
 # Membuat ekstensi btree_gist + pg_trgm dan peran runtime NOBYPASSRLS (ADR-0002)
 # Password petcare_app diambil dari variabel environment POSTGRES_APP_PASSWORD.
 # =============================================================================

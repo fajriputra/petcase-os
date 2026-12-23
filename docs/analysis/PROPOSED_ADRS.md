@@ -1,4 +1,4 @@
-# PetCare OS — Review of Existing ADRs & Proposed New ADRs
+# Pawsnora — Review of Existing ADRs & Proposed New ADRs
 
 - **Fase:** Phase 0 — Context Ingestion (Persiapan Review Phase 2)
 - **Aturan Tata Kelola Ketat:**

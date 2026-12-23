@@ -2,7 +2,7 @@
   "name": "@petcare/shared",
   "version": "0.1.0",
   "private": true,
-  "description": "Utilitas validasi environment Zod, serializer Decimal, konstanta antrean BullMQ, dan envelope error PetCare OS",
+  "description": "Utilitas validasi environment Zod, serializer Decimal, konstanta antrean BullMQ, dan envelope error Pawsnora",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

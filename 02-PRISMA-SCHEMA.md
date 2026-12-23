@@ -1,4 +1,4 @@
-# PetCare OS — Panduan Skema Prisma & Migrasi (Draf Finalisasi Fase 3)
+# Pawsnora — Panduan Skema Prisma & Migrasi (Draf Finalisasi Fase 3)
 
 - **Versi:** 2.3.0 (Finalisasi Fase 3 + Tambahan Paket Fase 1 — Node.js 24 LTS, Prisma 7.x, Tabel & Kolom DB 100% `snake_case`)
 - **Baseline Terkunci (`ADR-0012` — `ACCEPTED`):** Node.js **24 LTS (`v24.x`)** + PostgreSQL **16 LTS (minimum 15+)** + Prisma **7.x** (`prisma-client` + `@prisma/adapter-pg` + `prisma.config.ts`, tervalidasi dengan **Node `v24.11.1` & Prisma CLI `7.10.1`**).

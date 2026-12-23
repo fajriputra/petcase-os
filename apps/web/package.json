@@ -2,7 +2,7 @@
   "name": "@petcare/web",
   "version": "0.1.0",
   "private": true,
-  "description": "Aplikasi web responsif Next.js App Router untuk PetCare OS",
+  "description": "Aplikasi web responsif Next.js App Router untuk Pawsnora",
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",

@@ -2,7 +2,7 @@
   "name": "petcare-os",
   "version": "0.1.0",
   "private": true,
-  "description": "PetCare OS — Multi-Tenant Modular SaaS untuk Bisnis Hewan & Layanan Kesehatan Veteriner",
+  "description": "Pawsnora — Multi-Tenant Modular SaaS untuk Bisnis Hewan & Layanan Kesehatan Veteriner",
   "engines": {
     "node": ">=24.0.0 <25.0.0",
     "pnpm": ">=10.0.0"

@@ -1,4 +1,4 @@
-# PetCare OS — Architecture & Schema Gap Analysis (Phase 1)
+# Pawsnora — Architecture & Schema Gap Analysis (Phase 1)
 
 - **Fase:** Phase 1 — Deep Architecture Audit & Gap Analysis (Non-Implementation)
 - **Basis Acuan:** `00-PROJECT-CONTEXT.md`, `01-DATA-ARCHITECTURE.md`, `02-PRISMA-SCHEMA.md`, `schema.prisma` (47 model), `SCHEMA-COVERAGE.md`, `03-API-CONTRACT.md`, `04-UI-UX-WIREFRAMES.md`, `IMPLEMENTATION-PLAN.md`, dan `docs/adr/0001`–`0010`.
@@ -145,7 +145,7 @@ Setiap entitas kanonis dari `01-DATA-ARCHITECTURE.md` §4, `SCHEMA-COVERAGE.md`,
 
 ## Bagian 2 — Database Integrity, Constraint, Index & Raw SQL Gap Matrix
 
-Prisma schema DSL saja **tidak cukup** untuk menjamin invariansi database PetCare OS (`02-PRISMA-SCHEMA.md` §4). Berikut daftar lengkap fitur PostgreSQL yang belum ada dan wajib direncanakan sebagai migrasi SQL terdokumentasi pada Phase 3 (kandidat `ADR-0012`):
+Prisma schema DSL saja **tidak cukup** untuk menjamin invariansi database Pawsnora (`02-PRISMA-SCHEMA.md` §4). Berikut daftar lengkap fitur PostgreSQL yang belum ada dan wajib direncanakan sebagai migrasi SQL terdokumentasi pada Phase 3 (kandidat `ADR-0012`):
 
 | Kategori DB | Objek / Tabel Target | Definisi / Invariant yang Hilang | Mengapa Prisma DSL Saja Tidak Cukup | Prioritas |
 |---|---|---|---|---|

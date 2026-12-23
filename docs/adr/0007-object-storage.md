@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS menyimpan foto pasien, lampiran encounter klinis (PDF lab, citra diagnostik, hasil pindaian persetujuan/consent), foto grooming sebelum/sesudah, serta invoice/sertifikat yang dihasilkan sistem. Banyak dari berkas ini berisi PII pelanggan yang sensitif atau dokumentasi medis veteriner.
+Pawsnora menyimpan foto pasien, lampiran encounter klinis (PDF lab, citra diagnostik, hasil pindaian persetujuan/consent), foto grooming sebelum/sesudah, serta invoice/sertifikat yang dihasilkan sistem. Banyak dari berkas ini berisi PII pelanggan yang sensitif atau dokumentasi medis veteriner.
 
 ## Masalah
 

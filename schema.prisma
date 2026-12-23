@@ -1,5 +1,5 @@
 // =============================================================================
-// PetCare OS — Canonical Database Schema (Phase 3 Finalization — Prisma 7)
+// Pawsnora — Canonical Database Schema (Phase 3 Finalization — Prisma 7)
 // =============================================================================
 // Target Stack : Node.js 24 LTS (v24.x), PostgreSQL 16 LTS (min 15+),
 //                Prisma 7.x (Rust-free `prisma-client` + `@prisma/adapter-pg`)

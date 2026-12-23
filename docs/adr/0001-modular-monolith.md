@@ -8,11 +8,11 @@
 
 ## Konteks
 
-PetCare OS mencakup 14+ domain bisnis dan klinis (Platform Core, Customer, Patient, Scheduling, Clinical, Pharmacy, Inventory, Procurement, Retail/POS, Hospital, Surgery, Finance, Grooming/Boarding, Governance, Notification, Integration) yang disajikan sebagai satu SaaS modular terpadu. Kita harus memutuskan apakah akan memulai dengan satu modular monolith yang dapat di-deploy secara tunggal atau menguraikan domain-domain tersebut menjadi microservices yang di-deploy secara independen sejak hari pertama.
+Pawsnora mencakup 14+ domain bisnis dan klinis (Platform Core, Customer, Patient, Scheduling, Clinical, Pharmacy, Inventory, Procurement, Retail/POS, Hospital, Surgery, Finance, Grooming/Boarding, Governance, Notification, Integration) yang disajikan sebagai satu SaaS modular terpadu. Kita harus memutuskan apakah akan memulai dengan satu modular monolith yang dapat di-deploy secara tunggal atau menguraikan domain-domain tersebut menjadi microservices yang di-deploy secara independen sejak hari pertama.
 
 ## Masalah
 
-Alur kerja inti PetCare OS memerlukan konsistensi transaksional ACID yang kuat lintas batas domain—seperti konfirmasi dispensing Pharmacy yang secara atomik mencatat pergerakan stok Inventory, serta penyelesaian penjualan POS yang secara atomik mencatat pengurangan stok, invoice, pembayaran, dan outbox event—sekaligus menjaga kecepatan pengiriman (delivery velocity) tetap tinggi dan beban operasional tetap berkelanjutan bagi tim engineering awal. Monolith naif tanpa batas yang ditegakkan akan cepat merosot menjadi tight coupling di atas Prisma client bersama, sedangkan microservices yang terlalu dini memperkenalkan transaksi terdistribusi (Sagas), mode kegagalan jaringan, dan beban infrastruktur yang tinggi.
+Alur kerja inti Pawsnora memerlukan konsistensi transaksional ACID yang kuat lintas batas domain—seperti konfirmasi dispensing Pharmacy yang secara atomik mencatat pergerakan stok Inventory, serta penyelesaian penjualan POS yang secara atomik mencatat pengurangan stok, invoice, pembayaran, dan outbox event—sekaligus menjaga kecepatan pengiriman (delivery velocity) tetap tinggi dan beban operasional tetap berkelanjutan bagi tim engineering awal. Monolith naif tanpa batas yang ditegakkan akan cepat merosot menjadi tight coupling di atas Prisma client bersama, sedangkan microservices yang terlalu dini memperkenalkan transaksi terdistribusi (Sagas), mode kegagalan jaringan, dan beban infrastruktur yang tinggi.
 
 ## Keputusan
 

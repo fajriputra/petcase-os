@@ -1,4 +1,4 @@
-# PetCare OS — Daftar Technical Tasks Eksekusi (Fase 6)
+# Pawsnora — Daftar Technical Tasks Eksekusi (Fase 6)
 
 - **Tujuan:** Memecah seluruh Epics MVP (`EP-01`–`EP-13`) menjadi tugas teknis konkret per lapisan (**Database/Prisma 7**, **Backend NestJS**, **Worker BullMQ/Outbox**, **Frontend Next.js + TanStack Query/Table + Zustand**, serta **QA/Security/CI**) siap dieksekusi mulai Fase 7–9.
 - **Konvensi Kode Tugas:** `TT-DB-*` (Database/SQL), `TT-BE-*` (Backend NestJS), `TT-WK-*` (Worker/Async), `TT-FE-*` (Frontend Next.js), `TT-QA-*` (QA/Security/DevOps).

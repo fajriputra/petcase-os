@@ -1,4 +1,4 @@
-# PetCare OS — Complete Entity Relationship Diagrams (Phase 3)
+# Pawsnora — Complete Entity Relationship Diagrams (Phase 3)
 
 - **Schema Reference:** `schema.prisma` (**154 models**, **54 enums**, validated with `Node.js v24.11.1` + `Prisma CLI 7.10.1`)
 - **Konvensi Multi-Tenancy:** Seluruh 134 tabel *strictly tenant-owned* memiliki kolom `organizationId` non-null dan menegakkan composite tenant-safe FK `(parentId, organizationId) -> parent(id, organizationId)` untuk seluruh relasi wajib (`163` composite tenant FK di Prisma + `MATCH SIMPLE` companion SQL untuk relasi opsional).

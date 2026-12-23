@@ -1,4 +1,4 @@
-# PetCare OS — Technical Risk Register (Phase 1)
+# Pawsnora — Technical Risk Register (Phase 1)
 
 - **Fase:** Phase 1 — Deep Architecture Audit & Gap Analysis (Non-Implementation)
 - **Tujuan:** Mendaftar seluruh risiko teknis, keamanan, integritas data, klinis, finansial, operasional, dan pengiriman proyek yang teridentifikasi selama Phase 0 & Phase 1 — lengkap dengan tingkat kemungkinan (*Likelihood*), dampak (*Impact*), prioritas, mitigasi, modul/dokumen terdampak, serta gerbang fase (*Phase Gate*).

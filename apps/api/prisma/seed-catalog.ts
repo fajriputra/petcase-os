@@ -1,5 +1,5 @@
 /**
- * Katalog Referensi Sistem Kanonis M08 (PetCare OS).
+ * Katalog Referensi Sistem Kanonis M08 (Pawsnora).
  * Selaras dengan schema.prisma (161 model), docs/api/API-PERMISSION-MATRIX.md (92 izin, 14 entitlement, 9 peran sistem),
  * dan ADR-0008 / ADR-0014.
  */

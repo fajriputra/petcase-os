@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS menangani penjualan ritel POS, penagihan (invoicing) klinis/farmasi/rumah sakit/layanan, pembayaran terpisah multi-metode (multi-method split payments), webhook payment gateway daring, refund, rekonsiliasi shift kasir, dan pelaporan multi-mata uang. Kesalahan keuangan terjadi dalam operasional klinik dan petshop sehari-hari dan harus dikoreksi tanpa merusak rekonsiliasi atau jejak audit.
+Pawsnora menangani penjualan ritel POS, penagihan (invoicing) klinis/farmasi/rumah sakit/layanan, pembayaran terpisah multi-metode (multi-method split payments), webhook payment gateway daring, refund, rekonsiliasi shift kasir, dan pelaporan multi-mata uang. Kesalahan keuangan terjadi dalam operasional klinik dan petshop sehari-hari dan harus dikoreksi tanpa merusak rekonsiliasi atau jejak audit.
 
 ## Masalah
 

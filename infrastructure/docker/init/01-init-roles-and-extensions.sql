@@ -1,5 +1,5 @@
 -- =============================================================================
--- PetCare OS — Bootstrap PostgreSQL 16 (Pengembangan Lokal Docker)
+-- Pawsnora — Bootstrap PostgreSQL 16 (Pengembangan Lokal Docker)
 -- Selaras dengan ADR-0002 (RLS NOBYPASSRLS) & ADR-0012 (M00 ekstensi)
 -- =============================================================================
 

@@ -1,4 +1,4 @@
-# PetCare OS — Comprehensive ADR Review (Phase 2)
+# Pawsnora — Comprehensive ADR Review (Phase 2)
 
 - **Fase:** Phase 2 — ADR Review & Approval Preparation (Non-Implementation)
 - **Basis Telaah:** Seluruh 10 file ADR di `docs/adr/0001`–`0010`, `docs/adr/README.md`, 11 dokumen konteks `v1.1.0`, serta hasil analisis Phase 0 (`CONTEXT_SUMMARY.md`, `DOMAIN_MAP.md`, `OPEN_QUESTIONS.md`, `PROPOSED_ADRS.md`) dan Phase 1 (`ARCHITECTURE_REVIEW.md`, `ARCHITECTURE_GAP_ANALYSIS.md`, `SECURITY_REVIEW.md`, `TECHNICAL_RISKS.md`).
@@ -25,7 +25,7 @@
 | [`ADR-0009`](../adr/0009-rest-api.md) | REST API Architecture | `PROPOSED` | **`REVISE`** | Moderat | Konfirmasi kebijakan `Decimal` string global, header `X-Branch-Id`, sub-kode `422`/`409`, cursor tie-breaker, & versioning/deprecation. |
 | [`ADR-0010`](../adr/0010-background-processing.md) | Background Jobs & Event Processing | `PROPOSED` | **`REVISE`** | **Signifikan** | Menyelesaikan konflik **Transactional Outbox wajib vs "consideration"**, worker terpisah, Redis `noeviction`/AOF, & DLQ (`OQ-30`). |
 
-> **Ringkasan Vonis:** **0 `ACCEPT` apa adanya**, **10 `REVISE`**, **0 `REJECT`**. Arah arsitektur seluruh 10 ADR sudah tepat dan koheren dengan visi PetCare OS, tetapi **tidak satu pun siap disetujui dalam bentuk teks saat ini** karena semuanya memuat teks *boilerplate* identik pada 5 bagian wajib (*Problem*, *Alternatives considered*, *Security implications*, *Scalability and operations*, *Implementation notes*), dan 8 di antaranya masih menyisakan keputusan/konflik berdampak `BLOCKER` yang harus dikunci terlebih dahulu.
+> **Ringkasan Vonis:** **0 `ACCEPT` apa adanya**, **10 `REVISE`**, **0 `REJECT`**. Arah arsitektur seluruh 10 ADR sudah tepat dan koheren dengan visi Pawsnora, tetapi **tidak satu pun siap disetujui dalam bentuk teks saat ini** karena semuanya memuat teks *boilerplate* identik pada 5 bagian wajib (*Problem*, *Alternatives considered*, *Security implications*, *Scalability and operations*, *Implementation notes*), dan 8 di antaranya masih menyisakan keputusan/konflik berdampak `BLOCKER` yang harus dikunci terlebih dahulu.
 
 ---
 
@@ -40,11 +40,11 @@
 
 #### 1. Verifikasi Konteks & Pernyataan Masalah
 - **Konteks:** Sudah tepat — mempertanyakan apakah memulai dengan modular monolith atau langsung memisahkan layanan ke microservices.
-- **Pernyataan Masalah:** **Belum memadai (boilerplate generik).** Tidak menyebutkan masalah nyata PetCare OS: kebutuhan transaksi ACID lintas domain (mis. `Pharmacy.confirmDispensing` + `Inventory.postMovement`, `Retail.completeSale` + `Finance.issueInvoice`), kebutuhan kecepatan tim engineering awal pada 14+ bounded context, serta pencegahan kopling ke satu database PostgreSQL bersama.
+- **Pernyataan Masalah:** **Belum memadai (boilerplate generik).** Tidak menyebutkan masalah nyata Pawsnora: kebutuhan transaksi ACID lintas domain (mis. `Pharmacy.confirmDispensing` + `Inventory.postMovement`, `Retail.completeSale` + `Finance.issueInvoice`), kebutuhan kecepatan tim engineering awal pada 14+ bounded context, serta pencegahan kopling ke satu database PostgreSQL bersama.
 
 #### 2. Evaluasi Keputusan yang Diusulkan
 - **Keputusan saat ini:** Memulai dengan *NestJS modular monolith* dengan batas domain eksplisit; ekstraksi service hanya dilakukan bila skalabilitas/deployment/kepemilikan tim membenarkannya dan dicatat melalui ADR baru.
-- **Evaluasi:** Arah keputusan **sangat tepat** untuk fase awal hingga skala menengah PetCare OS. Namun keputusan ini belum mendefinisikan **bagaimana batas modul ditegakkan secara teknis** di NestJS + Prisma serta bagaimana transaksi ACID lintas modul dijalankan tanpa melanggar enkapsulasi (`AR-02`, `AR-03`, `TR-09`).
+- **Evaluasi:** Arah keputusan **sangat tepat** untuk fase awal hingga skala menengah Pawsnora. Namun keputusan ini belum mendefinisikan **bagaimana batas modul ditegakkan secara teknis** di NestJS + Prisma serta bagaimana transaksi ACID lintas modul dijalankan tanpa melanggar enkapsulasi (`AR-02`, `AR-03`, `TR-09`).
 
 #### 3. Alternatif Solusi & 4. Perbandingan Kelebihan/Kekurangan Teknis
 
@@ -80,7 +80,7 @@
 - **Alasan `REVISE`:** Keputusan inti tepat, tetapi 5 bagian teks masih boilerplate dan mekanisme penegakan batas modul belum ada.
 - **Konsekuensi:** Menambah disiplin awal (setup ESLint/Nx boundary rules & `TransactionContext` pada Phase 7), tetapi mencegah utang teknis besar di Slice 4–7.
 - **Perubahan yang Diperlukan pada `docs/adr/0001-modular-monolith.md`:**
-  1. Ganti *Problem*, *Alternatives*, *Security*, *Scalability*, dan *Implementation notes* dari boilerplate ke analisis spesifik PetCare OS.
+  1. Ganti *Problem*, *Alternatives*, *Security*, *Scalability*, dan *Implementation notes* dari boilerplate ke analisis spesifik Pawsnora.
   2. Tambahkan aturan teknis: public module facade vs internal repository, larangan direct table write lintas modul, penegakan boundary otomatis di CI (ESLint/Nx), pola propagasi transaksi (`Unit of Work / TransactionContext`), dan pemisahan proses runtime API vs Worker.
   3. Tambahkan kriteria kuantitatif/kualitatif kapan ekstraksi microservice boleh diajukan lewat ADR baru.
 

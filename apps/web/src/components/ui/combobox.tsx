@@ -17,7 +17,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
 /**
- * Komponen pilihan standar PetCare OS berbasis shadcn Popover + Command (`cmdk`).
+ * Komponen pilihan standar Pawsnora berbasis shadcn Popover + Command (`cmdk`).
  * Mendukung pencarian tanpa border fokus aktif, navigasi keyboard, dan status daftar kosong.
  */
 export function Combobox({

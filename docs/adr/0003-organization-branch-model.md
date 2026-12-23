@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS melayani baik petshop/praktik berlokasi tunggal maupun grup klinik/rumah sakit hewan multi-cabang. Kita harus memisahkan batas hukum/penagihan tenant dari lokasi operasional fisik sambil mempertahankan kesinambungan rekam medis pasien lintas cabang dalam grup yang sama.
+Pawsnora melayani baik petshop/praktik berlokasi tunggal maupun grup klinik/rumah sakit hewan multi-cabang. Kita harus memisahkan batas hukum/penagihan tenant dari lokasi operasional fisik sambil mempertahankan kesinambungan rekam medis pasien lintas cabang dalam grup yang sama.
 
 ## Masalah
 

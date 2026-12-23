@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS melayani berbagai petshop independen, praktik dokter hewan, klinik, dan rumah sakit hewan di satu platform SaaS bersama. Setiap pelanggan `Organization` memiliki PII pelanggan yang rahasia, rekam medis veteriner, buku besar inventaris, dan transaksi keuangan yang tidak boleh pernah bocor lintas tenant.
+Pawsnora melayani berbagai petshop independen, praktik dokter hewan, klinik, dan rumah sakit hewan di satu platform SaaS bersama. Setiap pelanggan `Organization` memiliki PII pelanggan yang rahasia, rekam medis veteriner, buku besar inventaris, dan transaksi keuangan yang tidak boleh pernah bocor lintas tenant.
 
 ## Masalah
 

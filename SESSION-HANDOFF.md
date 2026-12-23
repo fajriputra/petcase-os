@@ -1,4 +1,4 @@
-# PetCare OS — Serah Terima Sesi
+# Pawsnora — Serah Terima Sesi
 
 - **Terakhir Diperbarui:** 2026-12-20
 - **Fase Selesai:** Fase 0–6 (Arsitektur, 14 ADR `ACCEPTED`, Skema Prisma 7, OpenAPI 3.1, UI/UX, Backlog), Fase 7 (Fondasi Repositori Monorepo + Docker Live Stack), Fase 8 (Migrasi PostgreSQL 16 `M00`–`M07`, Seed `M08`, Seluruh Milestone Fase 1 `M1A`–`M7`, Clean Code FE/BE, shadcn Command/Popover, `cn()`, Placeholder Lengkap), serta **Fase 2 — Gelombang 2 / Pasca-MVP (`EP-14` & `EP-15`, Migrasi `M09`)**.

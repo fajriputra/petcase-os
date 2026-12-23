@@ -1,4 +1,4 @@
-# PetCare OS — Batasan Ruang Lingkup MVP, Pasca-MVP & Enterprise (Fase 6)
+# Pawsnora — Batasan Ruang Lingkup MVP, Pasca-MVP & Enterprise (Fase 6)
 
 - **Tujuan Dokumen:** Mengunci batas yang tegas dan dapat diaudit antara **Ruang Lingkup MVP (Fase 1: `P0` + `P1`)**, **Ruang Lingkup Pasca-MVP (Fase 2: `P2`)**, dan **Ruang Lingkup Enterprise Masa Depan (Fase 3: `P3`)**, lengkap dengan kriteria *Definition of Ready (DoR)*, *Definition of Done (DoD)*, serta **Gerbang Rilis Ahli Pra-Produksi**.
 

@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: PetCare OS REST API
+  title: Pawsnora REST API
   version: 1.0.0
   description: |
-    Canonical REST API v1 for PetCare OS — Multi-Tenant Modular SaaS for Pet Businesses
+    Canonical REST API v1 for Pawsnora — Multi-Tenant Modular SaaS for Pet Businesses
     and Veterinary Healthcare Providers.
 
     Synchronized with Phase 3 finalized `schema.prisma` (161 models, 59 enums, PostgreSQL 16 LTS,
@@ -23,7 +23,7 @@ info:
     url: https://petcareos.io/legal/api-terms
 servers:
   - url: https://{apiHost}/api/v1
-    description: PetCare OS API v1 (set apiHost per environment; local dev uses http://127.0.0.1:3001/api/v1)
+    description: Pawsnora API v1 (set apiHost per environment; local dev uses http://127.0.0.1:3001/api/v1)
     variables:
       apiHost:
         default: api.petcareos.io

@@ -1,5 +1,5 @@
 # =============================================================================
-# PetCare OS / Pawsnora — Production Dockerfile Backend NestJS (Node 24 + pnpm)
+# Pawsnora / Pawsnora — Production Dockerfile Backend NestJS (Node 24 + pnpm)
 # =============================================================================
 FROM node:24-alpine AS base
 RUN npm install -g pnpm@10

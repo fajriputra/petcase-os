@@ -1,4 +1,4 @@
-# PetCare OS — Kontrak Event Asinkron, Outbox, Background Job & Webhook (v1)
+# Pawsnora — Kontrak Event Asinkron, Outbox, Background Job & Webhook (v1)
 
 - **ADR yang Selaras:** `ADR-0001`, `ADR-0002`, `ADR-0004`, `ADR-0006`, `ADR-0007`, `ADR-0010`, `ADR-0013` (`ACCEPTED`).
 - **Prinsip Keandalan Inti:** Domain event kritis **tidak pernah** dipublikasikan langsung ke Redis/BullMQ di dalam handler HTTP. Event disisipkan secara atomik ke dalam tabel PostgreSQL `outbox_events` di dalam transaksi ACID yang sama dengan mutasi domain, lalu diteruskan ke BullMQ (`Redis AOF + noeviction`) oleh proses Worker terpisah yang didedikasikan khusus.

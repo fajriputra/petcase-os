@@ -1,4 +1,4 @@
-# PetCare OS — Inventaris Lengkap Halaman Aplikasi Web (v1)
+# Pawsnora — Inventaris Lengkap Halaman Aplikasi Web (v1)
 
 - **Baseline API Selaras:** `03-API-CONTRACT.md` & `docs/api/OPENAPI.yaml` (`v1.0.0`, 306 operasi di 15 modul yang disetujui + paket pelengkap Fase 1, kontrak wire `snake_case` penuh).
 - **Status Implementasi Aktual:** **Milestone M1A** mengimplementasikan fondasi shell terikat URL (`WorkspaceShell` + `DataTable` TanStack Table + `api-client.ts`) serta halaman `PG-01` (`/auth/login` + tantangan MFA), `PG-03` (`/auth/register`), `PG-05` (`/select-org`), `PG-06` (`/onboarding`), `PG-10` (`settings/general`), `PG-11` (`settings/branches`), `PG-12` (`settings/staff`), `PG-13` (`settings/roles`), `PG-14` (`settings/subscription`), dan `PG-67` (`audit-logs`) pada `apps/web`.

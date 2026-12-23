@@ -8,7 +8,7 @@
 
 ## Konteks
 
-Strategi produk inti PetCare OS (`00-PROJECT-CONTEXT.md` §4) adalah satu platform terpadu dengan entitlement fitur modular: sebuah petshop kecil hanya menggunakan ritel/POS/inventaris, sedangkan rumah sakit hewan mengaktifkan modul klinis, farmasi, bedah, dan rawat inap. Saat ini `schema.prisma` belum memiliki seluruh model langganan/entitlement (`Plan`, `PlanEntitlement`, `Subscription`, `SubscriptionItem`, `OrganizationEntitlement`, `UsageRecord`), dan belum ada kebijakan backend yang mengatur penurunan paket (downgrade) atau kedaluwarsa langganan.
+Strategi produk inti Pawsnora (`00-PROJECT-CONTEXT.md` §4) adalah satu platform terpadu dengan entitlement fitur modular: sebuah petshop kecil hanya menggunakan ritel/POS/inventaris, sedangkan rumah sakit hewan mengaktifkan modul klinis, farmasi, bedah, dan rawat inap. Saat ini `schema.prisma` belum memiliki seluruh model langganan/entitlement (`Plan`, `PlanEntitlement`, `Subscription`, `SubscriptionItem`, `OrganizationEntitlement`, `UsageRecord`), dan belum ada kebijakan backend yang mengatur penurunan paket (downgrade) atau kedaluwarsa langganan.
 
 ## Masalah
 

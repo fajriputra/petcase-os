@@ -46,7 +46,7 @@ import { WorkersModule } from './queue/workers/workers.module';
 import { StorageModule } from './storage/storage.module';
 
 /**
- * Root module Modular Monolith PetCare OS.
+ * Root module Modular Monolith Pawsnora.
  */
 @Module({
   imports: [

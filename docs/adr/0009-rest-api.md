@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS melayani aplikasi web Next.js App Router (klinis desktop/tablet, POS, dasbor pemilik), Customer Portal dan aplikasi mobile di masa depan, serta integrasi pihak ketiga/webhook eksternal.
+Pawsnora melayani aplikasi web Next.js App Router (klinis desktop/tablet, POS, dasbor pemilik), Customer Portal dan aplikasi mobile di masa depan, serta integrasi pihak ketiga/webhook eksternal.
 
 ## Masalah
 

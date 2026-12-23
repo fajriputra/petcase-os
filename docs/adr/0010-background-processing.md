@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS memerlukan eksekusi asinkron yang andal untuk pengingat janji temu/vaksinasi, notifikasi multi-saluran (In-App, Email, WhatsApp/SMS), webhook tenant keluar, tindak lanjut rekonsiliasi pembayaran, pembuatan faktur/laporan PDF, peringatan stok rendah/kedaluwarsa, pemeriksaan rekonsiliasi buku besar (ledger), serta pemindaian malware/pembersihan berkas yatim (orphan cleanup) untuk file privat.
+Pawsnora memerlukan eksekusi asinkron yang andal untuk pengingat janji temu/vaksinasi, notifikasi multi-saluran (In-App, Email, WhatsApp/SMS), webhook tenant keluar, tindak lanjut rekonsiliasi pembayaran, pembuatan faktur/laporan PDF, peringatan stok rendah/kedaluwarsa, pemeriksaan rekonsiliasi buku besar (ledger), serta pemindaian malware/pembersihan berkas yatim (orphan cleanup) untuk file privat.
 
 ## Masalah
 

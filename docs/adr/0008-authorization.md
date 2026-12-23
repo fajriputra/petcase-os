@@ -8,7 +8,7 @@
 
 ## Konteks
 
-PetCare OS melayani beragam peran staf (Organization Owner, Branch Manager, Veterinarian, Veterinary Nurse, Pharmacist, Cashier, Receptionist, Inventory Manager, Groomer) di seluruh organisasi cabang tunggal maupun multi-cabang, bersama pengguna eksternal Customer Portal dan internal Platform Operator.
+Pawsnora melayani beragam peran staf (Organization Owner, Branch Manager, Veterinarian, Veterinary Nurse, Pharmacist, Cashier, Receptionist, Inventory Manager, Groomer) di seluruh organisasi cabang tunggal maupun multi-cabang, bersama pengguna eksternal Customer Portal dan internal Platform Operator.
 
 ## Masalah
 

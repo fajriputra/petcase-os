@@ -2,7 +2,7 @@
   "name": "@petcare/api",
   "version": "0.1.0",
   "private": true,
-  "description": "Backend NestJS Modular Monolith untuk PetCare OS",
+  "description": "Backend NestJS Modular Monolith untuk Pawsnora",
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",

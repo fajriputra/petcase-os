@@ -108,7 +108,7 @@ function refreshSession(): Promise<boolean> {
 }
 
 /**
- * Klien HTTP kanonis PetCare OS (wire `snake_case`, cookie HttpOnly + double-submit CSRF,
+ * Klien HTTP kanonis Pawsnora (wire `snake_case`, cookie HttpOnly + double-submit CSRF,
  * header X-Organization-Id & X-Branch-Id eksplisit dari konteks URL — AR-36).
  */
 export async function apiRequest<T>(

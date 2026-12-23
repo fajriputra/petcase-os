@@ -1,4 +1,4 @@
-# PetCare OS — ADR Dependency Map, Conflict Register & Approval Waves (Phase 2)
+# Pawsnora — ADR Dependency Map, Conflict Register & Approval Waves (Phase 2)
 
 - **Fase:** Phase 2 — ADR Review & Approval Preparation (Non-Implementation)
 - **Basis Acuan:** `docs/adr/0001`–`0010` (`PROPOSED`), `docs/analysis/ADR_REVIEW.md`, `docs/analysis/PROPOSED_ADRS.md`, `docs/analysis/DOMAIN_MAP.md`, `docs/analysis/ARCHITECTURE_REVIEW.md`, `docs/analysis/SECURITY_REVIEW.md`, `docs/analysis/OPEN_QUESTIONS.md`, dan `IMPLEMENTATION-PLAN.md`.

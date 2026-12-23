@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # =============================================================================
-# Pawsnora / PetCare OS — Skrip Deploy Cepat di Server AWS EC2
+# Pawsnora / Pawsnora — Skrip Deploy Cepat di Server AWS EC2
 # Penggunaan (dari folder ~/pawsnora):
 #   ./scripts/deploy-ec2.sh          -> git pull + rebuild semua + health check
 #   ./scripts/deploy-ec2.sh migrate  -> git pull + migrasi Prisma & seed + rebuild semua

@@ -1,4 +1,4 @@
-# PetCare OS — Matriks Navigasi Peran & Variasi Dasbor (v1)
+# Pawsnora — Matriks Navigasi Peran & Variasi Dasbor (v1)
 
 - **Spesifikasi Terselaraskan:** `docs/api/API-PERMISSION-MATRIX.md` (87 izin, 12 entitlement, 9 peran sistem), `03-API-CONTRACT.md` (280 endpoint), `ADR-0003`, `ADR-0008`, `ADR-0011`, `ADR-0014`.
 - **Resolusi Peran Dinamis Per-Cabang (`ADR-0008`):** Item navigasi dan bawaan dasbor dihitung dari gabungan **peran tingkat organisasi (`branch_id = null`)** dan **peran tingkat cabang (`branch_id = active_branch_id`)** anggota staf tersebut, yang diiriskan dengan **`OrganizationEntitlement`**. Berpindah cabang melalui bilah atas akan langsung mengevaluasi ulang bilah samping dan dasbor beranda untuk cabang tersebut.

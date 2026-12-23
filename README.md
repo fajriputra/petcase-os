@@ -1,6 +1,6 @@
-# PetCare OS — Monorepo & Panduan Pengembangan
+# Pawsnora — Monorepo & Panduan Pengembangan
 
-**PetCare OS** adalah platform SaaS modular multi-tenant untuk bisnis hewan peliharaan dan layanan kesehatan veteriner (Petshop, Grooming, Boarding, Praktik Dokter Hewan, Klinik Hewan, Rumah Sakit Hewan, dan Grup Multi-Cabang).
+**Pawsnora** adalah platform SaaS modular multi-tenant untuk bisnis hewan peliharaan dan layanan kesehatan veteriner (Petshop, Grooming, Boarding, Praktik Dokter Hewan, Klinik Hewan, Rumah Sakit Hewan, dan Grup Multi-Cabang).
 
 ---
 
