@@ -14,7 +14,7 @@ export function HomeModuleShowcaseSection() {
   if (!activeTab) return null;
 
   return (
-    <section id="modul" className="scroll-mt-20 mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+    <section id="module" className="scroll-mt-20 mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
       <div className="max-w-2xl">
         <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-600">
           Eksplorasi Ruang Kerja Modular

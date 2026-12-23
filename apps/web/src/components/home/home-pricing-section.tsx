@@ -61,7 +61,7 @@ export function HomePricingSection() {
   }, [plansQuery.data]);
 
   return (
-    <section id="harga" className="scroll-mt-20 border-y border-line bg-white">
+    <section id="pricing" className="scroll-mt-20 border-y border-line bg-white">
       <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
