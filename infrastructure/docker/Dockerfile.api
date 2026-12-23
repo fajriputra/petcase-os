@@ -2,7 +2,7 @@
 # PetCare OS / Pawsnora — Production Dockerfile Backend NestJS (Node 24 + pnpm)
 # =============================================================================
 FROM node:24-alpine AS base
-RUN corepack enable
+RUN npm install -g pnpm@10
 WORKDIR /app
 
 FROM base AS deps
@@ -23,7 +23,7 @@ RUN pnpm --filter @petcare/types build \
   && pnpm --filter @petcare/api build
 
 FROM node:24-alpine AS runner
-RUN corepack enable
+RUN npm install -g pnpm@10
 WORKDIR /app
 ENV NODE_ENV=production
 
