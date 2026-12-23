@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import crypto from 'node:crypto';
 import type {
+  MidtransPaymentMethodOption,
   PaymentGatewayChargeInput,
   PaymentGatewayChargeResult,
   PaymentGatewayProvider,
@@ -9,24 +10,177 @@ import type {
 
 const GATEWAY_HTTP_TIMEOUT_MS = 10_000;
 
-const BANK_PREFIX_MAP: Record<
-  Exclude<SubscriptionPaymentMethod, 'QRIS'>,
-  { bank: string; prefix: string }
+const BANK_PREFIX_MAP: Partial<
+  Record<SubscriptionPaymentMethod, { bank: string; prefix: string }>
 > = {
   VA_BCA: { bank: 'BCA', prefix: '3901' },
-  VA_MANDIRI: { bank: 'MANDIRI', prefix: '8860' },
+  VA_MANDIRI: { bank: 'MANDIRI', prefix: '70012' },
   VA_BNI: { bank: 'BNI', prefix: '8277' },
   VA_BRI: { bank: 'BRI', prefix: '2621' },
+  VA_PERMATA: { bank: 'PERMATA', prefix: '8562' },
+  VA_CIMB: { bank: 'CIMB', prefix: '8059' },
 };
+
+const MIDTRANS_PAYMENT_METHOD_CATALOG: readonly MidtransPaymentMethodOption[] = [
+  {
+    code: 'QRIS',
+    label: 'QRIS Dinamis (Semua Bank & E-Wallet)',
+    group: 'QRIS & Dompet Digital',
+    description:
+      'Scan QR dari BCA Mobile, Livin, GoPay, OVO, DANA, ShopeePay & aplikasi QRIS lain.',
+  },
+  {
+    code: 'GOPAY',
+    label: 'GoPay (QR / Aplikasi Gojek)',
+    group: 'QRIS & Dompet Digital',
+    description: 'Scan kode QR GoPay atau buka langsung aplikasi Gojek di ponsel Anda.',
+  },
+  {
+    code: 'SHOPEEPAY',
+    label: 'ShopeePay (Aplikasi Shopee)',
+    group: 'QRIS & Dompet Digital',
+    description: 'Selesaikan pembayaran instan melalui tautan aplikasi ShopeePay.',
+  },
+  {
+    code: 'VA_BCA',
+    label: 'Virtual Account BCA',
+    group: 'Virtual Account Bank',
+    description: 'Transfer ke nomor Virtual Account BCA via myBCA, BCA Mobile, atau ATM BCA.',
+  },
+  {
+    code: 'VA_MANDIRI',
+    label: 'Mandiri Bill Payment (Virtual Account)',
+    group: 'Virtual Account Bank',
+    description:
+      'Bayar melalui Livin by Mandiri atau ATM Mandiri dengan Kode Perusahaan & Kode Bayar.',
+  },
+  {
+    code: 'VA_BNI',
+    label: 'Virtual Account BNI',
+    group: 'Virtual Account Bank',
+    description: 'Transfer ke Virtual Account BNI melalui wondr / BNI Mobile Banking atau ATM BNI.',
+  },
+  {
+    code: 'VA_BRI',
+    label: 'Virtual Account BRI (BRIVA)',
+    group: 'Virtual Account Bank',
+    description: 'Transfer ke nomor BRIVA melalui aplikasi BRImo, Internet Banking, atau ATM BRI.',
+  },
+  {
+    code: 'VA_PERMATA',
+    label: 'Virtual Account PermataBank',
+    group: 'Virtual Account Bank',
+    description:
+      'Transfer ke Virtual Account Permata via PermataMobile X atau jaringan ATM Bersama.',
+  },
+  {
+    code: 'VA_CIMB',
+    label: 'Virtual Account CIMB Niaga',
+    group: 'Virtual Account Bank',
+    description: 'Transfer ke Virtual Account CIMB Niaga melalui OCTO Mobile atau ATM CIMB Niaga.',
+  },
+  {
+    code: 'CSTORE_ALFAMART',
+    label: 'Alfamart / Alfamidi / Dan+Dan',
+    group: 'Gerai Retail',
+    description: 'Tunjukkan kode pembayaran ke kasir gerai Alfamart terdekat.',
+  },
+  {
+    code: 'CSTORE_INDOMARET',
+    label: 'Indomaret / i.Saku',
+    group: 'Gerai Retail',
+    description: 'Tunjukkan kode pembayaran ke kasir gerai Indomaret terdekat.',
+  },
+];
 
 /**
  * Adapter Payment Gateway Produksi & Sandbox Deterministik (Midtrans Core API & Xendit).
- * - Mode LIVE aktif otomatis ketika `MIDTRANS_SERVER_KEY` atau `XENDIT_SECRET_KEY` tersedia di env.
- * - Mode SANDBOX deterministik digunakan ketika kredensial gateway tidak dikonfigurasi.
+ * - Mode LIVE aktif otomatis ketika `MIDTRANS_SERVER_KEY` (atau `XENDIT_SECRET_KEY`) tersedia di env.
+ * - Mendukung pembatalan/expire transaksi `PENDING` ke Midtrans (`/v2/{order_id}/expire`).
  */
 @Injectable()
 export class PaymentGatewayAdapterService {
   private readonly logger = new Logger(PaymentGatewayAdapterService.name);
+
+  getMidtransRuntimeStatus(): {
+    configured: boolean;
+    isProduction: boolean;
+    mode: 'LIVE' | 'SANDBOX';
+  } {
+    const configured = Boolean(process.env.MIDTRANS_SERVER_KEY?.trim());
+    const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    return {
+      configured,
+      isProduction,
+      mode: configured ? 'LIVE' : 'SANDBOX',
+    };
+  }
+
+  /**
+   * Daftar metode pembayaran Midtrans Core API yang tersedia (bisa difilter via env `MIDTRANS_ENABLED_METHODS`).
+   */
+  listMidtransPaymentMethods(): MidtransPaymentMethodOption[] {
+    const rawAllow = process.env.MIDTRANS_ENABLED_METHODS?.trim();
+    if (!rawAllow) {
+      return [...MIDTRANS_PAYMENT_METHOD_CATALOG];
+    }
+    const allowed = new Set(
+      rawAllow
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean),
+    );
+    const filtered = MIDTRANS_PAYMENT_METHOD_CATALOG.filter((m) => allowed.has(m.code));
+    return filtered.length > 0 ? filtered : [...MIDTRANS_PAYMENT_METHOD_CATALOG];
+  }
+
+  /**
+   * Membatalkan / meng-expire transaksi PENDING sebelumnya di Midtrans Core API (`POST /v2/{order_id}/expire`)
+   * agar tidak terjadi pembayaran ganda saat pengguna mengubah paket, siklus, atau metode pembayaran.
+   */
+  async expireMidtransTransaction(
+    orderIdOrRef: string,
+    serverKeyOverride?: string,
+    isProductionOverride?: boolean,
+  ): Promise<{ expired: boolean; statusCode?: number }> {
+    const serverKey = serverKeyOverride?.trim() || process.env.MIDTRANS_SERVER_KEY?.trim() || '';
+    if (!serverKey || !orderIdOrRef.trim()) {
+      return { expired: false };
+    }
+    const isProduction =
+      isProductionOverride !== undefined
+        ? isProductionOverride
+        : process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const baseUrl = isProduction ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
+    const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
+
+    try {
+      const resp = await fetch(`${baseUrl}/v2/${encodeURIComponent(orderIdOrRef.trim())}/expire`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          Authorization: authHeader,
+        },
+        signal: AbortSignal.timeout(GATEWAY_HTTP_TIMEOUT_MS),
+      });
+      if (resp.ok) {
+        return { expired: true, statusCode: resp.status };
+      }
+      // 404 / 407 / 412 biasanya berarti sudah kedaluwarsa atau belum ada di Midtrans — aman diabaikan
+      this.logger.warn(
+        { orderIdOrRef, status: resp.status },
+        'Midtrans expire transaksi lama mengembalikan status non-2xx; melanjutkan penerbitan tagihan baru.',
+      );
+      return { expired: false, statusCode: resp.status };
+    } catch (err) {
+      this.logger.warn(
+        { orderIdOrRef, err: err instanceof Error ? err.message : String(err) },
+        'Gagal menghubungi Midtrans expire API untuk transaksi lama.',
+      );
+      return { expired: false };
+    }
+  }
 
   async createCharge(input: PaymentGatewayChargeInput): Promise<PaymentGatewayChargeResult> {
     if (input.tenantCredential) {
@@ -101,50 +255,91 @@ export class PaymentGatewayAdapterService {
       qr_string?: string;
       expiry_time?: string;
       va_numbers?: Array<{ bank?: string; va_number?: string }>;
+      permata_va_number?: string;
       bill_key?: string;
       biller_code?: string;
+      payment_code?: string;
+      store?: string;
       actions?: Array<{ name?: string; url?: string }>;
     };
 
     if (!resp.ok || (data.status_code && !data.status_code.startsWith('2'))) {
       this.logger.warn(
         { status: resp.status, statusCode: data.status_code, msg: data.status_message },
-        'Midtrans Core API menolak permintaan charge; beralih ke fallback error',
+        'Midtrans Core API menolak permintaan charge',
       );
       throw new Error(
         `Midtrans charge gagal (${data.status_code ?? resp.status}): ${data.status_message ?? 'Unknown error'}`,
       );
     }
 
-    const qrAction = data.actions?.find((a) => a.name === 'generate-qr-code');
-    const bankCode =
-      input.paymentMethod === 'QRIS' ? null : BANK_PREFIX_MAP[input.paymentMethod].bank;
-    const vaNumber =
-      input.paymentMethod === 'QRIS'
-        ? null
-        : input.paymentMethod === 'VA_MANDIRI'
-          ? data.biller_code && data.bill_key
-            ? `${data.biller_code}${data.bill_key}`
-            : (data.bill_key ?? null)
-          : (data.va_numbers?.[0]?.va_number ?? null);
+    const qrAction = data.actions?.find(
+      (a) => a.name === 'generate-qr-code' || a.name === 'generate-qr-code-v2',
+    );
+    const deeplinkAction = data.actions?.find((a) => a.name === 'deeplink-redirect');
+
+    const bankMeta = BANK_PREFIX_MAP[input.paymentMethod];
+    const bankCode = bankMeta?.bank ?? null;
+
+    let vaNumber: string | null = null;
+    if (input.paymentMethod === 'VA_MANDIRI') {
+      vaNumber =
+        data.biller_code && data.bill_key
+          ? `${data.biller_code}${data.bill_key}`
+          : (data.bill_key ?? null);
+    } else if (input.paymentMethod === 'VA_PERMATA') {
+      vaNumber = data.permata_va_number ?? data.va_numbers?.[0]?.va_number ?? null;
+    } else if (bankCode) {
+      vaNumber = data.va_numbers?.[0]?.va_number ?? null;
+    }
+
+    const billerCode = input.paymentMethod === 'VA_MANDIRI' ? (data.biller_code ?? null) : null;
+    const billKey = input.paymentMethod === 'VA_MANDIRI' ? (data.bill_key ?? null) : null;
+    const paymentCode =
+      input.paymentMethod === 'CSTORE_ALFAMART' || input.paymentMethod === 'CSTORE_INDOMARET'
+        ? (data.payment_code ?? null)
+        : null;
 
     const expiresAt = data.expiry_time
       ? new Date(data.expiry_time.replace(' ', 'T') + '+07:00').toISOString()
       : this.computeDefaultExpiry(input.paymentMethod);
 
+    const qrImageUrl =
+      input.paymentMethod === 'QRIS' || input.paymentMethod === 'GOPAY'
+        ? (qrAction?.url ?? null)
+        : null;
+    const qrString =
+      input.paymentMethod === 'QRIS' || input.paymentMethod === 'GOPAY'
+        ? (data.qr_string ?? null)
+        : null;
+    const paymentUrl =
+      input.paymentMethod === 'GOPAY' || input.paymentMethod === 'SHOPEEPAY'
+        ? (deeplinkAction?.url ?? null)
+        : null;
+
     return {
       payment_reference: data.transaction_id || data.order_id || input.orderId,
       provider: 'MIDTRANS',
       payment_method: input.paymentMethod,
-      qr_string: input.paymentMethod === 'QRIS' ? (data.qr_string ?? null) : null,
-      qr_image_url: input.paymentMethod === 'QRIS' ? (qrAction?.url ?? null) : null,
+      qr_string: qrString,
+      qr_image_url: qrImageUrl,
+      payment_url: paymentUrl,
       va_number: vaNumber,
+      biller_code: billerCode,
+      bill_key: billKey,
+      payment_code: paymentCode,
       bank_code: bankCode,
       currency_code: input.currencyCode,
       amount: input.amount,
       expires_at: expiresAt,
       mode: 'LIVE',
-      instructions: this.buildInstructions(input.paymentMethod, bankCode, vaNumber),
+      instructions: this.buildInstructions(input.paymentMethod, {
+        bankCode,
+        vaNumber,
+        billerCode,
+        billKey,
+        paymentCode,
+      }),
     };
   }
 
@@ -152,6 +347,10 @@ export class PaymentGatewayAdapterService {
     input: PaymentGatewayChargeInput,
     grossAmount: number,
   ): Record<string, unknown> {
+    const webBaseUrl = (process.env.WEB_BASE_URL?.trim() || 'https://pawsnora.com').replace(
+      /\/+$/,
+      '',
+    );
     const base = {
       transaction_details: {
         order_id: input.orderId,
@@ -171,31 +370,72 @@ export class PaymentGatewayAdapterService {
       ],
     };
 
-    if (input.paymentMethod === 'QRIS') {
-      return {
-        ...base,
-        payment_type: 'qris',
-        qris: { acquirer: 'gopay' },
-      };
+    switch (input.paymentMethod) {
+      case 'QRIS':
+        return {
+          ...base,
+          payment_type: 'qris',
+          qris: { acquirer: 'gopay' },
+        };
+      case 'GOPAY':
+        return {
+          ...base,
+          payment_type: 'gopay',
+          gopay: {
+            enable_callback: true,
+            callback_url: `${webBaseUrl}/select-org`,
+          },
+        };
+      case 'SHOPEEPAY':
+        return {
+          ...base,
+          payment_type: 'shopeepay',
+          shopeepay: {
+            callback_url: `${webBaseUrl}/select-org`,
+          },
+        };
+      case 'VA_MANDIRI':
+        return {
+          ...base,
+          payment_type: 'echannel',
+          echannel: {
+            bill_info1: 'Pawsnora Subscription',
+            bill_info2: input.planCode.slice(0, 30),
+          },
+        };
+      case 'VA_PERMATA':
+        return {
+          ...base,
+          payment_type: 'permata',
+        };
+      case 'CSTORE_ALFAMART':
+        return {
+          ...base,
+          payment_type: 'cstore',
+          cstore: {
+            store: 'alfamart',
+            message: `Langganan Pawsnora ${input.planName}`.slice(0, 40),
+            alfamart_free_text_1: 'Pembayaran Langganan Pawsnora',
+          },
+        };
+      case 'CSTORE_INDOMARET':
+        return {
+          ...base,
+          payment_type: 'cstore',
+          cstore: {
+            store: 'indomaret',
+            message: `Langganan Pawsnora ${input.planName}`.slice(0, 40),
+          },
+        };
+      default: {
+        const bankLower = (BANK_PREFIX_MAP[input.paymentMethod]?.bank ?? 'bca').toLowerCase();
+        return {
+          ...base,
+          payment_type: 'bank_transfer',
+          bank_transfer: { bank: bankLower },
+        };
+      }
     }
-
-    if (input.paymentMethod === 'VA_MANDIRI') {
-      return {
-        ...base,
-        payment_type: 'echannel',
-        echannel: {
-          bill_info1: 'Pawsnora Subscription',
-          bill_info2: input.planCode.slice(0, 30),
-        },
-      };
-    }
-
-    const bankLower = BANK_PREFIX_MAP[input.paymentMethod].bank.toLowerCase();
-    return {
-      ...base,
-      payment_type: 'bank_transfer',
-      bank_transfer: { bank: bankLower },
-    };
   }
 
   private async chargeWithXendit(
@@ -245,17 +485,21 @@ export class PaymentGatewayAdapterService {
         payment_method: 'QRIS',
         qr_string: data.qr_string ?? null,
         qr_image_url: null,
+        payment_url: null,
         va_number: null,
+        biller_code: null,
+        bill_key: null,
+        payment_code: null,
         bank_code: null,
         currency_code: input.currencyCode,
         amount: input.amount,
         expires_at: data.expires_at ?? defaultExpiry,
         mode: 'LIVE',
-        instructions: this.buildInstructions('QRIS', null, null),
+        instructions: this.buildInstructions('QRIS', {}),
       };
     }
 
-    const bankCode = BANK_PREFIX_MAP[input.paymentMethod].bank;
+    const bankCode = BANK_PREFIX_MAP[input.paymentMethod]?.bank ?? 'BCA';
     const resp = await fetch(`${baseUrl}/callback_virtual_accounts`, {
       method: 'POST',
       headers: {
@@ -292,13 +536,17 @@ export class PaymentGatewayAdapterService {
       payment_method: input.paymentMethod,
       qr_string: null,
       qr_image_url: null,
+      payment_url: null,
       va_number: vaNumber,
+      biller_code: null,
+      bill_key: null,
+      payment_code: null,
       bank_code: bankCode,
       currency_code: input.currencyCode,
       amount: input.amount,
       expires_at: data.expiration_date ?? defaultExpiry,
       mode: 'LIVE',
-      instructions: this.buildInstructions(input.paymentMethod, bankCode, vaNumber),
+      instructions: this.buildInstructions(input.paymentMethod, { bankCode, vaNumber }),
     };
   }
 
@@ -315,31 +563,85 @@ export class PaymentGatewayAdapterService {
     const paymentReference = `${refPrefix}-${digest.slice(0, 14).toUpperCase()}`;
     const expiresAt = this.computeDefaultExpiry(input.paymentMethod);
 
-    if (input.paymentMethod === 'QRIS') {
+    if (input.paymentMethod === 'QRIS' || input.paymentMethod === 'GOPAY') {
       const amountInt = Math.max(1, Math.round(Number(input.amount)));
       const qrString = `00020101021226610016ID.CO.PAWSNORA.WWW0118936009143${digest.slice(0, 10).toUpperCase()}520480995303360540${String(amountInt).length}${amountInt}5802ID5908PAWSNORA6007JAKARTA62180514${paymentReference.slice(-14)}6304${digest.slice(16, 20).toUpperCase()}`;
       return {
         payment_reference: paymentReference,
         provider,
-        payment_method: 'QRIS',
+        payment_method: input.paymentMethod,
         qr_string: qrString,
         qr_image_url: null,
+        payment_url:
+          input.paymentMethod === 'GOPAY'
+            ? `https://simulator.sandbox.midtrans.com/gopay/ui/checkout?ref=${paymentReference}`
+            : null,
         va_number: null,
+        biller_code: null,
+        bill_key: null,
+        payment_code: null,
         bank_code: null,
         currency_code: input.currencyCode,
         amount: input.amount,
         expires_at: expiresAt,
         mode: 'SANDBOX',
-        instructions: this.buildInstructions('QRIS', null, null),
+        instructions: this.buildInstructions(input.paymentMethod, {}),
       };
     }
 
-    const bankMeta = BANK_PREFIX_MAP[input.paymentMethod];
+    if (input.paymentMethod === 'SHOPEEPAY') {
+      return {
+        payment_reference: paymentReference,
+        provider,
+        payment_method: 'SHOPEEPAY',
+        qr_string: null,
+        qr_image_url: null,
+        payment_url: `https://simulator.sandbox.midtrans.com/shopeepay/ui/checkout?ref=${paymentReference}`,
+        va_number: null,
+        biller_code: null,
+        bill_key: null,
+        payment_code: null,
+        bank_code: null,
+        currency_code: input.currencyCode,
+        amount: input.amount,
+        expires_at: expiresAt,
+        mode: 'SANDBOX',
+        instructions: this.buildInstructions('SHOPEEPAY', {}),
+      };
+    }
+
     const numericSuffix = BigInt(`0x${digest.slice(0, 12)}`)
       .toString()
       .slice(0, 12)
       .padStart(12, '0');
-    const vaNumber = `${bankMeta.prefix}${numericSuffix}`;
+
+    if (input.paymentMethod === 'CSTORE_ALFAMART' || input.paymentMethod === 'CSTORE_INDOMARET') {
+      const paymentCode = `888${numericSuffix.slice(0, 10)}`;
+      return {
+        payment_reference: paymentReference,
+        provider,
+        payment_method: input.paymentMethod,
+        qr_string: null,
+        qr_image_url: null,
+        payment_url: null,
+        va_number: null,
+        biller_code: null,
+        bill_key: null,
+        payment_code: paymentCode,
+        bank_code: null,
+        currency_code: input.currencyCode,
+        amount: input.amount,
+        expires_at: expiresAt,
+        mode: 'SANDBOX',
+        instructions: this.buildInstructions(input.paymentMethod, { paymentCode }),
+      };
+    }
+
+    const bankMeta = BANK_PREFIX_MAP[input.paymentMethod] ?? { bank: 'BCA', prefix: '3901' };
+    const isMandiri = input.paymentMethod === 'VA_MANDIRI';
+    const billerCode = isMandiri ? '70012' : null;
+    const billKey = isMandiri ? numericSuffix.slice(0, 12) : null;
+    const vaNumber = isMandiri ? `${billerCode}${billKey}` : `${bankMeta.prefix}${numericSuffix}`;
 
     return {
       payment_reference: paymentReference,
@@ -347,38 +649,91 @@ export class PaymentGatewayAdapterService {
       payment_method: input.paymentMethod,
       qr_string: null,
       qr_image_url: null,
+      payment_url: null,
       va_number: vaNumber,
+      biller_code: billerCode,
+      bill_key: billKey,
+      payment_code: null,
       bank_code: bankMeta.bank,
       currency_code: input.currencyCode,
       amount: input.amount,
       expires_at: expiresAt,
       mode: 'SANDBOX',
-      instructions: this.buildInstructions(input.paymentMethod, bankMeta.bank, vaNumber),
+      instructions: this.buildInstructions(input.paymentMethod, {
+        bankCode: bankMeta.bank,
+        vaNumber,
+        billerCode,
+        billKey,
+      }),
     };
   }
 
   private computeDefaultExpiry(paymentMethod: SubscriptionPaymentMethod): string {
-    const ttlMs = paymentMethod === 'QRIS' ? 30 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const ttlMs =
+      paymentMethod === 'QRIS' || paymentMethod === 'GOPAY' || paymentMethod === 'SHOPEEPAY'
+        ? 30 * 60 * 1000
+        : 24 * 60 * 60 * 1000;
     return new Date(Date.now() + ttlMs).toISOString();
   }
 
   private buildInstructions(
     paymentMethod: SubscriptionPaymentMethod,
-    bankCode: string | null,
-    vaNumber: string | null,
+    detail: {
+      bankCode?: string | null;
+      vaNumber?: string | null;
+      billerCode?: string | null;
+      billKey?: string | null;
+      paymentCode?: string | null;
+    },
   ): string[] {
-    if (paymentMethod === 'QRIS') {
-      return [
-        'Buka aplikasi mobile banking atau e-wallet (BCA Mobile, Livin, GoPay, OVO, Dana, ShopeePay).',
-        'Pilih menu Scan QRIS dan pindai kode QR sebelum waktu kedaluwarsa.',
-        'Konfirmasi nominal tagihan Pawsnora dan selesaikan pembayaran.',
-      ];
+    switch (paymentMethod) {
+      case 'QRIS':
+        return [
+          'Buka aplikasi mobile banking atau dompet digital (BCA Mobile, Livin, GoPay, OVO, DANA, ShopeePay).',
+          'Pilih menu Scan QRIS lalu pindai kode QR di atas sebelum waktu kedaluwarsa.',
+          'Pastikan nama merchant Pawsnora dan nominal tagihan sesuai, lalu konfirmasi pembayaran.',
+          'Paket langganan otomatis aktif beberapa detik setelah pembayaran berhasil.',
+        ];
+      case 'GOPAY':
+        return [
+          'Buka aplikasi Gojek di ponsel Anda atau ketuk tombol "Buka Aplikasi GoPay" di atas.',
+          'Jika memakai komputer, pilih menu Bayar di Gojek lalu pindai kode QR GoPay yang tampil.',
+          'Periksa rincian tagihan Pawsnora dan masukkan PIN GoPay Anda untuk menyelesaikan transaksi.',
+        ];
+      case 'SHOPEEPAY':
+        return [
+          'Ketuk tombol "Buka Aplikasi ShopeePay" di atas untuk diarahkan ke halaman konfirmasi Shopee.',
+          'Periksa total tagihan langganan Pawsnora lalu pilih Bayar Sekarang.',
+          'Masukkan PIN ShopeePay Anda; status langganan akan terverifikasi otomatis.',
+        ];
+      case 'VA_MANDIRI':
+        return [
+          "Buka aplikasi Livin' by Mandiri atau ATM Mandiri, lalu pilih menu Bayar > Multipayment.",
+          `Masukkan Kode Perusahaan (Biller Code): ${detail.billerCode ?? '70012'}.`,
+          `Masukkan Kode Bayar (Bill Key): ${detail.billKey ?? detail.vaNumber ?? '-'}.`,
+          'Periksa detail tagihan Pawsnora, lalu selesaikan pembayaran. Langganan aktif otomatis setelah lunas.',
+        ];
+      case 'CSTORE_ALFAMART':
+        return [
+          'Kunjungi gerai Alfamart, Alfamidi, atau Dan+Dan terdekat sebelum batas waktu pembayaran.',
+          'Sampaikan ke kasir bahwa Anda ingin melakukan pembayaran Midtrans / Pawsnora.',
+          `Tunjukkan Kode Pembayaran: ${detail.paymentCode ?? '-'} dan bayar sesuai nominal tagihan.`,
+          'Simpan struk bukti bayar; paket langganan akan aktif otomatis dalam beberapa menit.',
+        ];
+      case 'CSTORE_INDOMARET':
+        return [
+          'Kunjungi gerai Indomaret terdekat sebelum batas waktu pembayaran.',
+          'Sampaikan ke kasir bahwa Anda ingin melakukan pembayaran Midtrans / Pawsnora.',
+          `Tunjukkan Kode Pembayaran: ${detail.paymentCode ?? '-'} dan bayar sesuai nominal tagihan.`,
+          'Simpan struk bukti bayar; paket langganan akan aktif otomatis setelah terkonfirmasi.',
+        ];
+      default:
+        return [
+          `Buka mobile banking, internet banking, atau ATM ${detail.bankCode ?? 'Bank'}.`,
+          `Pilih menu Transfer ke Virtual Account ${detail.bankCode ?? ''}.`,
+          `Masukkan nomor Virtual Account: ${detail.vaNumber ?? '-'} dan pastikan nominal tagihan sesuai.`,
+          'Selesaikan pembayaran; paket langganan Pawsnora akan aktif otomatis setelah konfirmasi diterima.',
+        ];
     }
-    return [
-      `Buka mobile banking, internet banking, atau ATM ${bankCode ?? 'Bank'}.`,
-      `Pilih menu Transfer ke Virtual Account ${bankCode ?? ''}.`,
-      `Masukkan nomor Virtual Account ${vaNumber ?? '-'} dan pastikan nominal tagihan sesuai.`,
-      'Selesaikan pembayaran; paket langganan akan aktif otomatis setelah konfirmasi diterima.',
-    ];
   }
 }

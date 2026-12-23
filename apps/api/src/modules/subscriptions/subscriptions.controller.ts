@@ -59,6 +59,13 @@ export class SubscriptionsController {
     );
   }
 
+  @Get('checkout-options')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.read')
+  getCheckoutOptions(@CurrentAuth() auth: AuthContext) {
+    return this.subscriptionsService.getCheckoutOptions(auth.organizationId as string);
+  }
+
   @Post('checkout')
   @RouteScope('ORG_WIDE')
   @RequirePermission('org.billing.manage')
@@ -72,6 +79,22 @@ export class SubscriptionsController {
       auth,
       dto,
       meta.idempotencyKey,
+      meta.correlationId || undefined,
+    );
+  }
+
+  @Post('checkout/:paymentReference/cancel')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.manage')
+  @HttpCode(HttpStatus.OK)
+  cancelCheckout(
+    @CurrentAuth() auth: AuthContext,
+    @Param('paymentReference') paymentReference: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.subscriptionsService.cancelPendingCheckout(
+      auth,
+      paymentReference,
       meta.correlationId || undefined,
     );
   }

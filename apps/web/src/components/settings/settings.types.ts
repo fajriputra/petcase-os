@@ -61,23 +61,49 @@ export interface MembershipRow {
   role_assignments: RoleAssignmentItem[];
 }
 
+export interface MidtransPaymentMethodOption {
+  code: string;
+  label: string;
+  group: string;
+  description: string;
+}
+
 export interface SubscriptionCheckoutResult {
   payment_reference: string;
   order_id?: string;
   provider: string;
   payment_method: string;
+  plan_code?: string;
+  plan_name?: string;
+  billing_interval?: 'MONTHLY' | 'YEARLY';
   amount: string;
   qr_string: string | null;
+  qr_image_url: string | null;
+  payment_url: string | null;
   va_number: string | null;
+  biller_code: string | null;
+  bill_key: string | null;
+  payment_code: string | null;
+  bank_code: string | null;
   expires_at: string;
   mode: 'LIVE' | 'SANDBOX';
+  instructions?: string[];
+  cancelled_previous_orders?: string[];
+}
+
+export interface SubscriptionCheckoutOptions {
+  provider: 'MIDTRANS';
+  mode: 'LIVE' | 'SANDBOX';
+  is_production: boolean;
+  payment_methods: MidtransPaymentMethodOption[];
+  active_pending_checkout: SubscriptionCheckoutResult | null;
 }
 
 export interface SubscriptionCheckoutStatusResult {
   payment_reference: string;
   order_id: string | null;
   provider: string;
-  settlement_status: 'PENDING' | 'PAID';
+  settlement_status: 'PENDING' | 'PAID' | 'EXPIRED';
   settled_at: string | null;
   subscription_id: string;
   subscription_status: string;

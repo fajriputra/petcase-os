@@ -193,7 +193,42 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .expect(402);
     expect(blockedRes.body.error.sub_code).toBe('PAYMENT_REQUIRED_FOR_UPGRADE');
 
-    // 2. Terbitkan checkout pembayaran SaaS (PCSUB-*)
+    // 2a. Ambil opsi metode pembayaran Midtrans dinamis
+    const optionsInitial = await request(httpServer())
+      .get('/api/v1/subscription/checkout-options')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .expect(200);
+    expect(optionsInitial.body.data.provider).toBe('MIDTRANS');
+    expect(optionsInitial.body.data.payment_methods.length).toBeGreaterThanOrEqual(11);
+    expect(optionsInitial.body.data.active_pending_checkout).toBeNull();
+
+    // 2b. Terbitkan checkout pertama (VA_BCA), lalu ganti metode ke QRIS -> checkout pertama wajib auto-EXPIRED
+    const firstCheckoutRes = await request(httpServer())
+      .post('/api/v1/subscription/checkout')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .set('Idempotency-Key', `chk-first-${runSuffix}`)
+      .send({
+        plan_code: 'CLINIC_PRO',
+        billing_interval: 'MONTHLY',
+        payment_method: 'VA_BCA',
+      })
+      .expect(200);
+    const firstPaymentRef = firstCheckoutRes.body.data.payment_reference as string;
+    expect(firstCheckoutRes.body.data.va_number).toBeTruthy();
+    expect(firstCheckoutRes.body.data.instructions.length).toBeGreaterThan(0);
+
+    const optionsWithPending = await request(httpServer())
+      .get('/api/v1/subscription/checkout-options')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .expect(200);
+    expect(optionsWithPending.body.data.active_pending_checkout?.payment_reference).toBe(
+      firstPaymentRef,
+    );
+
+    // 2c. Terbitkan checkout pengganti (QRIS) -> tagihan VA_BCA lama otomatis EXPIRED
     const checkoutRes = await request(httpServer())
       .post('/api/v1/subscription/checkout')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -203,14 +238,22 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
         plan_code: 'CLINIC_PRO',
         billing_interval: 'MONTHLY',
         payment_method: 'QRIS',
-        provider: 'MIDTRANS',
       })
       .expect(200);
 
     const paymentRef = checkoutRes.body.data.payment_reference as string;
     expect(paymentRef).toBeTruthy();
+    expect(checkoutRes.body.data.provider).toBe('MIDTRANS');
+    expect(checkoutRes.body.data.cancelled_previous_orders?.length).toBeGreaterThanOrEqual(1);
 
-    // Status checkout awal = PENDING
+    const firstStatusAfterReplace = await request(httpServer())
+      .get(`/api/v1/subscription/checkout/${encodeURIComponent(firstPaymentRef)}/status`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .expect(200);
+    expect(firstStatusAfterReplace.body.data.settlement_status).toBe('EXPIRED');
+
+    // Status checkout baru = PENDING
     const statusBefore = await request(httpServer())
       .get(`/api/v1/subscription/checkout/${encodeURIComponent(paymentRef)}/status`)
       .set('Authorization', `Bearer ${accessToken}`)
@@ -255,6 +298,35 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
     expect(statusAfter.body.data.settlement_status).toBe('PAID');
     expect(statusAfter.body.data.subscription_status).toBe('ACTIVE');
     expect(statusAfter.body.data.active_plan_code).toBe('CLINIC_PRO');
+
+    // 3b. Terbitkan checkout Mandiri Bill lalu batalkan manual via endpoint /cancel
+    const mandiriRes = await request(httpServer())
+      .post('/api/v1/subscription/checkout')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .send({
+        plan_code: 'HOSPITAL_ENTERPRISE',
+        billing_interval: 'YEARLY',
+        payment_method: 'VA_MANDIRI',
+      })
+      .expect(200);
+    expect(mandiriRes.body.data.biller_code).toBeTruthy();
+    expect(mandiriRes.body.data.bill_key).toBeTruthy();
+    const mandiriRef = mandiriRes.body.data.payment_reference as string;
+
+    const cancelRes = await request(httpServer())
+      .post(`/api/v1/subscription/checkout/${encodeURIComponent(mandiriRef)}/cancel`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .expect(200);
+    expect(cancelRes.body.data.cancelled).toBe(true);
+
+    const mandiriStatus = await request(httpServer())
+      .get(`/api/v1/subscription/checkout/${encodeURIComponent(mandiriRef)}/status`)
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('X-Organization-Id', orgId)
+      .expect(200);
+    expect(mandiriStatus.body.data.settlement_status).toBe('EXPIRED');
 
     // 4. Uji konfigurasi & sinkronisasi Google Reviews (graceful PENDING_API_KEY saat tanpa key)
     const grSave = await request(httpServer())

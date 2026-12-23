@@ -159,6 +159,32 @@ export const MARK_SUBSCRIPTION_CHECKOUT_SETTLED_SQL = `
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2`;
 
+export const FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL = `
+  SELECT er.id,
+         er.entity_id AS subscription_id,
+         s.status::text AS subscription_status,
+         er.external_id,
+         er.provider,
+         er.metadata,
+         er.created_at
+  FROM external_references er
+  JOIN subscriptions s ON s.id = er.entity_id AND s.organization_id = er.organization_id
+  WHERE er.organization_id = $1
+    AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
+    AND COALESCE(er.metadata->>'settlement_status', 'PENDING') = 'PENDING'
+  ORDER BY er.created_at DESC
+  LIMIT 10`;
+
+export const MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL = `
+  UPDATE external_references
+  SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+        'settlement_status', 'EXPIRED',
+        'expired_at', NOW()::text,
+        'cancel_reason', $3::text
+      ),
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2`;
+
 export const FIND_SUBSCRIPTION_CHECKOUT_STATUS_SQL = `
   SELECT er.external_id AS payment_reference,
          er.provider,

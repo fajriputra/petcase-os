@@ -58,9 +58,27 @@ export interface OrganizationEntitlementRow {
 
 export type CheckoutBillingInterval = 'MONTHLY' | 'YEARLY';
 
-export type SubscriptionPaymentMethod = 'QRIS' | 'VA_BCA' | 'VA_MANDIRI' | 'VA_BNI' | 'VA_BRI';
+export type SubscriptionPaymentMethod =
+  | 'QRIS'
+  | 'GOPAY'
+  | 'SHOPEEPAY'
+  | 'VA_BCA'
+  | 'VA_MANDIRI'
+  | 'VA_BNI'
+  | 'VA_BRI'
+  | 'VA_PERMATA'
+  | 'VA_CIMB'
+  | 'CSTORE_ALFAMART'
+  | 'CSTORE_INDOMARET';
 
 export type PaymentGatewayProvider = 'MIDTRANS' | 'XENDIT';
+
+export interface MidtransPaymentMethodOption {
+  code: SubscriptionPaymentMethod;
+  label: string;
+  group: 'QRIS & Dompet Digital' | 'Virtual Account Bank' | 'Gerai Retail';
+  description: string;
+}
 
 export interface TenantGatewayCredential {
   provider: PaymentGatewayProvider;
@@ -89,7 +107,11 @@ export interface PaymentGatewayChargeResult {
   payment_method: SubscriptionPaymentMethod;
   qr_string: string | null;
   qr_image_url: string | null;
+  payment_url: string | null;
   va_number: string | null;
+  biller_code: string | null;
+  bill_key: string | null;
+  payment_code: string | null;
   bank_code: string | null;
   currency_code: string;
   amount: string;
@@ -105,6 +127,25 @@ export interface SubscriptionCheckoutResponse extends PaymentGatewayChargeResult
   plan_name: string;
   billing_interval: CheckoutBillingInterval;
   order_id: string;
+  cancelled_previous_orders?: string[];
+}
+
+export interface SubscriptionCheckoutOptionsView {
+  provider: 'MIDTRANS';
+  mode: 'LIVE' | 'SANDBOX';
+  is_production: boolean;
+  payment_methods: MidtransPaymentMethodOption[];
+  active_pending_checkout: SubscriptionCheckoutResponse | null;
+}
+
+export interface PendingSubscriptionCheckoutRow {
+  id: string;
+  subscription_id: string;
+  subscription_status: string;
+  external_id: string;
+  provider: string;
+  metadata: Record<string, unknown> | null;
+  created_at: Date;
 }
 
 export interface ProvisionInitialSubscriptionInTxQueryRow {
@@ -178,7 +219,7 @@ export interface SubscriptionCheckoutStatusView {
   payment_reference: string;
   order_id: string | null;
   provider: string;
-  settlement_status: 'PENDING' | 'PAID';
+  settlement_status: 'PENDING' | 'PAID' | 'EXPIRED';
   settled_at: string | null;
   subscription_id: string;
   subscription_status: string;

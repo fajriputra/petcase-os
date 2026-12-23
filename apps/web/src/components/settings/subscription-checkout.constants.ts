@@ -6,14 +6,15 @@ export const SUBSCRIPTION_INTERVAL_OPTIONS: readonly SelectOption[] = [
 ];
 
 export const SUBSCRIPTION_PAYMENT_METHOD_OPTIONS: readonly SelectOption[] = [
-  { value: 'QRIS', label: 'QRIS Dinamis' },
+  { value: 'QRIS', label: 'QRIS Dinamis (Semua Bank & E-Wallet)' },
+  { value: 'GOPAY', label: 'GoPay (QR / Aplikasi Gojek)' },
+  { value: 'SHOPEEPAY', label: 'ShopeePay (Aplikasi Shopee)' },
   { value: 'VA_BCA', label: 'Virtual Account BCA' },
-  { value: 'VA_MANDIRI', label: 'Virtual Account Mandiri' },
+  { value: 'VA_MANDIRI', label: 'Mandiri Bill Payment (Virtual Account)' },
   { value: 'VA_BNI', label: 'Virtual Account BNI' },
-  { value: 'VA_BRI', label: 'Virtual Account BRI' },
-];
-
-export const SUBSCRIPTION_PROVIDER_OPTIONS: readonly SelectOption[] = [
-  { value: 'MIDTRANS', label: 'Midtrans Core API' },
-  { value: 'XENDIT', label: 'Xendit Payment Gateway' },
+  { value: 'VA_BRI', label: 'Virtual Account BRI (BRIVA)' },
+  { value: 'VA_PERMATA', label: 'Virtual Account PermataBank' },
+  { value: 'VA_CIMB', label: 'Virtual Account CIMB Niaga' },
+  { value: 'CSTORE_ALFAMART', label: 'Alfamart / Alfamidi / Dan+Dan' },
+  { value: 'CSTORE_INDOMARET', label: 'Indomaret / i.Saku' },
 ];
