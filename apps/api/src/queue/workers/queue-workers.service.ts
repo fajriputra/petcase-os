@@ -289,14 +289,25 @@ export class QueueWorkersService {
 
         const metaToken =
           this.extractMetaAccessToken(channel.encrypted_config, masterKey) ?? envMetaToken;
-        const canSendLive =
+        const evoGatewayUrl =
+          this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
+        const evoApiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY') || null;
+        const canSendMetaLive =
           !isTestEnv &&
           Boolean(metaToken) &&
           channel.adapter_type === 'WHATSAPP_CLOUD_OFFICIAL' &&
           channel.connection_status === 'CONNECTED';
+        const canSendEvolutionLive =
+          !isTestEnv &&
+          Boolean(evoGatewayUrl) &&
+          channel.connection_status === 'CONNECTED' &&
+          !canSendMetaLive;
 
         for (const msg of pendingRes.rows) {
-          const recipientPhone = (msg.destination ?? '').replace(/[^\d]/g, '');
+          const rawDigits = (msg.destination ?? '').replace(/[^\d]/g, '');
+          const recipientPhone = rawDigits.startsWith('0')
+            ? `62${rawDigits.slice(1)}`
+            : rawDigits;
           if (!recipientPhone) {
             await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
               msg.id,
@@ -307,11 +318,59 @@ export class QueueWorkersService {
             continue;
           }
 
-          if (!canSendLive) {
+          if (!canSendMetaLive && !canSendEvolutionLive) {
             const sandboxId = `wamid.sandbox.${msg.id.replace(/-/g, '').slice(0, 16)}`;
             await client.query(MARK_WHATSAPP_DELIVERY_SENT_SQL, [msg.id, orgId, sandboxId]);
             summary.sent += 1;
             summary.simulated += 1;
+            continue;
+          }
+
+          if (canSendEvolutionLive && evoGatewayUrl) {
+            try {
+              const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channel.id.slice(0, 8)}`;
+              const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+              if (evoApiKey) headers['apikey'] = evoApiKey;
+
+              const resp = await fetch(
+                `${evoGatewayUrl}/message/sendText/${encodeURIComponent(sessionName)}`,
+                {
+                  method: 'POST',
+                  headers,
+                  body: JSON.stringify({
+                    number: recipientPhone,
+                    text: msg.rendered_body,
+                  }),
+                  signal: AbortSignal.timeout(WHATSAPP_HTTP_TIMEOUT_MS),
+                },
+              );
+              const rawText = await resp.text().catch(() => '');
+              if (!resp.ok) {
+                await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
+                  msg.id,
+                  orgId,
+                  `EVOLUTION_HTTP_${resp.status}: ${rawText.slice(0, 300)}`,
+                ]);
+                summary.failed += 1;
+                continue;
+              }
+              let providerMsgId = `evo.live.${msg.id.slice(0, 12)}`;
+              try {
+                const parsed = JSON.parse(rawText) as { key?: { id?: string } };
+                if (parsed.key?.id) providerMsgId = parsed.key.id;
+              } catch {
+                // fallback to generated message id
+              }
+              await client.query(MARK_WHATSAPP_DELIVERY_SENT_SQL, [msg.id, orgId, providerMsgId]);
+              summary.sent += 1;
+            } catch (err) {
+              await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
+                msg.id,
+                orgId,
+                err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+              ]);
+              summary.failed += 1;
+            }
             continue;
           }
 

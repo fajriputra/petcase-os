@@ -201,6 +201,42 @@ services:
     networks:
       - pawsnora_internal
 
+  # Evolution API v2 (WhatsApp Multi-Sesi Scan QR per Cabang — ringan berbasis Baileys)
+  # Aktifkan dengan: docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.prod --profile whatsapp up -d evolution-api
+  evolution-api:
+    image: atendai/evolution-api:v2.2.3
+    container_name: pawsnora-evolution-api
+    profiles: ['whatsapp']
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      SERVER_URL: http://evolution-api:8080
+      AUTHENTICATION_API_KEY: ${WHATSAPP_QR_GATEWAY_API_KEY:?WHATSAPP_QR_GATEWAY_API_KEY wajib diisi di .env.prod}
+      DATABASE_ENABLED: 'true'
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://petcare_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/petcare_os?schema=evolution_api
+      DATABASE_CONNECTION_CLIENT_NAME: pawsnora_evolution
+      DATABASE_SAVE_DATA_INSTANCE: 'true'
+      DATABASE_SAVE_DATA_NEW_MESSAGE: 'false'
+      DATABASE_SAVE_MESSAGE_UPDATE: 'false'
+      DATABASE_SAVE_DATA_CONTACTS: 'false'
+      DATABASE_SAVE_DATA_CHATS: 'false'
+      CACHE_REDIS_ENABLED: 'true'
+      CACHE_REDIS_URI: redis://redis-cache:6379/2
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_LOCAL_ENABLED: 'false'
+      DEL_INSTANCE: 'false'
+      LOG_LEVEL: WARN
+    volumes:
+      - pawsnora_evolution_instances:/evolution/instances
+    networks:
+      - pawsnora_internal
+
   # Antivirus ClamAV opsional (butuh RAM >= 4 GB — aktifkan hanya jika upgrade instance ke t3.medium+)
   clamav:
     image: clamav/clamav-debian:stable
@@ -221,4 +257,5 @@ volumes:
   pawsnora_redis_bullmq_data:
   pawsnora_caddy_data:
   pawsnora_caddy_config:
+  pawsnora_evolution_instances:
   pawsnora_clamav_data:

@@ -984,18 +984,92 @@ export class IntegrationsService {
       });
     }
 
-    const sessionName = `petcare_${orgId.slice(0, 8)}_${channel.id.slice(0, 8)}`;
+    const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channel.id.slice(0, 8)}`;
     const gatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '');
     const apiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY');
     const expiresAt = new Date(Date.now() + 90 * 1000).toISOString();
+    const liveInstructions = [
+      'Buka WhatsApp di HP nomor toko Anda → Perangkat Tertaut (Linked Devices).',
+      'Ketuk "Tautkan Perangkat" lalu pindai kode QR di layar ini.',
+      'Setelah tersambung, proteksi jeda acak & jam tenang aktif otomatis.',
+    ];
 
     if (gatewayUrl) {
+      // 1. Evolution API v2 native (POST /instance/create -> GET /instance/connect/{instance})
+      try {
+        const evoHeaders: Record<string, string> = {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        };
+        if (apiKey) evoHeaders['apikey'] = apiKey;
+
+        const createRes = await fetch(`${gatewayUrl}/instance/create`, {
+          method: 'POST',
+          headers: evoHeaders,
+          body: JSON.stringify({
+            instanceName: sessionName,
+            integration: 'WHATSAPP-BAILEYS',
+            qrcode: true,
+          }),
+          signal: AbortSignal.timeout(10_000),
+        });
+
+        let qrCodeText: string | null = null;
+        let qrBase64: string | null = null;
+
+        if (createRes.ok) {
+          const created = (await createRes.json()) as {
+            qrcode?: { code?: string; base64?: string };
+            code?: string;
+            base64?: string;
+          };
+          qrCodeText = created.qrcode?.code ?? created.code ?? null;
+          qrBase64 = created.qrcode?.base64 ?? created.base64 ?? null;
+        }
+
+        if (!qrCodeText && !qrBase64) {
+          const connectRes = await fetch(
+            `${gatewayUrl}/instance/connect/${encodeURIComponent(sessionName)}`,
+            {
+              method: 'GET',
+              headers: evoHeaders,
+              signal: AbortSignal.timeout(10_000),
+            },
+          );
+          if (connectRes.ok) {
+            const connected = (await connectRes.json()) as {
+              code?: string;
+              base64?: string;
+              qrcode?: { code?: string; base64?: string };
+            };
+            qrCodeText = connected.code ?? connected.qrcode?.code ?? null;
+            qrBase64 = connected.base64 ?? connected.qrcode?.base64 ?? null;
+          }
+        }
+
+        if (qrCodeText || qrBase64) {
+          return {
+            channel_id: channel.id,
+            session_name: sessionName,
+            mode: 'LIVE',
+            connection_status: channel.connection_status,
+            qr_code_text: qrCodeText,
+            qr_image_data_url: qrBase64,
+            expires_at: expiresAt,
+            instructions: liveInstructions,
+          };
+        }
+      } catch {
+        // Lanjut ke fallback WAHA / Sandbox bila Evolution API tidak merespons
+      }
+
+      // 2. Fallback WAHA compatible (/api/{session}/auth/qr)
       try {
         const headers: Record<string, string> = { Accept: 'application/json' };
         if (apiKey) headers['X-Api-Key'] = apiKey;
         const qrRes = await fetch(
           `${gatewayUrl}/api/${encodeURIComponent(sessionName)}/auth/qr?format=raw`,
-          { method: 'GET', headers },
+          { method: 'GET', headers, signal: AbortSignal.timeout(8_000) },
         );
         if (qrRes.ok) {
           const data = (await qrRes.json()) as { value?: string; qr?: string; base64?: string };
@@ -1007,11 +1081,7 @@ export class IntegrationsService {
             qr_code_text: data.value ?? data.qr ?? null,
             qr_image_data_url: data.base64 ?? null,
             expires_at: expiresAt,
-            instructions: [
-              'Buka WhatsApp di HP nomor toko Anda → Perangkat Tertaut (Linked Devices).',
-              'Ketuk "Tautkan Perangkat" lalu pindai kode QR di layar ini.',
-              'Setelah tersambung, proteksi jeda acak & jam tenang aktif otomatis.',
-            ],
+            instructions: liveInstructions,
           };
         }
       } catch {

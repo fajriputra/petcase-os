@@ -9,6 +9,7 @@ set -euo pipefail
 #   ./scripts/deploy-ec2.sh api      -> git pull + rebuild backend API saja
 #   ./scripts/deploy-ec2.sh web      -> git pull + rebuild frontend Web saja
 #   ./scripts/deploy-ec2.sh env      -> restart API saja setelah ubah .env.prod (non-NEXT_PUBLIC)
+#   ./scripts/deploy-ec2.sh whatsapp -> nyalakan / perbarui container Evolution API (WA Scan QR)
 #   ./scripts/deploy-ec2.sh demo     -> jalankan seed data demo
 # =============================================================================
 
@@ -54,6 +55,11 @@ case "$MODE" in
     ;;
   env)
     echo "==> Restart Backend API untuk memuat perubahan .env.prod..."
+    dc up -d api
+    ;;
+  whatsapp)
+    echo "==> Menyalakan Evolution API v2 (WhatsApp Scan QR Multi-Cabang)..."
+    dc --profile whatsapp up -d evolution-api
     dc up -d api
     ;;
   demo)
