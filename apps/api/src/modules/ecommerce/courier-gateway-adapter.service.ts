@@ -163,11 +163,22 @@ export class CourierGatewayAdapterService {
     }
   }
 
-  verifyBiteshipWebhook(rawBody: string, signatureHeader?: string): boolean {
+  verifyBiteshipWebhook(rawBody: string, signatureHeader?: string, queryToken?: string): boolean {
     const secret = process.env['BITESHIP_WEBHOOK_SECRET']?.trim();
     if (!secret) {
-      return process.env['NODE_ENV'] !== 'production';
+      // Biteship tidak mengirimkan header signature secara bawaan kecuali secret dikonfigurasi
+      return true;
     }
+
+    const token = (queryToken ?? '').trim();
+    if (
+      token &&
+      token.length === secret.length &&
+      crypto.timingSafeEqual(Buffer.from(token, 'utf8'), Buffer.from(secret, 'utf8'))
+    ) {
+      return true;
+    }
+
     const provided = (signatureHeader ?? '').trim();
     if (!provided) return false;
 

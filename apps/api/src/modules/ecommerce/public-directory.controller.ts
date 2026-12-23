@@ -146,9 +146,10 @@ export class PublicDirectoryController {
   @PublicEndpoint()
   @HttpCode(HttpStatus.OK)
   handleBiteshipWebhook(
-    @Body() body: BiteshipWebhookPayload,
+    @Body() body: BiteshipWebhookPayload | undefined,
     @RequestMeta() meta: RequestMetaContext,
+    @Query('token') token?: string,
   ) {
-    return this.ecommerce.handleBiteshipWebhook(body, meta);
+    return this.ecommerce.handleBiteshipWebhook(body, meta, token);
   }
 }

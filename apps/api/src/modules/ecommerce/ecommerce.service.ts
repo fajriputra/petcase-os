@@ -839,14 +839,19 @@ export class EcommerceService {
   async handleBiteshipWebhook(
     payload: BiteshipWebhookPayload | undefined,
     meta: { rawBody?: Buffer; biteshipSignature?: string },
+    queryToken?: string,
   ): Promise<{ status: string; order_number?: string }> {
     const rawBody = meta.rawBody ? meta.rawBody.toString('utf8') : JSON.stringify(payload ?? {});
-    if (!this.courierGateway.verifyBiteshipWebhook(rawBody, meta.biteshipSignature)) {
+    if (!this.courierGateway.verifyBiteshipWebhook(rawBody, meta.biteshipSignature, queryToken)) {
       throw new DomainException({
         status: HttpStatus.UNAUTHORIZED,
         code: 'UNAUTHENTICATED',
         message: 'Tanda tangan webhook Biteship tidak valid.',
       });
+    }
+
+    if (!payload || Object.keys(payload).length === 0) {
+      return { status: 'WEBHOOK_VERIFIED' };
     }
 
     const trackingRef =
