@@ -58,6 +58,7 @@ export const ApiEnvSchema = z.object({
   // Payment Gateway Platform SaaS (Midtrans & Xendit — otomatis LIVE bila key terisi)
   MIDTRANS_SERVER_KEY: optionalNonEmptyString,
   MIDTRANS_CLIENT_KEY: optionalNonEmptyString,
+  MIDTRANS_SIGNATURE_KEY: optionalNonEmptyString,
   MIDTRANS_IS_PRODUCTION: booleanFromEnv.default(false),
   XENDIT_SECRET_KEY: optionalNonEmptyString,
   XENDIT_WEBHOOK_TOKEN: optionalNonEmptyString,

@@ -826,29 +826,37 @@ export class FinanceService {
   }): boolean {
     const { provider, rawBody, signatureHeader, xenditCallbackToken, payload } = params;
 
-    // 1. Midtrans Core API native signature_key: SHA-512(order_id + status_code + gross_amount + serverKey)
-    const midtransKey = process.env['MIDTRANS_SERVER_KEY']?.trim();
+    // 1. Midtrans Core API native signature_key: SHA-512(order_id + status_code + gross_amount + signingKey)
+    // Mendukung Midtrans Access Key baru (MIDTRANS_SIGNATURE_KEY) maupun Server Key klasik (MIDTRANS_SERVER_KEY).
+    const midtransSigningCandidates = [
+      process.env['MIDTRANS_SIGNATURE_KEY']?.trim(),
+      process.env['MIDTRANS_SERVER_KEY']?.trim(),
+      process.env['PAYMENT_WEBHOOK_SECRET']?.trim(),
+    ].filter((k): k is string => Boolean(k));
+
     if (
       provider === 'MIDTRANS' &&
-      midtransKey &&
+      midtransSigningCandidates.length > 0 &&
       payload.signature_key &&
       payload.order_id &&
       payload.status_code &&
       payload.gross_amount
     ) {
-      const expectedMidtrans = crypto
-        .createHash('sha512')
-        .update(`${payload.order_id}${payload.status_code}${payload.gross_amount}${midtransKey}`)
-        .digest('hex');
       const providedMidtrans = payload.signature_key.trim().toLowerCase();
-      if (
-        providedMidtrans.length === expectedMidtrans.length &&
-        crypto.timingSafeEqual(
-          Buffer.from(providedMidtrans, 'utf8'),
-          Buffer.from(expectedMidtrans, 'utf8'),
-        )
-      ) {
-        return true;
+      for (const candidateKey of midtransSigningCandidates) {
+        const expectedMidtrans = crypto
+          .createHash('sha512')
+          .update(`${payload.order_id}${payload.status_code}${payload.gross_amount}${candidateKey}`)
+          .digest('hex');
+        if (
+          providedMidtrans.length === expectedMidtrans.length &&
+          crypto.timingSafeEqual(
+            Buffer.from(providedMidtrans, 'utf8'),
+            Buffer.from(expectedMidtrans, 'utf8'),
+          )
+        ) {
+          return true;
+        }
       }
     }
 
