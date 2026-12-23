@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# =============================================================================
+# Pawsnora / PetCare OS — Skrip Deploy Cepat di Server AWS EC2
+# Penggunaan (dari folder ~/pawsnora):
+#   ./scripts/deploy-ec2.sh          -> git pull + rebuild semua + health check
+#   ./scripts/deploy-ec2.sh migrate  -> git pull + migrasi Prisma & seed + rebuild semua
+#   ./scripts/deploy-ec2.sh api      -> git pull + rebuild backend API saja
+#   ./scripts/deploy-ec2.sh web      -> git pull + rebuild frontend Web saja
+#   ./scripts/deploy-ec2.sh env      -> restart API saja setelah ubah .env.prod (non-NEXT_PUBLIC)
+#   ./scripts/deploy-ec2.sh demo     -> jalankan seed data demo
+# =============================================================================
+
+MODE="${1:-all}"
+COMPOSE_FILE="infrastructure/docker/docker-compose.prod.yml"
+ENV_FILE=".env.prod"
+
+if [ ! -f "$ENV_FILE" ]; then
+  echo "ERROR: File $ENV_FILE tidak ditemukan. Jalankan dari folder ~/pawsnora dan pastikan .env.prod sudah dibuat."
+  exit 1
+fi
+
+dc() {
+  docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
+}
+
+case "$MODE" in
+  all)
+    echo "==> Menarik perubahan terbaru dari GitHub..."
+    git pull origin main
+    echo "==> Rebuild & restart semua layanan..."
+    dc up -d --build
+    ;;
+  migrate)
+    echo "==> Menarik perubahan terbaru dari GitHub..."
+    git pull origin main
+    echo "==> Menjalankan migrasi Prisma & seed..."
+    dc --profile tools run --rm --build migrator
+    echo "==> Rebuild & restart semua layanan..."
+    dc up -d --build
+    ;;
+  api)
+    echo "==> Menarik perubahan terbaru dari GitHub..."
+    git pull origin main
+    echo "==> Rebuild & restart Backend API saja..."
+    dc up -d --build api
+    ;;
+  web)
+    echo "==> Menarik perubahan terbaru dari GitHub..."
+    git pull origin main
+    echo "==> Rebuild & restart Frontend Web saja..."
+    dc up -d --build web
+    ;;
+  env)
+    echo "==> Restart Backend API untuk memuat perubahan .env.prod..."
+    dc up -d api
+    ;;
+  demo)
+    echo "==> Mengisi data demo..."
+    dc --profile tools run --rm migrator pnpm --filter @petcare/api prisma:seed:demo
+    exit 0
+    ;;
+  *)
+    echo "Mode tidak dikenal: $MODE"
+    echo "Gunakan salah satu: all | migrate | api | web | env | demo"
+    exit 1
+    ;;
+esac
+
+echo "==> Membersihkan image Docker lama yang tidak terpakai..."
+docker image prune -f
+
+echo "==> Status container:"
+dc ps
+
+echo "==> Pengecekan health readiness:"
+sleep 3
+curl -s http://127.0.0.1/api/v1/health/ready || true
+echo ""
