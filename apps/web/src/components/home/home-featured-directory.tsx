@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Compass, LocateFixed } from 'lucide-react';
+import { ArrowRight, Compass, LocateFixed, MapPin } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { PublicBranchCard } from '@/components/public/public-branch-card';
@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { POPULAR_INDONESIAN_CITIES, slugifyCity } from '@/lib/seo';
 import { toast } from '@/stores/toast.store';
 import { HOME_QUICK_FILTERS } from './home.constants';
 import type { HomeQuickFilter } from './home.types';
@@ -145,6 +146,30 @@ export function HomeFeaturedDirectory({
             ))}
           </div>
         )}
+      </div>
+
+      {/* Pintasan Direktori Kota Populer Indonesia (Navigasi Cepat + SEO Internal Link) */}
+      <div className="mt-7 rounded-xl border border-line bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+            <MapPin className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
+            Jelajahi klinik hewan, petshop &amp; grooming berdasarkan kota
+          </p>
+          <Link href="/discover" className="text-xs font-medium text-forest-700 hover:underline">
+            Semua wilayah Indonesia →
+          </Link>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {POPULAR_INDONESIAN_CITIES.slice(0, 12).map((cityName) => (
+            <Link
+              key={cityName}
+              href={`/discover/${slugifyCity(cityName)}`}
+              className="rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-forest-600 hover:bg-white hover:text-ink"
+            >
+              {cityName}
+            </Link>
+          ))}
+        </div>
       </div>
     </section>
   );

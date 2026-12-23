@@ -3,7 +3,7 @@ import { CurrentAuth, PrincipalSurface, RouteScope } from '../../common/auth/aut
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
-import { LinkPhoneDto } from './portal.dto';
+import { CreatePortalReviewDto, LinkPhoneDto } from './portal.dto';
 import { PortalService } from './portal.service';
 
 @Controller('portal/me')
@@ -60,5 +60,10 @@ export class PortalController {
   @Get('membership-cards')
   listMembershipCards(@CurrentAuth() auth: AuthContext) {
     return this.portal.listMembershipCards(auth);
+  }
+
+  @Post('reviews')
+  createVerifiedReview(@CurrentAuth() auth: AuthContext, @Body() dto: CreatePortalReviewDto) {
+    return this.portal.createVerifiedReview(auth, dto);
   }
 }

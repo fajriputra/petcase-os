@@ -1,7 +1,19 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import { PublicEndpoint } from '../../common/auth/auth.decorators';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { BranchShowcaseService } from './branch-showcase.service';
 import {
   CourierQuoteDto,
   CreatePublicReviewDto,
@@ -13,7 +25,10 @@ import type { BiteshipWebhookPayload } from './ecommerce.types';
 
 @Controller('public')
 export class PublicDirectoryController {
-  constructor(private readonly ecommerce: EcommerceService) {}
+  constructor(
+    private readonly ecommerce: EcommerceService,
+    private readonly showcase: BranchShowcaseService,
+  ) {}
 
   @Get('discover')
   @PublicEndpoint()
@@ -73,6 +88,31 @@ export class PublicDirectoryController {
     @Query('district') district?: string,
   ) {
     return this.ecommerce.getPublicRegions({ province, city, district });
+  }
+
+  @Get('promos')
+  @PublicEndpoint()
+  listPublicPromos(
+    @Query('city') city?: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+  ) {
+    return this.showcase.listPublicPromos({ city, lat, lng });
+  }
+
+  @Get('seo-index')
+  @PublicEndpoint()
+  getSeoIndex() {
+    return this.showcase.getSeoIndex();
+  }
+
+  @Get('media/:token')
+  @PublicEndpoint()
+  async getPublicMedia(@Param('token') token: string, @Res() res: Response) {
+    const media = await this.showcase.readSignedPublicMedia(token);
+    res.setHeader('Content-Type', media.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+    res.send(media.buffer);
   }
 
   @Post('couriers/quote')

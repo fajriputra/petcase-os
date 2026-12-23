@@ -14,6 +14,77 @@ export type StorefrontOrderStatus =
 
 export type PublicBookingStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CONVERTED';
 
+export type BranchGalleryCategory =
+  'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'HOTEL' | 'CLINIC' | 'PRODUCTS' | 'TEAM';
+
+export interface BranchGalleryPhotoView {
+  id: string;
+  url: string;
+  caption: string | null;
+  category: BranchGalleryCategory;
+  is_cover: boolean;
+  created_at: string;
+}
+
+export interface BranchShowcaseMeta {
+  photos: BranchGalleryPhotoView[];
+  video_url: string | null;
+  is_featured: boolean;
+  featured_tagline: string | null;
+  featured_until: string | null;
+  instagram_handle: string | null;
+  tiktok_handle: string | null;
+  website_url: string | null;
+}
+
+export interface BranchShowcaseRow {
+  branch_id: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface PublicPromoVoucherView {
+  id: string;
+  code: string;
+  name: string;
+  discount_type: string;
+  discount_value: string;
+  min_order_amount: string | null;
+  ends_at: string;
+  organization_id: string;
+  org_slug: string;
+  org_name: string;
+  branch_id: string;
+  branch_code: string;
+  branch_name: string;
+  city: string | null;
+  business_type: string;
+  distance_km: number | null;
+}
+
+export interface PublicPromoRow {
+  id: string;
+  branch_id: string | null;
+  code: string;
+  name: string;
+  discount_type: string;
+  discount_value: string;
+  min_order_amount: string | null;
+  ends_at: Date;
+}
+
+export interface PublicSeoIndexBranch {
+  org_slug: string;
+  branch_code: string;
+  city: string | null;
+  business_type: string;
+  updated_at: string;
+}
+
+export interface PublicSeoIndexView {
+  branches: PublicSeoIndexBranch[];
+  cities: string[];
+}
+
 export interface PublicDirectoryBranchView {
   id: string;
   organization_id: string;
@@ -44,6 +115,16 @@ export interface PublicDirectoryBranchView {
   base_shipping_fee: string;
   average_rating: string;
   review_count: number;
+  cover_image_url?: string | null;
+  gallery_photos?: BranchGalleryPhotoView[];
+  video_url?: string | null;
+  is_featured?: boolean;
+  featured_tagline?: string | null;
+  featured_until?: string | null;
+  instagram_handle?: string | null;
+  tiktok_handle?: string | null;
+  website_url?: string | null;
+  trust_badges?: string[];
 }
 
 export interface BranchReviewView {
@@ -129,6 +210,7 @@ export interface PublicBranchDetailView {
   services: PublicServiceCatalogItem[];
   products: PublicStorefrontCatalogItem[];
   reviews: BranchReviewView[];
+  promos?: PublicPromoVoucherView[];
 }
 
 export interface PublicBookingView {

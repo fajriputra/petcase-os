@@ -213,6 +213,8 @@ export interface PortalHealthPassportView {
   }>;
   encounters: Array<{
     id: string;
+    organization_slug: string;
+    branch_code: string | null;
     branch_name: string | null;
     occurred_at: string;
     status: string;

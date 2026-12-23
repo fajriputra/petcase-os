@@ -175,6 +175,8 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      INTERNAL_API_BASE_URL: http://api:3001/api/v1
+      SITE_PUBLIC_URL: ${WEB_BASE_URL:-https://pawsnora.com}
       NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Pawsnora}
       NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL wajib diisi}

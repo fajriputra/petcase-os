@@ -88,6 +88,68 @@ export class UpsertBranchPublicProfileDto {
   @IsString()
   @MaxLength(120)
   subdistrict?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  video_url?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_featured?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  featured_tagline?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  featured_until?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  instagram_handle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  tiktok_handle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  website_url?: string;
+}
+
+export class UploadBranchGalleryPhotoDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  filename!: string;
+
+  @IsString()
+  @IsIn(['image/jpeg', 'image/png', 'image/webp'])
+  mime_type!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  data_url!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  caption?: string;
+
+  @IsOptional()
+  @IsIn(['EXTERIOR', 'INTERIOR', 'GROOMING', 'HOTEL', 'CLINIC', 'PRODUCTS', 'TEAM'])
+  category?: 'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'HOTEL' | 'CLINIC' | 'PRODUCTS' | 'TEAM';
+
+  @IsOptional()
+  @IsBoolean()
+  is_cover?: boolean;
 }
 
 export class PublicBookingCreateDto {
@@ -242,6 +304,16 @@ export class CreatePublicReviewDto {
   @IsString()
   @MaxLength(800)
   comment?: string;
+
+  @IsOptional()
+  @IsIn(['STOREFRONT', 'ONLINE_ORDER', 'ONLINE_BOOKING', 'CLINIC_VISIT', 'POS_SALE'])
+  verified_source_type?:
+    'STOREFRONT' | 'ONLINE_ORDER' | 'ONLINE_BOOKING' | 'CLINIC_VISIT' | 'POS_SALE';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  source_reference?: string;
 }
 
 export class ReplyBranchReviewDto {

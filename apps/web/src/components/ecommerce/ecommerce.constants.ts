@@ -1,4 +1,5 @@
-import type { CourierProvider } from '@/components/public/public.types';
+import type { BranchGalleryCategory, CourierProvider } from '@/components/public/public.types';
+import type { SelectOption } from '@/components/ui/select.types';
 
 export const ECOMMERCE_WORKSPACE_TABS = [
   {
@@ -35,6 +36,16 @@ export const SUPPORTED_COURIER_CHOICES: ReadonlyArray<{ value: CourierProvider; 
   { value: 'SICEPAT', label: 'SiCepat' },
 ];
 
+export const BRANCH_GALLERY_CATEGORY_OPTIONS: readonly SelectOption<BranchGalleryCategory>[] = [
+  { value: 'EXTERIOR', label: 'Tampak Depan & Papan Nama' },
+  { value: 'INTERIOR', label: 'Area Tunggu & Resepsionis' },
+  { value: 'GROOMING', label: 'Ruang Grooming & Spa' },
+  { value: 'CLINIC', label: 'Ruang Periksa & Klinik' },
+  { value: 'HOTEL', label: 'Kamar Pet Hotel / Boarding' },
+  { value: 'PRODUCTS', label: 'Rak Produk Petshop' },
+  { value: 'TEAM', label: 'Tim Dokter & Staf' },
+];
+
 export const STORE_PROFILE_INITIAL = {
   is_listed: true,
   headline: '',
@@ -43,4 +54,11 @@ export const STORE_PROFILE_INITIAL = {
   accepts_ecommerce: true,
   delivery_radius_km: '15',
   base_shipping_fee: '15000',
+  video_url: '',
+  instagram_handle: '',
+  tiktok_handle: '',
+  website_url: '',
+  is_featured: false,
+  featured_tagline: '',
+  featured_until: '',
 };

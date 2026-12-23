@@ -3,7 +3,8 @@ import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import type { LinkPhoneDto } from './portal.dto';
+import { EcommerceService } from '../ecommerce/ecommerce.service';
+import type { CreatePortalReviewDto, LinkPhoneDto } from './portal.dto';
 import {
   PORTAL_COUNT_LINKED_CUSTOMERS_SQL,
   PORTAL_COUNT_UNREAD_CHAT_SQL,
@@ -71,6 +72,7 @@ export class PortalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly ecommerce: EcommerceService,
   ) {}
 
   async getDashboard(auth: AuthContext): Promise<PortalDashboardView> {
@@ -327,6 +329,8 @@ export class PortalService {
             })),
             encounters: encRes.rows.map((e) => ({
               id: String(e.id),
+              organization_slug: group.organizationSlug,
+              branch_code: e.branch_code ? String(e.branch_code) : null,
               branch_name: e.branch_name ? String(e.branch_name) : null,
               occurred_at: new Date(String(e.occurred_at)).toISOString(),
               status: String(e.status),
@@ -924,6 +928,19 @@ export class PortalService {
           ? Math.max(0, nextTier.min_points - clinic.loyalty_points_balance)
           : null,
       };
+    });
+  }
+
+  async createVerifiedReview(auth: AuthContext, dto: CreatePortalReviewDto) {
+    const profile = await this.loadUserProfile(auth.userId);
+    return this.ecommerce.createPublicReview({
+      org_slug: dto.org_slug,
+      branch_code: dto.branch_code,
+      customer_name: profile.full_name,
+      rating: dto.rating,
+      comment: dto.comment,
+      verified_source_type: dto.verified_source_type,
+      source_reference: dto.source_reference,
     });
   }
 

@@ -2,7 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  output: 'standalone',
+  output: process.env.NEXT_OUTPUT_STANDALONE === 'false' ? undefined : 'standalone',
   distDir: process.env.NEXT_DIST_DIR || '.next',
   transpilePackages: ['@petcare/shared', '@petcare/types'],
   async redirects() {

@@ -305,9 +305,7 @@ export class QueueWorkersService {
 
         for (const msg of pendingRes.rows) {
           const rawDigits = (msg.destination ?? '').replace(/[^\d]/g, '');
-          const recipientPhone = rawDigits.startsWith('0')
-            ? `62${rawDigits.slice(1)}`
-            : rawDigits;
+          const recipientPhone = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
           if (!recipientPhone) {
             await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
               msg.id,

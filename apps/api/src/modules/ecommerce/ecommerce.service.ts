@@ -10,6 +10,7 @@ import { InventoryService } from '../inventory/inventory.service';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PaymentGatewayAdapterService } from '../subscriptions/payment-gateway-adapter.service';
+import { BranchShowcaseService } from './branch-showcase.service';
 import { CourierGatewayAdapterService } from './courier-gateway-adapter.service';
 import {
   COURIER_FEE_SURCHARGE_IDR,
@@ -122,6 +123,7 @@ export class EcommerceService {
     private readonly courierGateway: CourierGatewayAdapterService,
     private readonly paymentGateway: PaymentGatewayAdapterService,
     private readonly storage: StorageService,
+    private readonly showcase: BranchShowcaseService,
   ) {}
 
   async discoverPublicBranches(query: {
@@ -201,8 +203,26 @@ export class EcommerceService {
     if (origin && radiusKm !== undefined && Number.isFinite(radiusKm) && radiusKm > 0) {
       mapped = mapped.filter((b) => b.distance_km !== null && b.distance_km <= radiusKm);
     }
+
+    const showcaseMap = await this.showcase.getShowcaseMapForBranches(mapped);
+    mapped = mapped.map((b) => this.showcase.enrichBranchView(b, showcaseMap.get(b.branch_id)));
+
     if (origin) {
-      mapped.sort((a, b) => (a.distance_km ?? 99999) - (b.distance_km ?? 99999));
+      mapped.sort((a, b) => {
+        const distDiff = (a.distance_km ?? 99999) - (b.distance_km ?? 99999);
+        if (Math.abs(distDiff) > 0.05) return distDiff;
+        return Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured));
+      });
+    } else {
+      mapped.sort((a, b) => {
+        const featDiff = Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured));
+        if (featDiff !== 0) return featDiff;
+        const emgDiff = Number(b.is_emergency_ready) - Number(a.is_emergency_ready);
+        if (emgDiff !== 0) return emgDiff;
+        const ratDiff = Number(b.average_rating) - Number(a.average_rating);
+        if (ratDiff !== 0) return ratDiff;
+        return b.review_count - a.review_count;
+      });
     }
 
     return mapped;
@@ -247,13 +267,21 @@ export class EcommerceService {
         profile.branch_id,
         true,
       ]);
+      const showcaseMeta = await this.showcase.getShowcaseInTx(
+        client,
+        profile.organization_id,
+        profile.branch_id,
+      );
+      const enrichedProfile = this.showcase.enrichBranchView(profile, showcaseMeta, true);
+      const promos = await this.showcase.listBranchPublicPromosInTx(client, enrichedProfile);
 
       return {
-        profile,
+        profile: enrichedProfile,
         operating_hours: hoursRes.rows,
         services: servicesRes.rows,
         products: productsRes.rows,
         reviews: reviewsRes.rows.map((r) => this.mapReviewRow(r)),
+        promos,
       };
     });
   }
@@ -597,13 +625,19 @@ export class EcommerceService {
   async createPublicReview(dto: CreatePublicReviewDto): Promise<BranchReviewView> {
     const profile = await this.resolvePublicProfile(dto.org_slug, dto.branch_code);
     return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
+      const sourceType = dto.verified_source_type ?? 'STOREFRONT';
+      const commentText = dto.comment?.trim()
+        ? dto.source_reference?.trim()
+          ? `${dto.comment.trim()} [Ref: ${dto.source_reference.trim()}]`
+          : dto.comment.trim()
+        : null;
       const res = await client.query<Record<string, unknown>>(INSERT_BRANCH_REVIEW_SQL, [
         profile.organization_id,
         profile.branch_id,
         dto.customer_name.trim(),
         dto.rating,
-        dto.comment?.trim() ?? null,
-        'STOREFRONT',
+        commentText,
+        sourceType,
       ]);
       await client.query(REFRESH_BRANCH_RATING_SQL, [profile.organization_id, profile.branch_id]);
       const row = res.rows[0];
@@ -1099,7 +1133,10 @@ export class EcommerceService {
         orgId,
         branchId,
       ]);
-      return res.rows[0] ? mapDirectoryRow(res.rows[0]) : null;
+      if (!res.rows[0]) return null;
+      const mapped = mapDirectoryRow(res.rows[0]);
+      const showcaseMeta = await this.showcase.getShowcaseInTx(client, orgId, branchId);
+      return this.showcase.enrichBranchView(mapped, showcaseMeta, true);
     });
   }
 
@@ -1156,6 +1193,16 @@ export class EcommerceService {
         dto.subdistrict?.trim() ?? null,
       ]);
 
+      const showcaseMeta = await this.showcase.upsertShowcaseMetaInTx(client, orgId, branchId, {
+        video_url: dto.video_url,
+        is_featured: dto.is_featured,
+        featured_tagline: dto.featured_tagline,
+        featured_until: dto.featured_until,
+        instagram_handle: dto.instagram_handle,
+        tiktok_handle: dto.tiktok_handle,
+        website_url: dto.website_url,
+      });
+
       await this.audit.recordInTx(client, {
         organizationId: orgId,
         branchId,
@@ -1170,10 +1217,15 @@ export class EcommerceService {
           is_listed: dto.is_listed,
           accepts_ecommerce: dto.accepts_ecommerce,
           accepts_online_booking: dto.accepts_online_booking,
+          is_featured: showcaseMeta.is_featured,
         },
       });
 
-      return mapDirectoryRow(res.rows[0] as Record<string, unknown>);
+      return this.showcase.enrichBranchView(
+        mapDirectoryRow(res.rows[0] as Record<string, unknown>),
+        showcaseMeta,
+        true,
+      );
     });
   }
 
@@ -1305,11 +1357,26 @@ export class EcommerceService {
       const trackPart = orderView.tracking_number
         ? ` Nomor resi: ${orderView.tracking_number}.`
         : '';
+      let reviewInvitePart = '';
+      if (dto.status === 'COMPLETED') {
+        const profRes = await client.query<Record<string, unknown>>(
+          SELECT_BRANCH_PROFILE_BY_BRANCH_SQL,
+          [orgId, branchId],
+        );
+        const profRow = profRes.rows[0];
+        if (profRow?.org_slug && profRow?.branch_code) {
+          const webOrigin = (process.env['WEB_BASE_URL'] || 'https://pawsnora.com').replace(
+            /\/+$/,
+            '',
+          );
+          reviewInvitePart = ` Bagikan pengalaman belanja Anda di sini: ${webOrigin}/stores/${String(profRow.org_slug)}/${String(profRow.branch_code)}?tab=reviews`;
+        }
+      }
       await this.autoNotify.enqueueWhatsappInTx(client, {
         organizationId: orgId,
         recipientPhone: orderView.customer_phone,
         subject: `Update Pesanan ${orderView.order_number}`,
-        body: `Halo ${orderView.customer_name}, status pesanan ${orderView.order_number} kini diperbarui menjadi ${orderView.status}.${trackPart}`,
+        body: `Halo ${orderView.customer_name}, status pesanan ${orderView.order_number} kini diperbarui menjadi ${orderView.status}.${trackPart}${reviewInvitePart}`,
         idempotencyKey: `auto:order-status:${orderId}:${dto.status}`,
       });
       this.realtime.publishBranchEvent({

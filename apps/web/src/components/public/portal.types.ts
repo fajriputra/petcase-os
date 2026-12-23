@@ -7,6 +7,8 @@ export interface PortalEncounterDiagnosisItem {
 
 export interface PortalEncounterSummaryItem {
   id: string;
+  organization_slug?: string;
+  branch_code?: string | null;
   branch_name: string | null;
   occurred_at: string;
   status: string;
@@ -84,6 +86,8 @@ export interface PortalOrderTrackingEventItem {
 export interface PortalOrderItem {
   id: string;
   organization_name: string;
+  organization_slug?: string;
+  branch_code?: string | null;
   branch_name: string | null;
   order_number: string;
   status: string;
@@ -100,6 +104,8 @@ export interface PortalOrderItem {
 export interface PortalBookingItem {
   id: string;
   organization_name: string;
+  organization_slug?: string;
+  branch_code?: string | null;
   branch_name: string | null;
   booking_code: string;
   service_name_snapshot: string;

@@ -1,13 +1,15 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { BranchShowcaseService } from './branch-showcase.service';
 import {
   AdvanceStorefrontOrderDto,
   DispatchCourierDto,
   RejectPublicBookingDto,
   ReplyBranchReviewDto,
+  UploadBranchGalleryPhotoDto,
   UpsertBranchPublicProfileDto,
   UpsertGoogleReviewsConfigDto,
 } from './ecommerce.dto';
@@ -18,6 +20,7 @@ import { GoogleReviewsSyncService } from './google-reviews-sync.service';
 export class EcommerceController {
   constructor(
     private readonly ecommerce: EcommerceService,
+    private readonly showcase: BranchShowcaseService,
     private readonly googleReviews: GoogleReviewsSyncService,
   ) {}
 
@@ -37,6 +40,28 @@ export class EcommerceController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.ecommerce.upsertBranchPublicProfile(auth, dto, meta.correlationId);
+  }
+
+  @Post('store-profile/gallery-photo')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('ecommerce.manage')
+  uploadGalleryPhoto(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: UploadBranchGalleryPhotoDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.showcase.uploadGalleryPhoto(auth, dto, meta.correlationId);
+  }
+
+  @Delete('store-profile/gallery-photo/:photoId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('ecommerce.manage')
+  deleteGalleryPhoto(
+    @CurrentAuth() auth: AuthContext,
+    @Param('photoId') photoId: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.showcase.deleteGalleryPhoto(auth, photoId, meta.correlationId);
   }
 
   @Get('orders')

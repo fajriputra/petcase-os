@@ -66,10 +66,28 @@ export function BranchStorefrontReviewsTab({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <p className="font-medium text-ink">{rev.customer_name}</p>
-                    <Badge tone={rev.verified_source_type === 'GOOGLE_REVIEWS' ? 'warn' : 'forest'}>
+                    <Badge
+                      tone={
+                        rev.verified_source_type === 'GOOGLE_REVIEWS'
+                          ? 'warn'
+                          : rev.verified_source_type === 'ONLINE_ORDER' ||
+                              rev.verified_source_type === 'ONLINE_BOOKING' ||
+                              rev.verified_source_type === 'POS_SALE'
+                            ? 'ok'
+                            : 'forest'
+                      }
+                    >
                       {rev.verified_source_type === 'GOOGLE_REVIEWS'
                         ? 'Google Reviews'
-                        : 'Terverifikasi'}
+                        : rev.verified_source_type === 'ONLINE_ORDER'
+                          ? 'Pembeli Terverifikasi'
+                          : rev.verified_source_type === 'ONLINE_BOOKING'
+                            ? 'Booking Terverifikasi'
+                            : rev.verified_source_type === 'CLINIC_VISIT'
+                              ? 'Pasien Terverifikasi'
+                              : rev.verified_source_type === 'POS_SALE'
+                                ? 'Transaksi Kasir'
+                                : 'Terverifikasi'}
                     </Badge>
                   </div>
                   <div className="flex items-center gap-0.5 text-warn-500">

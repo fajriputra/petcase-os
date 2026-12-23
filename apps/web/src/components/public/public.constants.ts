@@ -1,4 +1,4 @@
-import { Compass, HeartHandshake, ShoppingBag, Siren } from 'lucide-react';
+import { BookOpen, Compass, HeartHandshake, ShoppingBag, Siren } from 'lucide-react';
 import type { SelectOption } from '@/components/ui/select.types';
 import type {
   CourierProvider,
@@ -13,7 +13,7 @@ export const PUBLIC_HEADER_NAV_ITEMS: readonly PublicNavItem[] = [
   { href: '/discover', label: 'Direktori', icon: Compass },
   { href: '/discover/products', label: 'Belanja', icon: ShoppingBag },
   { href: '/emergency', label: 'IGD 24 Jam', icon: Siren, urgent: true },
-  { href: '/#module', label: 'Modul' },
+  { href: '/guides', label: 'Panduan', icon: BookOpen },
   { href: '/#pricing', label: 'Paket' },
   { href: '/#faq', label: 'FAQ' },
 ];

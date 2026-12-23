@@ -451,3 +451,46 @@ export const FIND_STOREFRONT_ORDER_BY_TRACKING_SQL = `
   WHERE organization_id = $1
     AND (tracking_number = $2 OR order_number = $2)
   LIMIT 1`;
+
+export const FIND_BRANCH_SHOWCASE_SQL = `
+  SELECT entity_id AS branch_id, metadata
+  FROM external_references
+  WHERE organization_id = $1
+    AND provider = 'PAWSNORA_SHOWCASE'
+    AND entity_type = 'BRANCH_SHOWCASE'
+    AND entity_id = $2
+  LIMIT 1`;
+
+export const FIND_ORG_BRANCH_SHOWCASES_SQL = `
+  SELECT entity_id AS branch_id, metadata
+  FROM external_references
+  WHERE organization_id = $1
+    AND provider = 'PAWSNORA_SHOWCASE'
+    AND entity_type = 'BRANCH_SHOWCASE'`;
+
+export const UPSERT_BRANCH_SHOWCASE_SQL = `
+  INSERT INTO external_references (
+    id, organization_id, provider, entity_type, entity_id,
+    external_id, metadata, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, 'PAWSNORA_SHOWCASE', 'BRANCH_SHOWCASE', $2::uuid,
+    $3::text, $4::jsonb, NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
+    metadata = EXCLUDED.metadata,
+    updated_at = NOW()`;
+
+export const SELECT_PUBLIC_ACTIVE_VOUCHERS_SQL = `
+  SELECT id, branch_id, code, name, discount_type::text AS discount_type,
+         discount_value::text AS discount_value,
+         min_order_amount::text AS min_order_amount,
+         ends_at
+  FROM promo_vouchers
+  WHERE organization_id = $1
+    AND is_active = true
+    AND starts_at <= NOW()
+    AND ends_at >= NOW()
+    AND (usage_limit_total IS NULL OR usage_count < usage_limit_total)
+  ORDER BY created_at DESC
+  LIMIT 30`;

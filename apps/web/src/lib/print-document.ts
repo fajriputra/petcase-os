@@ -1,3 +1,5 @@
+import QRCode from 'qrcode';
+
 export type PrintFormatPreset = 'thermal-58' | 'thermal-80' | 'label-drug' | 'a4' | 'a5';
 
 function escapeHtml(raw: string | number | null | undefined): string {
@@ -207,6 +209,126 @@ export function printClinicalDocumentA4(doc: {
       <div class="sign-grid">
         <div><div class="sign-line">${escapeHtml(doc.signerLeft ?? 'Pemilik Hewan')}</div></div>
         <div><div class="sign-line">${escapeHtml(doc.signerRight ?? 'Dokter Hewan Pemeriksa')}</div></div>
+      </div>
+    `,
+  });
+}
+
+export async function printBranchQrPoster(params: {
+  branchName: string;
+  orgName: string;
+  targetUrl: string;
+  mode: 'STORE' | 'REVIEW';
+  address?: string | null;
+  phone?: string | null;
+  preset?: 'a4' | 'a5';
+}): Promise<void> {
+  const qrDataUrl = await QRCode.toDataURL(params.targetUrl, {
+    width: 520,
+    margin: 2,
+    errorCorrectionLevel: 'H',
+    color: { dark: '#14241B', light: '#FFFFFF' },
+  });
+  const isReview = params.mode === 'REVIEW';
+  const headline = isReview
+    ? 'Puas dengan layanan kami? Beri Bintang 5 ★'
+    : 'Scan QR untuk Booking 24/7, Belanja & Cek Promo';
+  const subline = isReview
+    ? 'Arahkan kamera HP Anda ke kode QR di bawah untuk menulis ulasan terverifikasi di Pawsnora.'
+    : 'Pesan jadwal grooming, konsultasi dokter hewan, atau belanja pakan tanpa antre lewat HP.';
+  const cleanUrl = params.targetUrl.replace(/^https?:\/\//, '');
+
+  openPrintDocument({
+    title: `Poster QR ${params.branchName} (${(params.preset ?? 'a5').toUpperCase()})`,
+    preset: params.preset ?? 'a5',
+    bodyHtml: `
+      <style>
+        body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .poster {
+          border: 2px solid #1b4332;
+          border-radius: 18px;
+          overflow: hidden;
+          background: #ffffff;
+          text-align: center;
+        }
+        .poster-top {
+          background: linear-gradient(135deg, #102a20, #1b4332);
+          color: #f7f5f0;
+          padding: 20px 18px 18px;
+        }
+        .poster-brand {
+          display: inline-block;
+          border: 1px solid rgba(216,243,220,0.45);
+          background: rgba(216,243,220,0.14);
+          color: #d8f3dc;
+          border-radius: 999px;
+          padding: 3px 12px;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+        }
+        .poster-top h1 { margin: 10px 0 4px; font-size: 22px; line-height: 1.2; }
+        .poster-top p { margin: 0; font-size: 12px; color: #d8f3dc; }
+        .poster-body { padding: 18px 20px 20px; }
+        .poster-cta { font-size: 16px; font-weight: 800; color: #14241B; margin: 0 0 6px; }
+        .poster-sub { font-size: 11.5px; color: #475569; margin: 0 auto 14px; max-width: 340px; }
+        .qr-wrap {
+          display: inline-block;
+          padding: 12px;
+          border: 2px dashed #2d6a4f;
+          border-radius: 16px;
+          background: #ffffff;
+        }
+        .qr-wrap img { display: block; width: 210px; height: 210px; }
+        .steps {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 8px;
+          margin: 14px 0 12px;
+          text-align: center;
+          font-size: 10.5px;
+          color: #334155;
+        }
+        .step-card {
+          background: #f7f5f0;
+          border: 1px solid #e2e8f0;
+          border-radius: 8px;
+          padding: 7px 6px;
+        }
+        .step-num { font-weight: 800; color: #1b4332; display: block; margin-bottom: 2px; }
+        .poster-foot {
+          border-top: 1px solid #e2e8f0;
+          padding: 10px 16px;
+          background: #f8fafc;
+          font-size: 10.5px;
+          color: #475569;
+        }
+        .poster-url { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: #1b4332; }
+      </style>
+      <div class="poster">
+        <div class="poster-top">
+          <span class="poster-brand">Mitra Resmi Pawsnora</span>
+          <h1>${escapeHtml(params.branchName)}</h1>
+          <p>${escapeHtml(params.orgName)}</p>
+        </div>
+        <div class="poster-body">
+          <p class="poster-cta">${escapeHtml(headline)}</p>
+          <p class="poster-sub">${escapeHtml(subline)}</p>
+          <div class="qr-wrap">
+            <img src="${qrDataUrl}" alt="Kode QR ${escapeHtml(params.branchName)}" />
+          </div>
+          <div class="steps">
+            <div class="step-card"><span class="step-num">1. Buka Kamera</span>Arahkan kamera HP / Google Lens</div>
+            <div class="step-card"><span class="step-num">2. Pindai QR</span>Ketuk tautan Pawsnora yang muncul</div>
+            <div class="step-card"><span class="step-num">3. ${isReview ? 'Tulis Ulasan' : 'Booking / Belanja'}</span>${isReview ? 'Beri bintang & cerita singkat' : 'Langsung selesai tanpa antre'}</div>
+          </div>
+        </div>
+        <div class="poster-foot">
+          ${params.address ? `<div>${escapeHtml(params.address)}</div>` : ''}
+          ${params.phone ? `<div>Telepon / WA: ${escapeHtml(params.phone)}</div>` : ''}
+          <div class="poster-url" style="margin-top:4px;">${escapeHtml(cleanUrl)}</div>
+        </div>
       </div>
     `,
   });

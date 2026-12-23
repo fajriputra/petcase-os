@@ -23,6 +23,55 @@ export type StorefrontOrderStatus =
 
 export type PublicBookingStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CONVERTED';
 
+export type BranchGalleryCategory =
+  'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'CLINIC' | 'HOTEL' | 'PRODUCTS' | 'TEAM';
+
+export interface BranchGalleryPhoto {
+  id: string;
+  url: string;
+  caption: string | null;
+  category: BranchGalleryCategory;
+  is_cover: boolean;
+  created_at: string;
+}
+
+export interface PublicPromoVoucher {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  org_slug: string;
+  org_name: string;
+  branch_code: string;
+  branch_name: string;
+  city: string | null;
+  province?: string | null;
+  business_type?: string;
+  distance_km: number | null;
+  code: string;
+  name: string;
+  discount_type: string;
+  discount_value: string;
+  min_order_amount: string | null;
+  ends_at: string;
+}
+
+export interface PublicSeoIndexBranch {
+  org_slug: string;
+  branch_code: string;
+  branch_name?: string;
+  org_name?: string;
+  business_type: string;
+  city: string | null;
+  province?: string | null;
+  is_featured?: boolean;
+  updated_at: string;
+}
+
+export interface PublicSeoIndex {
+  branches: PublicSeoIndexBranch[];
+  cities: string[];
+}
+
 export interface PublicDirectoryBranch {
   id: string;
   organization_id: string;
@@ -53,6 +102,16 @@ export interface PublicDirectoryBranch {
   base_shipping_fee: string;
   average_rating: string;
   review_count: number;
+  cover_image_url?: string | null;
+  gallery_photos?: BranchGalleryPhoto[];
+  video_url?: string | null;
+  is_featured?: boolean;
+  featured_tagline?: string | null;
+  featured_until?: string | null;
+  instagram_handle?: string | null;
+  tiktok_handle?: string | null;
+  website_url?: string | null;
+  trust_badges?: string[];
 }
 
 export interface BranchReviewItem {
@@ -113,6 +172,7 @@ export interface PublicBranchDetail {
   services: PublicServiceItem[];
   products: PublicProductItem[];
   reviews: BranchReviewItem[];
+  promos?: PublicPromoVoucher[];
 }
 
 export interface PublicBookingItem {

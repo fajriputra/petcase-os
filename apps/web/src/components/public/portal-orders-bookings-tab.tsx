@@ -1,14 +1,20 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, PackageCheck, Truck } from 'lucide-react';
+import { CalendarClock, CheckCircle2, PackageCheck, Star, Truck } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
 import { formatDateTime, formatIdr } from '@/lib/format';
+import { PortalReviewModal, type PortalReviewTarget } from './portal-review-modal';
 import type { PortalBookingItem, PortalOrderItem } from './portal.types';
 
 export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
+  const [reviewTarget, setReviewTarget] = useState<PortalReviewTarget | null>(null);
+  const [reviewedRefs, setReviewedRefs] = useState<Record<string, true>>({});
+
   const ordersQuery = useQuery({
     queryKey: ['portal', 'me', 'orders'],
     enabled,
@@ -22,106 +28,189 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
   });
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel
-        title={`Pesanan Toko Online (${ordersQuery.data?.length ?? 0})`}
-        description="Riwayat belanja produk, nomor resi kurir, dan status pengiriman terkini."
-      >
-        {ordersQuery.isLoading ? (
-          <Skeleton className="h-32 w-full" />
-        ) : (ordersQuery.data ?? []).length === 0 ? (
-          <EmptyState
-            compact
-            icon={<PackageCheck className="h-5 w-5" aria-hidden="true" />}
-            title="Belum ada pesanan toko online"
-            description="Pesanan yang Anda buat memakai nomor HP atau email terdaftar akan tampil di sini."
-          />
-        ) : (
-          <div className="space-y-3">
-            {(ordersQuery.data ?? []).map((order) => (
-              <div
-                key={order.id}
-                className="rounded-xl border border-line bg-paper/40 p-3.5 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-mono text-sm font-semibold text-ink">{order.order_number}</p>
-                  <Badge tone="forest">{order.status}</Badge>
-                </div>
-                <p className="mt-1 text-ink-soft">
-                  {order.organization_name}
-                  {order.branch_name ? ` · ${order.branch_name}` : ''} ·{' '}
-                  <strong className="text-ink">{formatIdr(order.total_amount)}</strong>
-                </p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-ink-mute">
-                  <span className="inline-flex items-center gap-1">
-                    <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                    {order.courier_provider} ({order.delivery_method})
-                  </span>
-                  {order.tracking_number && (
-                    <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-forest-800">
-                      Resi: {order.tracking_number}
-                    </span>
-                  )}
-                </div>
-                {order.tracking_events.length > 0 && (
-                  <p className="mt-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] text-ink-soft">
-                    Update terakhir: {order.tracking_events[0]?.description} (
-                    {formatDateTime(order.tracking_events[0]?.occurred_at ?? order.created_at)})
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </Panel>
-
-      <Panel
-        title={`Booking Online Saya (${bookingsQuery.data?.length ?? 0})`}
-        description="Status konfirmasi booking grooming, pet hotel, dan janji temu klinik."
-      >
-        {bookingsQuery.isLoading ? (
-          <Skeleton className="h-32 w-full" />
-        ) : (bookingsQuery.data ?? []).length === 0 ? (
-          <EmptyState
-            compact
-            icon={<CalendarClock className="h-5 w-5" aria-hidden="true" />}
-            title="Belum ada booking online"
-            description="Booking layanan yang Anda ajukan di halaman direktori akan tampil otomatis di sini."
-          />
-        ) : (
-          <div className="space-y-3">
-            {(bookingsQuery.data ?? []).map((bk) => (
-              <div key={bk.id} className="rounded-xl border border-line bg-paper/40 p-3.5 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-mono text-sm font-semibold text-ink">{bk.booking_code}</p>
-                  <Badge
-                    tone={
-                      bk.status === 'CONFIRMED'
-                        ? 'ok'
-                        : bk.status === 'REJECTED'
-                          ? 'danger'
-                          : 'warn'
-                    }
+    <>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel
+          title={`Pesanan Toko Online (${ordersQuery.data?.length ?? 0})`}
+          description="Riwayat belanja produk, nomor resi kurir, status pengiriman, dan ulasan terverifikasi."
+        >
+          {ordersQuery.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : (ordersQuery.data ?? []).length === 0 ? (
+            <EmptyState
+              compact
+              icon={<PackageCheck className="h-5 w-5" aria-hidden="true" />}
+              title="Belum ada pesanan toko online"
+              description="Pesanan yang Anda buat memakai nomor HP atau email terdaftar akan tampil di sini."
+            />
+          ) : (
+            <div className="space-y-3">
+              {(ordersQuery.data ?? []).map((order) => {
+                const canReview = Boolean(
+                  order.organization_slug && order.branch_code && order.status !== 'CANCELLED',
+                );
+                const alreadyReviewed = Boolean(reviewedRefs[order.order_number]);
+                return (
+                  <div
+                    key={order.id}
+                    className="rounded-xl border border-line bg-paper/40 p-3.5 text-xs"
                   >
-                    {bk.status}
-                  </Badge>
-                </div>
-                <p className="mt-1 font-medium text-ink">
-                  {bk.service_name_snapshot} · {bk.pet_name}
-                </p>
-                <p className="mt-0.5 text-ink-soft">
-                  {bk.organization_name}
-                  {bk.branch_name ? ` · ${bk.branch_name}` : ''} ·{' '}
-                  {formatDateTime(bk.requested_start_at)}
-                </p>
-                {bk.rejection_reason && (
-                  <p className="mt-1.5 text-danger-700">Catatan: {bk.rejection_reason}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </Panel>
-    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono text-sm font-semibold text-ink">
+                        {order.order_number}
+                      </p>
+                      <Badge tone="forest">{order.status}</Badge>
+                    </div>
+                    <p className="mt-1 text-ink-soft">
+                      {order.organization_name}
+                      {order.branch_name ? ` · ${order.branch_name}` : ''} ·{' '}
+                      <strong className="text-ink">{formatIdr(order.total_amount)}</strong>
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-ink-mute">
+                      <span className="inline-flex items-center gap-1">
+                        <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+                        {order.courier_provider} ({order.delivery_method})
+                      </span>
+                      {order.tracking_number && (
+                        <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-forest-800">
+                          Resi: {order.tracking_number}
+                        </span>
+                      )}
+                    </div>
+                    {order.tracking_events.length > 0 && (
+                      <p className="mt-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] text-ink-soft">
+                        Update terakhir: {order.tracking_events[0]?.description} (
+                        {formatDateTime(order.tracking_events[0]?.occurred_at ?? order.created_at)})
+                      </p>
+                    )}
+                    {canReview && (
+                      <div className="mt-2.5 flex justify-end border-t border-line/70 pt-2.5">
+                        {alreadyReviewed ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Ulasan terkirim
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            iconLeft={<Star className="h-3.5 w-3.5 text-warn-500" />}
+                            onClick={() =>
+                              setReviewTarget({
+                                org_slug: order.organization_slug!,
+                                branch_code: order.branch_code!,
+                                branch_name: order.branch_name ?? order.organization_name,
+                                verified_source_type: 'ONLINE_ORDER',
+                                source_reference: order.order_number,
+                                subtitle: `Pesanan ${order.order_number} · ${order.organization_name}`,
+                              })
+                            }
+                          >
+                            Beri Ulasan ★
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Panel>
+
+        <Panel
+          title={`Booking Online Saya (${bookingsQuery.data?.length ?? 0})`}
+          description="Status konfirmasi booking grooming, pet hotel, dan janji temu klinik."
+        >
+          {bookingsQuery.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : (bookingsQuery.data ?? []).length === 0 ? (
+            <EmptyState
+              compact
+              icon={<CalendarClock className="h-5 w-5" aria-hidden="true" />}
+              title="Belum ada booking online"
+              description="Booking layanan yang Anda ajukan di halaman direktori akan tampil otomatis di sini."
+            />
+          ) : (
+            <div className="space-y-3">
+              {(bookingsQuery.data ?? []).map((bk) => {
+                const canReview = Boolean(
+                  bk.organization_slug && bk.branch_code && bk.status !== 'REJECTED',
+                );
+                const alreadyReviewed = Boolean(reviewedRefs[bk.booking_code]);
+                return (
+                  <div
+                    key={bk.id}
+                    className="rounded-xl border border-line bg-paper/40 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono text-sm font-semibold text-ink">{bk.booking_code}</p>
+                      <Badge
+                        tone={
+                          bk.status === 'CONFIRMED' || bk.status === 'CONVERTED'
+                            ? 'ok'
+                            : bk.status === 'REJECTED'
+                              ? 'danger'
+                              : 'warn'
+                        }
+                      >
+                        {bk.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 font-medium text-ink">
+                      {bk.service_name_snapshot} · {bk.pet_name}
+                    </p>
+                    <p className="mt-0.5 text-ink-soft">
+                      {bk.organization_name}
+                      {bk.branch_name ? ` · ${bk.branch_name}` : ''} ·{' '}
+                      {formatDateTime(bk.requested_start_at)}
+                    </p>
+                    {bk.rejection_reason && (
+                      <p className="mt-1.5 text-danger-700">Catatan: {bk.rejection_reason}</p>
+                    )}
+                    {canReview && (
+                      <div className="mt-2.5 flex justify-end border-t border-line/70 pt-2.5">
+                        {alreadyReviewed ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Ulasan terkirim
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            iconLeft={<Star className="h-3.5 w-3.5 text-warn-500" />}
+                            onClick={() =>
+                              setReviewTarget({
+                                org_slug: bk.organization_slug!,
+                                branch_code: bk.branch_code!,
+                                branch_name: bk.branch_name ?? bk.organization_name,
+                                verified_source_type: 'ONLINE_BOOKING',
+                                source_reference: bk.booking_code,
+                                subtitle: `Booking ${bk.service_name_snapshot} (${bk.pet_name})`,
+                              })
+                            }
+                          >
+                            Beri Ulasan ★
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      <PortalReviewModal
+        target={reviewTarget}
+        onClose={() => setReviewTarget(null)}
+        onSubmitted={(ref) => setReviewedRefs((prev) => ({ ...prev, [ref]: true }))}
+      />
+    </>
   );
 }

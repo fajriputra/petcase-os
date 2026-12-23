@@ -193,7 +193,7 @@ export const PORTAL_SELECT_PET_ALLERGIES_SQL = `
 `;
 
 export const PORTAL_SELECT_PET_FINALIZED_ENCOUNTERS_SQL = `
-  SELECT e.id, br.name AS branch_name, e.occurred_at, e.status::text AS status,
+  SELECT e.id, br.code AS branch_code, br.name AS branch_name, e.occurred_at, e.status::text AS status,
          e.chief_complaint, e.assessment, e.plan, e.finalized_at,
          u.full_name AS attending_vet_name
   FROM encounters e

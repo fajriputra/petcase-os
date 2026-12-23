@@ -78,6 +78,11 @@ export function HomeFooter() {
                 </Link>
               </li>
               <li>
+                <Link href="/guides" className="hover:text-forest-700 hover:underline">
+                  Panduan Kesehatan Anabul
+                </Link>
+              </li>
+              <li>
                 <Link href="/portal" className="hover:text-forest-700 hover:underline">
                   Lacak Pesanan & Booking
                 </Link>

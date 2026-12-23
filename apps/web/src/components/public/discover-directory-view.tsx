@@ -1,13 +1,16 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Compass, LocateFixed, Search } from 'lucide-react';
+import { ChevronRight, Compass, LocateFixed, MapPin, Search } from 'lucide-react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField, Input, Select } from '@/components/ui/field';
 import { apiRequest } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
+import { POPULAR_INDONESIAN_CITIES, SEO_CATEGORY_DEFINITIONS, slugifyCity } from '@/lib/seo';
 import { toast } from '@/stores/toast.store';
 import { PUBLIC_BUSINESS_FILTER_OPTIONS, PUBLIC_RADIUS_OPTIONS } from './public.constants';
 import type { PublicDirectoryBranch } from './public.types';
@@ -15,21 +18,53 @@ import { BranchInteractiveMap } from './branch-interactive-map';
 import { PublicBranchCard } from './public-branch-card';
 import { PublicNavbar } from './public-navbar';
 
-export function DiscoverDirectoryView() {
+export interface DiscoverDirectoryViewProps {
+  initialCity?: string;
+  initialBusinessType?: string;
+  initialKeyword?: string;
+  initialEmergencyOnly?: boolean;
+  initialOpen24h?: boolean;
+  initialEcommerceOnly?: boolean;
+  initialBranches?: PublicDirectoryBranch[];
+  seoEyebrow?: string;
+  seoHeading?: string;
+  seoDescription?: string;
+  activeCitySlug?: string;
+  activeCategorySlug?: string;
+}
+
+export function DiscoverDirectoryView({
+  initialCity,
+  initialBusinessType,
+  initialKeyword,
+  initialEmergencyOnly = false,
+  initialOpen24h = false,
+  initialEcommerceOnly = false,
+  initialBranches,
+  seoEyebrow,
+  seoHeading,
+  seoDescription,
+  activeCitySlug,
+  activeCategorySlug,
+}: DiscoverDirectoryViewProps = {}) {
   const searchParams = useSearchParams();
-  const [keyword, setKeyword] = useState(() => searchParams.get('q') ?? '');
+  const [keyword, setKeyword] = useState(() => searchParams.get('q') ?? initialKeyword ?? '');
   const [province, setProvince] = useState(() => searchParams.get('province') ?? '');
-  const [city, setCity] = useState(() => searchParams.get('city') ?? '');
+  const [city, setCity] = useState(() => searchParams.get('city') ?? initialCity ?? '');
   const [district, setDistrict] = useState(() => searchParams.get('district') ?? '');
   const [subdistrict, setSubdistrict] = useState(() => searchParams.get('subdistrict') ?? '');
-  const [businessType, setBusinessType] = useState(() => searchParams.get('business_type') ?? '');
+  const [businessType, setBusinessType] = useState(
+    () => searchParams.get('business_type') ?? initialBusinessType ?? '',
+  );
   const [radiusKm, setRadiusKm] = useState('');
   const [emergencyOnly, setEmergencyOnly] = useState(
-    () => searchParams.get('emergency_only') === 'true',
+    () => searchParams.get('emergency_only') === 'true' || initialEmergencyOnly,
   );
-  const [open24h, setOpen24h] = useState(() => searchParams.get('open_24h') === 'true');
+  const [open24h, setOpen24h] = useState(
+    () => searchParams.get('open_24h') === 'true' || initialOpen24h,
+  );
   const [ecommerceOnly, setEcommerceOnly] = useState(
-    () => searchParams.get('ecommerce_only') === 'true',
+    () => searchParams.get('ecommerce_only') === 'true' || initialEcommerceOnly,
   );
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -47,6 +82,40 @@ export function DiscoverDirectoryView() {
     if (open24hParam !== null) setOpen24h(open24hParam === 'true');
     if (ecomParam !== null) setEcommerceOnly(ecomParam === 'true');
   }, [searchParams]);
+
+  const isDefaultFilterState = useMemo(() => {
+    return (
+      keyword === (initialKeyword ?? '') &&
+      province === '' &&
+      city === (initialCity ?? '') &&
+      district === '' &&
+      subdistrict === '' &&
+      businessType === (initialBusinessType ?? '') &&
+      radiusKm === '' &&
+      emergencyOnly === initialEmergencyOnly &&
+      open24h === initialOpen24h &&
+      ecommerceOnly === initialEcommerceOnly &&
+      coords === null
+    );
+  }, [
+    keyword,
+    initialKeyword,
+    province,
+    city,
+    initialCity,
+    district,
+    subdistrict,
+    businessType,
+    initialBusinessType,
+    radiusKm,
+    emergencyOnly,
+    initialEmergencyOnly,
+    open24h,
+    initialOpen24h,
+    ecommerceOnly,
+    initialEcommerceOnly,
+    coords,
+  ]);
 
   const query = useQuery({
     queryKey: [
@@ -66,6 +135,7 @@ export function DiscoverDirectoryView() {
         coords,
       },
     ],
+    initialData: isDefaultFilterState && initialBranches ? initialBranches : undefined,
     queryFn: async () => {
       const qs = new URLSearchParams();
       if (keyword.trim()) qs.set('q', keyword.trim());
@@ -102,22 +172,54 @@ export function DiscoverDirectoryView() {
     );
   }
 
+  const activeCategoryObj = SEO_CATEGORY_DEFINITIONS.find((c) => c.slug === activeCategorySlug);
+
   return (
     <div className="min-h-screen bg-paper">
       <PublicNavbar />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+        {activeCitySlug && (
+          <nav
+            aria-label="Breadcrumb"
+            className="flex flex-wrap items-center gap-1.5 text-xs text-ink-soft"
+          >
+            <Link href="/" className="hover:text-forest-700 hover:underline">
+              Beranda
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 text-ink-mute" aria-hidden="true" />
+            <Link href="/discover" className="hover:text-forest-700 hover:underline">
+              Direktori
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 text-ink-mute" aria-hidden="true" />
+            {activeCategoryObj ? (
+              <>
+                <Link
+                  href={`/discover/${activeCitySlug}`}
+                  className="hover:text-forest-700 hover:underline"
+                >
+                  {initialCity}
+                </Link>
+                <ChevronRight className="h-3.5 w-3.5 text-ink-mute" aria-hidden="true" />
+                <span className="font-medium text-ink">{activeCategoryObj.label}</span>
+              </>
+            ) : (
+              <span className="font-medium text-ink">{initialCity}</span>
+            )}
+          </nav>
+        )}
+
         <section className="rounded-2xl border border-line bg-white p-6 shadow-xs sm:p-7">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
-                Direktori Lokasi Pawsnora
+                {seoEyebrow ?? 'Direktori Lokasi Pawsnora'}
               </p>
               <h1 className="mt-1.5 font-display text-3xl tracking-tight text-ink">
-                Temukan klinik hewan, petshop & grooming terdekat
+                {seoHeading ?? 'Temukan klinik hewan, petshop & grooming terdekat'}
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm text-ink-soft">
-                Cari berdasarkan kota, jenis layanan, kesiapan IGD 24 jam, atau belanja langsung
-                dari toko online cabang dengan dukungan kurir.
+                {seoDescription ??
+                  'Cari berdasarkan kota, jenis layanan, kesiapan IGD 24 jam, atau belanja langsung dari toko online cabang dengan dukungan kurir.'}
               </p>
             </div>
             <Button
@@ -129,6 +231,36 @@ export function DiscoverDirectoryView() {
               {coords ? 'Perbarui lokasi GPS' : 'Gunakan lokasi saya'}
             </Button>
           </div>
+
+          {activeCitySlug && (
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+              <Link
+                href={`/discover/${activeCitySlug}`}
+                className={cn(
+                  'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  !activeCategorySlug
+                    ? 'border-forest-700 bg-forest-700 text-white'
+                    : 'border-line-strong bg-white text-ink-soft hover:border-forest-600 hover:text-ink',
+                )}
+              >
+                Semua di {initialCity}
+              </Link>
+              {SEO_CATEGORY_DEFINITIONS.map((cat) => (
+                <Link
+                  key={cat.slug}
+                  href={`/discover/${activeCitySlug}/${cat.slug}`}
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    activeCategorySlug === cat.slug
+                      ? 'border-forest-700 bg-forest-700 text-white'
+                      : 'border-line-strong bg-white text-ink-soft hover:border-forest-600 hover:text-ink',
+                  )}
+                >
+                  {cat.shortLabel}
+                </Link>
+              ))}
+            </div>
+          )}
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="relative">
@@ -223,6 +355,41 @@ export function DiscoverDirectoryView() {
             </div>
           </div>
         )}
+
+        {/* Tautan Kota Populer untuk Navigasi Cepat & Internal Linking SEO */}
+        <section className="rounded-2xl border border-line bg-white p-6">
+          <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <MapPin className="h-4 w-4 text-forest-700" aria-hidden="true" />
+            <h2>Jelajahi Klinik Hewan & Petshop per Kota</h2>
+          </div>
+          <p className="mt-1 text-xs text-ink-soft">
+            Pilih kota untuk melihat daftar klinik dokter hewan, petshop, grooming, pet hotel & IGD
+            24 jam terdekat.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {POPULAR_INDONESIAN_CITIES.map((cityName) => {
+              const slug = slugifyCity(cityName);
+              const href = activeCategorySlug
+                ? `/discover/${slug}/${activeCategorySlug}`
+                : `/discover/${slug}`;
+              const isCurrent = activeCitySlug === slug;
+              return (
+                <Link
+                  key={slug}
+                  href={href}
+                  className={cn(
+                    'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+                    isCurrent
+                      ? 'border-forest-700 bg-forest-50 text-forest-800'
+                      : 'border-line bg-paper/50 text-ink-soft hover:border-forest-600 hover:bg-white hover:text-ink',
+                  )}
+                >
+                  {cityName}
+                </Link>
+              );
+            })}
+          </div>
+        </section>
       </main>
     </div>
   );

@@ -7,10 +7,12 @@ import { HomeBottomCtaSection } from './home-bottom-cta-section';
 import { HomeFaqSection } from './home-faq-section';
 import { HomeFeaturedDirectory } from './home-featured-directory';
 import { HomeFooter } from './home-footer';
+import { HomeGuidesPreviewSection } from './home-guides-preview-section';
 import { HomeHeroSection } from './home-hero-section';
 import { HomeModuleShowcaseSection } from './home-module-showcase-section';
 import { HomePetParentSection } from './home-pet-parent-section';
 import { HomePricingSection } from './home-pricing-section';
+import { HomePromosSection } from './home-promos-section';
 import { HomeTrustSection } from './home-trust-section';
 
 /**
@@ -27,11 +29,13 @@ export function HomePageContent() {
       <main className="flex-1">
         <HomeHeroSection onCoordsDetected={setCoords} />
         <HomeFeaturedDirectory coords={coords} onCoordsChange={setCoords} />
+        <HomePromosSection coords={coords} />
         <HomeModuleShowcaseSection />
         <HomePetParentSection />
         <HomeAdvantageGridSection />
         <HomeTrustSection />
         <HomePricingSection />
+        <HomeGuidesPreviewSection />
         <HomeFaqSection />
         <HomeBottomCtaSection />
       </main>
