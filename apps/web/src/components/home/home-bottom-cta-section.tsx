@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 export function HomeBottomCtaSection() {
   return (
-    <section className="mx-auto max-w-6xl px-4 pb-14 sm:px-6 sm:pb-16">
+    <section className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 sm:pb-12">
       <div className="bg-ruled rounded-2xl bg-forest-950 p-7 text-paper sm:p-10">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-2xl">

@@ -29,6 +29,17 @@ export class PaymentGatewayAdapterService {
   private readonly logger = new Logger(PaymentGatewayAdapterService.name);
 
   async createCharge(input: PaymentGatewayChargeInput): Promise<PaymentGatewayChargeResult> {
+    if (input.tenantCredential) {
+      if (input.tenantCredential.provider === 'MIDTRANS') {
+        return this.chargeWithMidtrans(
+          input,
+          input.tenantCredential.serverKey,
+          input.tenantCredential.isProduction,
+        );
+      }
+      return this.chargeWithXendit(input, input.tenantCredential.serverKey);
+    }
+
     const midtransKey = process.env.MIDTRANS_SERVER_KEY?.trim() || null;
     const xenditKey = process.env.XENDIT_SECRET_KEY?.trim() || null;
 
@@ -60,8 +71,12 @@ export class PaymentGatewayAdapterService {
   private async chargeWithMidtrans(
     input: PaymentGatewayChargeInput,
     serverKey: string,
+    isProductionOverride?: boolean,
   ): Promise<PaymentGatewayChargeResult> {
-    const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const isProduction =
+      isProductionOverride !== undefined
+        ? isProductionOverride
+        : process.env.MIDTRANS_IS_PRODUCTION === 'true';
     const baseUrl = isProduction ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
     const grossAmount = Math.max(1, Math.round(Number(input.amount)));
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;

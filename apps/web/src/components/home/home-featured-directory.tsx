@@ -44,7 +44,7 @@ export function HomeFeaturedDirectory({
   const branches = (query.data ?? []).slice(0, 6);
 
   return (
-    <section id="mitra-terdekat" className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+    <section id="mitra-terdekat" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">

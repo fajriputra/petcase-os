@@ -185,7 +185,7 @@ export function WorkspaceShellInner({
           onChangeBranch={changeBranch}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-8 sm:py-9">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-7 sm:py-7">
           {user && !user.email_verified_at && (
             <EmailVerificationBanner
               email={user.email}

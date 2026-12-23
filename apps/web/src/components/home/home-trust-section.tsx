@@ -5,7 +5,7 @@ export function HomeTrustSection() {
   return (
     <section
       id="kepercayaan"
-      className="scroll-mt-20 mx-auto max-w-6xl space-y-14 px-4 py-14 sm:px-6 sm:py-16"
+      className="scroll-mt-20 mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6 sm:py-12"
     >
       <div>
         <div className="max-w-2xl">
@@ -40,7 +40,7 @@ export function HomeTrustSection() {
       </div>
 
       {/* 3 Langkah Singkat Onboarding */}
-      <div className="border-t border-line pt-12">
+      <div className="border-t border-line pt-9">
         <div className="max-w-xl">
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
             Mulai Cepat

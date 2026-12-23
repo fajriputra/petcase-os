@@ -34,7 +34,7 @@ export function HomePromosSection({ coords }: { coords: { lat: number; lng: numb
   }
 
   return (
-    <section className="mx-auto max-w-6xl px-4 pb-12 sm:px-6">
+    <section className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
       <div className="rounded-2xl border border-forest-200 bg-gradient-to-br from-forest-50 via-white to-paper p-6 sm:p-7">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>

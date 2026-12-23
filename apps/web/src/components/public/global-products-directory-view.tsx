@@ -81,7 +81,7 @@ export function GlobalProductsDirectoryView() {
   return (
     <div className="flex min-h-screen flex-col bg-paper">
       <PublicNavbar />
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 px-4 py-6 sm:px-6 sm:py-8">
         <section className="rounded-2xl border border-line bg-white p-6 shadow-sm sm:p-7">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>

@@ -4,7 +4,7 @@ import { HOME_ADVANTAGE_CARDS } from './home.constants';
 export function HomeAdvantageGridSection() {
   return (
     <section id="unggulan" className="scroll-mt-20 border-y border-line bg-white">
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
         <div className="max-w-2xl">
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-600">
             Kapabilitas Ekosistem Pawsnora

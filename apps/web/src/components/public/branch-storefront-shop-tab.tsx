@@ -1,28 +1,27 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Minus, Plus, QrCode, ShoppingBag, Truck } from 'lucide-react';
-import { useState } from 'react';
+import { CheckCircle2, Info, Minus, Plus, QrCode, ShoppingBag, Truck } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert, EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { QrCodeImage } from '@/components/ui/qr-code-image';
+import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import { toast } from '@/stores/toast.store';
-import {
-  COURIER_OPTIONS_BY_METHOD,
-  DELIVERY_METHOD_OPTIONS,
-  PUBLIC_CHECKOUT_INITIAL,
-  STOREFRONT_PAYMENT_METHOD_OPTIONS,
-} from './public.constants';
+import { PUBLIC_CHECKOUT_INITIAL } from './public.constants';
 import { publicCheckoutSchema, type PublicCheckoutValues } from './public.schemas';
 import type {
   CourierProvider,
   DeliveryMethod,
+  PublicBranchCheckoutOptions,
+  PublicCheckoutDeliveryOption,
+  PublicCheckoutPaymentOption,
   PublicDirectoryBranch,
   PublicProductItem,
   StorefrontOrder,
@@ -30,20 +29,148 @@ import type {
   StorefrontPaymentMethod,
 } from './public.types';
 
+interface CourierQuoteResult {
+  delivery_method: DeliveryMethod;
+  courier_provider: CourierProvider;
+  total_shipping_fee: string;
+  eta_label: string;
+  mode: 'LIVE' | 'ESTIMATED';
+}
+
+const FALLBACK_DELIVERY_OPTIONS: readonly PublicCheckoutDeliveryOption[] = [
+  {
+    method: 'PICKUP',
+    label: 'Ambil Sendiri di Toko (Gratis)',
+    description: 'Pesanan diambil langsung di kasir cabang.',
+    couriers: [
+      {
+        provider: 'SELF_PICKUP',
+        label: 'Ambil Sendiri di Cabang',
+        eta_label: 'Siap diambil ±30 menit',
+        estimated_fee: '0',
+        source: 'BRANCH',
+      },
+    ],
+  },
+];
+
+const FALLBACK_PAYMENT_OPTIONS: readonly PublicCheckoutPaymentOption[] = [
+  {
+    method: 'PAY_ON_DELIVERY',
+    label: 'Bayar di Lokasi / Saat Terima',
+    description: 'Bayar langsung di kasir saat ambil di toko atau saat kurir tiba.',
+    provider_label: null,
+  },
+];
+
 export function BranchStorefrontShopTab({
   profile,
   products,
+  checkoutOptions,
 }: {
   profile: PublicDirectoryBranch;
   products: PublicProductItem[];
+  checkoutOptions?: PublicBranchCheckoutOptions;
 }) {
+  const { coords } = useAutoGpsLocation();
   const branchKey = `${profile.org_slug}:${profile.branch_code}`;
   const storedCart = usePublicPreferencesStore((s) => s.storefrontCarts[branchKey]);
   const setBranchCart = usePublicPreferencesStore((s) => s.setBranchCart);
   const clearBranchCart = usePublicPreferencesStore((s) => s.clearBranchCart);
   const cart = storedCart ?? [];
   const [createdOrder, setCreatedOrder] = useState<StorefrontOrder | null>(null);
-  const form = useZodForm(publicCheckoutSchema, PUBLIC_CHECKOUT_INITIAL);
+
+  const deliveryMethods = useMemo(
+    () =>
+      checkoutOptions?.delivery_methods?.length
+        ? checkoutOptions.delivery_methods
+        : FALLBACK_DELIVERY_OPTIONS,
+    [checkoutOptions],
+  );
+
+  const paymentMethods = useMemo(
+    () =>
+      checkoutOptions?.payment_methods?.length
+        ? checkoutOptions.payment_methods
+        : FALLBACK_PAYMENT_OPTIONS,
+    [checkoutOptions],
+  );
+
+  const defaultDelivery = deliveryMethods[0]!;
+  const defaultCourier = defaultDelivery.couriers[0]?.provider ?? 'SELF_PICKUP';
+  const defaultPayment = paymentMethods[0]?.method ?? 'PAY_ON_DELIVERY';
+
+  const form = useZodForm(publicCheckoutSchema, {
+    ...PUBLIC_CHECKOUT_INITIAL,
+    delivery_method: defaultDelivery.method,
+    courier_provider: defaultCourier,
+    payment_method: defaultPayment,
+  });
+  const setFormValue = form.setValue;
+
+  // Pastikan pilihan metode pengiriman, kurir, dan pembayaran selalu valid mengikuti konfigurasi cabang
+  useEffect(() => {
+    const activeDelivery =
+      deliveryMethods.find((d) => d.method === form.values.delivery_method) ?? deliveryMethods[0]!;
+    if (activeDelivery.method !== form.values.delivery_method) {
+      setFormValue('delivery_method', activeDelivery.method);
+    }
+    const validCourier = activeDelivery.couriers.some(
+      (c) => c.provider === form.values.courier_provider,
+    );
+    if (!validCourier && activeDelivery.couriers[0]) {
+      setFormValue('courier_provider', activeDelivery.couriers[0].provider);
+    }
+  }, [deliveryMethods, form.values.delivery_method, form.values.courier_provider, setFormValue]);
+
+  useEffect(() => {
+    const validPayment = paymentMethods.some((p) => p.method === form.values.payment_method);
+    if (!validPayment && paymentMethods[0]) {
+      setFormValue('payment_method', paymentMethods[0].method);
+    }
+  }, [paymentMethods, form.values.payment_method, setFormValue]);
+
+  const activeDeliveryObj =
+    deliveryMethods.find((d) => d.method === form.values.delivery_method) ?? deliveryMethods[0]!;
+  const activeCourierObj =
+    activeDeliveryObj.couriers.find((c) => c.provider === form.values.courier_provider) ??
+    activeDeliveryObj.couriers[0];
+  const activePaymentObj =
+    paymentMethods.find((p) => p.method === form.values.payment_method) ?? paymentMethods[0]!;
+
+  const quoteQuery = useQuery({
+    queryKey: [
+      'public',
+      'courier-quote',
+      profile.org_slug,
+      profile.branch_code,
+      form.values.delivery_method,
+      form.values.courier_provider,
+      coords?.lat ?? null,
+      coords?.lng ?? null,
+      cart.length,
+    ],
+    enabled:
+      cart.length > 0 &&
+      form.values.delivery_method !== 'PICKUP' &&
+      Boolean(form.values.courier_provider),
+    staleTime: 60_000,
+    queryFn: async () =>
+      (
+        await apiRequest<CourierQuoteResult>('/public/couriers/quote', {
+          method: 'POST',
+          body: {
+            org_slug: profile.org_slug,
+            branch_code: profile.branch_code,
+            delivery_method: form.values.delivery_method,
+            courier_provider: form.values.courier_provider,
+            destination_latitude: coords?.lat,
+            destination_longitude: coords?.lng,
+            weight_grams: Math.max(500, cart.reduce((sum, i) => sum + i.quantity, 0) * 500),
+          },
+        })
+      ).data,
+  });
 
   const checkoutMutation = useMutation({
     mutationFn: (values: PublicCheckoutValues) =>
@@ -69,10 +196,33 @@ export function BranchStorefrontShopTab({
     onSuccess: (res) => {
       setCreatedOrder(res.data);
       clearBranchCart(branchKey);
-      form.reset(PUBLIC_CHECKOUT_INITIAL);
+      form.reset({
+        ...PUBLIC_CHECKOUT_INITIAL,
+        delivery_method: defaultDelivery.method,
+        courier_provider: defaultCourier,
+        payment_method: defaultPayment,
+      });
       toast.success(`Pesanan ${res.data.order_number} berhasil dibuat!`);
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal memproses pesanan toko online.')),
+  });
+
+  const paymentStatusQuery = useQuery({
+    queryKey: ['public', 'storefront', 'payment-status', createdOrder?.order_number],
+    enabled: Boolean(createdOrder && createdOrder.status === 'PENDING_PAYMENT'),
+    refetchInterval: (query) => {
+      const st = query.state.data?.order_status;
+      return st && st !== 'PENDING_PAYMENT' ? false : 5000;
+    },
+    queryFn: async () =>
+      (
+        await apiRequest<{
+          order_number: string;
+          order_status: string;
+          total_amount: string;
+          payment_instruction: StorefrontOrderPaymentInstruction | null;
+        }>(`/public/storefront/orders/${createdOrder!.order_number}/payment-status`)
+      ).data,
   });
 
   if (!profile.accepts_ecommerce) {
@@ -118,35 +268,43 @@ export function BranchStorefrontShopTab({
     );
   }
 
-  const paymentStatusQuery = useQuery({
-    queryKey: ['public', 'storefront', 'payment-status', createdOrder?.order_number],
-    enabled: Boolean(createdOrder && createdOrder.status === 'PENDING_PAYMENT'),
-    refetchInterval: (query) => {
-      const st = query.state.data?.order_status;
-      return st && st !== 'PENDING_PAYMENT' ? false : 5000;
-    },
-    queryFn: async () =>
-      (
-        await apiRequest<{
-          order_number: string;
-          order_status: string;
-          total_amount: string;
-          payment_instruction: StorefrontOrderPaymentInstruction | null;
-        }>(`/public/storefront/orders/${createdOrder!.order_number}/payment-status`)
-      ).data,
-  });
-
   const liveOrderStatus = paymentStatusQuery.data?.order_status ?? createdOrder?.status ?? null;
   const livePaymentInstruction =
     paymentStatusQuery.data?.payment_instruction ?? createdOrder?.payment_instruction ?? null;
 
-  const courierOptions = COURIER_OPTIONS_BY_METHOD[form.values.delivery_method];
+  const subtotalAmount = cart.reduce(
+    (sum, item) => sum + Number(item.sell_price) * item.quantity,
+    0,
+  );
+  const estimatedShipping =
+    form.values.delivery_method === 'PICKUP'
+      ? 0
+      : Number(quoteQuery.data?.total_shipping_fee ?? activeCourierObj?.estimated_fee ?? 0);
+  const estimatedEta = quoteQuery.data?.eta_label ?? activeCourierObj?.eta_label ?? '';
+  const estimatedGrandTotal = subtotalAmount + estimatedShipping;
+
+  const deliverySelectOptions = deliveryMethods.map((d) => ({
+    value: d.method,
+    label: d.label,
+  }));
+  const courierSelectOptions = activeDeliveryObj.couriers.map((c) => {
+    const feeVal = Number(c.estimated_fee);
+    const feeLabel = feeVal > 0 ? ` · est. ${formatMoney(String(feeVal))}` : ' · Gratis';
+    return {
+      value: c.provider,
+      label: `${c.label}${feeLabel}`,
+    };
+  });
+  const paymentSelectOptions = paymentMethods.map((p) => ({
+    value: p.method,
+    label: p.label,
+  }));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
       <Panel
         title="Katalog produk ritel"
-        description="Pilih produk pakan, vitamin, atau perlengkapan hewan untuk diantar kurir atau diambil di toko."
+        description="Pilih produk pakan, vitamin, atau perlengkapan hewan sesuai stok aktif cabang ini."
       >
         {products.length === 0 ? (
           <EmptyState
@@ -156,7 +314,7 @@ export function BranchStorefrontShopTab({
             compact
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3.5 sm:grid-cols-2">
             {products.map((item) => (
               <div
                 key={item.variant_id}
@@ -225,8 +383,7 @@ export function BranchStorefrontShopTab({
                   </div>
                 ) : (
                   <p className="text-xs text-ink-soft">
-                    QRIS statis cabang belum diunggah. Hubungi kasir cabang untuk konfirmasi
-                    transfer.
+                    Hubungi kasir cabang untuk menyelesaikan konfirmasi pembayaran.
                   </p>
                 )}
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -242,18 +399,19 @@ export function BranchStorefrontShopTab({
             ) : (
               <p className="text-xs text-ink-soft">
                 Simpan nomor pesanan <strong>{createdOrder.order_number}</strong> untuk melacak
-                pengiriman di Portal Pelanggan.
+                pengiriman di Portal Pelanggan. Pembayaran dilakukan saat ambil di lokasi atau saat
+                kurir tiba.
               </p>
             )}
           </div>
         )}
 
         <Panel
-          title={`Keranjang & Kurir (${cart.reduce((s, i) => s + i.quantity, 0)} item)`}
-          description="Mendukung ambil di toko, kurir cabang, GoSend, GrabExpress, JNE, J&T, dan SiCepat."
+          title={`Keranjang & Pengiriman (${cart.reduce((s, i) => s + i.quantity, 0)} item)`}
+          description="Opsi pengiriman, kurir, dan pembayaran menyesuaikan fasilitas aktif cabang ini."
         >
           {cart.length === 0 ? (
-            <p className="text-sm text-ink-mute">
+            <p className="mb-4 text-sm text-ink-mute">
               Belum ada produk di keranjang. Klik tombol Tambah pada katalog di samping.
             </p>
           ) : (
@@ -302,7 +460,7 @@ export function BranchStorefrontShopTab({
               }
               checkoutMutation.mutate(values);
             })}
-            className="space-y-3.5"
+            className="space-y-4"
           >
             <Field
               label="Nama penerima"
@@ -332,42 +490,86 @@ export function BranchStorefrontShopTab({
                 onChange={(e) => form.setValue('customer_phone', e.target.value)}
               />
             </Field>
-            <Field label="Metode pengiriman" htmlFor="sf-method" required>
+
+            <Field
+              label="Metode pengiriman"
+              htmlFor="sf-method"
+              required
+              hint={activeDeliveryObj.description}
+            >
               <Select
                 id="sf-method"
                 placeholder="Pilih metode pengiriman…"
                 value={form.values.delivery_method}
-                options={DELIVERY_METHOD_OPTIONS}
+                options={deliverySelectOptions}
                 onChange={(e) => {
                   const method = e.target.value as DeliveryMethod;
                   form.setValue('delivery_method', method);
-                  const firstCourier = COURIER_OPTIONS_BY_METHOD[method][0]?.value ?? 'SELF_PICKUP';
+                  const matched = deliveryMethods.find((d) => d.method === method);
+                  const firstCourier = matched?.couriers[0]?.provider ?? 'SELF_PICKUP';
                   form.setValue('courier_provider', firstCourier);
                 }}
               />
             </Field>
-            <Field label="Layanan kurir" htmlFor="sf-courier" required>
+
+            <Field
+              label="Layanan kurir"
+              htmlFor="sf-courier"
+              required
+              hint={
+                activeCourierObj
+                  ? `Estimasi tiba: ${estimatedEta}${
+                      quoteQuery.data?.mode === 'LIVE' ||
+                      activeCourierObj.source === 'BITESHIP_LIVE'
+                        ? ' · Tarif & kurir live Biteship'
+                        : ''
+                    }`
+                  : undefined
+              }
+            >
               <Select
                 id="sf-courier"
-                placeholder="Pilih kurir…"
+                placeholder="Pilih layanan kurir…"
                 value={form.values.courier_provider}
-                options={courierOptions}
+                options={courierSelectOptions}
                 onChange={(e) =>
                   form.setValue('courier_provider', e.target.value as CourierProvider)
                 }
               />
             </Field>
-            <Field label="Metode pembayaran" htmlFor="sf-pay" required>
+
+            <Field
+              label="Metode pembayaran"
+              htmlFor="sf-pay"
+              required
+              hint={activePaymentObj.description}
+            >
               <Select
                 id="sf-pay"
                 placeholder="Pilih metode pembayaran…"
                 value={form.values.payment_method}
-                options={STOREFRONT_PAYMENT_METHOD_OPTIONS}
+                options={paymentSelectOptions}
                 onChange={(e) =>
                   form.setValue('payment_method', e.target.value as StorefrontPaymentMethod)
                 }
               />
             </Field>
+
+            {checkoutOptions &&
+              !checkoutOptions.has_dynamic_qris &&
+              !checkoutOptions.has_static_qris && (
+                <div className="flex items-start gap-2 rounded-xl border border-line bg-paper/55 px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
+                  <Info
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-700"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Cabang ini saat ini menerima pembayaran langsung di lokasi atau saat barang
+                    tiba.
+                  </span>
+                </div>
+              )}
+
             {form.values.delivery_method !== 'PICKUP' && (
               <Field
                 label="Alamat pengiriman lengkap"
@@ -385,6 +587,7 @@ export function BranchStorefrontShopTab({
                 />
               </Field>
             )}
+
             <Field label="Catatan pesanan (opsional)" htmlFor="sf-notes">
               <Input
                 id="sf-notes"
@@ -393,6 +596,31 @@ export function BranchStorefrontShopTab({
                 onChange={(e) => form.setValue('notes', e.target.value)}
               />
             </Field>
+
+            {cart.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-line bg-paper/45 p-3.5 text-xs">
+                <div className="flex justify-between text-ink-soft">
+                  <span>Subtotal produk</span>
+                  <span className="font-mono text-ink">{formatMoney(String(subtotalAmount))}</span>
+                </div>
+                <div className="flex justify-between text-ink-soft">
+                  <span>
+                    Ongkos kirim{' '}
+                    {quoteQuery.data?.mode === 'LIVE' ? '(Live Biteship)' : '(Estimasi)'}
+                  </span>
+                  <span className="font-mono text-ink">
+                    {estimatedShipping === 0 ? 'Gratis' : formatMoney(String(estimatedShipping))}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-line pt-2 text-sm font-semibold text-ink">
+                  <span>Estimasi total</span>
+                  <span className="font-mono text-forest-800">
+                    {formatMoney(String(estimatedGrandTotal))}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <Button
               type="submit"
               className="w-full"

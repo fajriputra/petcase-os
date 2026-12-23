@@ -2,7 +2,9 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import { decryptAesGcm } from '../../common/security/crypto.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import { AuditService } from '../audit/audit.service';
@@ -10,6 +12,7 @@ import { InventoryService } from '../inventory/inventory.service';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PaymentGatewayAdapterService } from '../subscriptions/payment-gateway-adapter.service';
+import type { TenantGatewayCredential } from '../subscriptions/subscriptions.types';
 import { BranchShowcaseService } from './branch-showcase.service';
 import { CourierGatewayAdapterService } from './courier-gateway-adapter.service';
 import {
@@ -68,6 +71,7 @@ import {
   SELECT_BRANCH_REVIEWS_SQL,
   SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL,
   SELECT_BRANCH_STATIC_QRIS_KEY_SQL,
+  SELECT_ORG_PAYMENT_CREDENTIALS_SQL,
   SELECT_PUBLIC_BOOKING_BY_CODE_SQL,
   SELECT_PUBLIC_BRANCHES_SQL,
   SELECT_PUBLIC_BRANCH_BY_SLUG_CODE_SQL,
@@ -96,9 +100,13 @@ import type {
   CreatePublicStorefrontOrderQueryRow4,
   GetPublicBranchDetailQueryRow,
   OrgIdRow,
+  OrgPaymentCredentialRow,
   PublicBookingStatus,
   PublicBookingView,
+  PublicBranchCheckoutOptions,
   PublicBranchDetailView,
+  PublicCheckoutDeliveryOption,
+  PublicCheckoutPaymentOption,
   PublicDirectoryBranchView,
   PublicGlobalProductView,
   PublicRegionHierarchyView,
@@ -116,6 +124,7 @@ import type {
 export class EcommerceService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
     private readonly audit: AuditService,
     private readonly inventory: InventoryService,
     private readonly realtime: RealtimeService,
@@ -125,6 +134,10 @@ export class EcommerceService {
     private readonly storage: StorageService,
     private readonly showcase: BranchShowcaseService,
   ) {}
+
+  listPublicCourierCatalog() {
+    return this.courierGateway.listThirdPartyCourierCatalog();
+  }
 
   async discoverPublicBranches(query: {
     q?: string;
@@ -274,6 +287,7 @@ export class EcommerceService {
       );
       const enrichedProfile = this.showcase.enrichBranchView(profile, showcaseMeta, true);
       const promos = await this.showcase.listBranchPublicPromosInTx(client, enrichedProfile);
+      const checkoutOptions = await this.buildBranchCheckoutOptionsInTx(client, enrichedProfile);
 
       return {
         profile: enrichedProfile,
@@ -282,6 +296,7 @@ export class EcommerceService {
         products: productsRes.rows,
         reviews: reviewsRes.rows.map((r) => this.mapReviewRow(r)),
         promos,
+        checkout_options: checkoutOptions,
       };
     });
   }
@@ -387,6 +402,17 @@ export class EcommerceService {
       });
     }
 
+    if (
+      profile.supported_couriers.length > 0 &&
+      !profile.supported_couriers.includes(dto.courier_provider)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Layanan kurir tersebut belum diaktifkan oleh cabang ini.',
+      });
+    }
+
     if (dto.delivery_method !== 'PICKUP' && !dto.shipping_address?.trim()) {
       throw new DomainException({
         status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -398,6 +424,36 @@ export class EcommerceService {
     const orderNumber = generatePublicCode('ORD');
 
     return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
+      const tenantGateway = await this.resolveTenantPaymentGatewayInTx(
+        client,
+        profile.organization_id,
+      );
+      const qrisKeyRes = await client.query<BranchStaticQrisKeyRow>(
+        SELECT_BRANCH_STATIC_QRIS_KEY_SQL,
+        [profile.organization_id, profile.branch_id],
+      );
+      const hasStaticQris = Boolean(qrisKeyRes.rows[0]?.object_key);
+
+      const payMethod =
+        dto.payment_method ??
+        (tenantGateway ? 'QRIS_DYNAMIC' : hasStaticQris ? 'QRIS_STATIC' : 'PAY_ON_DELIVERY');
+
+      if (payMethod === 'QRIS_DYNAMIC' && !tenantGateway) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message:
+            'QRIS Dinamis belum tersedia di cabang ini karena gateway pembayaran (Midtrans/Xendit) belum diaktifkan.',
+        });
+      }
+      if (payMethod === 'QRIS_STATIC' && !hasStaticQris) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message:
+            'QRIS Statis belum tersedia di cabang ini karena gambar QRIS statis cabang belum diunggah.',
+        });
+      }
       const variantIds = [...new Set(dto.items.map((i) => i.product_variant_id))];
       const variantsRes = await client.query<CreatePublicStorefrontOrderQueryRow>(
         CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_PRODUCT_VARIANTS_SQL,
@@ -514,9 +570,8 @@ export class EcommerceService {
         `Pesanan ${orderNumber} diterima melalui toko online (${dto.courier_provider}).`,
       ]);
 
-      // Terbitkan instruksi pembayaran QRIS Dinamis / Statis langsung untuk checkout toko online
-      const payMethod = dto.payment_method ?? 'QRIS_DYNAMIC';
-      if (payMethod === 'QRIS_DYNAMIC') {
+      // Terbitkan instruksi pembayaran sesuai kesiapan gateway / QRIS statis cabang
+      if (payMethod === 'QRIS_DYNAMIC' && tenantGateway) {
         const charge = await this.paymentGateway.createCharge({
           orderId: `PCORD-${orderNumber}`,
           organizationId: profile.organization_id,
@@ -528,6 +583,7 @@ export class EcommerceService {
           currencyCode: 'IDR',
           customerName: dto.customer_name.trim(),
           customerEmail: dto.customer_email?.trim() || 'guest@pawsnora.com',
+          tenantCredential: tenantGateway,
         });
         await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
           profile.organization_id,
@@ -1636,6 +1692,171 @@ export class EcommerceService {
       status: String(row.status) as PublicBookingStatus,
       rejection_reason: row.rejection_reason ? String(row.rejection_reason) : null,
       created_at: new Date(String(row.created_at)).toISOString(),
+    };
+  }
+
+  private async resolveTenantPaymentGatewayInTx(
+    client: PoolClient,
+    orgId: string,
+  ): Promise<TenantGatewayCredential | null> {
+    const res = await client.query<OrgPaymentCredentialRow>(SELECT_ORG_PAYMENT_CREDENTIALS_SQL, [
+      orgId,
+    ]);
+    if (res.rows.length === 0) return null;
+
+    const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
+    for (const row of res.rows) {
+      const provider = row.provider === 'XENDIT' ? 'XENDIT' : 'MIDTRANS';
+      try {
+        const plain = decryptAesGcm(row.encrypted_config, masterKey);
+        const parsed = JSON.parse(plain) as Record<string, unknown>;
+        const rawKey =
+          (typeof parsed.server_key === 'string' && parsed.server_key.trim()) ||
+          (typeof parsed.secret_key === 'string' && parsed.secret_key.trim()) ||
+          (typeof parsed.api_key === 'string' && parsed.api_key.trim()) ||
+          '';
+        if (!rawKey) continue;
+        const isProd =
+          typeof parsed.is_production === 'boolean'
+            ? parsed.is_production
+            : String(parsed.environment ?? '').toLowerCase() === 'production';
+        return {
+          provider,
+          serverKey: rawKey,
+          isProduction: isProd,
+        };
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  private async buildBranchCheckoutOptionsInTx(
+    client: PoolClient,
+    profile: PublicDirectoryBranchView,
+  ): Promise<PublicBranchCheckoutOptions> {
+    const [tenantGateway, qrisKeyRes, catalog] = await Promise.all([
+      this.resolveTenantPaymentGatewayInTx(client, profile.organization_id),
+      client.query<BranchStaticQrisKeyRow>(SELECT_BRANCH_STATIC_QRIS_KEY_SQL, [
+        profile.organization_id,
+        profile.branch_id,
+      ]),
+      this.courierGateway.listThirdPartyCourierCatalog(),
+    ]);
+
+    const hasStaticQris = Boolean(qrisKeyRes.rows[0]?.object_key);
+    const enabledSet = new Set<string>(
+      profile.supported_couriers.length > 0 ? profile.supported_couriers : ['SELF_PICKUP'],
+    );
+    const baseFeeNum = Math.max(0, Number(profile.base_shipping_fee || 0));
+
+    const deliveryMethods: PublicCheckoutDeliveryOption[] = [];
+
+    if (enabledSet.has('SELF_PICKUP')) {
+      deliveryMethods.push({
+        method: 'PICKUP',
+        label: 'Ambil Sendiri di Toko (Gratis)',
+        description: 'Pesanan disiapkan cabang dan diambil langsung di kasir tanpa ongkos kirim.',
+        couriers: [
+          {
+            provider: 'SELF_PICKUP',
+            label: 'Ambil Sendiri di Cabang',
+            eta_label: 'Siap diambil ±30 menit',
+            estimated_fee: '0.0000',
+            source: 'BRANCH',
+          },
+        ],
+      });
+    }
+
+    if (enabledSet.has('BRANCH_DRIVER')) {
+      deliveryMethods.push({
+        method: 'BRANCH_COURIER',
+        label: 'Kurir Internal Cabang',
+        description: `Diantar langsung oleh kurir resmi ${profile.branch_name}.`,
+        couriers: [
+          {
+            provider: 'BRANCH_DRIVER',
+            label: `Kurir Resmi ${profile.branch_name}`,
+            eta_label: '1–3 jam (area layanan cabang)',
+            estimated_fee: baseFeeNum.toFixed(4),
+            source: 'BRANCH',
+          },
+        ],
+      });
+    }
+
+    const enabledThirdParty = catalog.couriers
+      .filter((entry) => enabledSet.has(entry.provider))
+      .map((entry) => ({
+        provider: entry.provider,
+        label: entry.service_label,
+        eta_label: entry.eta_label,
+        estimated_fee: (baseFeeNum + (COURIER_FEE_SURCHARGE_IDR[entry.provider] ?? 0)).toFixed(4),
+        source: entry.live_from_biteship ? ('BITESHIP_LIVE' as const) : ('ESTIMATED' as const),
+      }));
+
+    if (enabledThirdParty.length > 0) {
+      deliveryMethods.push({
+        method: 'THIRD_PARTY_COURIER',
+        label: catalog.biteship_live
+          ? 'Kurir Pihak Ketiga (Terhubung Biteship)'
+          : 'Kurir Pihak Ketiga',
+        description: 'Pengiriman instan maupun reguler sesuai layanan kurir aktif cabang.',
+        couriers: enabledThirdParty,
+      });
+    }
+
+    // Fallback aman bila cabang belum memilih satu pun kurir
+    if (deliveryMethods.length === 0) {
+      deliveryMethods.push({
+        method: 'PICKUP',
+        label: 'Ambil Sendiri di Toko (Gratis)',
+        description: 'Pesanan diambil langsung di lokasi cabang.',
+        couriers: [
+          {
+            provider: 'SELF_PICKUP',
+            label: 'Ambil Sendiri di Cabang',
+            eta_label: 'Siap diambil ±30 menit',
+            estimated_fee: '0.0000',
+            source: 'BRANCH',
+          },
+        ],
+      });
+    }
+
+    const paymentMethods: PublicCheckoutPaymentOption[] = [];
+    if (tenantGateway) {
+      const providerName = tenantGateway.provider === 'XENDIT' ? 'Xendit' : 'Midtrans';
+      paymentMethods.push({
+        method: 'QRIS_DYNAMIC',
+        label: `QRIS Dinamis (${providerName} — Otomatis Terverifikasi)`,
+        description: 'Nominal otomatis sesuai tagihan dan status pesanan langsung lunas real-time.',
+        provider_label: providerName,
+      });
+    }
+    if (hasStaticQris) {
+      paymentMethods.push({
+        method: 'QRIS_STATIC',
+        label: 'QRIS Statis Cabang',
+        description: 'Scan kode QRIS resmi milik cabang lalu konfirmasi ke kasir.',
+        provider_label: profile.branch_name,
+      });
+    }
+    paymentMethods.push({
+      method: 'PAY_ON_DELIVERY',
+      label: 'Bayar di Lokasi / Saat Terima',
+      description: 'Bayar langsung di kasir saat ambil di toko atau saat kurir tiba.',
+      provider_label: null,
+    });
+
+    return {
+      delivery_methods: deliveryMethods,
+      payment_methods: paymentMethods,
+      biteship_live: catalog.biteship_live,
+      has_dynamic_qris: Boolean(tenantGateway),
+      has_static_qris: hasStaticQris,
     };
   }
 

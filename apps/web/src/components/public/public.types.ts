@@ -161,6 +161,36 @@ export interface PublicServiceItem {
   base_price: string;
 }
 
+export interface PublicCheckoutCourierOption {
+  provider: CourierProvider;
+  label: string;
+  eta_label: string;
+  estimated_fee: string;
+  source: 'BRANCH' | 'BITESHIP_LIVE' | 'ESTIMATED';
+}
+
+export interface PublicCheckoutDeliveryOption {
+  method: DeliveryMethod;
+  label: string;
+  description: string;
+  couriers: PublicCheckoutCourierOption[];
+}
+
+export interface PublicCheckoutPaymentOption {
+  method: StorefrontPaymentMethod;
+  label: string;
+  description: string;
+  provider_label: string | null;
+}
+
+export interface PublicBranchCheckoutOptions {
+  delivery_methods: PublicCheckoutDeliveryOption[];
+  payment_methods: PublicCheckoutPaymentOption[];
+  biteship_live: boolean;
+  has_dynamic_qris: boolean;
+  has_static_qris: boolean;
+}
+
 export interface PublicBranchDetail {
   profile: PublicDirectoryBranch;
   operating_hours: Array<{
@@ -173,6 +203,7 @@ export interface PublicBranchDetail {
   products: PublicProductItem[];
   reviews: BranchReviewItem[];
   promos?: PublicPromoVoucher[];
+  checkout_options?: PublicBranchCheckoutOptions;
 }
 
 export interface PublicBookingItem {

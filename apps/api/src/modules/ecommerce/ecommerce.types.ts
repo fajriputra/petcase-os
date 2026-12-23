@@ -199,6 +199,42 @@ export interface PublicServiceCatalogItem {
   base_price: string;
 }
 
+export interface OrgPaymentCredentialRow {
+  id: string;
+  provider: string;
+  encrypted_config: string;
+}
+
+export interface PublicCheckoutCourierOption {
+  provider: CourierProvider;
+  label: string;
+  eta_label: string;
+  estimated_fee: string;
+  source: 'BRANCH' | 'BITESHIP_LIVE' | 'ESTIMATED';
+}
+
+export interface PublicCheckoutDeliveryOption {
+  method: DeliveryMethod;
+  label: string;
+  description: string;
+  couriers: PublicCheckoutCourierOption[];
+}
+
+export interface PublicCheckoutPaymentOption {
+  method: 'QRIS_DYNAMIC' | 'QRIS_STATIC' | 'PAY_ON_DELIVERY';
+  label: string;
+  description: string;
+  provider_label: string | null;
+}
+
+export interface PublicBranchCheckoutOptions {
+  delivery_methods: PublicCheckoutDeliveryOption[];
+  payment_methods: PublicCheckoutPaymentOption[];
+  biteship_live: boolean;
+  has_dynamic_qris: boolean;
+  has_static_qris: boolean;
+}
+
 export interface PublicBranchDetailView {
   profile: PublicDirectoryBranchView;
   operating_hours: Array<{
@@ -211,6 +247,7 @@ export interface PublicBranchDetailView {
   products: PublicStorefrontCatalogItem[];
   reviews: BranchReviewView[];
   promos?: PublicPromoVoucherView[];
+  checkout_options?: PublicBranchCheckoutOptions;
 }
 
 export interface PublicBookingView {

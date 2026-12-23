@@ -204,7 +204,7 @@ export function DiscoverDirectoryView({
   return (
     <div className="min-h-screen bg-paper">
       <PublicNavbar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
         {activeCitySlug && (
           <nav
             aria-label="Breadcrumb"

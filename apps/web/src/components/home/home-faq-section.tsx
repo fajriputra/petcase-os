@@ -19,7 +19,7 @@ export function HomeFaqSection() {
   }
 
   return (
-    <section id="faq" className="scroll-mt-20 mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+    <section id="faq" className="scroll-mt-20 mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">

@@ -112,7 +112,7 @@ export function BranchStorefrontView({
   return (
     <div className="min-h-screen bg-paper">
       <PublicNavbar />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <nav
             aria-label="Breadcrumb"
@@ -364,7 +364,11 @@ export function BranchStorefrontView({
             <TabBar tabs={STOREFRONT_TABS} activeTab={activeTab} onChange={setActiveTab} />
 
             {activeTab === 'shop' && (
-              <BranchStorefrontShopTab profile={profile} products={detail.products} />
+              <BranchStorefrontShopTab
+                profile={profile}
+                products={detail.products}
+                checkoutOptions={detail.checkout_options}
+              />
             )}
             {activeTab === 'booking' && (
               <BranchStorefrontBookingTab profile={profile} services={detail.services} />

@@ -4,8 +4,8 @@ import { HOME_PET_PARENT_BENEFITS } from './home.constants';
 
 export function HomePetParentSection() {
   return (
-    <section id="pet-parent" className="scroll-mt-20 border-y border-line bg-white">
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+    <section id="pet-parent" className="scroll-mt-20 border-t border-line bg-paper">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
         <div className="grid gap-8 rounded-2xl border border-forest-700/20 bg-forest-50/55 p-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-center sm:p-8">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-forest-800 ring-1 ring-forest-700/15">

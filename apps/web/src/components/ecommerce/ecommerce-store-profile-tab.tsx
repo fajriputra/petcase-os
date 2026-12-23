@@ -8,7 +8,7 @@ import type { CourierProvider, PublicDirectoryBranch } from '@/components/public
 import { Button } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField, Field, Input, Textarea } from '@/components/ui/field';
-import { Panel } from '@/components/ui/panel';
+import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { tenantQueryKey } from '@/lib/query-keys';
@@ -39,6 +39,24 @@ export function EcommerceStoreProfileTab({
     'BRANCH_DRIVER',
     'GOSEND',
   ]);
+
+  const courierCatalogQuery = useQuery({
+    queryKey: ['public', 'couriers-catalog'],
+    staleTime: 10 * 60_000,
+    queryFn: async () =>
+      (
+        await apiRequest<{
+          biteship_live: boolean;
+          couriers: Array<{
+            provider: CourierProvider;
+            courier_name: string;
+            service_label: string;
+            eta_label: string;
+            live_from_biteship: boolean;
+          }>;
+        }>('/public/couriers/catalog')
+      ).data,
+  });
 
   const profileQuery = useQuery({
     queryKey: tenantQueryKey(orgId, branchId ?? null, 'ecommerce-profile'),
@@ -334,20 +352,39 @@ export function EcommerceStoreProfileTab({
           </div>
 
           <fieldset className="space-y-2.5">
-            <legend className="text-[13px] font-medium text-ink">
-              Kurir pengiriman yang didukung
-            </legend>
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              {SUPPORTED_COURIER_CHOICES.map((c) => (
-                <CheckboxField
-                  key={c.value}
-                  name={`courier-${c.value}`}
-                  label={c.label}
-                  disabled={!canManage}
-                  checked={couriers.includes(c.value)}
-                  onChange={() => toggleCourier(c.value)}
-                />
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <legend className="text-[13px] font-medium text-ink">
+                Kurir pengiriman yang didukung cabang ini
+              </legend>
+              {courierCatalogQuery.data?.biteship_live ? (
+                <Badge tone="ok">Kurir Pihak Ketiga Terhubung Biteship Live</Badge>
+              ) : (
+                <Badge tone="neutral">Pilih kurir aktif (internal / pihak ketiga)</Badge>
+              )}
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {SUPPORTED_COURIER_CHOICES.map((c) => {
+                const liveEntry = courierCatalogQuery.data?.couriers.find(
+                  (item) => item.provider === c.value,
+                );
+                const labelText = liveEntry ? liveEntry.service_label : c.label;
+                const descText = liveEntry
+                  ? `${liveEntry.eta_label}${liveEntry.live_from_biteship ? ' · Biteship Live' : ''}`
+                  : c.value === 'SELF_PICKUP'
+                    ? 'Pelanggan ambil di kasir'
+                    : 'Kurir internal milik cabang';
+                return (
+                  <CheckboxField
+                    key={c.value}
+                    name={`courier-${c.value}`}
+                    label={labelText}
+                    description={descText}
+                    disabled={!canManage}
+                    checked={couriers.includes(c.value)}
+                    onChange={() => toggleCourier(c.value)}
+                  />
+                );
+              })}
             </div>
           </fieldset>
 

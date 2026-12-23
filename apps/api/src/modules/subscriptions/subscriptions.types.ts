@@ -62,6 +62,12 @@ export type SubscriptionPaymentMethod = 'QRIS' | 'VA_BCA' | 'VA_MANDIRI' | 'VA_B
 
 export type PaymentGatewayProvider = 'MIDTRANS' | 'XENDIT';
 
+export interface TenantGatewayCredential {
+  provider: PaymentGatewayProvider;
+  serverKey: string;
+  isProduction?: boolean;
+}
+
 export interface PaymentGatewayChargeInput {
   orderId: string;
   organizationId: string;
@@ -74,6 +80,7 @@ export interface PaymentGatewayChargeInput {
   customerName: string;
   customerEmail: string;
   preferredProvider?: PaymentGatewayProvider;
+  tenantCredential?: TenantGatewayCredential;
 }
 
 export interface PaymentGatewayChargeResult {

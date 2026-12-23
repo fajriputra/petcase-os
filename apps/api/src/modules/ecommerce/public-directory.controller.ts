@@ -115,6 +115,12 @@ export class PublicDirectoryController {
     res.send(media.buffer);
   }
 
+  @Get('couriers/catalog')
+  @PublicEndpoint()
+  listCourierCatalog() {
+    return this.ecommerce.listPublicCourierCatalog();
+  }
+
   @Post('couriers/quote')
   @PublicEndpoint()
   quoteCourier(@Body() dto: CourierQuoteDto) {

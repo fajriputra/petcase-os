@@ -280,6 +280,16 @@ export const SELECT_BRANCH_STATIC_QRIS_KEY_SQL = `
   LIMIT 1
 `;
 
+export const SELECT_ORG_PAYMENT_CREDENTIALS_SQL = `
+  SELECT id, provider, encrypted_config
+  FROM integration_credentials
+  WHERE organization_id = $1
+    AND provider IN ('MIDTRANS', 'XENDIT')
+    AND is_active = true
+  ORDER BY updated_at DESC
+  LIMIT 5
+`;
+
 export const UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL = `
   INSERT INTO external_references (
     id, organization_id, provider, entity_type, entity_id,

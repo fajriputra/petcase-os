@@ -64,7 +64,7 @@ export function HomePricingSection() {
 
   return (
     <section id="pricing" className="scroll-mt-20 border-y border-line bg-white">
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-forest-700">

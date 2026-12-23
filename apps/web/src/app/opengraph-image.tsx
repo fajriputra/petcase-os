@@ -26,16 +26,27 @@ export default function OpengraphImage() {
             width: '56px',
             height: '56px',
             borderRadius: '16px',
-            background: '#d8f3dc',
-            color: '#1b4332',
+            background: '#143326',
+            border: '2px solid rgba(216, 243, 220, 0.35)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: '30px',
-            fontWeight: 800,
           }}
         >
-          P
+          <svg width="38" height="38" viewBox="0 0 36 36" fill="none">
+            <ellipse cx="9.6" cy="14.9" rx="2.5" ry="3.3" fill="#F7F5F0" />
+            <ellipse cx="14.9" cy="10.4" rx="2.5" ry="3.4" fill="#F7F5F0" />
+            <ellipse cx="21.1" cy="10.4" rx="2.5" ry="3.4" fill="#F7F5F0" />
+            <ellipse cx="26.4" cy="14.9" rx="2.5" ry="3.3" fill="#F7F5F0" />
+            <path
+              d="M18 15.8c-3.9 0-7.2 3.2-7.2 6.6 0 2.6 2 4.4 4.5 4.4 1.1 0 2-.4 2.7-.9.7.5 1.6.9 2.7.9 2.5 0 4.5-1.8 4.5-4.4 0-3.4-3.3-6.6-7.2-6.6Z"
+              fill="#F7F5F0"
+            />
+            <path
+              d="M18 18.2l.88 2.22 2.22.88-2.22.88L18 24.4l-.88-2.22-2.22-.88 2.22-.88L18 18.2Z"
+              fill="#F59E0B"
+            />
+          </svg>
         </div>
         <span style={{ fontSize: '32px', fontWeight: 700, letterSpacing: '-0.02em' }}>
           Pawsnora
