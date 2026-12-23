@@ -88,7 +88,7 @@ export default async function BranchStorefrontPage({ params }: BranchStorefrontP
     });
   }
   breadcrumbs.push({
-    name: detail?.profile.branch_name ?? branchCode,
+    name: detail ? `${detail.profile.org_name} — ${detail.profile.branch_name}` : 'Detail Cabang',
     path: `/stores/${orgSlug}/${branchCode}`,
   });
 

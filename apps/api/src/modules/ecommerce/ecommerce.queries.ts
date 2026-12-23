@@ -95,9 +95,9 @@ export const UPSERT_BRANCH_PUBLIC_PROFILE_SQL = `
 `;
 
 export const SELECT_PUBLIC_SERVICES_SQL = `
-  SELECT id, code, name, category::text AS category, duration_minutes, base_price::text AS base_price
+  SELECT id, code, name, category::text AS category, duration_minutes, default_price::text AS base_price
   FROM services
-  WHERE organization_id = $1 AND is_active = true
+  WHERE organization_id = $1 AND is_active = true AND deleted_at IS NULL
   ORDER BY name ASC
   LIMIT 50
 `;
@@ -368,7 +368,7 @@ export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PET_OWNERS_SQL = `INSE
            VALUES (gen_random_uuid(), $1, $2, $3, 'OWNER', true, NOW())
            ON CONFLICT DO NOTHING`;
 
-export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SERVICES_SQL = `SELECT duration_minutes, base_price::text AS base_price FROM services WHERE organization_id = $1 AND id = $2 LIMIT 1`;
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SERVICES_SQL = `SELECT duration_minutes, default_price::text AS base_price FROM services WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL LIMIT 1`;
 
 export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENTS_SQL = `INSERT INTO appointments (
            id, organization_id, branch_id, customer_id, pet_id, status,

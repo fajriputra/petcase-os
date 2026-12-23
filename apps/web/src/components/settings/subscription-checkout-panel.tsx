@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
-import { formatDateTime, formatIdr } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
 import {
@@ -203,7 +203,7 @@ export function SubscriptionCheckoutPanel({
           </p>
           {!isPaid && result.va_number && (
             <p className="rounded-lg border border-line bg-white px-3 py-2 font-mono text-sm font-bold text-ink select-all">
-              Virtual Account ({result.payment_method}): {result.va_number}
+              Virtual Account ({formatEnumLabel(result.payment_method)}): {result.va_number}
             </p>
           )}
           {!isPaid && result.qr_string && (

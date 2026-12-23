@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
-import { formatDateTime, formatIdr } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
 import { PortalReviewModal, type PortalReviewTarget } from './portal-review-modal';
 import type { PortalBookingItem, PortalOrderItem } from './portal.types';
 
@@ -59,7 +59,7 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
                       <p className="font-mono text-sm font-semibold text-ink">
                         {order.order_number}
                       </p>
-                      <Badge tone="forest">{order.status}</Badge>
+                      <Badge tone="forest">{formatEnumLabel(order.status)}</Badge>
                     </div>
                     <p className="mt-1 text-ink-soft">
                       {order.organization_name}
@@ -69,7 +69,8 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-ink-mute">
                       <span className="inline-flex items-center gap-1">
                         <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-                        {order.courier_provider} ({order.delivery_method})
+                        {formatEnumLabel(order.courier_provider)} (
+                        {formatEnumLabel(order.delivery_method)})
                       </span>
                       {order.tracking_number && (
                         <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-forest-800">
@@ -155,7 +156,7 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
                               : 'warn'
                         }
                       >
-                        {bk.status}
+                        {formatEnumLabel(bk.status)}
                       </Badge>
                     </div>
                     <p className="mt-1 font-medium text-ink">

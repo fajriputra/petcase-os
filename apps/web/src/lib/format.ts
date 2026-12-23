@@ -197,3 +197,122 @@ export function auditActionLabel(action: string): string {
 export function formatIdr(amount: string | number): string {
   return formatMoney(String(amount), 'IDR');
 }
+
+const COMMON_ENUM_LABELS: Readonly<Record<string, string>> = {
+  // Trust badges & public directory
+  RATING_TERBAIK: 'Rating Terbaik',
+  MITRA_UNGGULAN: 'Mitra Unggulan',
+  SIAGA_24_JAM: 'Siaga 24 Jam',
+  TOKO_ONLINE: 'Toko Online',
+  BOOKING_24_7: 'Booking 24/7',
+  GOOGLE_REVIEWS: 'Google Reviews',
+  // Storefront & delivery
+  PENDING_PAYMENT: 'Menunggu Pembayaran',
+  PAID: 'Lunas',
+  PACKING: 'Sedang Dikemas',
+  READY_FOR_PICKUP: 'Siap Diambil',
+  SHIPPED: 'Dikirim',
+  COMPLETED: 'Selesai',
+  CANCELLED: 'Dibatalkan',
+  PICKUP: 'Ambil di Toko',
+  SELF_PICKUP: 'Ambil di Toko',
+  BRANCH_COURIER: 'Kurir Cabang',
+  BRANCH_DRIVER: 'Kurir Cabang',
+  THIRD_PARTY_COURIER: 'Kurir Pihak Ketiga',
+  QRIS_DYNAMIC: 'QRIS Dinamis',
+  QRIS_STATIC: 'QRIS Statis',
+  PAY_ON_DELIVERY: 'Bayar di Lokasi',
+  ONLINE_ORDER: 'Pesanan Online',
+  ONLINE_BOOKING: 'Booking Online',
+  CLINIC_VISIT: 'Kunjungan Klinik',
+  POS_SALE: 'Transaksi Kasir',
+  ECOMMERCE_ORDER: 'Pesanan Online',
+  // Booking, grooming, boarding, clinical & inventory
+  PENDING: 'Menunggu',
+  CONFIRMED: 'Dikonfirmasi',
+  REJECTED: 'Ditolak',
+  CONVERTED: 'Masuk Jadwal',
+  SCHEDULED: 'Terjadwal',
+  CHECKED_IN: 'Sudah Check-In',
+  CHECKED_OUT: 'Sudah Check-Out',
+  IN_PROGRESS: 'Sedang Berlangsung',
+  NO_SHOW: 'Tidak Hadir',
+  FINALIZED: 'Difinalisasi',
+  DRAFT: 'Draf',
+  OPEN: 'Terbuka',
+  CLOSED: 'Ditutup',
+  VOID: 'Dibatalkan',
+  PARTIALLY_PAID: 'Dibayar Sebagian',
+  PARTIALLY_DISPENSED: 'Diserahkan Sebagian',
+  PARTIALLY_RECEIVED: 'Diterima Sebagian',
+  DISPENSED: 'Diserahkan',
+  AUTHORIZED: 'Disetujui',
+  APPROVED: 'Disetujui',
+  SUBMITTED: 'Diajukan',
+  RECEIVED: 'Diterima',
+  IN_TRANSIT: 'Dalam Perjalanan',
+  AVAILABLE: 'Tersedia',
+  RESERVED: 'Direservasi',
+  CONSUMED: 'Terpakai',
+  RELEASED: 'Dilepas',
+  EXPIRED: 'Kedaluwarsa',
+  ACTIVE: 'Aktif',
+  INACTIVE: 'Nonaktif',
+  SUCCESS: 'Berhasil',
+  FAILED: 'Gagal',
+  IN_APP: 'Di Aplikasi',
+  LIFE_THREATENING: 'Mengancam Jiwa',
+  TRIALING: 'Masa Uji Coba',
+  PAST_DUE: 'Tertunggak',
+  GRACE_PERIOD: 'Masa Tenggang',
+  SUSPENDED: 'Ditangguhkan',
+  // Payment & accounting
+  VA_BCA: 'VA BCA',
+  VA_MANDIRI: 'VA Mandiri',
+  VA_BNI: 'VA BNI',
+  VA_BRI: 'VA BRI',
+  BANK_TRANSFER: 'Transfer Bank',
+  CREDIT_CARD: 'Kartu Kredit',
+  CASH: 'Tunai',
+  MANUAL_TRANSFER: 'Transfer Manual',
+  DEBIT: 'Debit',
+  CREDIT: 'Kredit',
+  ASSET: 'Aset',
+  LIABILITY: 'Kewajiban',
+  EQUITY: 'Ekuitas',
+  REVENUE: 'Pendapatan',
+  EXPENSE: 'Beban',
+};
+
+const PURE_ENUM_CODE_REGEX = /^[A-Z0-9]+(?:_[A-Z0-9]+)+$/;
+
+/**
+ * Mengubah kode enum/status mentah (mis. `RATING_TERBAIK`, `PENDING_PAYMENT`, `THIRD_PARTY_COURIER`)
+ * menjadi teks tampilan yang rapi tanpa karakter underscore (`_`).
+ */
+export function formatEnumLabel(value: string | null | undefined): string {
+  if (!value) return '—';
+  const trimmed = value.trim();
+  if (!trimmed) return '—';
+  const mapped = COMMON_ENUM_LABELS[trimmed.toUpperCase()];
+  if (mapped) return mapped;
+  if (!trimmed.includes('_')) return trimmed;
+  return trimmed
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+/**
+ * Digunakan oleh komponen tampilan (seperti `<Badge>`) untuk membersihkan otomatis
+ * teks kode `UPPER_SNAKE_CASE` yang lolos tanpa formatter eksplisit.
+ */
+export function formatEnumStringIfCode(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return text;
+  if (PURE_ENUM_CODE_REGEX.test(trimmed)) {
+    return formatEnumLabel(trimmed);
+  }
+  return text;
+}

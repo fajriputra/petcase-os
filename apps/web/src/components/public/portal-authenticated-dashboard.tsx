@@ -20,7 +20,7 @@ import { Badge, Panel } from '@/components/ui/panel';
 import { usePortalRealtime } from '@/hooks/use-portal-realtime';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { readFileAsDataUrl, resolveApiMediaUrl } from '@/lib/media-url';
 import { toast } from '@/stores/toast.store';
 import { PORTAL_TABS, type PortalTabId } from './portal.constants';
@@ -464,7 +464,7 @@ export function PortalAuthenticatedDashboard() {
                       <div className="space-y-2 text-xs">
                         {passportQuery.data.allergies.map((a) => (
                           <Badge key={a.id} tone="danger">
-                            Alergi: {a.allergen_name} ({a.severity})
+                            Alergi: {a.allergen_name} ({formatEnumLabel(a.severity)})
                           </Badge>
                         ))}
                         {passportQuery.data.weight_history.map((w) => (
@@ -509,7 +509,7 @@ export function PortalAuthenticatedDashboard() {
                       <p className="text-sm font-semibold text-ink">
                         {g.pet_name} · {g.service_name}
                       </p>
-                      <Badge tone="forest">{g.status}</Badge>
+                      <Badge tone="forest">{formatEnumLabel(g.status)}</Badge>
                     </div>
                     <p className="mt-1 text-xs text-ink-soft">
                       {g.branch_name} · Progres {g.checklist_progress.progress_percent}%

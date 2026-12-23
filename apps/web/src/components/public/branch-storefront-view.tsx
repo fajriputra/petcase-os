@@ -137,7 +137,9 @@ export function BranchStorefrontView({
               </>
             )}
             <ChevronRight className="h-3.5 w-3.5 text-ink-mute" aria-hidden="true" />
-            <span className="font-medium text-ink">{profile?.branch_name ?? branchCode}</span>
+            <span className="font-medium text-ink">
+              {profile ? `${profile.org_name} — ${profile.branch_name}` : 'Detail Cabang'}
+            </span>
           </nav>
 
           <Link

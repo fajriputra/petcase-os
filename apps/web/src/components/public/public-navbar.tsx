@@ -1,13 +1,13 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LayoutDashboard, LogOut, Menu, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Wordmark } from '@/components/ui/logo';
-import type { CurrentUser } from '@/components/workspace-shell.types';
-import { apiRequest } from '@/lib/api-client';
+import { useOptionalSession } from '@/hooks/use-optional-session';
+import { apiRequest, clearBrowserSessionHint } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { PUBLIC_HEADER_NAV_ITEMS, PUBLIC_NAV_ITEMS } from './public.constants';
 
@@ -17,16 +17,13 @@ export function PublicNavbar() {
   const qc = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const meQuery = useQuery({
-    queryKey: ['me'],
-    queryFn: async () => (await apiRequest<CurrentUser>('/me')).data,
-    retry: false,
-    staleTime: 30_000,
-  });
+  const meQuery = useOptionalSession();
 
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest('/auth/logout', { method: 'POST' }),
     onSettled: () => {
+      clearBrowserSessionHint();
+      qc.setQueryData(['me'], null);
       qc.clear();
       router.refresh();
     },

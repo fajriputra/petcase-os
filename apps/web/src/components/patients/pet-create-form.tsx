@@ -2,10 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { CustomerListPayload } from '@/components/customers/customers.types';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { useCustomerCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -19,15 +19,7 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
   const backHref = `/org/${orgSlug}/patients`;
   const form = useZodForm(createPetSchema, PET_CREATE_INITIAL);
 
-  const customersQuery = useQuery({
-    queryKey: ['customers', orgId, 'options'],
-    queryFn: async () =>
-      (
-        await apiRequest<CustomerListPayload>('/customers?is_active=true&limit=100', {
-          organizationId: orgId,
-        })
-      ).data.items,
-  });
+  const customerCombo = useCustomerCombobox(orgId, { activeOnly: true });
 
   const speciesQuery = useQuery({
     queryKey: ['catalogs', 'species', orgId],
@@ -95,19 +87,13 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
           error={form.errors.primary_customer_id}
         >
           <Select
-            placeholder="Pilih pemilik..."
+            placeholder="Pilih pemilik…"
             id="pet-owner"
             invalid={Boolean(form.errors.primary_customer_id)}
             value={form.values.primary_customer_id}
+            {...customerCombo.selectProps}
             onChange={(e) => form.setValue('primary_customer_id', e.target.value)}
-          >
-            <option value="">Pilih pemilik...</option>
-            {(customersQuery.data ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.full_name} ({c.code})
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
 
         <Field label="Nama hewan" htmlFor="pet-name" required error={form.errors.name}>

@@ -1,11 +1,11 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { PetListPayload } from '@/components/patients/patients.types';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -27,11 +27,7 @@ export function EncounterCreateForm({
   const backHref = `/org/${orgSlug}/clinical/encounters`;
   const form = useZodForm(createEncounterSchema, ENCOUNTER_CREATE_INITIAL);
 
-  const petsQuery = useQuery({
-    queryKey: ['pets', orgId, 'clinical-options'],
-    queryFn: async () =>
-      (await apiRequest<PetListPayload>('/pets?limit=100', { organizationId: orgId })).data.items,
-  });
+  const petCombo = usePetCombobox(orgId);
 
   const mutation = useMutation({
     mutationFn: (values: CreateEncounterValues) =>
@@ -66,19 +62,13 @@ export function EncounterCreateForm({
       >
         <Field label="Pasien hewan" htmlFor="enc-pet" required error={form.errors.pet_id}>
           <Select
-            placeholder="Pilih pasien hewan..."
+            placeholder="Pilih pasien hewan…"
             id="enc-pet"
             invalid={Boolean(form.errors.pet_id)}
             value={form.values.pet_id}
+            {...petCombo.selectProps}
             onChange={(e) => form.setValue('pet_id', e.target.value)}
-          >
-            <option value="">Pilih pasien hewan...</option>
-            {(petsQuery.data ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} â€” {p.primary_owner?.customer_name ?? p.species_name}
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
 
         <Field label="Keluhan utama" htmlFor="enc-cc" error={form.errors.chief_complaint}>

@@ -19,6 +19,7 @@ import { Panel } from '@/components/ui/panel';
 import { TabBar } from '@/components/ui/tab-bar';
 import { useAuthorizedTabs } from '@/components/ui/tab-bar.utils';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
 export function Pet360PageContent({
@@ -144,7 +145,7 @@ export function Pet360PageContent({
             <span className="font-semibold">Alergi aktif:</span>
             {activeAllergies.map((a) => (
               <Badge key={a.id} tone="clay">
-                {a.allergen_name} ({a.severity})
+                {a.allergen_name} ({formatEnumLabel(a.severity)})
               </Badge>
             ))}
           </div>

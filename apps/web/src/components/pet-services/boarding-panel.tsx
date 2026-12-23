@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatMoney } from '@/lib/format';
+import { formatEnumLabel, formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import { BoardingCheckInDrawer } from './boarding-check-in-drawer';
 import { BoardingDailyLogDrawer } from './boarding-daily-log-drawer';
@@ -148,7 +148,8 @@ export function BoardingPanel({
                 </div>
                 <p className="mt-1.5 text-sm font-medium text-ink">{room.name}</p>
                 <p className="text-xs text-ink-soft">
-                  {room.room_tier} · {formatMoney(room.daily_rate, room.currency_code)}/hari
+                  {formatEnumLabel(room.room_tier)} ·{' '}
+                  {formatMoney(room.daily_rate, room.currency_code)}/hari
                 </p>
                 {room.active_pet_name && (
                   <p className="mt-2.5 rounded-lg bg-white px-2.5 py-1.5 text-xs text-ink ring-1 ring-line/70">

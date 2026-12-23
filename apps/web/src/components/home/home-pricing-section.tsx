@@ -3,11 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Check, Minus } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Badge } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatIdr } from '@/lib/format';
+import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import {
   HOME_PRICING_COMPARISON,
   HOME_PRICING_PAYMENT_METHODS,
@@ -16,7 +17,8 @@ import {
 import type { HomePricingTier, PublicPlanApiItem } from './home.types';
 
 export function HomePricingSection() {
-  const [annual, setAnnual] = useState(true);
+  const annual = usePublicPreferencesStore((s) => s.pricingAnnual);
+  const setAnnual = usePublicPreferencesStore((s) => s.setPricingAnnual);
 
   const plansQuery = useQuery({
     queryKey: ['public', 'subscription-plans'],

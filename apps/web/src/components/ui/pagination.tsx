@@ -12,6 +12,7 @@ export function TablePagination({
   totalPages,
   totalItems,
   pageSize,
+  pageSizeOptions = PAGE_SIZE_OPTIONS,
   onPageChange,
   onPageSizeChange,
 }: TablePaginationProps) {
@@ -35,7 +36,7 @@ export function TablePagination({
           searchable={false}
           placeholder="Jumlah baris"
           value={String(pageSize)}
-          options={PAGE_SIZE_OPTIONS}
+          options={pageSizeOptions}
           aria-label="Jumlah baris per halaman"
           className="h-8 w-36 text-xs font-medium"
           onValueChange={(next) => onPageSizeChange(Number(next))}

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
-import { formatIdr } from '@/lib/format';
+import { formatIdr, subscriptionStatusLabel } from '@/lib/format';
 import type { OrganizationOverviewData } from './overview.types';
 
 export function OrgOverviewInner({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
@@ -58,7 +58,7 @@ export function OrgOverviewInner({ orgId, orgSlug }: { orgId: string; orgSlug: s
         title="Utilisasi Paket & Kanal Integrasi"
         description={
           data.subscription
-            ? `Paket aktif: ${data.subscription.plan_name} (${data.subscription.status})`
+            ? `Paket aktif: ${data.subscription.plan_name} (${subscriptionStatusLabel(data.subscription.status)})`
             : 'Status paket langganan aktif'
         }
         actions={

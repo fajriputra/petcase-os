@@ -11,7 +11,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { Alert, ErrorState } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
-import { auditActionLabel, formatDateTime } from '@/lib/format';
+import { auditActionLabel, formatDateTime, formatEnumLabel } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 
 export function AuditLogsPageContent({ orgId, timezone }: { orgId: string; timezone: string }) {
@@ -48,7 +48,7 @@ export function AuditLogsPageContent({ orgId, timezone }: { orgId: string; timez
           return (
             <div>
               <p className="font-medium text-ink">{auditActionLabel(code)}</p>
-              <p className="font-mono text-[11px] text-ink-mute">{code}</p>
+              <p className="text-[11px] text-ink-mute">{formatEnumLabel(code)}</p>
             </div>
           );
         },

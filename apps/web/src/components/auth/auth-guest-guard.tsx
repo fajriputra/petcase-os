@@ -1,10 +1,9 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
 import type { CurrentUser } from '@/components/workspace-shell.types';
-import { apiRequest } from '@/lib/api-client';
+import { useOptionalSession } from '@/hooks/use-optional-session';
 
 function targetForUser(user: CurrentUser): string {
   if (user.principal_type === 'PORTAL_CUSTOMER') return '/portal';
@@ -18,12 +17,7 @@ function targetForUser(user: CurrentUser): string {
  */
 export function AuthGuestGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const meQuery = useQuery({
-    queryKey: ['me'],
-    queryFn: async () => (await apiRequest<CurrentUser>('/me')).data,
-    retry: false,
-    staleTime: 30_000,
-  });
+  const meQuery = useOptionalSession();
 
   useEffect(() => {
     if (meQuery.data) {

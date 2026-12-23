@@ -1,22 +1,33 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Compass, LocateFixed, MapPin, Search } from 'lucide-react';
+import { ChevronRight, Compass, LocateFixed, LocateOff, MapPin, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField, Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
+import type { SelectOption } from '@/components/ui/select.types';
+import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { POPULAR_INDONESIAN_CITIES, SEO_CATEGORY_DEFINITIONS, slugifyCity } from '@/lib/seo';
-import { toast } from '@/stores/toast.store';
+import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import { PUBLIC_BUSINESS_FILTER_OPTIONS, PUBLIC_RADIUS_OPTIONS } from './public.constants';
 import type { PublicDirectoryBranch } from './public.types';
 import { BranchInteractiveMap } from './branch-interactive-map';
 import { PublicBranchCard } from './public-branch-card';
 import { PublicNavbar } from './public-navbar';
+
+const DISCOVER_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
+  { value: '4', label: '4 / halaman' },
+  { value: '8', label: '8 / halaman' },
+  { value: '12', label: '12 / halaman' },
+  { value: '20', label: '20 / halaman' },
+];
 
 export interface DiscoverDirectoryViewProps {
   initialCity?: string;
@@ -48,6 +59,10 @@ export function DiscoverDirectoryView({
   activeCategorySlug,
 }: DiscoverDirectoryViewProps = {}) {
   const searchParams = useSearchParams();
+  const { coords, locating, requestLocation, clearGps } = useAutoGpsLocation();
+  const radiusKm = usePublicPreferencesStore((s) => s.discoverRadiusKm);
+  const setRadiusKm = usePublicPreferencesStore((s) => s.setDiscoverRadiusKm);
+
   const [keyword, setKeyword] = useState(() => searchParams.get('q') ?? initialKeyword ?? '');
   const [province, setProvince] = useState(() => searchParams.get('province') ?? '');
   const [city, setCity] = useState(() => searchParams.get('city') ?? initialCity ?? '');
@@ -56,7 +71,6 @@ export function DiscoverDirectoryView({
   const [businessType, setBusinessType] = useState(
     () => searchParams.get('business_type') ?? initialBusinessType ?? '',
   );
-  const [radiusKm, setRadiusKm] = useState('');
   const [emergencyOnly, setEmergencyOnly] = useState(
     () => searchParams.get('emergency_only') === 'true' || initialEmergencyOnly,
   );
@@ -66,7 +80,15 @@ export function DiscoverDirectoryView({
   const [ecommerceOnly, setEcommerceOnly] = useState(
     () => searchParams.get('ecommerce_only') === 'true' || initialEcommerceOnly,
   );
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(4);
+
+  // Debounce seluruh input teks pencarian agar tidak spam request API pada tiap ketikan
+  const debouncedKeyword = useDebouncedValue(keyword, 350);
+  const debouncedProvince = useDebouncedValue(province, 350);
+  const debouncedCity = useDebouncedValue(city, 350);
+  const debouncedDistrict = useDebouncedValue(district, 350);
+  const debouncedSubdistrict = useDebouncedValue(subdistrict, 350);
 
   useEffect(() => {
     const qParam = searchParams.get('q');
@@ -83,13 +105,29 @@ export function DiscoverDirectoryView({
     if (ecomParam !== null) setEcommerceOnly(ecomParam === 'true');
   }, [searchParams]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [
+    debouncedKeyword,
+    debouncedProvince,
+    debouncedCity,
+    debouncedDistrict,
+    debouncedSubdistrict,
+    businessType,
+    radiusKm,
+    emergencyOnly,
+    open24h,
+    ecommerceOnly,
+    coords,
+  ]);
+
   const isDefaultFilterState = useMemo(() => {
     return (
-      keyword === (initialKeyword ?? '') &&
-      province === '' &&
-      city === (initialCity ?? '') &&
-      district === '' &&
-      subdistrict === '' &&
+      debouncedKeyword === (initialKeyword ?? '') &&
+      debouncedProvince === '' &&
+      debouncedCity === (initialCity ?? '') &&
+      debouncedDistrict === '' &&
+      debouncedSubdistrict === '' &&
       businessType === (initialBusinessType ?? '') &&
       radiusKm === '' &&
       emergencyOnly === initialEmergencyOnly &&
@@ -98,13 +136,13 @@ export function DiscoverDirectoryView({
       coords === null
     );
   }, [
-    keyword,
+    debouncedKeyword,
     initialKeyword,
-    province,
-    city,
+    debouncedProvince,
+    debouncedCity,
     initialCity,
-    district,
-    subdistrict,
+    debouncedDistrict,
+    debouncedSubdistrict,
     businessType,
     initialBusinessType,
     radiusKm,
@@ -122,11 +160,11 @@ export function DiscoverDirectoryView({
       'public',
       'discover',
       {
-        keyword,
-        province,
-        city,
-        district,
-        subdistrict,
+        keyword: debouncedKeyword,
+        province: debouncedProvince,
+        city: debouncedCity,
+        district: debouncedDistrict,
+        subdistrict: debouncedSubdistrict,
         businessType,
         radiusKm,
         emergencyOnly,
@@ -138,11 +176,11 @@ export function DiscoverDirectoryView({
     initialData: isDefaultFilterState && initialBranches ? initialBranches : undefined,
     queryFn: async () => {
       const qs = new URLSearchParams();
-      if (keyword.trim()) qs.set('q', keyword.trim());
-      if (province.trim()) qs.set('province', province.trim());
-      if (city.trim()) qs.set('city', city.trim());
-      if (district.trim()) qs.set('district', district.trim());
-      if (subdistrict.trim()) qs.set('subdistrict', subdistrict.trim());
+      if (debouncedKeyword.trim()) qs.set('q', debouncedKeyword.trim());
+      if (debouncedProvince.trim()) qs.set('province', debouncedProvince.trim());
+      if (debouncedCity.trim()) qs.set('city', debouncedCity.trim());
+      if (debouncedDistrict.trim()) qs.set('district', debouncedDistrict.trim());
+      if (debouncedSubdistrict.trim()) qs.set('subdistrict', debouncedSubdistrict.trim());
       if (businessType) qs.set('business_type', businessType);
       if (emergencyOnly) qs.set('emergency_only', 'true');
       if (open24h) qs.set('open_24h', 'true');
@@ -156,21 +194,10 @@ export function DiscoverDirectoryView({
     },
   });
 
-  function detectLocation() {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Peramban tidak mendukung deteksi lokasi GPS.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        toast.success('Lokasi GPS berhasil dideteksi. Daftar diurutkan dari jarak terdekat.');
-      },
-      () => {
-        toast.error('Izin lokasi ditolak atau GPS belum aktif.');
-      },
-    );
-  }
+  const allBranches = query.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(allBranches.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedBranches = allBranches.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const activeCategoryObj = SEO_CATEGORY_DEFINITIONS.find((c) => c.slug === activeCategorySlug);
 
@@ -222,14 +249,27 @@ export function DiscoverDirectoryView({
                   'Cari berdasarkan kota, jenis layanan, kesiapan IGD 24 jam, atau belanja langsung dari toko online cabang dengan dukungan kurir.'}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="secondary"
-              iconLeft={<LocateFixed className="h-4 w-4" />}
-              onClick={detectLocation}
-            >
-              {coords ? 'Perbarui lokasi GPS' : 'Gunakan lokasi saya'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant={coords ? 'primary' : 'secondary'}
+                loading={locating}
+                iconLeft={<LocateFixed className="h-4 w-4" />}
+                onClick={() => requestLocation()}
+              >
+                {coords ? 'GPS Aktif · Perbarui' : 'Gunakan lokasi saya'}
+              </Button>
+              {coords && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  iconLeft={<LocateOff className="h-4 w-4" />}
+                  onClick={clearGps}
+                >
+                  Matikan GPS
+                </Button>
+              )}
+            </div>
           </div>
 
           {activeCitySlug && (
@@ -339,7 +379,7 @@ export function DiscoverDirectoryView({
           </div>
         ) : query.isError ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : (query.data ?? []).length === 0 ? (
+        ) : allBranches.length === 0 ? (
           <EmptyState
             icon={<Compass className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada klinik atau toko yang cocok"
@@ -347,11 +387,27 @@ export function DiscoverDirectoryView({
           />
         ) : (
           <div className="space-y-6">
-            <BranchInteractiveMap branches={query.data ?? []} />
-            <div className="grid gap-4 md:grid-cols-2">
-              {(query.data ?? []).map((branch) => (
-                <PublicBranchCard key={branch.id} branch={branch} />
-              ))}
+            <BranchInteractiveMap branches={allBranches} />
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                {paginatedBranches.map((branch) => (
+                  <PublicBranchCard key={branch.id} branch={branch} />
+                ))}
+              </div>
+              <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                <TablePagination
+                  currentPage={safePage}
+                  totalPages={totalPages}
+                  totalItems={allBranches.length}
+                  pageSize={pageSize}
+                  pageSizeOptions={DISCOVER_PAGE_SIZE_OPTIONS}
+                  onPageChange={(nextPage) => setPage(nextPage)}
+                  onPageSizeChange={(nextSize) => {
+                    setPageSize(nextSize);
+                    setPage(1);
+                  }}
+                />
+              </div>
             </div>
           </div>
         )}

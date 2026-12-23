@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -32,6 +33,7 @@ export function CustomersPageContent({
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [isActive, setIsActive] = useState<string>('all');
   const [sort, setSort] = useState<string>('created_at');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -41,10 +43,10 @@ export function CustomersPageContent({
   const canPseudonymize = can('customer.privacy.pseudonymize');
 
   const query = useQuery({
-    queryKey: ['customers', orgId, search, isActive, sort],
+    queryKey: ['customers', orgId, debouncedSearch, isActive, sort],
     queryFn: async () => {
       const qs = new URLSearchParams({ sort, limit: '50' });
-      if (search.trim()) qs.set('search', search.trim());
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
       if (isActive !== 'all') qs.set('is_active', isActive);
       return (
         await apiRequest<CustomerListPayload>(`/customers?${qs.toString()}`, {

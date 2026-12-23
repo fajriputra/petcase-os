@@ -10,7 +10,7 @@ import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { extractList } from '@/lib/extract-list';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import {
   HOSPITAL_ADVANCED_TABS,
@@ -423,7 +423,7 @@ export function HospitalAdvancedInner({
                     <span className="font-mono text-forest-800">{eq.asset_code}</span> · {eq.name}
                   </p>
                   <p className="text-xs text-ink-soft">
-                    {eq.category} · Kalibrasi berikutnya:{' '}
+                    {formatEnumLabel(eq.category)} · Kalibrasi berikutnya:{' '}
                     {eq.next_calibration_due_at ?? 'Belum dijadwalkan'}
                   </p>
                 </div>

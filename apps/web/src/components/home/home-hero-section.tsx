@@ -15,7 +15,6 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import { toast } from '@/stores/toast.store';
 import { HOME_CATEGORY_SHORTCUTS } from './home.constants';
 
 /**
@@ -23,14 +22,17 @@ import { HOME_CATEGORY_SHORTCUTS } from './home.constants';
  * latar kertas hangat (paper) di kiri dengan pencarian terpadu + kartu bento hijau gelap & aksen tanah liat di kanan.
  */
 export function HomeHeroSection({
-  onCoordsDetected,
+  gpsActive,
+  locating,
+  onRequestGps,
 }: {
-  onCoordsDetected: (coords: { lat: number; lng: number }) => void;
+  gpsActive: boolean;
+  locating: boolean;
+  onRequestGps: () => void;
 }) {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [cityQuery, setCityQuery] = useState('');
-  const [locating, setLocating] = useState(false);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -39,27 +41,6 @@ export function HomeHeroSection({
     if (cityQuery.trim()) qs.set('city', cityQuery.trim());
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     router.push(`/discover${suffix}`);
-  }
-
-  function handleUseGps() {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Peramban tidak mendukung deteksi lokasi GPS.');
-      return;
-    }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false);
-        onCoordsDetected({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        toast.success('Lokasi terdeteksi! Mitra terdekat ditampilkan di bawah.');
-        const el = document.getElementById('mitra-terdekat');
-        el?.scrollIntoView({ behavior: 'smooth' });
-      },
-      () => {
-        setLocating(false);
-        toast.error('Izin lokasi belum diberikan atau GPS tidak aktif.');
-      },
-    );
   }
 
   return (
@@ -115,14 +96,14 @@ export function HomeHeroSection({
                   <div className="flex gap-2">
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant={gpsActive ? 'primary' : 'secondary'}
                       size="md"
                       loading={locating}
-                      onClick={handleUseGps}
+                      onClick={onRequestGps}
                       iconLeft={<LocateFixed className="h-4 w-4" />}
                       className="h-11 flex-1 sm:flex-none"
                     >
-                      Terdekat
+                      {gpsActive ? 'GPS Aktif' : 'Terdekat'}
                     </Button>
                     <Button
                       type="submit"

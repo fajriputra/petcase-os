@@ -11,7 +11,7 @@ import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { getWebEnv } from '@/lib/env';
 import { extractList } from '@/lib/extract-list';
-import { formatIdr } from '@/lib/format';
+import { formatEnumLabel, formatIdr } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import {
   ACCOUNTING_TABS,
@@ -355,7 +355,7 @@ export function AccountingWorkspaceInner({
                     <span className="text-ink">{a.name}</span>
                   </div>
                   <Badge tone="neutral">
-                    {a.account_type} · {a.normal_balance}
+                    {formatEnumLabel(a.account_type)} · {formatEnumLabel(a.normal_balance)}
                   </Badge>
                 </div>
               ))}

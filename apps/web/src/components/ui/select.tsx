@@ -17,6 +17,11 @@ export function Select({
   placeholder,
   searchPlaceholder,
   noOptionsText,
+  pageSize,
+  onSearchChange,
+  loading,
+  hasMore,
+  onLoadMore,
   className = '',
   children,
   onChange,
@@ -44,6 +49,11 @@ export function Select({
       placeholder={placeholder}
       searchPlaceholder={searchPlaceholder}
       noOptionsText={noOptionsText}
+      pageSize={pageSize}
+      onSearchChange={onSearchChange}
+      loading={loading}
+      hasMore={hasMore}
+      onLoadMore={onLoadMore}
       disabled={disabled}
       invalid={isInvalid}
       className={className}

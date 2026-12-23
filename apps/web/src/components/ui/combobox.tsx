@@ -1,7 +1,8 @@
 'use client';
 
-import { Check, ChevronsUpDown } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronsUpDown, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { cn } from '@/lib/cn';
 import { COMBOBOX_SIZE_CLASSES } from './combobox.constants';
 import type { ComboboxProps } from './combobox.types';
@@ -16,9 +17,12 @@ import {
 } from './command';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
+const DEFAULT_COMBOBOX_PAGE_SIZE = 10;
+
 /**
  * Komponen pilihan standar Pawsnora berbasis shadcn Popover + Command (`cmdk`).
- * Mendukung pencarian tanpa border fokus aktif, navigasi keyboard, dan status daftar kosong.
+ * Mendukung infinite scroll otomatis (default 10 opsi per batch), pencarian API ber-debounce,
+ * navigasi keyboard, dan status daftar kosong.
  */
 export function Combobox({
   id,
@@ -34,6 +38,12 @@ export function Combobox({
   size = 'md',
   align = 'start',
   searchable = true,
+  pageSize = DEFAULT_COMBOBOX_PAGE_SIZE,
+  onSearchChange,
+  searchDebounceMs = 350,
+  loading = false,
+  hasMore = false,
+  onLoadMore,
   className,
   popoverClassName,
   'aria-label': ariaLabel,
@@ -43,26 +53,120 @@ export function Combobox({
   onBlur,
 }: ComboboxProps) {
   const [open, setOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const [selectedLabelCache, setSelectedLabelCache] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const didMountSearchRef = useRef(false);
+
+  const isServerSearch = Boolean(onSearchChange);
+  const debouncedSearch = useDebouncedValue(searchText, searchDebounceMs);
+
+  // Kirim kata kunci pencarian ber-debounce ke API ketika mode pencarian server aktif
+  useEffect(() => {
+    if (!onSearchChange) return;
+    if (!didMountSearchRef.current) {
+      didMountSearchRef.current = true;
+      return;
+    }
+    onSearchChange(debouncedSearch.trim());
+    setVisibleCount(pageSize);
+  }, [debouncedSearch, onSearchChange, pageSize]);
 
   const selectedOption = options.find((opt) => opt.value === value);
-  const displayLabel = selectedOption?.label ?? placeholder;
+  useEffect(() => {
+    if (selectedOption && value !== '') {
+      setSelectedLabelCache(selectedOption.label);
+    } else if (value === '') {
+      setSelectedLabelCache(null);
+    }
+  }, [selectedOption, value]);
+
+  const filteredOptions = useMemo(() => {
+    if (isServerSearch || !searchText.trim()) return options;
+    const needle = searchText.trim().toLowerCase();
+    return options.filter(
+      (opt) => opt.label.toLowerCase().includes(needle) || opt.value.toLowerCase().includes(needle),
+    );
+  }, [options, isServerSearch, searchText]);
+
+  useEffect(() => {
+    setVisibleCount(pageSize);
+  }, [searchText, pageSize, open]);
+
+  const visibleOptions = useMemo(
+    () => (isServerSearch ? filteredOptions : filteredOptions.slice(0, visibleCount)),
+    [isServerSearch, filteredOptions, visibleCount],
+  );
+
+  const hasLocalMore = !isServerSearch && visibleCount < filteredOptions.length;
+  const canLoadMore = hasLocalMore || (hasMore && Boolean(onLoadMore));
+
+  // Infinite scroll via IntersectionObserver di dalam daftar popover
+  useEffect(() => {
+    if (!open || !canLoadMore || loading) return;
+    const sentinel = sentinelRef.current;
+    const root = listRef.current;
+    if (!sentinel || !root) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (hasLocalMore) {
+          setVisibleCount((prev) => Math.min(prev + pageSize, filteredOptions.length));
+        } else if (hasMore && onLoadMore && !loading) {
+          onLoadMore();
+        }
+      },
+      { root, rootMargin: '60px', threshold: 0.1 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    open,
+    canLoadMore,
+    hasLocalMore,
+    hasMore,
+    onLoadMore,
+    loading,
+    pageSize,
+    filteredOptions.length,
+  ]);
+
+  const displayLabel = selectedOption?.label ?? (value ? selectedLabelCache : null) ?? placeholder;
   const isPlaceholderShown =
-    !selectedOption ||
-    (value === '' && selectedOption.label.trim().toLowerCase().startsWith('pilih'));
+    (!selectedOption && !selectedLabelCache) ||
+    (value === '' && displayLabel.trim().toLowerCase().startsWith('pilih'));
   const isInvalid = Boolean(invalid || ariaInvalid);
-  const hasOptions = hasSelectableOptions(options);
+  const hasOptions = hasSelectableOptions(options) || isServerSearch || loading;
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) {
+      setSearchText('');
       onBlur?.();
     }
   };
 
-  const handleSelect = (nextValue: string) => {
+  const handleSelect = (nextValue: string, nextLabel: string) => {
+    if (nextValue) setSelectedLabelCache(nextLabel);
     onValueChange?.(nextValue);
     setOpen(false);
+    setSearchText('');
     onBlur?.();
+  };
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el || !canLoadMore || loading) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) {
+      if (hasLocalMore) {
+        setVisibleCount((prev) => Math.min(prev + pageSize, filteredOptions.length));
+      } else if (hasMore && onLoadMore) {
+        onLoadMore();
+      }
+    }
   };
 
   return (
@@ -103,33 +207,78 @@ export function Combobox({
           className={popoverClassName}
         >
           {hasOptions ? (
-            <Command>
-              {searchable && <CommandInput placeholder={searchPlaceholder} />}
-              <CommandList>
-                <CommandEmpty>{emptyText}</CommandEmpty>
-                <CommandGroup>
-                  {options.map((opt, idx) => {
-                    const isSelected = opt.value === value;
-                    return (
-                      <CommandItem
-                        key={`${opt.value}-${idx}`}
-                        value={`${opt.label} ${opt.value}`}
-                        disabled={opt.disabled}
-                        onSelect={() => handleSelect(opt.value)}
-                        className={cn(isSelected && 'bg-forest-50/80 font-medium text-forest-900')}
-                      >
-                        <Check
+            <Command shouldFilter={false}>
+              {searchable && (
+                <CommandInput
+                  value={searchText}
+                  onValueChange={setSearchText}
+                  placeholder={searchPlaceholder}
+                />
+              )}
+              <CommandList ref={listRef} onScroll={handleListScroll}>
+                {loading && visibleOptions.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-6 text-xs text-ink-mute">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <span>Memuat pilihan…</span>
+                  </div>
+                ) : visibleOptions.length === 0 ? (
+                  <CommandEmpty>{emptyText}</CommandEmpty>
+                ) : (
+                  <CommandGroup>
+                    {visibleOptions.map((opt, idx) => {
+                      const isSelected = opt.value === value;
+                      return (
+                        <CommandItem
+                          key={`${opt.value}-${idx}`}
+                          value={`${opt.label} ${opt.value}`}
+                          disabled={opt.disabled}
+                          onSelect={() => handleSelect(opt.value, opt.label)}
                           className={cn(
-                            'h-4 w-4 shrink-0 text-forest-700 transition-opacity',
-                            isSelected ? 'opacity-100' : 'opacity-0',
+                            isSelected && 'bg-forest-50/80 font-medium text-forest-900',
                           )}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{opt.label}</span>
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
+                        >
+                          <Check
+                            className={cn(
+                              'h-4 w-4 shrink-0 text-forest-700 transition-opacity',
+                              isSelected ? 'opacity-100' : 'opacity-0',
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{opt.label}</span>
+                        </CommandItem>
+                      );
+                    })}
+                    {(canLoadMore || loading) && (
+                      <div
+                        ref={sentinelRef}
+                        className="flex items-center justify-center gap-1.5 py-2 text-[11px] text-ink-mute"
+                      >
+                        {loading ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            <span>Memuat lebih banyak…</span>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (hasLocalMore) {
+                                setVisibleCount((prev) =>
+                                  Math.min(prev + pageSize, filteredOptions.length),
+                                );
+                              } else if (hasMore && onLoadMore) {
+                                onLoadMore();
+                              }
+                            }}
+                            className="font-medium text-forest-700 hover:underline"
+                          >
+                            Gulir untuk memuat opsi lainnya…
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </CommandGroup>
+                )}
               </CommandList>
             </Command>
           ) : (

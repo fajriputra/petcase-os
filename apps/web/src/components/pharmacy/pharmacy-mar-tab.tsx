@@ -9,14 +9,10 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
+import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
-
-interface PetRef {
-  id: string;
-  name: string;
-}
 
 interface MedAdminItem {
   id: string;
@@ -68,12 +64,7 @@ export function PharmacyMarTab({
       ).data.items,
   });
 
-  const petsQuery = useQuery({
-    queryKey: ['pets-lite', orgId],
-    queryFn: async () =>
-      (await apiRequest<{ items: PetRef[] }>('/pets?limit=100', { organizationId: orgId })).data
-        .items,
-  });
+  const petCombo = usePetCombobox(orgId);
 
   const productsQuery = useQuery({
     queryKey: ['products', orgId],
@@ -129,7 +120,7 @@ export function PharmacyMarTab({
             <Select
               id="mar-pet"
               value={petId}
-              options={(petsQuery.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+              {...petCombo.selectProps}
               placeholder="Pilih pasien…"
               onChange={(e) => setPetId(e.target.value)}
             />

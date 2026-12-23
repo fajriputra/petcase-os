@@ -40,6 +40,11 @@ export interface SelectFieldProps extends Omit<
   placeholder?: string;
   searchPlaceholder?: string;
   noOptionsText?: string;
+  pageSize?: number;
+  onSearchChange?: (query: string) => void;
+  loading?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export interface CheckboxFieldProps extends Omit<
@@ -73,6 +78,11 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   placeholder?: string;
   searchPlaceholder?: string;
   noOptionsText?: string;
+  pageSize?: number;
+  onSearchChange?: (query: string) => void;
+  loading?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {

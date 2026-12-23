@@ -15,6 +15,11 @@ export function SelectField({
   placeholder,
   searchPlaceholder,
   noOptionsText,
+  pageSize,
+  onSearchChange,
+  loading,
+  hasMore,
+  onLoadMore,
   value,
   disabled,
   className = '',
@@ -35,6 +40,11 @@ export function SelectField({
           placeholder={placeholder}
           searchPlaceholder={searchPlaceholder}
           noOptionsText={noOptionsText}
+          pageSize={pageSize}
+          onSearchChange={onSearchChange}
+          loading={loading}
+          hasMore={hasMore}
+          onLoadMore={onLoadMore}
           disabled={disabled}
           invalid={Boolean(error)}
           className={className}

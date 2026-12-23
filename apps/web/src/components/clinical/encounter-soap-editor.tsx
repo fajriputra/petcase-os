@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/feedback';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
+import { formatEnumLabel } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import {
@@ -162,8 +163,8 @@ export function EncounterSoapEditor({
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-forest-200 bg-forest-50 px-3.5 py-2.5 text-xs text-forest-800">
           <Lock className="h-4 w-4 shrink-0" />
           <span>
-            Rekam medis berstatus <strong>{encounter.status}</strong> — penyuntingan langsung
-            dinonaktifkan untuk menjaga integritas medikolegal.
+            Rekam medis berstatus <strong>{formatEnumLabel(encounter.status)}</strong> —
+            penyuntingan langsung dinonaktifkan untuk menjaga integritas medikolegal.
           </span>
         </div>
       )}

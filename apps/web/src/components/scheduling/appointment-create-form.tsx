@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { PetListPayload } from '@/components/patients/patients.types';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -51,11 +51,7 @@ export function AppointmentCreateForm({
     notes: '',
   });
 
-  const petsQuery = useQuery({
-    queryKey: ['pets', orgId, 'appt-options'],
-    queryFn: async () =>
-      (await apiRequest<PetListPayload>('/pets?limit=100', { organizationId: orgId })).data.items,
-  });
+  const petCombo = usePetCombobox(orgId);
 
   const servicesQuery = useQuery({
     queryKey: ['catalogs', 'services', orgId],
@@ -136,19 +132,13 @@ export function AppointmentCreateForm({
 
         <Field label="Pasien hewan" htmlFor="appt-pet" required error={form.errors.pet_id}>
           <Select
-            placeholder="Pilih pasien hewan..."
+            placeholder="Pilih pasien hewan…"
             id="appt-pet"
             invalid={Boolean(form.errors.pet_id)}
             value={form.values.pet_id}
+            {...petCombo.selectProps}
             onChange={(e) => form.setValue('pet_id', e.target.value)}
-          >
-            <option value="">Pilih pasien hewan...</option>
-            {(petsQuery.data ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} â€” {p.primary_owner?.customer_name ?? p.species_name}
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
 
         <Field label="Layanan" htmlFor="appt-svc" required error={form.errors.service_id}>

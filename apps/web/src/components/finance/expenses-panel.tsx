@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatMoney } from '@/lib/format';
+import { formatEnumLabel, formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { EXPENSE_CREATE_INITIAL } from './finance.constants';
@@ -112,7 +112,7 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
             <li key={e.id} className="flex items-center justify-between gap-2 py-2.5">
               <div>
                 <div className="font-medium text-ink">
-                  {e.category} — {e.description}
+                  {formatEnumLabel(e.category)} — {e.description}
                 </div>
                 <div className="text-xs text-ink-mute">
                   {e.incurred_date}

@@ -1,6 +1,19 @@
 import type { ReactNode } from 'react';
-import { BADGE_TONES, type BadgeTone } from './badge.constants';
 import { cn } from '@/lib/cn';
+import { formatEnumStringIfCode } from '@/lib/format';
+import { BADGE_TONES, type BadgeTone } from './badge.constants';
+
+function cleanBadgeChildren(children: ReactNode): ReactNode {
+  if (typeof children === 'string') {
+    return formatEnumStringIfCode(children);
+  }
+  if (Array.isArray(children)) {
+    return children.map((child) =>
+      typeof child === 'string' ? formatEnumStringIfCode(child) : child,
+    );
+  }
+  return children;
+}
 
 export function Badge({ tone = 'neutral', children }: { tone?: BadgeTone; children: ReactNode }) {
   return (
@@ -10,7 +23,7 @@ export function Badge({ tone = 'neutral', children }: { tone?: BadgeTone; childr
         BADGE_TONES[tone],
       )}
     >
-      {children}
+      {cleanBadgeChildren(children)}
     </span>
   );
 }

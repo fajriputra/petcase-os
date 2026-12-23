@@ -1,26 +1,42 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { LocateFixed, Siren } from 'lucide-react';
-import { useState } from 'react';
+import { LocateFixed, LocateOff, Siren } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
+import type { SelectOption } from '@/components/ui/select.types';
+import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest } from '@/lib/api-client';
-import { toast } from '@/stores/toast.store';
 import type { PublicDirectoryBranch } from './public.types';
 import { PublicBranchCard } from './public-branch-card';
 import { PublicNavbar } from './public-navbar';
 
+const EMERGENCY_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
+  { value: '4', label: '4 / halaman' },
+  { value: '8', label: '8 / halaman' },
+  { value: '12', label: '12 / halaman' },
+];
+
 export function EmergencyDirectoryView() {
+  const { coords, locating, requestLocation, clearGps } = useAutoGpsLocation();
   const [city, setCity] = useState('');
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(4);
+  const debouncedCity = useDebouncedValue(city, 350);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedCity, coords]);
 
   const query = useQuery({
-    queryKey: ['public', 'emergency', { city, coords }],
+    queryKey: ['public', 'emergency', { city: debouncedCity, coords }],
     queryFn: async () => {
       const qs = new URLSearchParams();
-      if (city.trim()) qs.set('city', city.trim());
+      if (debouncedCity.trim()) qs.set('city', debouncedCity.trim());
       if (coords) {
         qs.set('lat', String(coords.lat));
         qs.set('lng', String(coords.lng));
@@ -29,19 +45,10 @@ export function EmergencyDirectoryView() {
     },
   });
 
-  function detectLocation() {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Peramban tidak mendukung deteksi lokasi GPS.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        toast.success('Lokasi terdeteksi. Klinik IGD diurutkan dari jarak terdekat.');
-      },
-      () => toast.error('Gagal membaca lokasi GPS.'),
-    );
-  }
+  const allBranches = query.data ?? [];
+  const totalPages = Math.max(1, Math.ceil(allBranches.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedBranches = allBranches.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -62,14 +69,31 @@ export function EmergencyDirectoryView() {
                 cabang terlebih dahulu sebelum berangkat agar tim jaga bersiap.
               </p>
             </div>
-            <Button
-              type="button"
-              variant="danger"
-              iconLeft={<LocateFixed className="h-4 w-4" />}
-              onClick={detectLocation}
-            >
-              Cari IGD terdekat
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="danger"
+                loading={locating}
+                iconLeft={<LocateFixed className="h-4 w-4" />}
+                onClick={() =>
+                  requestLocation({
+                    successMessage: 'Lokasi terdeteksi. Klinik IGD diurutkan dari jarak terdekat.',
+                  })
+                }
+              >
+                {coords ? 'GPS Aktif · Perbarui' : 'Cari IGD terdekat'}
+              </Button>
+              {coords && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  iconLeft={<LocateOff className="h-4 w-4" />}
+                  onClick={clearGps}
+                >
+                  Matikan GPS
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="mt-5 max-w-md">
@@ -93,17 +117,33 @@ export function EmergencyDirectoryView() {
           </div>
         ) : query.isError ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : (query.data ?? []).length === 0 ? (
+        ) : allBranches.length === 0 ? (
           <EmptyState
             icon={<Siren className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada klinik IGD terdaftar di wilayah ini"
             description="Kosongkan filter kota untuk melihat seluruh klinik IGD yang tersedia."
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {(query.data ?? []).map((branch) => (
-              <PublicBranchCard key={branch.id} branch={branch} highlightEmergency />
-            ))}
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              {pagedBranches.map((branch) => (
+                <PublicBranchCard key={branch.id} branch={branch} highlightEmergency />
+              ))}
+            </div>
+            <div className="overflow-hidden rounded-2xl border border-line bg-white">
+              <TablePagination
+                currentPage={safePage}
+                totalPages={totalPages}
+                totalItems={allBranches.length}
+                pageSize={pageSize}
+                pageSizeOptions={EMERGENCY_PAGE_SIZE_OPTIONS}
+                onPageChange={(nextPage) => setPage(nextPage)}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
         )}
       </main>

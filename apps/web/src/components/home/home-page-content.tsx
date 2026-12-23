@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
 import { PublicNavbar } from '@/components/public/public-navbar';
+import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { HomeAdvantageGridSection } from './home-advantage-grid-section';
 import { HomeBottomCtaSection } from './home-bottom-cta-section';
 import { HomeFaqSection } from './home-faq-section';
@@ -17,18 +17,37 @@ import { HomeTrustSection } from './home-trust-section';
 
 /**
  * Alur beranda orisinal Pawsnora:
- * Hero Bento Asimetris -> Mitra Terverifikasi Live -> Simulasi 6 Modul -> Portal Anabul ->
- * 12 Kapabilitas -> Arsitektur & Keamanan -> Paket Modular -> FAQ -> CTA & Footer.
+ * Hero Bento Asimetris -> Mitra Terverifikasi Live -> Promo Publik -> Simulasi 6 Modul -> Portal Anabul ->
+ * 12 Kapabilitas -> Arsitektur & Keamanan -> Paket Modular -> Panduan -> FAQ -> CTA & Footer.
  */
 export function HomePageContent() {
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const { coords, locating, requestLocation } = useAutoGpsLocation();
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
       <PublicNavbar />
       <main className="flex-1">
-        <HomeHeroSection onCoordsDetected={setCoords} />
-        <HomeFeaturedDirectory coords={coords} onCoordsChange={setCoords} />
+        <HomeHeroSection
+          gpsActive={Boolean(coords)}
+          locating={locating}
+          onRequestGps={() =>
+            requestLocation({
+              successMessage: 'Lokasi terdeteksi! Mitra terdekat ditampilkan di bawah.',
+              onDetected: () => {
+                document.getElementById('mitra-terdekat')?.scrollIntoView({ behavior: 'smooth' });
+              },
+            })
+          }
+        />
+        <HomeFeaturedDirectory
+          coords={coords}
+          locating={locating}
+          onRequestGps={() =>
+            requestLocation({
+              successMessage: 'Daftar mitra diurutkan berdasarkan jarak terdekat.',
+            })
+          }
+        />
         <HomePromosSection coords={coords} />
         <HomeModuleShowcaseSection />
         <HomePetParentSection />

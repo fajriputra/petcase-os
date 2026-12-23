@@ -46,6 +46,20 @@ function readBrowserCookie(name: string): string | null {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
+/**
+ * Mengecek apakah peramban memiliki cookie penanda sesi (`pc_csrf`) yang selalu disetel backend
+ * saat login/registrasi dan dihapus saat logout (ADR-0011).
+ * Mencegah panggilan `/me` & `/auth/refresh` yang pasti 401/403 pada halaman publik tamu.
+ */
+export function hasBrowserSessionHint(): boolean {
+  return Boolean(readBrowserCookie('pc_csrf'));
+}
+
+export function clearBrowserSessionHint(): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = 'pc_csrf=; Path=/; Max-Age=0; SameSite=Lax';
+}
+
 function buildRequest(path: string, options: ApiRequestOptions): [string, RequestInit] {
   const { NEXT_PUBLIC_API_BASE_URL } = getWebEnv();
   const method = options.method ?? 'GET';
@@ -89,11 +103,17 @@ function buildRequest(path: string, options: ApiRequestOptions): [string, Reques
 let refreshInFlight: Promise<boolean> | null = null;
 
 function refreshSession(): Promise<boolean> {
+  if (!readBrowserCookie('pc_csrf')) {
+    return Promise.resolve(false);
+  }
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       try {
         const [url, init] = buildRequest('/auth/refresh', { method: 'POST', body: {} });
         const res = await fetch(url, init);
+        if (!res.ok) {
+          clearBrowserSessionHint();
+        }
         return res.ok;
       } catch {
         return false;

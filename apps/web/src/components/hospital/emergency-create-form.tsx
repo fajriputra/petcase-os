@@ -1,10 +1,11 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Field, Select, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -24,15 +25,7 @@ export function EmergencyCreateForm({
   const qc = useQueryClient();
   const backHref = `/org/${orgSlug}/hospital`;
 
-  const petsQuery = useQuery({
-    queryKey: ['pets-lite', orgId],
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: Array<{ id: string; name: string }> }>('/pets?limit=100', {
-          organizationId: orgId,
-        })
-      ).data.items ?? [],
-  });
+  const petCombo = usePetCombobox(orgId);
 
   const form = useZodForm(createEmergencySchema, {
     pet_id: '',
@@ -73,8 +66,8 @@ export function EmergencyCreateForm({
           <Select
             value={form.values.pet_id}
             hasError={Boolean(form.errors.pet_id)}
-            placeholder="Pilih pasien"
-            options={(petsQuery.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            placeholder="Pilih pasien…"
+            {...petCombo.selectProps}
             onChange={(e) => form.setValue('pet_id', e.target.value)}
           />
         </Field>

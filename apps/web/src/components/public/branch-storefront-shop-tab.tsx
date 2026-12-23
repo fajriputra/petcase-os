@@ -11,6 +11,7 @@ import { QrCodeImage } from '@/components/ui/qr-code-image';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
+import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import { toast } from '@/stores/toast.store';
 import {
   COURIER_OPTIONS_BY_METHOD,
@@ -24,7 +25,6 @@ import type {
   DeliveryMethod,
   PublicDirectoryBranch,
   PublicProductItem,
-  StorefrontCartEntry,
   StorefrontOrder,
   StorefrontOrderPaymentInstruction,
   StorefrontPaymentMethod,
@@ -37,7 +37,11 @@ export function BranchStorefrontShopTab({
   profile: PublicDirectoryBranch;
   products: PublicProductItem[];
 }) {
-  const [cart, setCart] = useState<StorefrontCartEntry[]>([]);
+  const branchKey = `${profile.org_slug}:${profile.branch_code}`;
+  const storedCart = usePublicPreferencesStore((s) => s.storefrontCarts[branchKey]);
+  const setBranchCart = usePublicPreferencesStore((s) => s.setBranchCart);
+  const clearBranchCart = usePublicPreferencesStore((s) => s.clearBranchCart);
+  const cart = storedCart ?? [];
   const [createdOrder, setCreatedOrder] = useState<StorefrontOrder | null>(null);
   const form = useZodForm(publicCheckoutSchema, PUBLIC_CHECKOUT_INITIAL);
 
@@ -64,7 +68,7 @@ export function BranchStorefrontShopTab({
       }),
     onSuccess: (res) => {
       setCreatedOrder(res.data);
-      setCart([]);
+      clearBranchCart(branchKey);
       form.reset(PUBLIC_CHECKOUT_INITIAL);
       toast.success(`Pesanan ${res.data.order_number} berhasil dibuat!`);
     },
@@ -82,30 +86,33 @@ export function BranchStorefrontShopTab({
   }
 
   function addToCart(product: PublicProductItem) {
-    setCart((prev) => {
-      const existing = prev.find((i) => i.variant_id === product.variant_id);
-      if (existing) {
-        return prev.map((i) =>
+    const existing = cart.find((i) => i.variant_id === product.variant_id);
+    if (existing) {
+      setBranchCart(
+        branchKey,
+        cart.map((i) =>
           i.variant_id === product.variant_id ? { ...i, quantity: i.quantity + 1 } : i,
-        );
-      }
-      return [
-        ...prev,
-        {
-          variant_id: product.variant_id,
-          product_name: product.product_name,
-          variant_name: product.variant_name,
-          sku: product.sku,
-          sell_price: product.sell_price,
-          quantity: 1,
-        },
-      ];
-    });
+        ),
+      );
+      return;
+    }
+    setBranchCart(branchKey, [
+      ...cart,
+      {
+        variant_id: product.variant_id,
+        product_name: product.product_name,
+        variant_name: product.variant_name,
+        sku: product.sku,
+        sell_price: product.sell_price,
+        quantity: 1,
+      },
+    ]);
   }
 
   function updateQty(variantId: string, delta: number) {
-    setCart((prev) =>
-      prev
+    setBranchCart(
+      branchKey,
+      cart
         .map((i) => (i.variant_id === variantId ? { ...i, quantity: i.quantity + delta } : i))
         .filter((i) => i.quantity > 0),
     );

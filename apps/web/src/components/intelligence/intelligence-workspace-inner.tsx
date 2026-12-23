@@ -10,7 +10,7 @@ import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { extractList } from '@/lib/extract-list';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import {
   AI_ASSIST_KIND_OPTIONS,
@@ -404,14 +404,14 @@ export function IntelligenceWorkspaceInner({
                 >
                   <div>
                     <p className="font-mono text-xs font-semibold text-ink">
-                      {m.document_number} · {m.message_type}
+                      {m.document_number} · {formatEnumLabel(m.message_type)}
                     </p>
                     <p className="text-xs text-ink-soft">
                       {m.supplier_name ?? 'Pemasok'} · {formatDateTime(m.created_at)}
                     </p>
                   </div>
                   <Badge tone="forest">
-                    {m.direction} · {m.status}
+                    {formatEnumLabel(m.direction)} · {formatEnumLabel(m.status)}
                   </Badge>
                 </div>
               ))}

@@ -1,13 +1,13 @@
 ﻿'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft } from 'lucide-react';
 import { useState } from 'react';
-import type { CustomerListPayload } from '@/components/customers/customers.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
+import { useCustomerCombobox } from '@/hooks/use-entity-comboboxes';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
@@ -33,16 +33,7 @@ export function PetOwnerTransferPanel({
   const [openForm, setOpenForm] = useState(false);
   const form = useZodForm(transferOwnerSchema, PET_OWNER_TRANSFER_INITIAL);
 
-  const customersQuery = useQuery({
-    queryKey: ['customers', orgId, 'owner-transfer-options'],
-    enabled: openForm,
-    queryFn: async () =>
-      (
-        await apiRequest<CustomerListPayload>('/customers?is_active=true&limit=100', {
-          organizationId: orgId,
-        })
-      ).data.items,
-  });
+  const customerCombo = useCustomerCombobox(orgId, { enabled: openForm, activeOnly: true });
 
   const mutation = useMutation({
     mutationFn: (values: TransferOwnerValues) =>
@@ -87,19 +78,13 @@ export function PetOwnerTransferPanel({
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Pelanggan" htmlFor="tr-cust" required error={form.errors.customer_id}>
               <Select
-                placeholder="Pilih pelanggan..."
+                placeholder="Pilih pelanggan…"
                 id="tr-cust"
                 invalid={Boolean(form.errors.customer_id)}
                 value={form.values.customer_id}
+                {...customerCombo.selectProps}
                 onChange={(e) => form.setValue('customer_id', e.target.value)}
-              >
-                <option value="">Pilih pelanggan...</option>
-                {(customersQuery.data ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.full_name} ({c.code})
-                  </option>
-                ))}
-              </Select>
+              />
             </Field>
             <Field label="Hubungan" htmlFor="tr-rel">
               <Select

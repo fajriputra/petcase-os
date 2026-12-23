@@ -8,7 +8,7 @@ import { CheckboxField } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import { NOTIFICATION_PREFERENCE_MATRIX } from './notifications.constants';
 import type {
@@ -164,7 +164,7 @@ export function NotificationsInner({
                     </div>
                     <p className="mt-1 text-sm text-ink-soft">{item.rendered_body}</p>
                     <p className="mt-1.5 text-xs text-ink-mute">
-                      {formatDateTime(item.created_at)} · {item.channel}
+                      {formatDateTime(item.created_at)} · {formatEnumLabel(item.channel)}
                     </p>
                   </div>
                   {!item.is_read && (

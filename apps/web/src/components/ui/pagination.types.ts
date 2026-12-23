@@ -1,3 +1,5 @@
+import type { SelectOption } from './select.types';
+
 export type PaginationRangeToken = number | 'dots-left' | 'dots-right';
 
 export interface TablePaginationProps {
@@ -6,6 +8,7 @@ export interface TablePaginationProps {
   totalPages: number;
   totalItems: number;
   pageSize: number;
+  pageSizeOptions?: readonly SelectOption[];
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: number) => void;
 }

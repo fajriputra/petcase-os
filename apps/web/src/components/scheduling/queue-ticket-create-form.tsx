@@ -1,11 +1,11 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { PetListPayload } from '@/components/patients/patients.types';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -27,11 +27,7 @@ export function QueueTicketCreateForm({
   const backHref = `/org/${orgSlug}/queues`;
   const form = useZodForm(createQueueTicketSchema, QUEUE_TICKET_CREATE_INITIAL);
 
-  const petsQuery = useQuery({
-    queryKey: ['pets', orgId, 'queue-options'],
-    queryFn: async () =>
-      (await apiRequest<PetListPayload>('/pets?limit=100', { organizationId: orgId })).data.items,
-  });
+  const petCombo = usePetCombobox(orgId);
 
   const mutation = useMutation({
     mutationFn: (values: CreateQueueTicketValues) =>
@@ -63,19 +59,13 @@ export function QueueTicketCreateForm({
       >
         <Field label="Pasien hewan" htmlFor="q-pet" required error={form.errors.pet_id}>
           <Select
-            placeholder="Pilih pasien hewan..."
+            placeholder="Pilih pasien hewan…"
             id="q-pet"
             invalid={Boolean(form.errors.pet_id)}
             value={form.values.pet_id}
+            {...petCombo.selectProps}
             onChange={(e) => form.setValue('pet_id', e.target.value)}
-          >
-            <option value="">Pilih pasien hewan...</option>
-            {(petsQuery.data ?? []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} â€” {p.primary_owner?.customer_name ?? p.species_name}
-              </option>
-            ))}
-          </Select>
+          />
         </Field>
 
         <Field label="Jenis layanan" htmlFor="q-svc">
@@ -94,12 +84,12 @@ export function QueueTicketCreateForm({
         </Field>
 
         <Field
-          label="Prioritas (0 = normal, 1â€“10 = lebih tinggi / darurat)"
+          label="Prioritas (0 = normal, 1–10 = lebih tinggi / darurat)"
           htmlFor="q-prio"
           error={form.errors.priority}
         >
           <Input
-            placeholder="Masukkan prioritas (0 = normal, 1â€“10 = lebih tinggi / darurat)"
+            placeholder="Masukkan prioritas (0 = normal, 1–10 = lebih tinggi / darurat)"
             id="q-prio"
             type="number"
             min={0}

@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
-import { formatDateTime, formatIdr } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
 
 interface InvoiceHistoryRow {
   id: string;
@@ -102,7 +102,7 @@ export function PosSalesHistoryInner({
                           inv.status === 'PAID' ? 'ok' : inv.status === 'VOID' ? 'danger' : 'warn'
                         }
                       >
-                        {inv.status}
+                        {formatEnumLabel(inv.status)}
                       </Badge>
                     </td>
                     <td className="px-4 py-3 text-right font-mono">{formatIdr(inv.grand_total)}</td>
@@ -144,7 +144,7 @@ export function PosSalesHistoryInner({
             <p className="text-center text-sm font-bold">PAWSNORA · STRUK RESMI</p>
             <p>Nomor: {selected.invoice_number}</p>
             <p>Waktu: {formatDateTime(selected.created_at)}</p>
-            <p>Status: {selected.status}</p>
+            <p>Status: {formatEnumLabel(selected.status)}</p>
             <div className="border-t border-dashed border-line-strong pt-2">
               <p className="font-bold">Total Tagihan: {formatIdr(selected.grand_total)}</p>
               <p>Total Dibayar: {formatIdr(selected.amount_paid)}</p>

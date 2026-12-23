@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 
@@ -27,6 +28,7 @@ export function PatientsPageContent({
 }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [speciesId, setSpeciesId] = useState('');
   const [pendingDelete, setPendingDelete] = useState<PetSummaryItem | null>(null);
   const canManage = can('patient.manage');
@@ -42,10 +44,10 @@ export function PatientsPageContent({
   });
 
   const petsQuery = useQuery({
-    queryKey: ['pets', orgId, search, speciesId],
+    queryKey: ['pets', orgId, debouncedSearch, speciesId],
     queryFn: async () => {
       const qs = new URLSearchParams({ limit: '50' });
-      if (search.trim()) qs.set('search', search.trim());
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
       if (speciesId) qs.set('species_id', speciesId);
       return (await apiRequest<PetListPayload>(`/pets?${qs.toString()}`, { organizationId: orgId }))
         .data;

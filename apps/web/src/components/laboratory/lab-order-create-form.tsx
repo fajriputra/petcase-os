@@ -1,11 +1,11 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { PetListPayload } from '@/components/patients/patients.types';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -27,11 +27,7 @@ export function LabOrderCreateForm({
   const backHref = `/org/${orgSlug}/laboratory`;
   const form = useZodForm(createLabOrderSchema, LAB_ORDER_CREATE_INITIAL);
 
-  const petsQuery = useQuery({
-    queryKey: ['pets', orgId, 'lab-options'],
-    queryFn: async () =>
-      (await apiRequest<PetListPayload>('/pets?limit=100', { organizationId: orgId })).data.items,
-  });
+  const petCombo = usePetCombobox(orgId);
 
   const mutation = useMutation({
     mutationFn: (values: CreateLabOrderValues) =>
@@ -73,10 +69,7 @@ export function LabOrderCreateForm({
               placeholder="Pilih pasien hewan…"
               invalid={Boolean(form.errors.pet_id)}
               value={form.values.pet_id}
-              options={(petsQuery.data ?? []).map((p) => ({
-                value: p.id,
-                label: `${p.name} (${p.species_name || 'Hewan'})`,
-              }))}
+              {...petCombo.selectProps}
               onChange={(e) => form.setValue('pet_id', e.target.value)}
             />
           </Field>

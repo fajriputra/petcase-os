@@ -7,11 +7,12 @@ import { Alert } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
+import { useCustomerCombobox, usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { createGroomingSchema } from './pet-services.schemas';
-import type { SimpleCustomerRef, SimplePetRef, SimpleServiceRef } from './pet-services.types';
+import type { SimpleServiceRef } from './pet-services.types';
 
 export function GroomingCreateForm({
   orgId,
@@ -27,22 +28,8 @@ export function GroomingCreateForm({
   const backHref = `/org/${orgSlug}/pet-services`;
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const customersQuery = useQuery({
-    queryKey: ['customers-lite', orgId],
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: SimpleCustomerRef[] }>('/customers?limit=100', {
-          organizationId: orgId,
-        })
-      ).data.items ?? [],
-  });
-
-  const petsQuery = useQuery({
-    queryKey: ['pets-lite', orgId],
-    queryFn: async () =>
-      (await apiRequest<{ items: SimplePetRef[] }>('/pets?limit=100', { organizationId: orgId }))
-        .data.items ?? [],
-  });
+  const customerCombo = useCustomerCombobox(orgId);
+  const petCombo = usePetCombobox(orgId);
 
   const servicesQuery = useQuery({
     queryKey: ['services-lite', orgId],
@@ -99,8 +86,8 @@ export function GroomingCreateForm({
           <Select
             value={form.values.customer_id}
             hasError={Boolean(form.errors.customer_id)}
-            placeholder="Pilih pelanggan"
-            options={(customersQuery.data ?? []).map((c) => ({ value: c.id, label: c.full_name }))}
+            placeholder="Pilih pelanggan…"
+            {...customerCombo.selectProps}
             onChange={(e) => form.setValue('customer_id', e.target.value)}
           />
         </Field>
@@ -109,8 +96,8 @@ export function GroomingCreateForm({
           <Select
             value={form.values.pet_id}
             hasError={Boolean(form.errors.pet_id)}
-            placeholder="Pilih hewan"
-            options={(petsQuery.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            placeholder="Pilih hewan…"
+            {...petCombo.selectProps}
             onChange={(e) => form.setValue('pet_id', e.target.value)}
           />
         </Field>

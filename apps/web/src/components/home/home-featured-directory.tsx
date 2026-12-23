@@ -3,7 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Compass, LocateFixed, MapPin } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
 import { PublicBranchCard } from '@/components/public/public-branch-card';
 import type { PublicDirectoryBranch } from '@/components/public/public.types';
 import { Button } from '@/components/ui/button';
@@ -11,18 +10,20 @@ import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { POPULAR_INDONESIAN_CITIES, slugifyCity } from '@/lib/seo';
-import { toast } from '@/stores/toast.store';
+import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import { HOME_QUICK_FILTERS } from './home.constants';
-import type { HomeQuickFilter } from './home.types';
 
 export function HomeFeaturedDirectory({
   coords,
-  onCoordsChange,
+  locating = false,
+  onRequestGps,
 }: {
   coords: { lat: number; lng: number } | null;
-  onCoordsChange: (coords: { lat: number; lng: number }) => void;
+  locating?: boolean;
+  onRequestGps: () => void;
 }) {
-  const [activeFilter, setActiveFilter] = useState<HomeQuickFilter['id']>('all');
+  const activeFilter = usePublicPreferencesStore((s) => s.homeQuickFilter);
+  const setActiveFilter = usePublicPreferencesStore((s) => s.setHomeQuickFilter);
 
   const query = useQuery({
     queryKey: ['public', 'home-featured', activeFilter, coords],
@@ -39,20 +40,6 @@ export function HomeFeaturedDirectory({
       return (await apiRequest<PublicDirectoryBranch[]>(`/public/discover?${qs.toString()}`)).data;
     },
   });
-
-  function detectGps() {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Peramban tidak mendukung deteksi lokasi GPS.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        onCoordsChange({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        toast.success('Daftar mitra diurutkan berdasarkan jarak terdekat.');
-      },
-      () => toast.error('Izin lokasi belum diberikan.'),
-    );
-  }
 
   const branches = (query.data ?? []).slice(0, 6);
 
@@ -76,9 +63,10 @@ export function HomeFeaturedDirectory({
           <Button
             type="button"
             size="sm"
-            variant="secondary"
+            variant={coords ? 'primary' : 'secondary'}
+            loading={locating}
             iconLeft={<LocateFixed className="h-3.5 w-3.5" />}
-            onClick={detectGps}
+            onClick={onRequestGps}
           >
             {coords ? 'GPS Aktif' : 'Urutkan Terdekat'}
           </Button>
