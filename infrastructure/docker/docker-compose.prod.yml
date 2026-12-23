@@ -204,7 +204,7 @@ services:
   # Evolution API v2 (WhatsApp Multi-Sesi Scan QR per Cabang — ringan berbasis Baileys)
   # Aktifkan dengan: docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.prod --profile whatsapp up -d evolution-api
   evolution-api:
-    image: atendai/evolution-api:v2.2.3
+    image: evoapicloud/evolution-api:v2.3.8
     container_name: pawsnora-evolution-api
     profiles: ['whatsapp']
     restart: unless-stopped
