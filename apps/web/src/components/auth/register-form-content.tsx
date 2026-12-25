@@ -1,12 +1,13 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, Building2, HeartHandshake, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
+import { RegisterVerificationSentCard } from '@/components/auth/register-verification-sent-card';
 import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
@@ -16,7 +17,6 @@ import { cn } from '@/lib/cn';
 import { registerSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import {
-  buildTrialQueryString,
   loadTrialIntent,
   normalizeTrialBillingInterval,
   normalizeTrialPlanCode,
@@ -26,9 +26,7 @@ import {
 import { toast } from '@/stores/toast.store';
 
 export function RegisterFormContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const queryClient = useQueryClient();
   const [accountType, setAccountType] = useState<'business' | 'pet_parent'>(() =>
     searchParams.get('type') === 'pet_parent' ? 'pet_parent' : 'business',
   );
@@ -55,35 +53,34 @@ export function RegisterFormContent() {
   const [duplicateEmail, setDuplicateEmail] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
+  const [registeredState, setRegisteredState] = useState<{
+    email: string;
+    emailSent: boolean;
+  } | null>(null);
 
   const registerMutation = useMutation({
     mutationFn: (input: { fullName: string; email: string; phone: string; password: string }) =>
-      apiRequest('/auth/register', {
-        method: 'POST',
-        body: {
-          full_name: input.fullName,
-          email: input.email,
-          phone: input.phone || undefined,
-          password: input.password,
-          account_type: accountType,
-          transport: 'COOKIE',
+      apiRequest<{ verification_required: boolean; verification_email_sent?: boolean }>(
+        '/auth/register',
+        {
+          method: 'POST',
+          body: {
+            full_name: input.fullName,
+            email: input.email,
+            phone: input.phone || undefined,
+            password: input.password,
+            account_type: accountType,
+            plan_code: accountType === 'business' ? selectedPlanCode : undefined,
+            billing_interval: accountType === 'business' ? selectedBillingInterval : undefined,
+          },
         },
-      }),
-    onSuccess: () => {
-      queryClient.clear();
-      if (accountType === 'pet_parent') {
-        toast.success('Akun Pemilik Hewan aktif! Selamat datang di Portal Anabul.');
-        router.replace('/portal');
-      } else {
-        toast.info(
-          'Akun siap! Cek kotak masuk email Anda untuk verifikasi sambil menyiapkan bisnis.',
-        );
-        const intentQs = buildTrialQueryString({
-          planCode: selectedPlanCode,
-          billingInterval: selectedBillingInterval,
-        });
-        router.replace(`/onboarding${intentQs}`);
-      }
+      ),
+    onSuccess: (res, input) => {
+      setRegisteredState({
+        email: input.email.trim().toLowerCase(),
+        emailSent: res.data.verification_email_sent !== false,
+      });
+      toast.success('Pendaftaran berhasil! Cek email Anda untuk verifikasi sebelum masuk.');
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.subCode === 'EMAIL_ALREADY_REGISTERED') {
@@ -95,6 +92,22 @@ export function RegisterFormContent() {
       setFormError(describeApiError(err, 'Pendaftaran gagal. Silakan coba lagi.'));
     },
   });
+
+  if (registeredState) {
+    return (
+      <RegisterVerificationSentCard
+        email={registeredState.email}
+        accountType={accountType}
+        emailSent={registeredState.emailSent}
+        planCode={selectedPlanCode}
+        billingInterval={selectedBillingInterval}
+        onChangeEmail={() => {
+          setRegisteredState(null);
+          setFormError(null);
+        }}
+      />
+    );
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();

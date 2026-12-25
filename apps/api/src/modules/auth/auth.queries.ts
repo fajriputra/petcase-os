@@ -8,13 +8,25 @@ export const REGISTER_INSERT_USERS_SQL = `
   RETURNING id, email, principal_type
 `;
 
-export const VERIFY_EMAIL_UPDATE_USERS_SQL = `UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW() WHERE id = $1`;
+export const VERIFY_EMAIL_UPDATE_USERS_SQL = `
+  UPDATE users
+  SET email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW()
+  WHERE id = $1
+  RETURNING id, email, full_name, phone, principal_type::text AS principal_type, is_active
+`;
 
-export const RESEND_VERIFICATION_SELECT_USERS_SQL = `SELECT email, full_name, email_verified_at FROM users WHERE id = $1 LIMIT 1`;
+export const RESEND_VERIFICATION_SELECT_USERS_SQL = `SELECT email, full_name, principal_type::text AS principal_type, email_verified_at FROM users WHERE id = $1 LIMIT 1`;
+
+export const RESEND_VERIFICATION_PUBLIC_SELECT_USERS_SQL = `
+  SELECT id, email, full_name, principal_type::text AS principal_type, is_active, email_verified_at
+  FROM users
+  WHERE LOWER(email) = $1
+  LIMIT 1
+`;
 
 export const LOGIN_SELECT_USERS_SQL = `
   SELECT id, email, password_hash, full_name, phone, principal_type, is_active,
-         failed_login_attempts, locked_until
+         email_verified_at, failed_login_attempts, locked_until
   FROM users
   WHERE LOWER(email) = $1
   LIMIT 1

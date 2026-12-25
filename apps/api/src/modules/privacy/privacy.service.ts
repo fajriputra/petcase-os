@@ -80,6 +80,16 @@ export class PrivacyAccountService {
       });
     }
 
+    if (!user.email_verified_at) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'EMAIL_VERIFICATION_REQUIRED',
+        message:
+          'Email Anda belum diverifikasi. Silakan klik tautan verifikasi yang telah kami kirim ke email Anda terlebih dahulu.',
+      });
+    }
+
     const mfaCheck = await this.prisma.queryGlobal<{ id: string }>(
       `SELECT id FROM mfa_factors WHERE user_id = $1 AND is_verified = true LIMIT 1`,
       [user.id],

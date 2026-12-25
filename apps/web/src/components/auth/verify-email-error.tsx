@@ -19,10 +19,10 @@ export function VerifyEmailError({ error }: { error: unknown }) {
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
         <Link
-          href="/select-org"
+          href="/auth/login"
           className="inline-flex h-10 items-center gap-2 rounded-md bg-forest-700 px-4 text-sm font-medium text-white hover:bg-forest-800"
         >
-          <span>Masuk & kirim ulang tautan</span>
+          <span>Kembali ke Halaman Masuk</span>
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>

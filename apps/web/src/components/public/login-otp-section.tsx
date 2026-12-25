@@ -1,13 +1,13 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Mail } from 'lucide-react';
+import { KeyRound, Mail, MailCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { TextField } from '@/components/ui/field';
-import { apiRequest, describeApiError } from '@/lib/api-client';
+import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { emailOtpRequestSchema, emailOtpVerifySchema } from './public.schemas';
@@ -18,6 +18,7 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
   const [otpSent, setOtpSent] = useState(false);
   const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
 
   const reqForm = useZodForm(emailOtpRequestSchema, { email: '' });
   const verifyForm = useZodForm(emailOtpVerifySchema, { email: '', code: '' });
@@ -30,12 +31,40 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
       ),
     onSuccess: (res, email) => {
       setErrorText(null);
+      setUnverifiedEmail(null);
       setOtpSent(true);
       setDevCodeHint(res.data.dev_otp_code ?? null);
       verifyForm.setValue('email', email);
       toast.success('Kode OTP 6 digit dikirim ke email Anda.');
     },
-    onError: (err) => setErrorText(describeApiError(err, 'Gagal mengirim kode OTP.')),
+    onError: (err, email) => {
+      if (err instanceof ApiClientError && err.subCode === 'EMAIL_VERIFICATION_REQUIRED') {
+        setUnverifiedEmail(email.trim().toLowerCase());
+        setErrorText(null);
+        return;
+      }
+      setUnverifiedEmail(null);
+      setErrorText(describeApiError(err, 'Gagal mengirim kode OTP.'));
+    },
+  });
+
+  const resendVerificationMutation = useMutation({
+    mutationFn: (email: string) =>
+      apiRequest<{ already_verified: boolean; sent: boolean; message?: string }>(
+        '/auth/resend-verification-public',
+        { method: 'POST', body: { email } },
+      ),
+    onSuccess: (res) => {
+      if (res.data.already_verified) {
+        setUnverifiedEmail(null);
+        toast.info(res.data.message ?? 'Email sudah terverifikasi.');
+        return;
+      }
+      toast.success('Email verifikasi baru telah dikirim. Cek kotak masuk Anda.');
+    },
+    onError: (err) => {
+      toast.error(describeApiError(err, 'Gagal mengirim ulang email verifikasi.'));
+    },
   });
 
   const verifyMutation = useMutation({
@@ -54,6 +83,26 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
 
   return (
     <div className="mt-8 space-y-5">
+      {unverifiedEmail && (
+        <Alert tone="warn">
+          <div className="space-y-2.5">
+            <p>
+              Email <strong className="font-mono">{unverifiedEmail}</strong> belum diverifikasi.
+              Verifikasi email Anda terlebih dahulu sebelum menggunakan Email OTP.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              loading={resendVerificationMutation.isPending}
+              iconLeft={<MailCheck className="h-3.5 w-3.5" />}
+              onClick={() => resendVerificationMutation.mutate(unverifiedEmail)}
+            >
+              Kirim Ulang Email Verifikasi
+            </Button>
+          </div>
+        </Alert>
+      )}
       {errorText && <Alert>{errorText}</Alert>}
       {otpSent && (
         <Alert tone="info">
@@ -71,6 +120,7 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
           noValidate
           onSubmit={reqForm.handleSubmit((v) => {
             setErrorText(null);
+            setUnverifiedEmail(null);
             requestMutation.mutate(v.email);
           })}
           className="space-y-4"

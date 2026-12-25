@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, MailCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
@@ -19,6 +19,7 @@ import { DEV_DEMO_PASSWORD } from '@/lib/dev-demo-accounts';
 import { getWebEnv } from '@/lib/env';
 import { loginSchema, mfaSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
+import { toast } from '@/stores/toast.store';
 
 export function LoginForm() {
   const router = useRouter();
@@ -27,12 +28,15 @@ export function LoginForm() {
   const sessionExpired = searchParams.get('reason') === 'expired';
   const passwordReady = searchParams.get('reset') === '1';
   const inviteActivated = searchParams.get('active') === '1';
+  const emailJustVerified = searchParams.get('verified') === '1';
+  const prefillEmail = searchParams.get('email')?.trim() ?? '';
 
-  const loginForm = useZodForm(loginSchema, { email: '', password: '' });
+  const loginForm = useZodForm(loginSchema, { email: prefillEmail, password: '' });
   const mfaForm = useZodForm(mfaSchema, { code: '' });
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [otpMode, setOtpMode] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
 
   useEffect(() => {
@@ -62,8 +66,33 @@ export function LoginForm() {
             : '/select-org',
       );
     },
-    onError: (err) => {
+    onError: (err, input) => {
+      if (err instanceof ApiClientError && err.subCode === 'EMAIL_VERIFICATION_REQUIRED') {
+        setUnverifiedEmail(input.email.trim().toLowerCase());
+        setFormError(null);
+        return;
+      }
+      setUnverifiedEmail(null);
       setFormError(describeApiError(err, 'Gagal masuk. Silakan coba lagi.'));
+    },
+  });
+
+  const resendVerificationMutation = useMutation({
+    mutationFn: (email: string) =>
+      apiRequest<{ already_verified: boolean; sent: boolean; message?: string }>(
+        '/auth/resend-verification-public',
+        { method: 'POST', body: { email } },
+      ),
+    onSuccess: (res) => {
+      if (res.data.already_verified) {
+        setUnverifiedEmail(null);
+        toast.info(res.data.message ?? 'Email sudah terverifikasi. Silakan langsung masuk.');
+        return;
+      }
+      toast.success('Tautan verifikasi email baru telah dikirim. Periksa kotak masuk Anda.');
+    },
+    onError: (err) => {
+      toast.error(describeApiError(err, 'Gagal mengirim ulang email verifikasi.'));
     },
   });
 
@@ -100,6 +129,7 @@ export function LoginForm() {
   function handleLogin(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setUnverifiedEmail(null);
     const parsed = loginForm.validate();
     if (parsed) {
       loginMutation.mutate(parsed);
@@ -190,6 +220,31 @@ export function LoginForm() {
           {inviteActivated && !formError && (
             <Alert tone="ok">
               Akun staf Anda sudah aktif. Masuk dengan email dan kata sandi baru.
+            </Alert>
+          )}
+          {emailJustVerified && !formError && !unverifiedEmail && (
+            <Alert tone="ok">
+              Email Anda berhasil diverifikasi! Silakan masuk menggunakan email dan kata sandi Anda.
+            </Alert>
+          )}
+          {unverifiedEmail && (
+            <Alert tone="warn">
+              <div className="space-y-2.5">
+                <p>
+                  Email <strong className="font-mono">{unverifiedEmail}</strong> belum diverifikasi.
+                  Klik tautan verifikasi yang kami kirim ke email Anda sebelum masuk.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={resendVerificationMutation.isPending}
+                  iconLeft={<MailCheck className="h-3.5 w-3.5" />}
+                  onClick={() => resendVerificationMutation.mutate(unverifiedEmail)}
+                >
+                  Kirim Ulang Email Verifikasi
+                </Button>
+              </div>
             </Alert>
           )}
           {formError && <Alert>{formError}</Alert>}

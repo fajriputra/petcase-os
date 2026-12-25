@@ -18,6 +18,7 @@ export interface RequestEmailOtpQueryRow {
   full_name: string;
   principal_type: PrincipalType;
   is_active: boolean;
+  email_verified_at: Date | null;
 }
 
 export interface VerifyEmailOtpQueryRow {

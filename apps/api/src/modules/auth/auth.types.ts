@@ -170,9 +170,28 @@ export interface RegisterQueryRow2 {
   principal_type: PrincipalType;
 }
 
+export interface VerifyEmailUserRow {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  principal_type: PrincipalType;
+  is_active: boolean;
+}
+
 export interface ResendVerificationQueryRow {
   email: string;
   full_name: string;
+  principal_type: PrincipalType;
+  email_verified_at: Date | null;
+}
+
+export interface ResendVerificationPublicQueryRow {
+  id: string;
+  email: string;
+  full_name: string;
+  principal_type: PrincipalType;
+  is_active: boolean;
   email_verified_at: Date | null;
 }
 
@@ -184,6 +203,7 @@ export interface LoginQueryRow {
   phone: string | null;
   principal_type: PrincipalType;
   is_active: boolean;
+  email_verified_at: Date | null;
   failed_login_attempts: number;
   locked_until: Date | null;
 }

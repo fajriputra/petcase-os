@@ -1,5 +1,7 @@
 'use client';
 
+import { ArrowLeft } from 'lucide-react';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Wordmark } from '@/components/ui/logo';
 import { cn } from '@/lib/cn';
@@ -34,7 +36,9 @@ export function AuthShell({
         )}
       >
         <div className="flex items-center justify-between gap-3">
-          <Wordmark tone="light" />
+          <Link href="/" className="rounded-lg focus-visible:outline-none">
+            <Wordmark tone="light" />
+          </Link>
           <span
             className={cn(
               'rounded-full border px-3 py-1 text-[11px] font-semibold',
@@ -95,8 +99,17 @@ export function AuthShell({
       </aside>
 
       <main className="flex flex-col bg-paper px-5 py-6 sm:px-10 sm:py-8">
-        <div className="lg:hidden">
-          <Wordmark />
+        <div className="flex items-center justify-between gap-3">
+          <Link href="/" className="rounded-lg lg:hidden">
+            <Wordmark />
+          </Link>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-line-strong hover:text-ink lg:ml-auto"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Kembali ke Beranda</span>
+          </Link>
         </div>
         <div className="flex flex-1 items-center py-4">
           <div

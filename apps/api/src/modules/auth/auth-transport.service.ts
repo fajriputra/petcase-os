@@ -17,6 +17,7 @@ import type {
   RefreshTokenDto,
   RegisterDeviceTokenDto,
   RegisterDto,
+  ResendVerificationPublicDto,
   ResetPasswordDto,
   VerifyEmailDto,
 } from './auth.dto';
@@ -34,32 +35,57 @@ export class AuthTransportService {
     private readonly config: AppConfigService,
   ) {}
 
-  async register(dto: RegisterDto, meta: RequestMetaContext, res: Response) {
-    const result = await this.authService.register(dto, {
+  async register(dto: RegisterDto, meta: RequestMetaContext) {
+    return this.authService.register(dto, {
+      ip: meta.ipAddress,
+      userAgent: meta.userAgent,
+      correlationId: meta.correlationId || undefined,
+    });
+  }
+
+  async verifyEmail(dto: VerifyEmailDto, meta: RequestMetaContext, res: Response) {
+    const result = await this.authService.verifyEmail(dto.token, {
       ip: meta.ipAddress,
       userAgent: meta.userAgent,
       correlationId: meta.correlationId || undefined,
     });
 
-    if ((dto.transport ?? 'COOKIE') === 'COOKIE') {
-      this.setAuthCookies(res, result.tokens);
+    if (result.auto_logged_in && result.tokens) {
+      if ((dto.transport ?? 'COOKIE') === 'COOKIE') {
+        this.setAuthCookies(res, result.tokens);
+        return {
+          verified: result.verified,
+          principal_type: result.principal_type,
+          email: result.email,
+          auto_logged_in: true,
+          redirect_to: result.redirect_to,
+          user: result.tokens.user,
+          csrf_token: result.tokens.csrfToken,
+        };
+      }
       return {
+        verified: result.verified,
+        principal_type: result.principal_type,
+        email: result.email,
+        auto_logged_in: true,
+        redirect_to: result.redirect_to,
         user: result.tokens.user,
-        verification_required: result.verification_required,
-        csrf_token: result.tokens.csrfToken,
+        access_token: result.tokens.accessToken,
+        refresh_token: result.tokens.refreshToken,
       };
     }
 
     return {
-      user: result.tokens.user,
-      verification_required: result.verification_required,
-      access_token: result.tokens.accessToken,
-      refresh_token: result.tokens.refreshToken,
+      verified: result.verified,
+      principal_type: result.principal_type,
+      email: result.email,
+      auto_logged_in: false,
+      redirect_to: result.redirect_to,
     };
   }
 
-  verifyEmail(dto: VerifyEmailDto) {
-    return this.authService.verifyEmail(dto.token);
+  resendVerificationPublic(dto: ResendVerificationPublicDto) {
+    return this.authService.resendVerificationPublic(dto);
   }
 
   resendVerification(auth: AuthContext) {

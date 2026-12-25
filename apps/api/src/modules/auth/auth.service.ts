@@ -41,6 +41,7 @@ import type {
   PasskeyRegisterVerifyDto,
   RegisterDeviceTokenDto,
   RegisterDto,
+  ResendVerificationPublicDto,
   ResetPasswordDto,
 } from './auth.dto';
 
@@ -68,11 +69,13 @@ import type {
   RefreshQueryRow,
   RegisterQueryRow,
   RegisterQueryRow2,
+  ResendVerificationPublicQueryRow,
   ResendVerificationQueryRow,
   ResetPasswordQueryRow,
   ResetPasswordQueryRow2,
   SessionTokensResult,
   UserPasskeyView,
+  VerifyEmailUserRow,
   VerifyMfaLoginQueryRow,
   VerifyMfaLoginQueryRow2,
   VerifyPasskeyLoginQueryRow,
@@ -117,6 +120,7 @@ import {
   REFRESH_UPDATE_USER_SESSIONS_SQL,
   REGISTER_INSERT_USERS_SQL,
   REGISTER_SELECT_USERS_SQL,
+  RESEND_VERIFICATION_PUBLIC_SELECT_USERS_SQL,
   RESEND_VERIFICATION_SELECT_USERS_SQL,
   RESET_PASSWORD_SELECT_PASSWORD_RESET_TOKENS_SQL,
   RESET_PASSWORD_UPDATE_PASSWORD_RESET_TOKENS_SQL,
@@ -154,7 +158,17 @@ export class AuthService {
   async register(
     dto: RegisterDto,
     meta: AuthActionMeta,
-  ): Promise<{ tokens: SessionTokensResult; verification_required: boolean }> {
+  ): Promise<{
+    user: {
+      id: string;
+      email: string;
+      full_name: string;
+      phone: string | null;
+      principal_type: PrincipalType;
+    };
+    verification_required: boolean;
+    verification_email_sent: boolean;
+  }> {
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.queryGlobal<RegisterQueryRow>(REGISTER_SELECT_USERS_SQL, [
       email,
@@ -202,7 +216,17 @@ export class AuthService {
       },
     });
 
-    const tokens = await this.issueSession({
+    // Kirim email verifikasi wajib sebelum akun bisa masuk (membawa plan/billing bila ada)
+    const sendRes = await this.accountEmail
+      .sendVerification(user.id, user.email, dto.full_name.trim(), {
+        ignoreCooldown: true,
+        planCode: dto.plan_code,
+        billingInterval: dto.billing_interval,
+        accountType: dto.account_type ?? 'business',
+      })
+      .catch(() => ({ sent: false, cooldown: false }));
+
+    return {
       user: {
         id: user.id,
         email: user.email,
@@ -210,20 +234,22 @@ export class AuthService {
         phone: dto.phone?.trim() ?? null,
         principal_type: user.principal_type,
       },
-      mfaVerified: false,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-
-    // Email verifikasi dikirim di luar jalur kritis; kegagalan SMTP tidak menggagalkan pendaftaran
-    void this.accountEmail
-      .sendVerification(user.id, user.email, dto.full_name.trim(), { ignoreCooldown: true })
-      .catch(() => undefined);
-
-    return { tokens, verification_required: true };
+      verification_required: true,
+      verification_email_sent: sendRes.sent,
+    };
   }
 
-  async verifyEmail(token: string) {
+  async verifyEmail(
+    token: string,
+    meta: AuthActionMeta = {},
+  ): Promise<{
+    verified: true;
+    principal_type: PrincipalType;
+    email: string;
+    auto_logged_in: boolean;
+    redirect_to: '/onboarding' | '/select-org' | '/auth/login';
+    tokens?: SessionTokensResult;
+  }> {
     const userId = await this.accountEmail.consumeVerificationToken(token);
     if (!userId) {
       throw new DomainException({
@@ -231,11 +257,112 @@ export class AuthService {
         code: 'VALIDATION_ERROR',
         subCode: 'VERIFICATION_TOKEN_INVALID',
         message:
-          'Tautan verifikasi tidak valid atau sudah kedaluwarsa. Minta tautan baru dari aplikasi.',
+          'Tautan verifikasi tidak valid atau sudah kedaluwarsa. Minta tautan baru dari halaman masuk.',
       });
     }
-    await this.prisma.queryGlobal(VERIFY_EMAIL_UPDATE_USERS_SQL, [userId]);
-    return { verified: true };
+    const res = await this.prisma.queryGlobal<VerifyEmailUserRow>(VERIFY_EMAIL_UPDATE_USERS_SQL, [
+      userId,
+    ]);
+    const user = res.rows[0];
+    if (!user || !user.is_active) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        subCode: 'VERIFICATION_TOKEN_INVALID',
+        message: 'Akun tidak ditemukan atau tidak aktif.',
+      });
+    }
+
+    await this.audit.recordBestEffort({
+      actorUserId: user.id,
+      action: 'AUTH_EMAIL_VERIFIED',
+      resourceType: 'User',
+      resourceId: user.id,
+      outcome: 'SUCCESS',
+      correlationId: meta.correlationId,
+      ipAddress: meta.ip,
+      userAgent: meta.userAgent,
+      metadata: { principal_type: user.principal_type },
+    });
+
+    // Pemilik bisnis (TENANT_STAFF) langsung diterbitkan sesi 1x agar menuju /onboarding tanpa login ulang.
+    // Pemilik hewan (PORTAL_CUSTOMER) & admin platform diarahkan ke /auth/login.
+    if (user.principal_type === 'TENANT_STAFF') {
+      const hasOrg = await userHasPriorOrganization(this.prisma, user.id);
+      const tokens = await this.issueSession({
+        user: {
+          id: user.id,
+          email: user.email,
+          full_name: user.full_name,
+          phone: user.phone,
+          principal_type: user.principal_type,
+        },
+        mfaVerified: false,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+      return {
+        verified: true,
+        principal_type: user.principal_type,
+        email: user.email,
+        auto_logged_in: true,
+        redirect_to: hasOrg ? '/select-org' : '/onboarding',
+        tokens,
+      };
+    }
+
+    return {
+      verified: true,
+      principal_type: user.principal_type,
+      email: user.email,
+      auto_logged_in: false,
+      redirect_to: '/auth/login',
+    };
+  }
+
+  async resendVerificationPublic(dto: ResendVerificationPublicDto) {
+    const email = dto.email.trim().toLowerCase();
+    const res = await this.prisma.queryGlobal<ResendVerificationPublicQueryRow>(
+      RESEND_VERIFICATION_PUBLIC_SELECT_USERS_SQL,
+      [email],
+    );
+    const u = res.rows[0];
+    if (!u) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message:
+          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
+      });
+    }
+    if (!u.is_active) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
+      });
+    }
+    if (u.email_verified_at) {
+      return {
+        already_verified: true,
+        sent: false,
+        message: 'Email ini sudah terverifikasi. Silakan langsung masuk.',
+      };
+    }
+    const result = await this.accountEmail.sendVerification(u.id, u.email, u.full_name, {
+      planCode: dto.plan_code,
+      billingInterval: dto.billing_interval,
+      accountType: u.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'business',
+    });
+    if (result.cooldown) {
+      throw new DomainException({
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        code: 'RATE_LIMITED',
+        message:
+          'Email verifikasi baru saja dikirim. Tunggu sekitar 1 menit sebelum mengirim ulang.',
+      });
+    }
+    return { already_verified: false, sent: result.sent };
   }
 
   async resendVerification(auth: AuthContext) {
@@ -254,7 +381,9 @@ export class AuthService {
     if (u.email_verified_at) {
       return { already_verified: true, sent: false };
     }
-    const result = await this.accountEmail.sendVerification(auth.userId, u.email, u.full_name);
+    const result = await this.accountEmail.sendVerification(auth.userId, u.email, u.full_name, {
+      accountType: u.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'business',
+    });
     if (result.cooldown) {
       throw new DomainException({
         status: HttpStatus.TOO_MANY_REQUESTS,
@@ -334,6 +463,17 @@ export class AuthService {
         status: HttpStatus.UNAUTHORIZED,
         code: 'UNAUTHENTICATED',
         message: 'Email atau kata sandi tidak valid.',
+      });
+    }
+
+    // Wajib verifikasi email terlebih dahulu sebelum akun dapat digunakan masuk
+    if (!user.email_verified_at) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'EMAIL_VERIFICATION_REQUIRED',
+        message:
+          'Email Anda belum diverifikasi. Silakan klik tautan verifikasi yang kami kirim ke email Anda sebelum masuk.',
       });
     }
 

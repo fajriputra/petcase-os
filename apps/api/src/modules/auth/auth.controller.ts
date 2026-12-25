@@ -35,6 +35,7 @@ import {
   RefreshTokenDto,
   RegisterDeviceTokenDto,
   RegisterDto,
+  ResendVerificationPublicDto,
   ResetPasswordDto,
   VerifyEmailDto,
 } from './auth.dto';
@@ -46,20 +47,28 @@ export class AuthController {
   @Post('auth/register')
   @PublicEndpoint()
   @PublicRateLimit({ keyPrefix: 'auth-register', limit: 10, windowSeconds: 300 })
-  register(
-    @Body() dto: RegisterDto,
-    @RequestMeta() meta: RequestMetaContext,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return this.authTransport.register(dto, meta, res);
+  register(@Body() dto: RegisterDto, @RequestMeta() meta: RequestMetaContext) {
+    return this.authTransport.register(dto, meta);
   }
 
   @Post('auth/verify-email')
   @PublicEndpoint()
   @PublicRateLimit({ keyPrefix: 'auth-verify-email', limit: 20, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
-  verifyEmail(@Body() dto: VerifyEmailDto) {
-    return this.authTransport.verifyEmail(dto);
+  verifyEmail(
+    @Body() dto: VerifyEmailDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.verifyEmail(dto, meta, res);
+  }
+
+  @Post('auth/resend-verification-public')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-resend-verify', limit: 5, windowSeconds: 300 })
+  @HttpCode(HttpStatus.OK)
+  resendVerificationPublic(@Body() dto: ResendVerificationPublicDto) {
+    return this.authTransport.resendVerificationPublic(dto);
   }
 
   @Post('auth/resend-verification')

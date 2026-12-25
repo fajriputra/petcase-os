@@ -28,7 +28,12 @@ export class AccountEmailService {
     userId: string,
     email: string,
     fullName: string,
-    options: { ignoreCooldown?: boolean } = {},
+    options: {
+      ignoreCooldown?: boolean;
+      planCode?: string;
+      billingInterval?: string;
+      accountType?: 'business' | 'pet_parent';
+    } = {},
   ): Promise<{ sent: boolean; cooldown: boolean }> {
     const cooldownKey = `${VERIFY_KEY_PREFIX}cooldown:${userId}`;
     if (!options.ignoreCooldown && (await this.cache.getJson<boolean>(cooldownKey))) {
@@ -38,13 +43,19 @@ export class AccountEmailService {
     await this.cache.setJson(`${VERIFY_KEY_PREFIX}${sha256Hex(token)}`, { userId }, VERIFY_TTL_SEC);
     await this.cache.setJson(cooldownKey, true, VERIFY_RESEND_COOLDOWN_SEC);
 
-    const url = `${this.mail.webBaseUrl}/auth/verify-email?token=${encodeURIComponent(token)}`;
+    const qs = new URLSearchParams({ token });
+    if (options.planCode?.trim()) qs.set('plan', options.planCode.trim());
+    if (options.billingInterval?.trim()) qs.set('billing', options.billingInterval.trim());
+    const url = `${this.mail.webBaseUrl}/auth/verify-email?${qs.toString()}`;
+    const isPetParent = options.accountType === 'pet_parent';
     const sent = await this.mail.sendActionEmail({
       to: email,
       subject: 'Verifikasi email akun Pawsnora Anda',
       heading: `Halo ${fullName}, verifikasi email Anda`,
-      body: 'Satu langkah lagi untuk membuka fitur penuh Pawsnora, seperti mengundang staf dan mengelola langganan. Tautan berlaku 24 jam.',
-      actionLabel: 'Verifikasi email',
+      body: isPetParent
+        ? 'Klik tombol di bawah untuk memverifikasi alamat email akun Pemilik Hewan Anda agar dapat masuk ke Portal Anabul. Tautan berlaku 24 jam.'
+        : 'Klik tombol di bawah untuk memverifikasi email akun bisnis Pawsnora Anda dan langsung melanjutkan ke halaman persiapan bisnis (onboarding). Tautan berlaku 24 jam.',
+      actionLabel: isPetParent ? 'Verifikasi Email & Masuk' : 'Verifikasi Email & Siapkan Bisnis',
       actionUrl: url,
       footnote: 'Jika Anda tidak merasa mendaftar di Pawsnora, abaikan email ini.',
     });

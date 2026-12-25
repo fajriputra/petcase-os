@@ -36,6 +36,15 @@ export class RegisterDto {
   account_type?: AccountTypeOption;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  plan_code?: string;
+
+  @IsOptional()
+  @IsIn(['MONTHLY', 'YEARLY'])
+  billing_interval?: 'MONTHLY' | 'YEARLY';
+
+  @IsOptional()
   @IsIn(['COOKIE', 'BEARER'])
   transport?: 'COOKIE' | 'BEARER';
 }
@@ -156,6 +165,25 @@ export class VerifyEmailDto {
   @MinLength(16)
   @MaxLength(256)
   token!: string;
+
+  @IsOptional()
+  @IsIn(['COOKIE', 'BEARER'])
+  transport?: 'COOKIE' | 'BEARER';
+}
+
+export class ResendVerificationPublicDto {
+  @IsEmail()
+  @MaxLength(255)
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  plan_code?: string;
+
+  @IsOptional()
+  @IsIn(['MONTHLY', 'YEARLY'])
+  billing_interval?: 'MONTHLY' | 'YEARLY';
 }
 
 export class LoginDto {

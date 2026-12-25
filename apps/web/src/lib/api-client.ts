@@ -160,6 +160,7 @@ const PUBLIC_AUTH_EXACT_PATHS = new Set([
   '/auth/forgot-password',
   '/auth/reset-password',
   '/auth/verify-email',
+  '/auth/resend-verification-public',
   '/auth/mfa/verify',
 ]);
 

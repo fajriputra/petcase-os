@@ -1,4 +1,4 @@
-export const REQUEST_EMAIL_OTP_SELECT_USERS_SQL = `SELECT id, email, full_name, principal_type::text AS principal_type, is_active FROM users WHERE lower(email) = $1 LIMIT 1`;
+export const REQUEST_EMAIL_OTP_SELECT_USERS_SQL = `SELECT id, email, full_name, principal_type::text AS principal_type, is_active, email_verified_at FROM users WHERE lower(email) = $1 LIMIT 1`;
 
 export const REQUEST_EMAIL_OTP_INSERT_EMAIL_OTP_CHALLENGES_SQL = `INSERT INTO email_otp_challenges (id, user_id, email, code_hash, attempts, expires_at, created_at)
        VALUES (gen_random_uuid(), $1, $2, $3, 0, NOW() + ($4 || ' minutes')::interval, NOW())`;
