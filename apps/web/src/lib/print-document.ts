@@ -333,3 +333,110 @@ export async function printBranchQrPoster(params: {
     `,
   });
 }
+
+export function printSubscriptionReceiptDocument(inv: {
+  invoice_number: string;
+  order_id: string;
+  payment_reference: string;
+  plan_name: string;
+  billing_interval: 'MONTHLY' | 'YEARLY';
+  payment_method: string;
+  base_amount: string;
+  proration_credit: string;
+  amount: string;
+  status: string;
+  issued_at: string;
+  settled_at: string | null;
+  organization_name: string;
+  tax_registration_no: string | null;
+}) {
+  const isPaid = inv.status === 'SETTLEMENT';
+  const docTitle = isPaid ? 'Kuitansi Resmi Langganan SaaS' : 'Invoice Tagihan Langganan SaaS';
+  const statusMap: Record<string, string> = {
+    SETTLEMENT: 'LUNAS (SETTLEMENT)',
+    PENDING: 'MENUNGGU PEMBAYARAN',
+    EXPIRED: 'KEDALUWARSA',
+    CANCELLED: 'DIBATALKAN',
+    DENY: 'DITOLAK',
+  };
+  const statusLabel = statusMap[inv.status] ?? inv.status.replace(/_/g, ' ');
+  const methodLabel = inv.payment_method.replace(/_/g, ' ');
+  const baseNum = Math.round(Number(inv.base_amount || inv.amount));
+  const prorationNum = Math.round(Number(inv.proration_credit || 0));
+  const netNum = Math.round(Number(inv.amount || 0));
+  const cycleLabel = inv.billing_interval === 'YEARLY' ? 'Tahunan (12 Bulan)' : 'Bulanan (30 Hari)';
+
+  openPrintDocument({
+    title: `${docTitle} — ${inv.invoice_number}`,
+    preset: 'a4',
+    bodyHtml: `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1b4332;padding-bottom:14px;margin-bottom:16px;">
+        <div>
+          <h1 style="margin:0;font-size:20px;color:#1b4332;">PAWSNORA</h1>
+          <p class="muted" style="margin:2px 0 0;">Platform Manajemen Klinik Hewan, Petshop &amp; Grooming</p>
+          <p class="muted" style="margin:2px 0 0;">https://pawsnora.com · hellopawsnora@gmail.com</p>
+        </div>
+        <div style="text-align:right;">
+          <div class="badge" style="font-size:11px;padding:3px 10px;">${escapeHtml(statusLabel)}</div>
+          <p class="bold" style="margin:8px 0 2px;font-size:13px;">${escapeHtml(docTitle)}</p>
+          <p class="muted" style="margin:0;font-family:ui-monospace,Menlo,monospace;">${escapeHtml(inv.invoice_number)}</p>
+        </div>
+      </div>
+
+      <div class="box" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div>
+          <p class="muted" style="margin:0 0 3px;text-transform:uppercase;font-size:10px;letter-spacing:0.06em;">Ditagihkan Kepada</p>
+          <p class="bold" style="margin:0;font-size:13px;">${escapeHtml(inv.organization_name)}</p>
+          ${inv.tax_registration_no ? `<p class="muted" style="margin:3px 0 0;">NPWP: ${escapeHtml(inv.tax_registration_no)}</p>` : ''}
+        </div>
+        <div style="text-align:right;">
+          <p class="muted" style="margin:0 0 3px;">Tanggal Terbit: <strong style="color:#14241B;">${escapeHtml(new Date(inv.issued_at).toLocaleString('id-ID'))}</strong></p>
+          ${inv.settled_at ? `<p class="muted" style="margin:2px 0;">Tanggal Lunas: <strong style="color:#14241B;">${escapeHtml(new Date(inv.settled_at).toLocaleString('id-ID'))}</strong></p>` : ''}
+          <p class="muted" style="margin:2px 0;">Metode: <strong style="color:#14241B;">Midtrans · ${escapeHtml(methodLabel)}</strong></p>
+          <p class="muted" style="margin:2px 0;font-family:ui-monospace,Menlo,monospace;">Ref: ${escapeHtml(inv.payment_reference)}</p>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Deskripsi Layanan</th>
+            <th>Siklus</th>
+            <th class="right">Jumlah</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Langganan Pawsnora — Paket ${escapeHtml(inv.plan_name)}</strong></td>
+            <td>${escapeHtml(cycleLabel)}</td>
+            <td class="right">Rp ${baseNum.toLocaleString('id-ID')}</td>
+          </tr>
+          ${
+            prorationNum > 0
+              ? `<tr>
+            <td style="color:#1b4332;">Kredit Prorata Sisa Masa Aktif Paket Sebelumnya</td>
+            <td class="muted">Penyesuaian Upgrade</td>
+            <td class="right" style="color:#1b4332;font-weight:600;">-Rp ${prorationNum.toLocaleString('id-ID')}</td>
+          </tr>`
+              : ''
+          }
+        </tbody>
+      </table>
+
+      <div style="margin-left:auto;max-width:300px;margin-top:12px;">
+        <div class="row"><span>Harga Paket</span><span class="right">Rp ${baseNum.toLocaleString('id-ID')}</span></div>
+        ${
+          prorationNum > 0
+            ? `<div class="row" style="color:#1b4332;"><span>Potongan Kredit Prorata</span><span class="right">-Rp ${prorationNum.toLocaleString('id-ID')}</span></div>`
+            : ''
+        }
+        <div class="divider"></div>
+        <div class="row bold" style="font-size:15px;"><span>${isPaid ? 'TOTAL DIBAYAR' : 'TOTAL TAGIHAN'}</span><span class="right">Rp ${netNum.toLocaleString('id-ID')}</span></div>
+      </div>
+
+      <p class="muted" style="margin-top:28px;border-top:1px solid #e2e8f0;padding-top:10px;text-align:center;">
+        Dokumen ini diterbitkan secara elektronik oleh sistem penagihan Pawsnora dan sah tanpa tanda tangan basah.
+      </p>
+    `,
+  });
+}

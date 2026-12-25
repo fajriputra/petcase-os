@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import {
+  CurrentAuth,
+  RequireEntitlement,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
@@ -7,6 +12,7 @@ import { AddLabResultDto, AddLabSampleDto, CreateLabOrderDto } from './laborator
 import { LaboratoryService } from './laboratory.service';
 
 @Controller('laboratory')
+@RequireEntitlement('module.clinical', { allowReadOnlyOnLapse: true })
 export class LaboratoryController {
   constructor(private readonly lab: LaboratoryService) {}
 

@@ -1,9 +1,14 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { GuideDetailView } from '@/components/public/guide-detail-view';
-import { findPetCareGuideBySlug, PET_CARE_GUIDES } from '@/components/public/guides.constants';
+import { PET_CARE_GUIDES } from '@/components/public/guides.constants';
+import { type GuideDetailPageProps, mapCmsArticleToGuide } from '@/components/public/guides.types';
 import { JsonLd } from '@/components/seo/json-ld';
-import { fetchPublicDiscoverServer } from '@/lib/public-server-api';
+import {
+  fetchPublicCmsArticlesServer,
+  fetchPublicDiscoverServer,
+  resolvePublicGuideServer,
+} from '@/lib/public-server-api';
 import {
   buildBreadcrumbJsonLd,
   buildFaqJsonLd,
@@ -11,17 +16,11 @@ import {
   SITE_NAME,
 } from '@/lib/seo';
 
-interface GuideDetailPageProps {
-  params: Promise<{ slug: string }>;
-}
-
-export function generateStaticParams() {
-  return PET_CARE_GUIDES.map((guide) => ({ slug: guide.slug }));
-}
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: GuideDetailPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const guide = findPetCareGuideBySlug(slug);
+  const guide = await resolvePublicGuideServer(slug);
   if (!guide) {
     return { title: 'Panduan Tidak Ditemukan' };
   }
@@ -43,10 +42,17 @@ export async function generateMetadata({ params }: GuideDetailPageProps): Promis
 
 export default async function GuideDetailPage({ params }: GuideDetailPageProps) {
   const { slug } = await params;
-  const guide = findPetCareGuideBySlug(slug);
+  const [guide, allCmsArticles] = await Promise.all([
+    resolvePublicGuideServer(slug),
+    fetchPublicCmsArticlesServer(),
+  ]);
   if (!guide) {
     notFound();
   }
+
+  const allGuides =
+    allCmsArticles.length > 0 ? allCmsArticles.map(mapCmsArticleToGuide) : [...PET_CARE_GUIDES];
+  const relatedGuides = allGuides.filter((g) => g.slug !== guide.slug).slice(0, 3);
 
   const recommendedBranches = await fetchPublicDiscoverServer({
     business_type: guide.recommendedBusinessType,
@@ -68,7 +74,11 @@ export default async function GuideDetailPage({ params }: GuideDetailPageProps) 
   return (
     <>
       <JsonLd data={schemas} />
-      <GuideDetailView guide={guide} recommendedBranches={recommendedBranches} />
+      <GuideDetailView
+        guide={guide}
+        recommendedBranches={recommendedBranches}
+        relatedGuides={relatedGuides}
+      />
     </>
   );
 }

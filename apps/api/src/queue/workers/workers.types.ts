@@ -35,8 +35,28 @@ export interface FileHygieneRunSummary {
 }
 
 export interface SubscriptionLifecycleRunSummary {
+  reminders_sent: number;
   marked_past_due: number;
   suspended: number;
+}
+
+export interface SubscriptionExpiryReminderCandidateRow {
+  subscription_id: string;
+  status: string;
+  trial_ends_at: Date | null;
+  current_period_end: Date;
+  plan_name: string;
+  owner_user_id: string;
+  owner_email: string;
+  owner_phone: string | null;
+  owner_name: string;
+  organization_name: string;
+  organization_slug: string;
+}
+
+export interface StorefrontOrderExpiryRunSummary {
+  expired_orders: number;
+  released_reservations: number;
 }
 
 export interface MaintenanceCycleSummary {
@@ -49,6 +69,7 @@ export interface MaintenanceCycleSummary {
   whatsapp: WhatsappDispatchRunSummary;
   files: FileHygieneRunSummary;
   subscriptions: SubscriptionLifecycleRunSummary;
+  storefront_orders: StorefrontOrderExpiryRunSummary;
 }
 
 export interface PendingWebhookDeliveryRow {

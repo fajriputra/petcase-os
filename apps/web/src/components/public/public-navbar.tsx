@@ -34,10 +34,14 @@ export function PublicNavbar() {
     user?.principal_type === 'PORTAL_CUSTOMER'
       ? '/portal'
       : user?.principal_type === 'PLATFORM_ADMIN'
-        ? '/platform/diagnostics'
+        ? '/platform'
         : '/select-org';
   const workspaceLabel =
-    user?.principal_type === 'PORTAL_CUSTOMER' ? 'Portal Anabul' : 'Buka Ruang Kerja';
+    user?.principal_type === 'PORTAL_CUSTOMER'
+      ? 'Portal Anabul'
+      : user?.principal_type === 'PLATFORM_ADMIN'
+        ? 'Konsol Pemilik SaaS'
+        : 'Buka Ruang Kerja';
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-sm">

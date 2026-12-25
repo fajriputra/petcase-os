@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { PublicEndpoint } from '../../common/auth/auth.decorators';
+import { PublicRateLimit } from '../../common/rate-limit/public-rate-limit.decorator';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
 import { BranchShowcaseService } from './branch-showcase.service';
@@ -19,6 +20,7 @@ import {
   CreatePublicReviewDto,
   CreatePublicStorefrontOrderDto,
   PublicBookingCreateDto,
+  UploadStorefrontPaymentProofDto,
 } from './ecommerce.dto';
 import { EcommerceService } from './ecommerce.service';
 import type { BiteshipWebhookPayload } from './ecommerce.types';
@@ -90,6 +92,24 @@ export class PublicDirectoryController {
     return this.ecommerce.getPublicRegions({ province, city, district });
   }
 
+  @Get('regions/indonesia')
+  @PublicEndpoint()
+  listIndonesiaRegions(
+    @Query('level') level?: string,
+    @Query('province') province?: string,
+    @Query('city') city?: string,
+    @Query('district') district?: string,
+    @Query('q') q?: string,
+  ) {
+    return this.ecommerce.getIndonesiaRegions({ level, province, city, district, q });
+  }
+
+  @Get('species')
+  @PublicEndpoint()
+  listPublicSpecies() {
+    return this.ecommerce.listPublicSpecies();
+  }
+
   @Get('promos')
   @PublicEndpoint()
   listPublicPromos(
@@ -123,6 +143,7 @@ export class PublicDirectoryController {
 
   @Post('couriers/quote')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'couriers-quote', limit: 30, windowSeconds: 60 })
   quoteCourier(@Body() dto: CourierQuoteDto) {
     return this.ecommerce.quoteCourierShipping(dto);
   }
@@ -154,6 +175,7 @@ export class PublicDirectoryController {
 
   @Post('bookings')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-bookings', limit: 10, windowSeconds: 60 })
   createBooking(@Body() dto: PublicBookingCreateDto) {
     return this.ecommerce.createPublicBooking(dto);
   }
@@ -166,6 +188,7 @@ export class PublicDirectoryController {
 
   @Post('storefront/orders')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-orders', limit: 10, windowSeconds: 60 })
   createOrder(@Body() dto: CreatePublicStorefrontOrderDto) {
     return this.ecommerce.createPublicStorefrontOrder(dto);
   }
@@ -182,8 +205,19 @@ export class PublicDirectoryController {
     return this.ecommerce.getPublicOrderPaymentStatus(orderNumber);
   }
 
+  @Post('storefront/orders/:orderNumber/payment-proof')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-payment-proof', limit: 10, windowSeconds: 60 })
+  uploadStorefrontPaymentProof(
+    @Param('orderNumber') orderNumber: string,
+    @Body() dto: UploadStorefrontPaymentProofDto,
+  ) {
+    return this.ecommerce.uploadStorefrontPaymentProof(orderNumber, dto);
+  }
+
   @Post('reviews')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-reviews', limit: 5, windowSeconds: 300 })
   createReview(@Body() dto: CreatePublicReviewDto) {
     return this.ecommerce.createPublicReview(dto);
   }

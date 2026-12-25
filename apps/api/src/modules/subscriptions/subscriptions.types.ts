@@ -127,7 +127,32 @@ export interface SubscriptionCheckoutResponse extends PaymentGatewayChargeResult
   plan_name: string;
   billing_interval: CheckoutBillingInterval;
   order_id: string;
+  base_amount?: string;
+  proration_credit?: string;
+  remaining_days?: number;
   cancelled_previous_orders?: string[];
+}
+
+export type DowngradeMode = 'IMMEDIATE' | 'END_OF_PERIOD';
+
+export interface DeactivatedBranchSummary {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface BranchQuotaEnforcementRow {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+  is_primary: boolean;
+}
+
+export interface ReconciledCheckoutEvent {
+  status: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
+  plan_code?: string;
+  plan_name?: string;
 }
 
 export interface SubscriptionCheckoutOptionsView {
@@ -136,6 +161,7 @@ export interface SubscriptionCheckoutOptionsView {
   is_production: boolean;
   payment_methods: MidtransPaymentMethodOption[];
   active_pending_checkout: SubscriptionCheckoutResponse | null;
+  last_reconciled_event?: ReconciledCheckoutEvent | null;
 }
 
 export interface PendingSubscriptionCheckoutRow {
@@ -155,6 +181,8 @@ export interface ProvisionInitialSubscriptionInTxQueryRow {
 
 export interface ProvisionInitialSubscriptionInTxQueryRow2 {
   id: string;
+  status?: string;
+  trial_ends_at?: Date | null;
 }
 
 export interface GetUsageQueryRow {
@@ -174,11 +202,30 @@ export interface ChangePlanQueryRow {
   billing_interval: string;
 }
 
+export type SubscriptionCheckoutSettlementStatus =
+  'PENDING' | 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
+
+export interface ScheduledPlanChangeView {
+  plan_code: string;
+  plan_name: string;
+  price_amount: string;
+  currency_code: string;
+  effective_at: string;
+  scheduled_at: string;
+}
+
+export interface ScheduledPlanChangeExtRefRow {
+  id: string;
+  subscription_id: string;
+  metadata: Record<string, unknown> | null;
+}
+
 export interface ChangePlanQueryRow2 {
   id: string;
   plan_id: string;
   status: string;
   current_price_amount: string;
+  current_period_end: Date;
 }
 
 export interface CheckoutSubscriptionQueryRow {
@@ -194,6 +241,44 @@ export interface CheckoutSubscriptionQueryRow2 {
   id: string;
   plan_id: string;
   status: string;
+  current_period_start: Date;
+  current_period_end: Date;
+  current_price_amount: string;
+  current_plan_name: string;
+}
+
+export interface SubscriptionInvoiceHistoryRow {
+  id: string;
+  external_id: string;
+  provider: string;
+  metadata: Record<string, unknown> | null;
+  created_at: Date;
+  updated_at: Date;
+  organization_name: string;
+  tax_registration_no: string | null;
+}
+
+export interface SubscriptionInvoiceHistoryItem {
+  id: string;
+  invoice_number: string;
+  order_id: string;
+  payment_reference: string;
+  provider: string;
+  plan_code: string;
+  plan_name: string;
+  billing_interval: CheckoutBillingInterval;
+  payment_method: string;
+  currency_code: string;
+  base_amount: string;
+  proration_credit: string;
+  amount: string;
+  status: SubscriptionCheckoutSettlementStatus;
+  mode: 'LIVE' | 'SANDBOX';
+  issued_at: string;
+  settled_at: string | null;
+  expires_at: string | null;
+  organization_name: string;
+  tax_registration_no: string | null;
 }
 
 export interface SubscriptionCheckoutExtRefRow {
@@ -219,7 +304,7 @@ export interface SubscriptionCheckoutStatusView {
   payment_reference: string;
   order_id: string | null;
   provider: string;
-  settlement_status: 'PENDING' | 'PAID' | 'EXPIRED';
+  settlement_status: SubscriptionCheckoutSettlementStatus;
   settled_at: string | null;
   subscription_id: string;
   subscription_status: string;

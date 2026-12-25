@@ -62,3 +62,20 @@ export const STORE_PROFILE_INITIAL = {
   featured_tagline: '',
   featured_until: '',
 };
+
+export const LOCAL_COURIER_CHECKBOX_ITEMS: ReadonlyArray<{
+  value: CourierProvider;
+  label: string;
+  desc: string;
+}> = [
+  {
+    value: 'SELF_PICKUP',
+    label: 'Ambil di Toko',
+    desc: 'Pelanggan ambil di kasir',
+  },
+  {
+    value: 'BRANCH_DRIVER',
+    label: 'Kurir Internal Cabang',
+    desc: 'Kurir internal milik cabang',
+  },
+];

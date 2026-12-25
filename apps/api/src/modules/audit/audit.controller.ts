@@ -1,9 +1,15 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import {
+  CurrentAuth,
+  PrincipalSurface,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { AuditService } from './audit.service';
 
 @Controller('audit-logs')
+@PrincipalSurface('PLATFORM_ADMIN')
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 

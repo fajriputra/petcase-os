@@ -92,6 +92,14 @@ export class FinanceController {
     return this.finance.closeCashSession(auth, id, dto, meta.correlationId || undefined);
   }
 
+  @Get('sales/checkout-options')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.pos', { allowReadOnlyOnLapse: true })
+  @RequirePermission('pos.sale.execute')
+  getPosCheckoutOptions(@CurrentAuth() auth: AuthContext) {
+    return this.finance.getPosCheckoutOptions(auth);
+  }
+
   @Post('sales/complete')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.pos')
@@ -198,6 +206,18 @@ export class FinanceController {
     return this.finance.handlePaymentWebhookFromRequest(provider, body, meta);
   }
 
+  @Post('webhooks/payments/:provider/:orgSlug')
+  @PublicEndpoint()
+  @HttpCode(HttpStatus.OK)
+  handleTenantPaymentWebhook(
+    @Param('provider') provider: string,
+    @Param('orgSlug') orgSlug: string,
+    @Body() body: InboundPaymentWebhookPayload,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.finance.handlePaymentWebhookFromRequest(provider, body, meta, orgSlug);
+  }
+
   @Post('credit-notes')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('finance.credit_note.issue')
@@ -232,6 +252,13 @@ export class FinanceController {
       meta.idempotencyKey,
       meta.correlationId || undefined,
     );
+  }
+
+  @Get('expenses/categories')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('finance.payment.record')
+  listExpenseCategories(@CurrentAuth() auth: AuthContext) {
+    return this.finance.listExpenseCategories(auth);
   }
 
   @Get('expenses')

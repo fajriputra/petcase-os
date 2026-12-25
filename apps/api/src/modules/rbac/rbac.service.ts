@@ -103,7 +103,7 @@ export class RbacService {
     const allTenantPermIds: string[] = [];
     for (const p of permsRes.rows) {
       permByCode.set(p.code, p.id);
-      if (!p.code.startsWith('platform.')) {
+      if (!p.code.startsWith('platform.') && p.code !== 'governance.audit.read') {
         allTenantPermIds.push(p.id);
       }
     }
@@ -182,9 +182,13 @@ export class RbacService {
     const callerPerms = new Set(auth.effectivePermissions);
     const requestedCodes = [...new Set(dto.permission_codes)];
 
-    // Anti-eskalasi hak akses (ADR-0008)
+    // Anti-eskalasi hak akses (ADR-0008): blokir izin platform.* & governance.audit.read (khusus Pemilik SaaS)
     for (const code of requestedCodes) {
-      if (code.startsWith('platform.') || !callerPerms.has(code)) {
+      if (
+        code.startsWith('platform.') ||
+        code === 'governance.audit.read' ||
+        !callerPerms.has(code)
+      ) {
         throw new DomainException({
           status: HttpStatus.FORBIDDEN,
           code: 'FORBIDDEN',

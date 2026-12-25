@@ -1,5 +1,14 @@
 import type { ReactNode } from 'react';
 
+export interface OrgSubscriptionSummary {
+  status: string;
+  plan_code: string;
+  plan_name: string;
+  current_period_end: string;
+  trial_ends_at: string | null;
+  grace_ends_at: string | null;
+}
+
 export interface MyOrganizationSummary {
   organization_id: string;
   membership_id: string;
@@ -10,7 +19,13 @@ export interface MyOrganizationSummary {
   currency_code: string;
   timezone: string;
   branch_scope_mode: 'EXPLICIT' | 'ALL_BRANCHES';
-  branches: Array<{ id: string; code: string; name: string; is_active: boolean }>;
+  branches: Array<{
+    id: string;
+    code: string;
+    name: string;
+    is_active: boolean;
+    is_primary?: boolean;
+  }>;
   roles: Array<{ role_code: string; role_name: string; branch_id: string | null }>;
   entitlements: Array<{
     feature_code: string;
@@ -24,6 +39,8 @@ export interface MyOrganizationSummary {
   org_wide_permissions?: string[];
   /** Izin efektif per cabang (gabungan org-wide + peran cabang tertentu). */
   permissions_by_branch?: Record<string, string[]>;
+  /** Ringkasan status langganan/trial aktif organisasi untuk banner dashboard. */
+  subscription?: OrgSubscriptionSummary | null;
 }
 
 export interface CurrentUser {
@@ -34,6 +51,7 @@ export interface CurrentUser {
   mfa_enabled: boolean;
   email_verified_at: string | null;
   can_create_organization: boolean;
+  trial_eligible?: boolean;
 }
 
 export interface ShellRenderContext {

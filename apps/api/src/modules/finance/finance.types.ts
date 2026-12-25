@@ -101,6 +101,9 @@ export interface SaleView {
 export interface ExpenseView {
   id: string;
   branch_id: string;
+  coa_account_id?: string | null;
+  coa_account_code?: string | null;
+  coa_account_name?: string | null;
   category: string;
   description: string;
   currency_code: string;
@@ -320,6 +323,9 @@ export interface CompletePosSaleQueryRow6 {
 export interface ListExpensesQueryRow {
   id: string;
   branch_id: string;
+  coa_account_id: string | null;
+  coa_account_code?: string | null;
+  coa_account_name?: string | null;
   category: string;
   description: string;
   currency_code: string;
@@ -464,4 +470,43 @@ export interface InboundPaymentWebhookPayload {
   external_id?: string;
   payment_id?: string;
   reference_id?: string;
+}
+
+export interface PosBranchStaticQrisRow {
+  static_qris_file_asset_id: string | null;
+  static_qris_merchant_name: string | null;
+}
+
+export interface OrgActiveGatewayRow {
+  provider: string;
+}
+
+export interface ExpenseCoaAccountRow {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface PosCheckoutPaymentOptionView {
+  code: string;
+  payment_method: 'CASH' | 'QRIS' | 'CARD' | 'BANK_TRANSFER' | 'EWALLET';
+  qris_mode: 'DYNAMIC' | 'STATIC' | null;
+  label: string;
+  description: string;
+}
+
+export interface PosCheckoutOptionsView {
+  has_dynamic_qris: boolean;
+  has_static_qris: boolean;
+  dynamic_provider: string | null;
+  static_qris_merchant_name: string | null;
+  payment_methods: PosCheckoutPaymentOptionView[];
+}
+
+export interface ExpenseCategoryOptionView {
+  coa_account_id: string | null;
+  code: string;
+  name: string;
+  label: string;
+  from_coa: boolean;
 }

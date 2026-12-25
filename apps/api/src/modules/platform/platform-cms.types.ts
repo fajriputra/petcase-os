@@ -1,0 +1,276 @@
+export interface CmsArticleSection {
+  heading: string;
+  paragraphs: string[];
+  checklist?: string[];
+}
+
+export interface CmsArticleFaq {
+  question: string;
+  answer: string;
+}
+
+export interface PlatformCmsArticleRow {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  reading_minutes: number;
+  cover_image_url: string | null;
+  target_discover_href: string;
+  target_discover_label: string;
+  recommended_business_type: string;
+  keywords_json: unknown;
+  sections_json: unknown;
+  faqs_json: unknown;
+  author_name: string | null;
+  author_role: string | null;
+  author_org_slug: string | null;
+  author_branch_code: string | null;
+  is_published: boolean;
+  published_at: Date;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface PlatformCmsArticleView {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  reading_minutes: number;
+  cover_image_url: string | null;
+  target_discover_href: string;
+  target_discover_label: string;
+  recommended_business_type: string;
+  keywords: string[];
+  sections: CmsArticleSection[];
+  faqs: CmsArticleFaq[];
+  author_name: string | null;
+  author_role: string | null;
+  author_org_slug: string | null;
+  author_branch_code: string | null;
+  is_published: boolean;
+  published_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlatformSiteSettingRow {
+  key: string;
+  value_json: Record<string, unknown> | unknown[];
+  updated_at: Date;
+}
+
+export interface PlatformSiteProfileConfig {
+  brand_name: string;
+  tagline: string;
+  description: string;
+  support_email: string;
+  support_whatsapp: string;
+  support_hours: string;
+  whatsapp_sla_label: string;
+  footer_summary: string;
+  country_served: string;
+}
+
+export interface PlatformAboutConfig {
+  eyebrow: string;
+  headline: string;
+  lead: string;
+  b2b_title: string;
+  b2b_description: string;
+  b2c_title: string;
+  b2c_description: string;
+}
+
+export interface PlatformHelpGuidesConfig {
+  headline: string;
+  business_guides: Array<{ title: string; detail: string }>;
+  pawrent_guides: Array<{ title: string; detail: string }>;
+}
+
+export interface PlatformHomeFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface PublicSiteConfigView {
+  site_profile: PlatformSiteProfileConfig;
+  about_content: PlatformAboutConfig;
+  help_guides: PlatformHelpGuidesConfig;
+  home_faqs: PlatformHomeFaqItem[];
+  midtrans_enabled_methods: Array<{
+    code: string;
+    label: string;
+    group: string;
+    description: string;
+  }>;
+  plans: Array<{
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    price_amount: string;
+    annual_price_amount: string;
+    annual_monthly_equivalent: string;
+    annual_savings_amount: string;
+    max_branches: number | null;
+    max_staff: number | null;
+    enabled_modules: string[];
+  }>;
+}
+
+export interface PlatformGlobalOverviewView {
+  total_organizations: number;
+  active_organizations: number;
+  total_active_branches: number;
+  listed_public_branches: number;
+  featured_branches: number;
+  total_users: number;
+  subscriptions_by_status: Record<string, number>;
+  estimated_mrr_idr: string;
+  published_articles: number;
+  draft_articles: number;
+  pending_outbox_events: number;
+  failed_outbox_events: number;
+}
+
+export interface PlatformGlobalAuditRow {
+  id: string;
+  organization_id: string | null;
+  organization_name: string | null;
+  organization_slug: string | null;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  actor_type: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  outcome: string;
+  ip_address: string | null;
+  correlation_id: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: Date;
+}
+
+export interface PlatformGlobalAuditView {
+  id: string;
+  organization_id: string | null;
+  organization_name: string | null;
+  organization_slug: string | null;
+  branch_id: string | null;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  actor_type: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  outcome: string;
+  ip_address: string | null;
+  correlation_id: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface PlatformTenantSummaryRow {
+  id: string;
+  slug: string;
+  name: string;
+  business_type: string;
+  status: string;
+  created_at: Date;
+  subscription_status: string | null;
+  plan_code: string | null;
+  plan_name: string | null;
+  price_amount: string | null;
+  active_branches_count: string;
+  active_staff_count: string;
+}
+
+export interface PlatformTenantBranchRow {
+  id: string;
+  organization_id: string;
+  code: string;
+  name: string;
+  city: string | null;
+  province: string | null;
+  is_active: boolean;
+  is_listed: boolean | null;
+  showcase_metadata: Record<string, unknown> | null;
+}
+
+export interface PlatformTenantSummaryView {
+  id: string;
+  slug: string;
+  name: string;
+  business_type: string;
+  status: string;
+  created_at: string;
+  subscription_status: string | null;
+  plan_code: string | null;
+  plan_name: string | null;
+  price_amount: string | null;
+  active_branches_count: number;
+  active_staff_count: number;
+  branches: Array<{
+    id: string;
+    code: string;
+    name: string;
+    city: string | null;
+    province: string | null;
+    is_active: boolean;
+    is_listed: boolean;
+    is_featured: boolean;
+    featured_tagline: string | null;
+    featured_until: string | null;
+  }>;
+}
+
+export interface PlatformPlanUpdateRow {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  price_amount: string;
+}
+
+export interface PlatformOverviewCountsRow {
+  total_organizations: string;
+  active_organizations: string;
+  total_users: string;
+  published_articles: string;
+  draft_articles: string;
+}
+
+export interface PlatformOrgBasicRow {
+  id: string;
+  slug: string;
+  name: string;
+  business_type: string;
+  status: string;
+  created_at: Date;
+}
+
+export interface TenantOrgStatsRow {
+  active_branches: string;
+  active_staff: string;
+  pending_outbox: string;
+  failed_outbox: string;
+}
+
+export interface TenantLatestSubWithPriceRow {
+  status: string;
+  plan_code: string;
+  plan_name: string;
+  price_amount: string;
+}
+
+export interface DeleteCmsArticleRow {
+  id: string;
+}

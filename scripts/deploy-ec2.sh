@@ -9,8 +9,10 @@ set -euo pipefail
 #   ./scripts/deploy-ec2.sh api      -> git pull + rebuild backend API saja
 #   ./scripts/deploy-ec2.sh web      -> git pull + rebuild frontend Web saja
 #   ./scripts/deploy-ec2.sh env      -> restart API saja setelah ubah .env.prod (non-NEXT_PUBLIC)
-#   ./scripts/deploy-ec2.sh whatsapp -> nyalakan / perbarui container Evolution API (WA Scan QR)
-#   ./scripts/deploy-ec2.sh demo     -> jalankan seed data demo
+#   ./scripts/deploy-ec2.sh whatsapp           -> nyalakan / perbarui container Evolution API (WA Scan QR)
+#   ./scripts/deploy-ec2.sh backup             -> jalankan backup PostgreSQL -> Amazon S3 sekarang
+#   ./scripts/deploy-ec2.sh setup-backup-cron  -> pasang cron harian backup PostgreSQL -> S3 (02:00 WIB)
+#   ./scripts/deploy-ec2.sh demo               -> jalankan seed data demo
 # =============================================================================
 
 MODE="${1:-all}"
@@ -63,14 +65,27 @@ case "$MODE" in
     dc --profile whatsapp up -d evolution-api
     dc up -d --build api
     ;;
+  backup)
+    echo "==> Menjalankan backup PostgreSQL ke Amazon S3..."
+    bash ./scripts/backup-postgres-s3.sh
+    exit 0
+    ;;
+  setup-backup-cron)
+    echo "==> Memasang jadwal cron backup harian PostgreSQL -> S3 (02:00 WIB / 19:00 UTC)..."
+    chmod +x ./scripts/backup-postgres-s3.sh
+    CRON_CMD="0 19 * * * cd $(pwd) && /usr/bin/env bash ./scripts/backup-postgres-s3.sh >> /var/log/pawsnora-backup.log 2>&1"
+    (crontab -l 2>/dev/null | grep -v "backup-postgres-s3.sh"; echo "${CRON_CMD}") | crontab -
+    echo "    Cron backup aktif! Cek dengan: crontab -l"
+    exit 0
+    ;;
   demo)
     echo "==> Mengisi data demo..."
-    dc --profile tools run --rm migrator pnpm --filter @petcare/api prisma:seed:demo
+    dc --profile tools run --rm --build migrator pnpm --filter @petcare/api prisma:seed:demo
     exit 0
     ;;
   *)
     echo "Mode tidak dikenal: $MODE"
-    echo "Gunakan salah satu: all | migrate | api | web | env | demo"
+    echo "Gunakan salah satu: all | migrate | api | web | env | whatsapp | backup | setup-backup-cron | demo"
     exit 1
     ;;
 esac

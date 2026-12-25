@@ -15,8 +15,13 @@ import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
 import { BranchGalleryManager } from './branch-gallery-manager';
 import { BranchPromoKitPanel } from './branch-promo-kit-panel';
-import { STORE_PROFILE_INITIAL, SUPPORTED_COURIER_CHOICES } from './ecommerce.constants';
+import {
+  LOCAL_COURIER_CHECKBOX_ITEMS,
+  STORE_PROFILE_INITIAL,
+  SUPPORTED_COURIER_CHOICES,
+} from './ecommerce.constants';
 import { storeProfileSchema, type StoreProfileValues } from './ecommerce.schemas';
+import type { CourierCatalogEntry, EcommerceStoreProfileTabProps } from './ecommerce.types';
 
 export function EcommerceStoreProfileTab({
   orgId,
@@ -24,13 +29,7 @@ export function EcommerceStoreProfileTab({
   branchId,
   branchCode,
   canManage,
-}: {
-  orgId: string;
-  orgSlug: string;
-  branchId: string | undefined;
-  branchCode: string | undefined;
-  canManage: boolean;
-}) {
+}: EcommerceStoreProfileTabProps) {
   const queryClient = useQueryClient();
   const form = useZodForm(storeProfileSchema, STORE_PROFILE_INITIAL);
   const resetForm = form.reset;
@@ -47,13 +46,7 @@ export function EcommerceStoreProfileTab({
       (
         await apiRequest<{
           biteship_live: boolean;
-          couriers: Array<{
-            provider: CourierProvider;
-            courier_name: string;
-            service_label: string;
-            eta_label: string;
-            live_from_biteship: boolean;
-          }>;
+          couriers: CourierCatalogEntry[];
         }>('/public/couriers/catalog')
       ).data,
   });
@@ -113,9 +106,6 @@ export function EcommerceStoreProfileTab({
           instagram_handle: values.instagram_handle || '',
           tiktok_handle: values.tiktok_handle || '',
           website_url: values.website_url || '',
-          is_featured: values.is_featured,
-          featured_tagline: values.featured_tagline || '',
-          featured_until: values.featured_until ? `${values.featured_until}T23:59:59.000Z` : '',
         },
       }),
     onSuccess: () => {
@@ -275,51 +265,22 @@ export function EcommerceStoreProfileTab({
             </div>
           </div>
 
-          {/* Slot Promosi Mitra Unggulan (Featured Ads) */}
-          <div className="space-y-3 rounded-xl border border-warn-500/40 bg-warn-50/45 p-4">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-warn-800">
-              <Award className="h-4 w-4" aria-hidden="true" />
-              <span>Slot Promosi Mitra Unggulan (Featured Partner)</span>
-            </div>
-            <CheckboxField
-              name="sp-featured"
-              label="Aktifkan Lencana Mitra Unggulan & Prioritas Teratas"
-              description="Cabang diprioritaskan tampil di urutan teratas beranda, direktori kota, serta mendapat sorotan pita emas."
-              disabled={!canManage}
-              checked={form.values.is_featured}
-              onChange={(e) => form.setValue('is_featured', e.target.checked)}
-            />
-            {form.values.is_featured && (
-              <div className="grid gap-4 pt-1 sm:grid-cols-2">
-                <Field
-                  label="Tagline Promosi Singkat"
-                  htmlFor="sp-feat-tag"
-                  error={form.errors.featured_tagline}
-                >
-                  <Input
-                    id="sp-feat-tag"
-                    disabled={!canManage}
-                    placeholder="Contoh: Gratis cek kesehatan dasar setiap grooming minggu ini!"
-                    value={form.values.featured_tagline}
-                    onChange={(e) => form.setValue('featured_tagline', e.target.value)}
-                  />
-                </Field>
-                <Field
-                  label="Aktif Sampai Tanggal (opsional)"
-                  htmlFor="sp-feat-until"
-                  error={form.errors.featured_until}
-                >
-                  <Input
-                    id="sp-feat-until"
-                    type="date"
-                    disabled={!canManage}
-                    placeholder="Pilih tanggal berakhir promosi…"
-                    value={form.values.featured_until}
-                    onChange={(e) => form.setValue('featured_until', e.target.value)}
-                  />
-                </Field>
+          {/* Status Mitra Unggulan (Hanya Baca — Dikelola Eksklusif Pemilik SaaS Pawsnora) */}
+          <div className="space-y-1.5 rounded-xl border border-warn-500/35 bg-warn-50/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-warn-800">
+                <Award className="h-4 w-4" aria-hidden="true" />
+                <span>Status Mitra Unggulan (Featured Ads)</span>
               </div>
-            )}
+              <Badge tone={profileQuery.data?.is_featured ? 'ochre' : 'neutral'}>
+                {profileQuery.data?.is_featured ? 'Aktif Unggulan' : 'Standar'}
+              </Badge>
+            </div>
+            <p className="text-xs text-ink-soft">
+              {profileQuery.data?.is_featured
+                ? `Cabang ini diprioritaskan di beranda & direktori kota${profileQuery.data.featured_tagline ? ` · "${profileQuery.data.featured_tagline}"` : ''}.`
+                : 'Slot promosi Mitra Unggulan dikelola oleh tim Pawsnora. Hubungi dukungan Pawsnora untuk mengaktifkan penempatan prioritas di direktori kota.'}
+            </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -363,28 +324,37 @@ export function EcommerceStoreProfileTab({
               )}
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {SUPPORTED_COURIER_CHOICES.map((c) => {
-                const liveEntry = courierCatalogQuery.data?.couriers.find(
-                  (item) => item.provider === c.value,
-                );
-                const labelText = liveEntry ? liveEntry.service_label : c.label;
-                const descText = liveEntry
-                  ? `${liveEntry.eta_label}${liveEntry.live_from_biteship ? ' · Biteship Live' : ''}`
-                  : c.value === 'SELF_PICKUP'
-                    ? 'Pelanggan ambil di kasir'
-                    : 'Kurir internal milik cabang';
-                return (
-                  <CheckboxField
-                    key={c.value}
-                    name={`courier-${c.value}`}
-                    label={labelText}
-                    description={descText}
-                    disabled={!canManage}
-                    checked={couriers.includes(c.value)}
-                    onChange={() => toggleCourier(c.value)}
-                  />
-                );
-              })}
+              {[
+                ...LOCAL_COURIER_CHECKBOX_ITEMS,
+                ...(courierCatalogQuery.data?.couriers.length
+                  ? courierCatalogQuery.data.couriers.map((item) => ({
+                      value: item.provider,
+                      label: item.service_label,
+                      desc: `${item.eta_label}${item.live_from_biteship ? ' · Biteship Live' : ''}`,
+                    }))
+                  : SUPPORTED_COURIER_CHOICES.filter(
+                      (c) => c.value !== 'SELF_PICKUP' && c.value !== 'BRANCH_DRIVER',
+                    ).map((c) => ({
+                      value: c.value,
+                      label: c.label,
+                      desc: 'Kurir pihak ketiga',
+                    }))),
+              ].map((c) => (
+                <CheckboxField
+                  key={c.value}
+                  name={`courier-${c.value}`}
+                  label={c.label}
+                  description={c.desc}
+                  disabled={!canManage}
+                  checked={couriers.some(
+                    (active) =>
+                      active.toUpperCase() === c.value.toUpperCase() ||
+                      (c.value === 'GOJEK' && active.toUpperCase() === 'GOSEND') ||
+                      (c.value === 'GRAB' && active.toUpperCase() === 'GRABEXPRESS'),
+                  )}
+                  onChange={() => toggleCourier(c.value)}
+                />
+              ))}
             </div>
           </fieldset>
 

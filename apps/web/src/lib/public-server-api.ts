@@ -1,3 +1,9 @@
+import { findPetCareGuideBySlug } from '@/components/public/guides.constants';
+import { mapCmsArticleToGuide, type PetCareGuide } from '@/components/public/guides.types';
+import type {
+  PlatformCmsArticleItem,
+  PublicSiteConfigResponse,
+} from '@/components/platform/platform-console.types';
 import type {
   PublicBranchDetail,
   PublicDirectoryBranch,
@@ -67,4 +73,28 @@ export async function fetchPublicPromosServer(
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   const data = await fetchPublicJson<PublicPromoVoucher[]>(`/public/promos${suffix}`, 180);
   return Array.isArray(data) ? data : [];
+}
+
+export async function fetchPublicCmsArticlesServer(): Promise<PlatformCmsArticleItem[]> {
+  const data = await fetchPublicJson<PlatformCmsArticleItem[]>('/public/cms/articles', 180);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function fetchPublicCmsArticleBySlugServer(
+  slug: string,
+): Promise<PlatformCmsArticleItem | null> {
+  return fetchPublicJson<PlatformCmsArticleItem>(
+    `/public/cms/articles/${encodeURIComponent(slug)}`,
+    180,
+  );
+}
+
+export async function fetchPublicSiteConfigServer(): Promise<PublicSiteConfigResponse | null> {
+  return fetchPublicJson<PublicSiteConfigResponse>('/public/cms/site-config', 180);
+}
+
+export async function resolvePublicGuideServer(slug: string): Promise<PetCareGuide | null> {
+  const cms = await fetchPublicCmsArticleBySlugServer(slug);
+  if (cms) return mapCmsArticleToGuide(cms);
+  return findPetCareGuideBySlug(slug) ?? null;
 }

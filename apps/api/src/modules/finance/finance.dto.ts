@@ -214,6 +214,10 @@ export class CreateExpenseDto {
   @MaxLength(80)
   category!: string;
 
+  @IsOptional()
+  @IsUUID()
+  coa_account_id?: string;
+
   @IsString()
   @MinLength(2)
   @MaxLength(500)

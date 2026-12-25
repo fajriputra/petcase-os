@@ -28,6 +28,9 @@ export interface InvoiceListItem {
 
 export interface ExpenseListItem {
   id: string;
+  coa_account_id?: string | null;
+  coa_account_code?: string | null;
+  coa_account_name?: string | null;
   category: string;
   description: string;
   currency_code: string;
@@ -93,4 +96,54 @@ export interface CompletedSaleReceipt {
     unit_price: string;
     line_total: string;
   }[];
+}
+
+export interface ExpenseCategoryOption {
+  coa_account_id: string | null;
+  code: string;
+  name: string;
+  label: string;
+  from_coa: boolean;
+}
+
+export interface ExpensesPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  canManage: boolean;
+}
+
+export interface PosPaymentOption {
+  code: string;
+  payment_method: 'CASH' | 'QRIS' | 'CARD' | 'BANK_TRANSFER' | 'EWALLET';
+  qris_mode: 'DYNAMIC' | 'STATIC' | null;
+  label: string;
+  description: string;
+}
+
+export interface PosCheckoutOptions {
+  has_dynamic_qris: boolean;
+  has_static_qris: boolean;
+  dynamic_provider: string | null;
+  static_qris_merchant_name: string | null;
+  payment_methods: PosPaymentOption[];
+}
+
+export interface MemberQrLookup {
+  customer_id: string;
+  customer_code: string;
+  full_name: string;
+  qr_token: string;
+  loyalty_points_balance: number;
+  tier_name: string;
+  discount_percent: number;
+  perk_label: string | null;
+}
+
+export interface PosCheckoutPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+}
+
+export interface PosReceiptPanelProps {
+  receipt: CompletedSaleReceipt;
 }

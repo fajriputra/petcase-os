@@ -9,8 +9,7 @@ export interface PublicNavItem {
 
 export type DeliveryMethod = 'PICKUP' | 'BRANCH_COURIER' | 'THIRD_PARTY_COURIER';
 
-export type CourierProvider =
-  'SELF_PICKUP' | 'BRANCH_DRIVER' | 'GOSEND' | 'GRABEXPRESS' | 'JNE' | 'JNT' | 'SICEPAT';
+export type CourierProvider = string;
 
 export type StorefrontOrderStatus =
   | 'PENDING_PAYMENT'
@@ -86,6 +85,8 @@ export interface PublicDirectoryBranch {
   province: string | null;
   district?: string | null;
   subdistrict?: string | null;
+  postal_code?: string | null;
+  biteship_area_id?: string | null;
   phone: string | null;
   latitude: string | null;
   longitude: string | null;
@@ -254,6 +255,9 @@ export interface StorefrontOrderPaymentInstruction {
   static_qris_url: string | null;
   amount: string;
   expires_at: string | null;
+  payment_proof_url?: string | null;
+  payment_proof_uploaded_at?: string | null;
+  payment_proof_note?: string | null;
 }
 
 export interface StorefrontOrder {
@@ -296,4 +300,86 @@ export interface StorefrontCartEntry {
   sku: string;
   sell_price: string;
   quantity: number;
+}
+
+export interface CourierQuoteResult {
+  delivery_method: DeliveryMethod;
+  courier_provider: CourierProvider;
+  total_shipping_fee: string;
+  eta_label: string;
+  mode: 'LIVE' | 'ESTIMATED';
+}
+
+export interface DiscoverCityCountItem {
+  city: string;
+  slug: string;
+  province: string | null;
+  count: number;
+}
+
+export interface DiscoverDirectoryViewProps {
+  initialCity?: string;
+  initialBusinessType?: string;
+  initialKeyword?: string;
+  initialEmergencyOnly?: boolean;
+  initialOpen24h?: boolean;
+  initialEcommerceOnly?: boolean;
+  initialBranches?: PublicDirectoryBranch[];
+  seoEyebrow?: string;
+  seoHeading?: string;
+  seoDescription?: string;
+  activeCitySlug?: string;
+  activeCategorySlug?: string;
+}
+
+export interface DiscoverActiveCitiesSectionProps {
+  cities: DiscoverCityCountItem[];
+  activeCitySlug?: string;
+  activeCategorySlug?: string;
+}
+
+export interface BranchStorefrontShopTabProps {
+  profile: PublicDirectoryBranch;
+  products: PublicProductItem[];
+  checkoutOptions?: PublicBranchCheckoutOptions;
+}
+
+export interface StorefrontOrderCreatedCardProps {
+  order: StorefrontOrder;
+  liveStatus: string | null;
+  liveInstruction: StorefrontOrderPaymentInstruction | null;
+}
+
+export interface BranchStorefrontBookingTabProps {
+  profile: PublicDirectoryBranch;
+  services: PublicServiceItem[];
+}
+
+export interface PublicSpeciesOptionItem {
+  id: string;
+  code: string;
+  name: string;
+  breeds: string[];
+}
+
+export interface BranchStorefrontReviewsTabProps {
+  profile: PublicDirectoryBranch;
+  reviews: BranchReviewItem[];
+}
+
+export interface StorefrontPaymentProofUploaderProps {
+  orderNumber: string;
+  existingProofUrl?: string | null;
+  existingProofUploadedAt?: string | null;
+  existingProofNote?: string | null;
+  onUploaded?: (updatedOrder: StorefrontOrder) => void;
+}
+
+export interface PortalOrderTrackingCardProps {
+  order: StorefrontOrder;
+  onOrderUpdated: (nextOrder: StorefrontOrder) => void;
+}
+
+export interface PortalBookingTrackingCardProps {
+  booking: PublicBookingItem;
 }

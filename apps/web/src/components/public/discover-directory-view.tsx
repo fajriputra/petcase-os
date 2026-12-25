@@ -1,11 +1,12 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Compass, LocateFixed, LocateOff, MapPin, Search } from 'lucide-react';
+import { ChevronRight, Compass, LocateFixed, LocateOff, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField, Input, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
@@ -14,35 +15,22 @@ import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
-import { POPULAR_INDONESIAN_CITIES, SEO_CATEGORY_DEFINITIONS, slugifyCity } from '@/lib/seo';
+import { SEO_CATEGORY_DEFINITIONS } from '@/lib/seo';
 import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
-import { PUBLIC_BUSINESS_FILTER_OPTIONS, PUBLIC_RADIUS_OPTIONS } from './public.constants';
-import type { PublicDirectoryBranch } from './public.types';
+import {
+  DISCOVER_PAGE_SIZE_OPTIONS,
+  PUBLIC_BUSINESS_FILTER_OPTIONS,
+  PUBLIC_RADIUS_OPTIONS,
+} from './public.constants';
+import type {
+  DiscoverCityCountItem,
+  DiscoverDirectoryViewProps,
+  PublicDirectoryBranch,
+} from './public.types';
 import { BranchInteractiveMap } from './branch-interactive-map';
+import { DiscoverActiveCitiesSection } from './discover-active-cities-section';
 import { PublicBranchCard } from './public-branch-card';
 import { PublicNavbar } from './public-navbar';
-
-const DISCOVER_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
-  { value: '4', label: '4 / halaman' },
-  { value: '8', label: '8 / halaman' },
-  { value: '12', label: '12 / halaman' },
-  { value: '20', label: '20 / halaman' },
-];
-
-export interface DiscoverDirectoryViewProps {
-  initialCity?: string;
-  initialBusinessType?: string;
-  initialKeyword?: string;
-  initialEmergencyOnly?: boolean;
-  initialOpen24h?: boolean;
-  initialEcommerceOnly?: boolean;
-  initialBranches?: PublicDirectoryBranch[];
-  seoEyebrow?: string;
-  seoHeading?: string;
-  seoDescription?: string;
-  activeCitySlug?: string;
-  activeCategorySlug?: string;
-}
 
 export function DiscoverDirectoryView({
   initialCity,
@@ -85,10 +73,71 @@ export function DiscoverDirectoryView({
 
   // Debounce seluruh input teks pencarian agar tidak spam request API pada tiap ketikan
   const debouncedKeyword = useDebouncedValue(keyword, 350);
-  const debouncedProvince = useDebouncedValue(province, 350);
-  const debouncedCity = useDebouncedValue(city, 350);
-  const debouncedDistrict = useDebouncedValue(district, 350);
-  const debouncedSubdistrict = useDebouncedValue(subdistrict, 350);
+  const debouncedProvince = useDebouncedValue(province, 200);
+  const debouncedCity = useDebouncedValue(city, 200);
+  const debouncedDistrict = useDebouncedValue(district, 200);
+  const debouncedSubdistrict = useDebouncedValue(subdistrict, 200);
+
+  const regionsQuery = useQuery({
+    queryKey: ['public', 'regions', province, city, district],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const qs = new URLSearchParams();
+      if (province.trim()) qs.set('province', province.trim());
+      if (city.trim()) qs.set('city', city.trim());
+      if (district.trim()) qs.set('district', district.trim());
+      const suffix = qs.toString() ? `?${qs.toString()}` : '';
+      return (
+        await apiRequest<{
+          provinces: string[];
+          cities: string[];
+          districts: string[];
+          subdistricts: string[];
+          city_counts: DiscoverCityCountItem[];
+        }>(`/public/regions${suffix}`)
+      ).data;
+    },
+  });
+
+  const provinceOptions = useMemo<SelectOption[]>(() => {
+    const items = regionsQuery.data?.provinces ?? [];
+    const set = new Set<string>(items);
+    if (province) set.add(province);
+    return [
+      { value: '', label: 'Semua provinsi' },
+      ...Array.from(set).map((p) => ({ value: p, label: p })),
+    ];
+  }, [regionsQuery.data?.provinces, province]);
+
+  const cityOptions = useMemo<SelectOption[]>(() => {
+    const items = regionsQuery.data?.cities ?? [];
+    const set = new Set<string>(items);
+    if (city) set.add(city);
+    return [
+      { value: '', label: 'Semua kota / kabupaten' },
+      ...Array.from(set).map((c) => ({ value: c, label: c })),
+    ];
+  }, [regionsQuery.data?.cities, city]);
+
+  const districtOptions = useMemo<SelectOption[]>(() => {
+    const items = regionsQuery.data?.districts ?? [];
+    const set = new Set<string>(items);
+    if (district) set.add(district);
+    return [
+      { value: '', label: 'Semua kecamatan' },
+      ...Array.from(set).map((d) => ({ value: d, label: d })),
+    ];
+  }, [regionsQuery.data?.districts, district]);
+
+  const subdistrictOptions = useMemo<SelectOption[]>(() => {
+    const items = regionsQuery.data?.subdistricts ?? [];
+    const set = new Set<string>(items);
+    if (subdistrict) set.add(subdistrict);
+    return [
+      { value: '', label: 'Semua kelurahan' },
+      ...Array.from(set).map((s) => ({ value: s, label: s })),
+    ];
+  }, [regionsQuery.data?.subdistricts, subdistrict]);
 
   useEffect(() => {
     const qParam = searchParams.get('q');
@@ -315,25 +364,51 @@ export function DiscoverDirectoryView({
                 className="pl-9"
               />
             </div>
-            <Input
+            <Combobox
               value={province}
-              onChange={(e) => setProvince(e.target.value)}
-              placeholder="Provinsi (mis. DKI Jakarta)"
+              placeholder="Semua provinsi"
+              searchPlaceholder="Cari provinsi…"
+              options={provinceOptions}
+              onValueChange={(next) => {
+                setProvince(next);
+                if (next !== province) {
+                  setCity('');
+                  setDistrict('');
+                  setSubdistrict('');
+                }
+              }}
             />
-            <Input
+            <Combobox
               value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="Kota / Kabupaten (mis. Jakarta Selatan)"
+              placeholder="Semua kota / kabupaten"
+              searchPlaceholder="Cari kota…"
+              options={cityOptions}
+              onValueChange={(next) => {
+                setCity(next);
+                if (next !== city) {
+                  setDistrict('');
+                  setSubdistrict('');
+                }
+              }}
             />
-            <Input
+            <Combobox
               value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-              placeholder="Kecamatan (mis. Mampang)"
+              placeholder="Semua kecamatan"
+              searchPlaceholder="Cari kecamatan…"
+              options={districtOptions}
+              onValueChange={(next) => {
+                setDistrict(next);
+                if (next !== district) {
+                  setSubdistrict('');
+                }
+              }}
             />
-            <Input
+            <Combobox
               value={subdistrict}
-              onChange={(e) => setSubdistrict(e.target.value)}
-              placeholder="Kelurahan / Desa (mis. Kemang)"
+              placeholder="Semua kelurahan"
+              searchPlaceholder="Cari kelurahan…"
+              options={subdistrictOptions}
+              onValueChange={setSubdistrict}
             />
             <Select
               value={businessType}
@@ -412,40 +487,11 @@ export function DiscoverDirectoryView({
           </div>
         )}
 
-        {/* Tautan Kota Populer untuk Navigasi Cepat & Internal Linking SEO */}
-        <section className="rounded-2xl border border-line bg-white p-6">
-          <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-            <MapPin className="h-4 w-4 text-forest-700" aria-hidden="true" />
-            <h2>Jelajahi Klinik Hewan & Petshop per Kota</h2>
-          </div>
-          <p className="mt-1 text-xs text-ink-soft">
-            Pilih kota untuk melihat daftar klinik dokter hewan, petshop, grooming, pet hotel & IGD
-            24 jam terdekat.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {POPULAR_INDONESIAN_CITIES.map((cityName) => {
-              const slug = slugifyCity(cityName);
-              const href = activeCategorySlug
-                ? `/discover/${slug}/${activeCategorySlug}`
-                : `/discover/${slug}`;
-              const isCurrent = activeCitySlug === slug;
-              return (
-                <Link
-                  key={slug}
-                  href={href}
-                  className={cn(
-                    'rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
-                    isCurrent
-                      ? 'border-forest-700 bg-forest-50 text-forest-800'
-                      : 'border-line bg-paper/50 text-ink-soft hover:border-forest-600 hover:bg-white hover:text-ink',
-                  )}
-                >
-                  {cityName}
-                </Link>
-              );
-            })}
-          </div>
-        </section>
+        <DiscoverActiveCitiesSection
+          cities={regionsQuery.data?.city_counts ?? []}
+          activeCitySlug={activeCitySlug}
+          activeCategorySlug={activeCategorySlug}
+        />
       </main>
     </div>
   );

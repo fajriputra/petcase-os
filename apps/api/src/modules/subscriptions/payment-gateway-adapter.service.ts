@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import crypto from 'node:crypto';
+import { PrismaService } from '../../database/prisma.service';
 import type {
   MidtransPaymentMethodOption,
   PaymentGatewayChargeInput,
@@ -9,6 +10,11 @@ import type {
 } from './subscriptions.types';
 
 const GATEWAY_HTTP_TIMEOUT_MS = 10_000;
+const MIDTRANS_METHODS_CACHE_TTL_MS = 30_000;
+
+interface MidtransSettingRow {
+  value_json: { enabled_codes?: unknown } | null;
+}
 
 const BANK_PREFIX_MAP: Partial<
   Record<SubscriptionPaymentMethod, { bank: string; prefix: string }>
@@ -49,10 +55,10 @@ const MIDTRANS_PAYMENT_METHOD_CATALOG: readonly MidtransPaymentMethodOption[] = 
   },
   {
     code: 'VA_MANDIRI',
-    label: 'Mandiri Bill Payment (Virtual Account)',
+    label: 'Virtual Account Mandiri',
     group: 'Virtual Account Bank',
     description:
-      'Bayar melalui Livin by Mandiri atau ATM Mandiri dengan Kode Perusahaan & Kode Bayar.',
+      'Transfer ke nomor Virtual Account Mandiri melalui Livin by Mandiri atau ATM Mandiri.',
   },
   {
     code: 'VA_BNI',
@@ -101,6 +107,20 @@ const MIDTRANS_PAYMENT_METHOD_CATALOG: readonly MidtransPaymentMethodOption[] = 
 @Injectable()
 export class PaymentGatewayAdapterService {
   private readonly logger = new Logger(PaymentGatewayAdapterService.name);
+  private cachedEnabledMethods: {
+    expiresAt: number;
+    methods: MidtransPaymentMethodOption[];
+  } | null = null;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  invalidateMidtransMethodsCache(): void {
+    this.cachedEnabledMethods = null;
+  }
+
+  getAllMidtransPaymentMethodsCatalog(): MidtransPaymentMethodOption[] {
+    return [...MIDTRANS_PAYMENT_METHOD_CATALOG];
+  }
 
   getMidtransRuntimeStatus(): {
     configured: boolean;
@@ -117,7 +137,52 @@ export class PaymentGatewayAdapterService {
   }
 
   /**
-   * Daftar metode pembayaran Midtrans Core API yang tersedia (bisa difilter via env `MIDTRANS_ENABLED_METHODS`).
+   * Daftar metode pembayaran Midtrans Core API yang diaktifkan dari `platform_site_settings`
+   * (dikelola dinamis di Konsol Pemilik SaaS /platform/cms), dengan fallback ke env `MIDTRANS_ENABLED_METHODS`.
+   */
+  async listMidtransPaymentMethodsAsync(): Promise<MidtransPaymentMethodOption[]> {
+    if (this.cachedEnabledMethods && Date.now() < this.cachedEnabledMethods.expiresAt) {
+      return [...this.cachedEnabledMethods.methods];
+    }
+
+    try {
+      const res = await this.prisma.queryGlobal<MidtransSettingRow>(
+        `SELECT value_json FROM platform_site_settings WHERE key = 'midtrans_payment_methods' LIMIT 1`,
+      );
+      const rawCodes = res.rows[0]?.value_json?.enabled_codes;
+      if (Array.isArray(rawCodes) && rawCodes.length > 0) {
+        const allowed = new Set(
+          rawCodes
+            .filter((item): item is string => typeof item === 'string')
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean),
+        );
+        const filtered = MIDTRANS_PAYMENT_METHOD_CATALOG.filter((m) => allowed.has(m.code));
+        if (filtered.length > 0) {
+          this.cachedEnabledMethods = {
+            expiresAt: Date.now() + MIDTRANS_METHODS_CACHE_TTL_MS,
+            methods: filtered,
+          };
+          return [...filtered];
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Gagal memuat pengaturan metode Midtrans dari DB; menggunakan fallback env.',
+      );
+    }
+
+    const fallback = this.listMidtransPaymentMethods();
+    this.cachedEnabledMethods = {
+      expiresAt: Date.now() + MIDTRANS_METHODS_CACHE_TTL_MS,
+      methods: fallback,
+    };
+    return [...fallback];
+  }
+
+  /**
+   * Fallback sinkron (env `MIDTRANS_ENABLED_METHODS`).
    */
   listMidtransPaymentMethods(): MidtransPaymentMethodOption[] {
     const rawAllow = process.env.MIDTRANS_ENABLED_METHODS?.trim();
@@ -179,6 +244,67 @@ export class PaymentGatewayAdapterService {
         'Gagal menghubungi Midtrans expire API untuk transaksi lama.',
       );
       return { expired: false };
+    }
+  }
+
+  /**
+   * Memeriksa status transaksi aktual ke Midtrans Core API (`GET /v2/{order_id}/status`).
+   * Digunakan untuk rekonsiliasi otomatis saat webhook tertunda atau saat pengujian lokal (`localhost`)
+   * setelah pengguna menyelesaikan pembayaran di tab Sandbox/Aplikasi GoPay/ShopeePay.
+   */
+  async fetchMidtransTransactionStatus(
+    orderIdOrRef: string,
+    serverKeyOverride?: string,
+    isProductionOverride?: boolean,
+  ): Promise<{
+    found: boolean;
+    transactionStatus?: string;
+    fraudStatus?: string;
+    transactionId?: string;
+    statusCode?: string;
+  }> {
+    const serverKey = serverKeyOverride?.trim() || process.env.MIDTRANS_SERVER_KEY?.trim() || '';
+    if (!serverKey || !orderIdOrRef.trim()) {
+      return { found: false };
+    }
+    const isProduction =
+      isProductionOverride !== undefined
+        ? isProductionOverride
+        : process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const baseUrl = isProduction ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
+    const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
+
+    try {
+      const resp = await fetch(`${baseUrl}/v2/${encodeURIComponent(orderIdOrRef.trim())}/status`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: authHeader,
+        },
+        signal: AbortSignal.timeout(GATEWAY_HTTP_TIMEOUT_MS),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        status_code?: string;
+        transaction_status?: string;
+        fraud_status?: string;
+        transaction_id?: string;
+      };
+      if (!resp.ok || data.status_code === '404' || !data.transaction_status) {
+        return { found: false, statusCode: data.status_code };
+      }
+      return {
+        found: true,
+        transactionStatus: data.transaction_status,
+        fraudStatus: data.fraud_status,
+        transactionId: data.transaction_id,
+        statusCode: data.status_code,
+      };
+    } catch (err) {
+      this.logger.warn(
+        { orderIdOrRef, err: err instanceof Error ? err.message : String(err) },
+        'Gagal mengambil status transaksi Midtrans untuk rekonsiliasi.',
+      );
+      return { found: false };
     }
   }
 
@@ -708,10 +834,10 @@ export class PaymentGatewayAdapterService {
         ];
       case 'VA_MANDIRI':
         return [
-          "Buka aplikasi Livin' by Mandiri atau ATM Mandiri, lalu pilih menu Bayar > Multipayment.",
-          `Masukkan Kode Perusahaan (Biller Code): ${detail.billerCode ?? '70012'}.`,
-          `Masukkan Kode Bayar (Bill Key): ${detail.billKey ?? detail.vaNumber ?? '-'}.`,
-          'Periksa detail tagihan Pawsnora, lalu selesaikan pembayaran. Langganan aktif otomatis setelah lunas.',
+          "Buka aplikasi Livin' by Mandiri, Internet Banking, atau ATM Mandiri.",
+          'Pilih menu Bayar > Virtual Account / Multipayment Mandiri.',
+          `Masukkan nomor Virtual Account Mandiri: ${detail.vaNumber ?? '-'} dan pastikan nominal tagihan sesuai.`,
+          'Selesaikan pembayaran; paket langganan Pawsnora akan aktif otomatis setelah konfirmasi diterima.',
         ];
       case 'CSTORE_ALFAMART':
         return [

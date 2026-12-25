@@ -14,3 +14,20 @@ export interface UserPasskeyItem {
   last_used_at: string | null;
   created_at: string;
 }
+
+export interface SecurityMeProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  principal_type?: string;
+  mfa_enabled: boolean;
+  mfa_verified?: boolean;
+}
+
+export interface MfaEnrollPanelProps {
+  draft: MfaEnrollResult;
+  totpCode: string;
+  confirming: boolean;
+  onCodeChange: (value: string) => void;
+  onConfirm: () => void;
+}

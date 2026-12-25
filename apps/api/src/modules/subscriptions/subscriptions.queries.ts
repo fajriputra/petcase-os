@@ -10,10 +10,23 @@ export const INSERT_TRIAL_SUBSCRIPTION_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, 'TRIALING',
-    NOW(), NOW() + INTERVAL '30 days', NOW() + INTERVAL '14 days',
+    NOW(), NOW() + INTERVAL '14 days', NOW() + INTERVAL '14 days',
     NOW(), NOW()
   )
-  RETURNING id`;
+  RETURNING id, status::text AS status, trial_ends_at`;
+
+export const INSERT_INITIAL_BILLING_REQUIRED_SUBSCRIPTION_SQL = `
+  INSERT INTO subscriptions (
+    id, organization_id, plan_id, status,
+    current_period_start, current_period_end, trial_ends_at, grace_ends_at,
+    created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, 'PAST_DUE',
+    NOW(), NOW(), NULL, NOW() + INTERVAL '7 days',
+    NOW(), NOW()
+  )
+  RETURNING id, status::text AS status, trial_ends_at`;
 
 export const LIST_PLAN_ENTITLEMENTS_SQL = `
   SELECT feature_code, entitlement_type, is_enabled, limit_value
@@ -81,7 +94,11 @@ export const LIST_USAGE_LIMITS_SQL = `
   WHERE organization_id = $1 AND feature_code IN ('limit.max_branches', 'limit.max_staff')`;
 
 export const LOCK_LATEST_SUBSCRIPTION_SQL = `
-  SELECT s.id, s.plan_id, s.status::text AS status, p.price_amount::text AS current_price_amount
+  SELECT s.id,
+         s.plan_id,
+         s.status::text AS status,
+         s.current_period_end,
+         p.price_amount::text AS current_price_amount
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
   WHERE s.organization_id = $1
@@ -94,6 +111,11 @@ export const ACTIVATE_SUBSCRIPTION_PLAN_SQL = `
   SET plan_id = $2, status = 'ACTIVE', updated_at = NOW()
   WHERE id = $1 AND organization_id = $3`;
 
+export const APPLY_SCHEDULED_SUBSCRIPTION_PLAN_SQL = `
+  UPDATE subscriptions
+  SET plan_id = $2, updated_at = NOW()
+  WHERE id = $1 AND organization_id = $3`;
+
 export const FIND_ACTIVE_PLAN_FOR_CHECKOUT_SQL = `
   SELECT id, code, name, billing_interval::text AS billing_interval,
          currency_code, price_amount::text AS price_amount
@@ -102,12 +124,19 @@ export const FIND_ACTIVE_PLAN_FOR_CHECKOUT_SQL = `
   LIMIT 1`;
 
 export const LOCK_LATEST_SUBSCRIPTION_WITH_STATUS_SQL = `
-  SELECT id, plan_id, status::text AS status
-  FROM subscriptions
-  WHERE organization_id = $1
-  ORDER BY created_at DESC
+  SELECT s.id,
+         s.plan_id,
+         s.status::text AS status,
+         s.current_period_start,
+         s.current_period_end,
+         p.price_amount::text AS current_price_amount,
+         p.name AS current_plan_name
+  FROM subscriptions s
+  JOIN plans p ON p.id = s.plan_id
+  WHERE s.organization_id = $1
+  ORDER BY s.created_at DESC
   LIMIT 1
-  FOR UPDATE`;
+  FOR UPDATE OF s`;
 
 export const UPDATE_SUBSCRIPTION_CHECKOUT_REF_SQL = `
   UPDATE subscriptions
@@ -152,7 +181,7 @@ export const ACTIVATE_SUBSCRIPTION_FROM_CHECKOUT_SQL = `
 export const MARK_SUBSCRIPTION_CHECKOUT_SETTLED_SQL = `
   UPDATE external_references
   SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
-        'settlement_status', 'PAID',
+        'settlement_status', 'SETTLEMENT',
         'settled_at', NOW()::text,
         'provider_event_id', $3::text
       ),
@@ -175,15 +204,94 @@ export const FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL = `
   ORDER BY er.created_at DESC
   LIMIT 10`;
 
-export const MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL = `
+export const MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL = `
   UPDATE external_references
   SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
-        'settlement_status', 'EXPIRED',
-        'expired_at', NOW()::text,
-        'cancel_reason', $3::text
+        'settlement_status', $3::text,
+        'terminated_at', NOW()::text,
+        'cancel_reason', $4::text
       ),
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2`;
+
+export const FIND_SCHEDULED_PLAN_CHANGE_SQL = `
+  SELECT id, entity_id AS subscription_id, metadata
+  FROM external_references
+  WHERE organization_id = $1
+    AND provider = 'PAWSNORA'
+    AND entity_type = 'SUBSCRIPTION_SCHEDULED_PLAN'
+    AND entity_id = $2
+  LIMIT 1`;
+
+export const UPSERT_SCHEDULED_PLAN_CHANGE_SQL = `
+  INSERT INTO external_references (
+    id, organization_id, provider, entity_type, entity_id,
+    external_id, metadata, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, 'PAWSNORA', 'SUBSCRIPTION_SCHEDULED_PLAN', $2::uuid,
+    $3::text, $4::jsonb, NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
+    entity_id = EXCLUDED.entity_id,
+    metadata = EXCLUDED.metadata,
+    updated_at = NOW()`;
+
+export const DELETE_SCHEDULED_PLAN_CHANGE_SQL = `
+  DELETE FROM external_references
+  WHERE organization_id = $1
+    AND provider = 'PAWSNORA'
+    AND entity_type = 'SUBSCRIPTION_SCHEDULED_PLAN'
+    AND entity_id = $2`;
+
+export const LIST_TARGET_PLAN_LIMITS_SQL = `
+  SELECT feature_code, limit_value
+  FROM plan_entitlements
+  WHERE plan_id = $1
+    AND feature_code IN ('limit.max_branches', 'limit.max_staff')`;
+
+export const LIST_BRANCHES_FOR_QUOTA_ENFORCEMENT_SQL = `
+  WITH resolved_primary AS (
+    SELECT COALESCE(
+      (
+        SELECT b.id
+        FROM external_references er
+        JOIN branches b
+          ON b.id = er.entity_id
+         AND b.organization_id = er.organization_id
+         AND b.deleted_at IS NULL
+        WHERE er.organization_id = $1::uuid
+          AND er.provider = 'PAWSNORA'
+          AND er.entity_type = 'PRIMARY_BRANCH'
+          AND er.external_id = 'PRIMARY'
+        LIMIT 1
+      ),
+      (
+        SELECT b.id
+        FROM branches b
+        WHERE b.organization_id = $1::uuid
+          AND b.deleted_at IS NULL
+        ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+        LIMIT 1
+      )
+    ) AS primary_id
+  )
+  SELECT b.id, b.code, b.name, b.is_active, (b.id = rp.primary_id) AS is_primary
+  FROM branches b
+  CROSS JOIN resolved_primary rp
+  WHERE b.organization_id = $1::uuid AND b.deleted_at IS NULL
+  ORDER BY (b.id = rp.primary_id) DESC, b.is_active DESC, b.created_at ASC
+  FOR UPDATE OF b`;
+
+export const ACTIVATE_SINGLE_BRANCH_SQL = `
+  UPDATE branches
+  SET is_active = true, updated_at = NOW()
+  WHERE id = $1::uuid AND organization_id = $2::uuid`;
+
+export const DEACTIVATE_BRANCHES_BY_IDS_SQL = `
+  UPDATE branches
+  SET is_active = false, updated_at = NOW()
+  WHERE organization_id = $1::uuid AND id = ANY($2::uuid[])`;
 
 export const FIND_SUBSCRIPTION_CHECKOUT_STATUS_SQL = `
   SELECT er.external_id AS payment_reference,
@@ -202,6 +310,23 @@ export const FIND_SUBSCRIPTION_CHECKOUT_STATUS_SQL = `
     AND (er.external_id = $2 OR er.metadata->>'order_id' = $2)
   ORDER BY er.created_at DESC
   LIMIT 1`;
+
+export const LIST_SUBSCRIPTION_INVOICES_SQL = `
+  SELECT er.id,
+         er.external_id,
+         er.provider,
+         er.metadata,
+         er.created_at,
+         er.updated_at,
+         o.name AS organization_name,
+         ol.tax_registration_no
+  FROM external_references er
+  JOIN organizations o ON o.id = er.organization_id
+  LEFT JOIN organization_localizations ol ON ol.organization_id = er.organization_id
+  WHERE er.organization_id = $1
+    AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
+  ORDER BY er.created_at DESC
+  LIMIT 50`;
 
 export const FIND_ORG_OWNER_CONTACT_SQL = `
   SELECT u.email, u.full_name, o.name AS organization_name

@@ -1,37 +1,84 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Combobox } from '@/components/ui/combobox';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, Input } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
-import { apiRequest } from '@/lib/api-client';
+import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
+import { BoardingCustomTierForm } from './boarding-custom-tier-form';
 import { BOARDING_ROOM_TIERS } from './pet-services.constants';
 import { createBoardingRoomSchema } from './pet-services.schemas';
+import type { BoardingRoomCreateFormProps, BoardingRoomTierItem } from './pet-services.types';
 
-export function BoardingRoomCreateForm({
-  orgId,
-  orgSlug,
-  branchId,
-}: {
-  orgId: string;
-  orgSlug: string;
-  branchId: string | undefined;
-}) {
+export function BoardingRoomCreateForm({ orgId, orgSlug, branchId }: BoardingRoomCreateFormProps) {
   const router = useRouter();
   const qc = useQueryClient();
   const backHref = `/org/${orgSlug}/pet-services`;
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showCustomTier, setShowCustomTier] = useState(false);
+  const [customTierName, setCustomTierName] = useState('');
+  const [customTierRate, setCustomTierRate] = useState('');
+
+  const tiersQuery = useQuery({
+    queryKey: ['boarding-room-tiers', orgId, branchId],
+    enabled: Boolean(branchId),
+    queryFn: async () =>
+      (
+        await apiRequest<BoardingRoomTierItem[]>('/boarding/room-tiers', {
+          organizationId: orgId,
+          branchId,
+        })
+      ).data,
+  });
 
   const form = useZodForm(createBoardingRoomSchema, {
     code: '',
     name: '',
     room_tier: 'STANDARD',
     daily_rate: '150000',
+  });
+
+  const tierOptions = useMemo(() => {
+    const items = tiersQuery.data;
+    if (!items || items.length === 0) {
+      return BOARDING_ROOM_TIERS.map((t) => ({ value: t.value, label: t.label }));
+    }
+    return items.map((t) => ({
+      value: t.code,
+      label: t.is_custom ? `${t.name} (Kustom)` : t.name,
+    }));
+  }, [tiersQuery.data]);
+
+  const createTierMut = useMutation({
+    mutationFn: () =>
+      apiRequest<BoardingRoomTierItem>('/boarding/room-tiers', {
+        method: 'POST',
+        organizationId: orgId,
+        branchId,
+        body: {
+          name: customTierName.trim(),
+          ...(customTierRate.trim() ? { default_daily_rate: customTierRate.trim() } : {}),
+        },
+      }),
+    onSuccess: async (res) => {
+      toast.success(`Tipe kamar kustom '${res.data.name}' berhasil ditambahkan.`);
+      await qc.invalidateQueries({ queryKey: ['boarding-room-tiers', orgId, branchId] });
+      form.setValue('room_tier', res.data.code);
+      if (res.data.default_daily_rate) {
+        form.setValue('daily_rate', String(Math.round(Number(res.data.default_daily_rate))));
+      }
+      setCustomTierName('');
+      setCustomTierRate('');
+      setShowCustomTier(false);
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal menambahkan tipe kamar kustom.')),
   });
 
   const createMut = useMutation({
@@ -57,7 +104,7 @@ export function BoardingRoomCreateForm({
       backHref={backHref}
       backLabel="Kembali ke grooming & penitipan"
       title="Tambah kamar penitipan"
-      description="Tambahkan kamar penitipan baru untuk cabang aktif."
+      description="Tambahkan kamar penitipan baru untuk cabang aktif. Anda juga dapat membuat tipe kamar kustom sendiri."
     >
       <form
         noValidate
@@ -81,22 +128,52 @@ export function BoardingRoomCreateForm({
             placeholder="Cat Condo Lantai 1"
           />
         </Field>
-        <Field label="Kelas kamar" error={form.errors.room_tier} required>
-          <Select
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-[13px] font-medium text-ink">
+              Kelas / Tipe kamar <span className="text-danger-600">*</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowCustomTier((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-forest-700 hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{showCustomTier ? 'Tutup form tipe kustom' : 'Tambah tipe kamar kustom'}</span>
+            </button>
+          </div>
+          <Combobox
             placeholder="Pilih kelas kamar…"
+            searchPlaceholder="Cari tipe kamar (Standar, VIP, Kitten Nursery…)"
             value={form.values.room_tier}
-            options={BOARDING_ROOM_TIERS}
-            onChange={(e) =>
-              form.setValue(
-                'room_tier',
-                e.target.value as 'STANDARD' | 'VIP' | 'CAT_CONDO' | 'LARGE_DOG',
-              )
-            }
+            options={tierOptions}
+            onValueChange={(nextCode) => {
+              form.setValue('room_tier', nextCode);
+              const matched = tiersQuery.data?.find((t) => t.code === nextCode);
+              if (matched?.default_daily_rate) {
+                form.setValue('daily_rate', String(Math.round(Number(matched.default_daily_rate))));
+              }
+            }}
           />
-        </Field>
+          {form.errors.room_tier && (
+            <p className="text-xs text-danger-600">{form.errors.room_tier}</p>
+          )}
+        </div>
+
+        {showCustomTier && (
+          <BoardingCustomTierForm
+            name={customTierName}
+            rate={customTierRate}
+            saving={createTierMut.isPending}
+            onNameChange={setCustomTierName}
+            onRateChange={setCustomTierRate}
+            onSubmit={() => createTierMut.mutate()}
+          />
+        )}
+
         <Field label="Tarif harian (IDR)" error={form.errors.daily_rate} required>
           <Input
-            placeholder="Masukkan tarif harian (idr)"
+            placeholder="Masukkan tarif harian (IDR)"
             value={form.values.daily_rate}
             hasError={Boolean(form.errors.daily_rate)}
             onChange={(e) => form.setValue('daily_rate', e.target.value)}

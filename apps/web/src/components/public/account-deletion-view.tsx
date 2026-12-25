@@ -3,13 +3,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert, Skeleton } from '@/components/ui/feedback';
 import { Field, Textarea } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
-import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
+import {
+  ApiClientError,
+  apiRequest,
+  describeApiError,
+  hasBrowserSessionHint,
+} from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -22,8 +27,19 @@ export function AccountDeletionView() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const form = useZodForm(accountDeletionSchema, { reason: '' });
 
+  const [sessionState, setSessionState] = useState<'checking' | 'guest' | 'authenticated'>(
+    'checking',
+  );
+
+  useEffect(() => {
+    setSessionState(hasBrowserSessionHint() ? 'authenticated' : 'guest');
+  }, []);
+
+  const hasSession = sessionState === 'authenticated';
+
   const statusQuery = useQuery({
     queryKey: ['me', 'account-deletion'],
+    enabled: hasSession,
     queryFn: async () =>
       (await apiRequest<AccountDeletionRequestItem | null>('/me/account-deletion')).data,
     retry: false,
@@ -57,7 +73,8 @@ export function AccountDeletionView() {
   });
 
   const isUnauth =
-    statusQuery.error instanceof ApiClientError && statusQuery.error.isUnauthenticated;
+    sessionState === 'guest' ||
+    (statusQuery.error instanceof ApiClientError && statusQuery.error.isUnauthenticated);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -77,7 +94,7 @@ export function AccountDeletionView() {
           </p>
         </div>
 
-        {statusQuery.isLoading ? (
+        {sessionState === 'checking' || statusQuery.isLoading ? (
           <Skeleton className="h-44 w-full" />
         ) : isUnauth ? (
           <Panel

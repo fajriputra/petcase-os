@@ -94,6 +94,32 @@ export interface BoardingDailyLogView {
   created_at: string;
 }
 
+export interface BoardingRoomTierRow {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  code: string;
+  name: string;
+  description: string | null;
+  default_daily_rate: string | null;
+  sort_order: number;
+  is_active: boolean;
+  created_at: Date;
+}
+
+export interface BoardingRoomTierView {
+  id: string | null;
+  code: string;
+  name: string;
+  description: string | null;
+  default_daily_rate: string | null;
+  is_custom: boolean;
+}
+
+export interface DeleteBoardingRoomTierRow {
+  id: string;
+}
+
 export interface BoardingStayView {
   id: string;
   organization_id: string;

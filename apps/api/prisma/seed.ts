@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
@@ -9,6 +10,7 @@ import {
   SEED_PLANS,
   SEED_SPECIES_AND_BREEDS,
 } from './seed-catalog.ts';
+import { DEFAULT_CMS_ARTICLES, DEFAULT_PLATFORM_SITE_SETTINGS } from './seed-platform-defaults.ts';
 
 const rootEnvPath = path.resolve(process.cwd(), '../../.env');
 if (fs.existsSync(rootEnvPath)) {
@@ -178,6 +180,15 @@ async function runSeed(): Promise<void> {
     }
 
     // 6. Sinkronkan izin peran sistem bawaan pada seluruh organisasi yang sudah ada
+    //    & cabut `governance.audit.read` dari peran tenant (eksklusif Pemilik SaaS / PLATFORM_ADMIN)
+    await client.query(
+      `
+      DELETE FROM "role_permissions" rp
+      USING "permissions" p
+      WHERE rp.permission_id = p.id
+        AND p.code = 'governance.audit.read'
+      `,
+    );
     for (const roleDef of SYSTEM_ROLE_TEMPLATES) {
       await client.query(
         `
@@ -190,6 +201,107 @@ async function runSeed(): Promise<void> {
         `,
         [roleDef.code, [...roleDef.permissions]],
       );
+    }
+
+    // 7. Seed awal CMS Artikel Panduan & Pengaturan Situs Global (idempoten, tidak menimpa edit admin)
+    for (const article of DEFAULT_CMS_ARTICLES) {
+      await client.query(
+        `
+        INSERT INTO "platform_cms_articles" (
+          "id", "slug", "title", "summary", "category", "reading_minutes",
+          "target_discover_href", "target_discover_label", "recommended_business_type",
+          "keywords_json", "sections_json", "faqs_json",
+          "author_name", "author_role", "is_published", "published_at", "created_at", "updated_at"
+        )
+        VALUES (
+          gen_random_uuid(), $1, $2, $3, $4, $5,
+          $6, $7, $8,
+          $9::jsonb, $10::jsonb, $11::jsonb,
+          $12, $13, true, NOW(), NOW(), NOW()
+        )
+        ON CONFLICT ("slug") DO NOTHING
+        `,
+        [
+          article.slug,
+          article.title,
+          article.summary,
+          article.category,
+          article.readingMinutes,
+          article.targetDiscoverHref,
+          article.targetDiscoverLabel,
+          article.recommendedBusinessType,
+          JSON.stringify(article.keywords),
+          JSON.stringify(article.sections),
+          JSON.stringify(article.faqs),
+          article.authorName,
+          article.authorRole,
+        ],
+      );
+    }
+
+    for (const [settingKey, settingVal] of Object.entries(DEFAULT_PLATFORM_SITE_SETTINGS)) {
+      await client.query(
+        `
+        INSERT INTO "platform_site_settings" ("key", "value_json", "updated_at")
+        VALUES ($1, $2::jsonb, NOW())
+        ON CONFLICT ("key") DO NOTHING
+        `,
+        [settingKey, JSON.stringify(settingVal)],
+      );
+    }
+
+    // 8. Promosikan atau buat akun Pemilik SaaS (PLATFORM_ADMIN) dari env PLATFORM_ADMIN_EMAIL
+    const platformAdminEmail = (process.env['PLATFORM_ADMIN_EMAIL'] ?? 'hellopawsnora@gmail.com')
+      .trim()
+      .toLowerCase();
+    const explicitAdminPassword = process.env['PLATFORM_ADMIN_PASSWORD']?.trim();
+    if (platformAdminEmail && platformAdminEmail.includes('@')) {
+      const existingAdmin = await client.query<{ id: string }>(
+        `SELECT id FROM "users" WHERE lower("email") = lower($1) LIMIT 1`,
+        [platformAdminEmail],
+      );
+      if (existingAdmin.rows[0]) {
+        await client.query(
+          `
+          UPDATE "users"
+          SET "principal_type" = 'PLATFORM_ADMIN'::"PrincipalType",
+              "email_verified_at" = COALESCE("email_verified_at", NOW()),
+              "is_active" = true,
+              "updated_at" = NOW()
+          WHERE "id" = $1
+          `,
+          [existingAdmin.rows[0].id],
+        );
+      } else {
+        const defaultPw =
+          explicitAdminPassword ||
+          (process.env['NODE_ENV'] !== 'production' ? 'PawsnoraAdmin!2026' : null);
+        if (defaultPw) {
+          const nonce = crypto.randomBytes(16);
+          const hash = crypto.argon2Sync('argon2id', {
+            message: defaultPw,
+            nonce,
+            parallelism: 1,
+            tagLength: 32,
+            memory: 19_456,
+            passes: 2,
+          });
+          const encoded = `$argon2id$v=19$m=19456,t=2,p=1$${nonce.toString('base64url')}$${hash.toString('base64url')}`;
+          await client.query(
+            `
+            INSERT INTO "users" (
+              "id", "email", "password_hash", "full_name", "principal_type",
+              "is_active", "email_verified_at", "created_at", "updated_at"
+            )
+            VALUES (
+              gen_random_uuid(), $1, $2, 'Pemilik SaaS Pawsnora',
+              'PLATFORM_ADMIN'::"PrincipalType", true, NOW(), NOW(), NOW()
+            )
+            `,
+            [platformAdminEmail, encoded],
+          );
+        }
+      }
     }
 
     await client.query('COMMIT');
@@ -205,6 +317,9 @@ async function runSeed(): Promise<void> {
           permissions: SEED_PERMISSIONS.length,
           plans: SEED_PLANS.length,
           plan_entitlements: entitlementCount,
+          cms_articles_seeded: DEFAULT_CMS_ARTICLES.length,
+          site_settings_seeded: Object.keys(DEFAULT_PLATFORM_SITE_SETTINGS).length,
+          platform_admin_email: platformAdminEmail,
         },
         null,
         2,

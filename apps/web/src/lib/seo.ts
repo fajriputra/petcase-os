@@ -144,19 +144,24 @@ const SCHEMA_DAY_NAMES = [
   'Saturday',
 ] as const;
 
-export function buildOrganizationJsonLd(): Record<string, unknown> {
+export function buildOrganizationJsonLd(profile?: {
+  brand_name?: string;
+  support_email?: string;
+  description?: string;
+  country_served?: string;
+}): Record<string, unknown> {
   const siteUrl = getSiteUrl();
   return {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: SITE_NAME,
+    name: profile?.brand_name || SITE_NAME,
     url: siteUrl,
     logo: `${siteUrl}/opengraph-image`,
-    email: 'hellopawsnora@gmail.com',
-    description: SITE_DESCRIPTION,
+    email: profile?.support_email || 'hellopawsnora@gmail.com',
+    description: profile?.description || SITE_DESCRIPTION,
     areaServed: {
       '@type': 'Country',
-      name: 'Indonesia',
+      name: profile?.country_served || 'Indonesia',
     },
   };
 }
@@ -177,7 +182,14 @@ export function buildWebsiteJsonLd(): Record<string, unknown> {
   };
 }
 
-export function buildSoftwareApplicationJsonLd(): Record<string, unknown> {
+export function buildSoftwareApplicationJsonLd(
+  plans?: ReadonlyArray<{ price_amount: string }>,
+): Record<string, unknown> {
+  const prices = (plans ?? [])
+    .map((p) => Math.round(Number(p.price_amount)))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const lowPrice = prices.length > 0 ? String(Math.min(...prices)) : '299000';
+  const highPrice = prices.length > 0 ? String(Math.max(...prices)) : '1999000';
   return {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
@@ -190,9 +202,9 @@ export function buildSoftwareApplicationJsonLd(): Record<string, unknown> {
     offers: {
       '@type': 'AggregateOffer',
       priceCurrency: 'IDR',
-      lowPrice: '299000',
-      highPrice: '1999000',
-      offerCount: '3',
+      lowPrice,
+      highPrice,
+      offerCount: String(prices.length || 3),
     },
   };
 }

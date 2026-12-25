@@ -1,27 +1,22 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect } from 'react';
-import type { CurrentUser } from '@/components/workspace-shell.types';
+import { useEffect } from 'react';
 import { useOptionalSession } from '@/hooks/use-optional-session';
-
-function targetForUser(user: CurrentUser): string {
-  if (user.principal_type === 'PORTAL_CUSTOMER') return '/portal';
-  if (user.principal_type === 'PLATFORM_ADMIN') return '/platform/diagnostics';
-  return '/select-org';
-}
+import type { AuthGuestGuardProps } from './auth.types';
+import { targetPathForSignedInUser } from './auth.utils';
 
 /**
  * Penjaga halaman tamu (login, register, lupa/reset kata sandi).
  * Jika pengguna sudah memiliki sesi aktif, langsung dialihkan ke ruang kerja atau portal yang sesuai.
  */
-export function AuthGuestGuard({ children }: { children: ReactNode }) {
+export function AuthGuestGuard({ children }: AuthGuestGuardProps) {
   const router = useRouter();
   const meQuery = useOptionalSession();
 
   useEffect(() => {
     if (meQuery.data) {
-      router.replace(targetForUser(meQuery.data));
+      router.replace(targetPathForSignedInUser(meQuery.data));
     }
   }, [meQuery.data, router]);
 

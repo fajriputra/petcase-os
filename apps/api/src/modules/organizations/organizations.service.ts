@@ -1,5 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { userCanCreateOrganization } from '../../common/auth/account-policy';
+import {
+  userCanCreateOrganization,
+  userHasPriorOrganization,
+} from '../../common/auth/account-policy';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { PrismaService } from '../../database/prisma.service';
@@ -35,8 +38,11 @@ import {
   CREATE_ORGANIZATION_SELECT_ORGANIZATIONS_SQL,
   CREATE_ORGANIZATION_SELECT_SQL,
   DELETE_HOLIDAY_DELETE_BRANCH_HOLIDAYS_SQL,
+  FIND_PRIMARY_BRANCH_ID_SQL,
   GET_CURRENT_ORGANIZATION_SELECT_ORGANIZATIONS_SQL,
   GET_OPERATING_HOURS_SELECT_BRANCH_OPERATING_HOURS_SQL,
+  LIST_BRANCHES_ALL_SQL,
+  LIST_BRANCHES_EXPLICIT_SQL,
   LIST_DEPARTMENTS_SELECT_DEPARTMENTS_SQL,
   LIST_HOLIDAYS_SELECT_BRANCH_HOLIDAYS_SQL,
   OVERVIEW_APPOINTMENTS_TODAY_BY_BRANCH_SQL,
@@ -51,6 +57,7 @@ import {
   OVERVIEW_OPEN_INVOICES_BY_BRANCH_SQL,
   OVERVIEW_REVENUE_30D_BY_BRANCH_SQL,
   REPLACE_OPERATING_HOURS_INSERT_BRANCH_OPERATING_HOURS_SQL,
+  SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL,
   UPDATE_BRANCH_SELECT_BRANCHES_SQL,
   UPDATE_BRANCH_STATIC_QRIS_UPDATE_BRANCHES_SQL,
   UPDATE_BRANCH_UPDATE_BRANCHES_SQL,
@@ -58,6 +65,7 @@ import {
   UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATION_LOCALIZATIONS_SQL,
   UPDATE_DEPARTMENT_SELECT_DEPARTMENTS_SQL,
   UPDATE_DEPARTMENT_UPDATE_DEPARTMENTS_SQL,
+  UPSERT_PRIMARY_BRANCH_SQL,
 } from './organizations.queries';
 import type {
   BranchOperationalRollupView,
@@ -80,6 +88,8 @@ import type {
   ListDepartmentsQueryRow,
   ListHolidaysQueryRow,
   OrganizationOverviewResponse,
+  PrimaryBranchIdRow,
+  UpdateBranchExistingRow,
   UpdateBranchQueryRow,
   UpdateBranchStaticQrisQueryRow,
   UpdateDepartmentQueryRow,
@@ -111,6 +121,7 @@ export class OrganizationsService {
           'Hanya pemilik bisnis yang dapat membuat bisnis baru. Akun staf tidak memiliki izin ini.',
       });
     }
+    const grantTrial = !(await userHasPriorOrganization(this.prisma, auth.userId));
     const countryCode = (dto.country_code ?? 'ID').toUpperCase();
     const locale = dto.locale ?? 'id-ID';
     const timezone = dto.timezone ?? 'Asia/Jakarta';
@@ -187,12 +198,13 @@ export class OrganizationsService {
         ownerRoleId,
       ]);
 
-      // Delegasikan provisioning langganan TRIALING & entitlement ke SubscriptionsService (ADR-0014)
+      // Delegasikan provisioning langganan (TRIALING 14 hari khusus bisnis pertama, atau PAST_DUE untuk bisnis tambahan)
       const sub = await this.subscriptionsService.provisionInitialSubscriptionInTx(
         client,
         org.id,
         dto.business_type,
         dto.plan_code,
+        grantTrial,
       );
 
       await this.audit.recordInTx(client, {
@@ -203,7 +215,11 @@ export class OrganizationsService {
         resourceType: 'Organization',
         resourceId: org.id,
         correlationId,
-        metadata: { business_type: dto.business_type, plan_code: sub.planCode },
+        metadata: {
+          business_type: dto.business_type,
+          plan_code: sub.planCode,
+          trial_granted: sub.trialGranted,
+        },
       });
 
       return {
@@ -224,7 +240,9 @@ export class OrganizationsService {
         subscription: {
           id: sub.subscriptionId,
           plan_code: sub.planCode,
-          status: 'TRIALING',
+          status: sub.status,
+          trial_granted: sub.trialGranted,
+          trial_ends_at: sub.trialEndsAt,
         },
       };
     });
@@ -319,23 +337,7 @@ export class OrganizationsService {
       }
 
       const res = await client.query<ListBranchesQueryRow>(
-        filterByExplicit
-          ? `SELECT id, code, name, address, phone, latitude::text, longitude::text,
-                    province_code, city_code, district_code, village_code,
-                    timezone, currency_code, is_24_hours, is_emergency_ready,
-                    emergency_phone, is_public_listed, static_qris_file_asset_id,
-                    static_qris_merchant_name, is_active, created_at
-             FROM branches
-             WHERE organization_id = $1 AND deleted_at IS NULL AND id = ANY($2::uuid[])
-             ORDER BY created_at ASC`
-          : `SELECT id, code, name, address, phone, latitude::text, longitude::text,
-                    province_code, city_code, district_code, village_code,
-                    timezone, currency_code, is_24_hours, is_emergency_ready,
-                    emergency_phone, is_public_listed, static_qris_file_asset_id,
-                    static_qris_merchant_name, is_active, created_at
-             FROM branches
-             WHERE organization_id = $1 AND deleted_at IS NULL
-             ORDER BY created_at ASC`,
+        filterByExplicit ? LIST_BRANCHES_EXPLICIT_SQL : LIST_BRANCHES_ALL_SQL,
         filterByExplicit ? [organizationId, auth.allowedBranchIds] : [organizationId],
       );
 
@@ -391,15 +393,17 @@ export class OrganizationsService {
         dto.phone?.trim() ?? null,
         dto.latitude ?? null,
         dto.longitude ?? null,
-        dto.province_code ?? null,
-        dto.city_code ?? null,
-        dto.district_code ?? null,
-        dto.village_code ?? null,
+        dto.province_code?.trim() || null,
+        dto.city_code?.trim() || null,
+        dto.district_code?.trim() || null,
+        dto.village_code?.trim() || null,
         dto.timezone ?? null,
         dto.is_24_hours ?? false,
         dto.is_emergency_ready ?? false,
         dto.emergency_phone?.trim() ?? null,
         dto.is_public_listed ?? false,
+        dto.postal_code?.trim() || null,
+        dto.biteship_area_id?.trim() || null,
       ]);
       const branch = res.rows[0];
       if (!branch) {
@@ -414,6 +418,15 @@ export class OrganizationsService {
         ]);
       }
 
+      if (dto.is_primary) {
+        await client.query(UPSERT_PRIMARY_BRANCH_SQL, [organizationId, branch.id]);
+      }
+
+      const primaryRes = await client.query<PrimaryBranchIdRow>(FIND_PRIMARY_BRANCH_ID_SQL, [
+        organizationId,
+      ]);
+      const isPrimary = primaryRes.rows[0]?.id === branch.id;
+
       await this.audit.recordInTx(client, {
         organizationId,
         branchId: branch.id,
@@ -422,10 +435,10 @@ export class OrganizationsService {
         resourceType: 'Branch',
         resourceId: branch.id,
         correlationId,
-        metadata: { code: branch.code },
+        metadata: { code: branch.code, is_primary: isPrimary },
       });
 
-      return { ...branch, created_at: branch.created_at.toISOString() };
+      return { ...branch, is_primary: isPrimary, created_at: branch.created_at.toISOString() };
     });
   }
 
@@ -438,11 +451,12 @@ export class OrganizationsService {
     const organizationId = auth.organizationId as string;
 
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
-      const existing = await client.query<CreateOrganizationQueryRow>(
+      const existingRes = await client.query<UpdateBranchExistingRow>(
         UPDATE_BRANCH_SELECT_BRANCHES_SQL,
         [branchId, organizationId],
       );
-      if (!existing.rows[0]) {
+      const existingBranch = existingRes.rows[0];
+      if (!existingBranch) {
         // Anti-enumerasi lintas-tenant: 404 + audit DENIED (ADR-0002 & ADR-0008)
         await this.audit.recordInTx(client, {
           organizationId,
@@ -460,6 +474,45 @@ export class OrganizationsService {
         });
       }
 
+      const primaryResBefore = await client.query<PrimaryBranchIdRow>(FIND_PRIMARY_BRANCH_ID_SQL, [
+        organizationId,
+      ]);
+      const currentPrimaryId = primaryResBefore.rows[0]?.id ?? null;
+
+      if (dto.is_active === false && currentPrimaryId === branchId) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Cabang utama tidak dapat dinonaktifkan. Tetapkan cabang aktif lain sebagai cabang utama terlebih dahulu.',
+        });
+      }
+
+      const wantsActive = dto.is_active === true || dto.is_primary === true;
+      if (wantsActive && !existingBranch.is_active) {
+        const limitRes = await client.query<CreateBranchQueryRow>(
+          CREATE_BRANCH_SELECT_ORGANIZATION_ENTITLEMENTS_SQL,
+          [organizationId],
+        );
+        const branchLimit = limitRes.rows[0];
+        if (branchLimit && branchLimit.is_enabled && branchLimit.limit_value !== null) {
+          const countRes = await client.query<CreateBranchQueryRow2>(
+            CREATE_BRANCH_SELECT_BRANCHES_SQL,
+            [organizationId],
+          );
+          if (Number(countRes.rows[0]?.count ?? 0) >= branchLimit.limit_value) {
+            throw new DomainException({
+              status: HttpStatus.FORBIDDEN,
+              code: 'FORBIDDEN',
+              subCode: 'ENTITLEMENT_REQUIRED',
+              message: `Kuota cabang aktif maksimum (${branchLimit.limit_value}) pada paket langganan Anda telah tercapai. Upgrade paket langganan atau nonaktifkan cabang lain terlebih dahulu.`,
+            });
+          }
+        }
+      }
+
+      const effectiveIsActive = dto.is_primary === true ? true : (dto.is_active ?? null);
+
       const res = await client.query<UpdateBranchQueryRow>(UPDATE_BRANCH_UPDATE_BRANCHES_SQL, [
         branchId,
         organizationId,
@@ -473,8 +526,34 @@ export class OrganizationsService {
         dto.is_emergency_ready ?? null,
         dto.emergency_phone?.trim() ?? null,
         dto.is_public_listed ?? null,
-        dto.is_active ?? null,
+        effectiveIsActive,
+        dto.province_code?.trim() ?? null,
+        dto.city_code?.trim() ?? null,
+        dto.district_code?.trim() ?? null,
+        dto.village_code?.trim() ?? null,
+        dto.postal_code?.trim() ?? null,
+        dto.biteship_area_id?.trim() ?? null,
       ]);
+
+      await client.query(SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL, [
+        organizationId,
+        branchId,
+        dto.name?.trim() ?? null,
+        dto.address?.trim() ?? null,
+        dto.phone?.trim() ?? null,
+        dto.province_code?.trim() ?? null,
+        dto.city_code?.trim() ?? null,
+        dto.district_code?.trim() ?? null,
+        dto.village_code?.trim() ?? null,
+        dto.postal_code?.trim() ?? null,
+        dto.biteship_area_id?.trim() ?? null,
+      ]);
+
+      if (dto.is_primary === true) {
+        await client.query(UPSERT_PRIMARY_BRANCH_SQL, [organizationId, branchId]);
+      }
+
+      const isPrimaryNow = dto.is_primary === true ? true : currentPrimaryId === branchId;
 
       await this.audit.recordInTx(client, {
         organizationId,
@@ -484,9 +563,10 @@ export class OrganizationsService {
         resourceType: 'Branch',
         resourceId: branchId,
         correlationId,
+        metadata: dto.is_primary ? { is_primary: true } : undefined,
       });
 
-      return res.rows[0];
+      return res.rows[0] ? { ...res.rows[0], is_primary: isPrimaryNow } : undefined;
     });
   }
 

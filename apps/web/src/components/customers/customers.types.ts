@@ -12,7 +12,10 @@ export interface CustomerAddress {
   line2: string | null;
   city: string | null;
   province: string | null;
+  district?: string | null;
+  subdistrict?: string | null;
   postal_code: string | null;
+  biteship_area_id?: string | null;
   country_code: string;
   is_primary: boolean;
 }

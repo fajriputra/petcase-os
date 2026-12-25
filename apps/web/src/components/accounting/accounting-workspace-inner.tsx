@@ -455,7 +455,7 @@ export function AccountingWorkspaceInner({
                         j.status === 'POSTED' ? 'ok' : j.status === 'REVERSED' ? 'danger' : 'warn'
                       }
                     >
-                      {j.status}
+                      {formatEnumLabel(j.status)}
                     </Badge>
                     <span className="text-xs text-ink-mute">{j.entry_date}</span>
                   </div>

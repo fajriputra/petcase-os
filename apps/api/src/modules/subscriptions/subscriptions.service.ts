@@ -11,43 +11,55 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { PaymentGatewayAdapterService } from './payment-gateway-adapter.service';
 import type { ChangePlanDto, CheckoutSubscriptionDto } from './subscriptions.dto';
 import { defaultPlanCodeForBusinessType } from './subscriptions.helpers';
 import {
+  ACTIVATE_SINGLE_BRANCH_SQL,
   ACTIVATE_SUBSCRIPTION_FROM_CHECKOUT_SQL,
   ACTIVATE_SUBSCRIPTION_PLAN_SQL,
+  APPLY_SCHEDULED_SUBSCRIPTION_PLAN_SQL,
   COUNT_ACTIVE_BRANCHES_SQL,
   COUNT_ACTIVE_STAFF_SQL,
+  DEACTIVATE_BRANCHES_BY_IDS_SQL,
+  DELETE_SCHEDULED_PLAN_CHANGE_SQL,
   FIND_ACTIVE_PLAN_BY_CODE_SQL,
   FIND_ACTIVE_PLAN_FOR_CHECKOUT_SQL,
   FIND_CURRENT_SUBSCRIPTION_SQL,
   FIND_ORG_OWNER_CONTACT_SQL,
   FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL,
+  FIND_SCHEDULED_PLAN_CHANGE_SQL,
   FIND_SUBSCRIPTION_CHECKOUT_EXT_REF_SQL,
   FIND_SUBSCRIPTION_CHECKOUT_STATUS_SQL,
+  INSERT_INITIAL_BILLING_REQUIRED_SUBSCRIPTION_SQL,
   INSERT_SUBSCRIPTION_CHECKOUT_EXT_REF_SQL,
   INSERT_TRIAL_SUBSCRIPTION_SQL,
   LIST_ALL_ACTIVE_PLAN_ENTITLEMENTS_SQL,
   LIST_AVAILABLE_PLANS_SQL,
+  LIST_BRANCHES_FOR_QUOTA_ENFORCEMENT_SQL,
   LIST_ORG_ENTITLEMENTS_SQL,
   LIST_PLAN_ENTITLEMENTS_SQL,
+  LIST_SUBSCRIPTION_INVOICES_SQL,
   LIST_USAGE_LIMITS_SQL,
   LOCK_LATEST_SUBSCRIPTION_SQL,
   LOCK_LATEST_SUBSCRIPTION_WITH_STATUS_SQL,
-  MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL,
   MARK_SUBSCRIPTION_CHECKOUT_SETTLED_SQL,
+  MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL,
   UPDATE_SUBSCRIPTION_CHECKOUT_REF_SQL,
   UPSERT_ORG_ENTITLEMENT_FROM_PLAN_SQL,
+  UPSERT_SCHEDULED_PLAN_CHANGE_SQL,
 } from './subscriptions.queries';
 import type {
   ActivePlanEntitlementRow,
   AvailablePlanSummary,
+  BranchQuotaEnforcementRow,
   ChangePlanQueryRow,
   ChangePlanQueryRow2,
   CheckoutBillingInterval,
   CheckoutSubscriptionQueryRow,
   CheckoutSubscriptionQueryRow2,
+  DeactivatedBranchSummary,
   GetUsageQueryRow,
   GetUsageQueryRow2,
   OrganizationEntitlementRow,
@@ -58,11 +70,17 @@ import type {
   PlanSummaryRow,
   ProvisionInitialSubscriptionInTxQueryRow,
   ProvisionInitialSubscriptionInTxQueryRow2,
+  ReconciledCheckoutEvent,
+  ScheduledPlanChangeExtRefRow,
+  ScheduledPlanChangeView,
   SubscriptionCheckoutExtRefRow,
   SubscriptionCheckoutOptionsView,
   SubscriptionCheckoutResponse,
+  SubscriptionCheckoutSettlementStatus,
   SubscriptionCheckoutStatusRow,
   SubscriptionCheckoutStatusView,
+  SubscriptionInvoiceHistoryItem,
+  SubscriptionInvoiceHistoryRow,
   SubscriptionPaymentMethod,
   SubscriptionWithPlanRow,
 } from './subscriptions.types';
@@ -81,6 +99,7 @@ export class SubscriptionsService {
     private readonly paymentGateway: PaymentGatewayAdapterService,
     private readonly mail: MailService,
     private readonly config: AppConfigService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async provisionInitialSubscriptionInTx(
@@ -88,7 +107,14 @@ export class SubscriptionsService {
     organizationId: string,
     businessType: string,
     requestedPlanCode?: string,
-  ): Promise<{ subscriptionId: string; planCode: string }> {
+    grantTrial = true,
+  ): Promise<{
+    subscriptionId: string;
+    planCode: string;
+    status: string;
+    trialGranted: boolean;
+    trialEndsAt: string | null;
+  }> {
     const planCode = requestedPlanCode?.trim() || defaultPlanCodeForBusinessType(businessType);
     const planRes = await client.query<ProvisionInitialSubscriptionInTxQueryRow>(
       FIND_ACTIVE_PLAN_BY_CODE_SQL,
@@ -104,25 +130,39 @@ export class SubscriptionsService {
     }
 
     const subRes = await client.query<ProvisionInitialSubscriptionInTxQueryRow2>(
-      INSERT_TRIAL_SUBSCRIPTION_SQL,
+      grantTrial ? INSERT_TRIAL_SUBSCRIPTION_SQL : INSERT_INITIAL_BILLING_REQUIRED_SUBSCRIPTION_SQL,
       [organizationId, plan.id],
     );
-    const subscriptionId = subRes.rows[0]?.id;
-    if (!subscriptionId) {
+    const createdSub = subRes.rows[0];
+    if (!createdSub?.id) {
       throw new Error('Gagal membuat langganan awal organisasi.');
     }
 
     await this.syncEntitlementsFromPlanInTx(client, organizationId, plan.id);
-    return { subscriptionId, planCode: plan.code };
+    return {
+      subscriptionId: createdSub.id,
+      planCode: plan.code,
+      status: createdSub.status ?? (grantTrial ? 'TRIALING' : 'PAST_DUE'),
+      trialGranted: grantTrial,
+      trialEndsAt: createdSub.trial_ends_at ? createdSub.trial_ends_at.toISOString() : null,
+    };
   }
 
   private async syncEntitlementsFromPlanInTx(
     client: PoolClient,
     organizationId: string,
     planId: string,
-  ): Promise<void> {
+  ): Promise<{ maxBranches: number | null; maxStaff: number | null }> {
     const planEnts = await client.query<PlanEntitlementRow>(LIST_PLAN_ENTITLEMENTS_SQL, [planId]);
+    let maxBranches: number | null = null;
+    let maxStaff: number | null = null;
+
     for (const ent of planEnts.rows) {
+      if (ent.feature_code === 'limit.max_branches') {
+        maxBranches = ent.limit_value;
+      } else if (ent.feature_code === 'limit.max_staff') {
+        maxStaff = ent.limit_value;
+      }
       await client.query(UPSERT_ORG_ENTITLEMENT_FROM_PLAN_SQL, [
         organizationId,
         ent.feature_code,
@@ -131,6 +171,76 @@ export class SubscriptionsService {
         ent.limit_value,
       ]);
     }
+    return { maxBranches, maxStaff };
+  }
+
+  /**
+   * Menyesuaikan cabang aktif agar mematuhi kuota `limit.max_branches` paket baru.
+   * Cabang Utama (`is_primary = true`) selalu dipastikan aktif, sedangkan cabang aktif non-utama
+   * di luar kuota otomatis dinonaktifkan (`is_active = false`) tanpa menghapus data historis.
+   */
+  private async enforceBranchQuotaForPlanInTx(
+    client: PoolClient,
+    organizationId: string,
+    maxBranches: number | null,
+    actorUserId?: string,
+    correlationId?: string,
+  ): Promise<DeactivatedBranchSummary[]> {
+    if (maxBranches === null || maxBranches < 1) {
+      return [];
+    }
+
+    const res = await client.query<BranchQuotaEnforcementRow>(
+      LIST_BRANCHES_FOR_QUOTA_ENFORCEMENT_SQL,
+      [organizationId],
+    );
+    const branches = res.rows;
+    if (branches.length === 0) return [];
+
+    // Pastikan cabang utama (index 0 karena diurutkan is_primary DESC) selalu aktif
+    const primary = branches.find((b) => b.is_primary) ?? branches[0]!;
+    if (!primary.is_active) {
+      await client.query(ACTIVATE_SINGLE_BRANCH_SQL, [primary.id, organizationId]);
+      primary.is_active = true;
+    }
+
+    const activeBranches = branches.filter((b) => b.is_active);
+    if (activeBranches.length <= maxBranches) {
+      return [];
+    }
+
+    // Pertahankan cabang utama + (maxBranches - 1) cabang aktif lainnya (berdasarkan urutan tertua)
+    const keptIds = new Set<string>([primary.id]);
+    for (const b of activeBranches) {
+      if (keptIds.size >= maxBranches) break;
+      keptIds.add(b.id);
+    }
+
+    const toDeactivate = activeBranches.filter((b) => !keptIds.has(b.id));
+    if (toDeactivate.length === 0) return [];
+
+    await client.query(DEACTIVATE_BRANCHES_BY_IDS_SQL, [
+      organizationId,
+      toDeactivate.map((b) => b.id),
+    ]);
+
+    await this.audit.recordInTx(client, {
+      organizationId,
+      actorUserId,
+      actorType: actorUserId ? 'USER' : 'SYSTEM',
+      action: 'SUBSCRIPTION_BRANCHES_AUTO_DEACTIVATED',
+      resourceType: 'Organization',
+      resourceId: organizationId,
+      correlationId,
+      metadata: {
+        max_branches: maxBranches,
+        primary_branch_id: primary.id,
+        deactivated_branch_ids: toDeactivate.map((b) => b.id),
+        deactivated_branch_codes: toDeactivate.map((b) => b.code),
+      },
+    });
+
+    return toDeactivate.map((b) => ({ id: b.id, code: b.code, name: b.name }));
   }
 
   async listAvailablePlans(): Promise<AvailablePlanSummary[]> {
@@ -175,12 +285,65 @@ export class SubscriptionsService {
     });
   }
 
+  private mapScheduledPlanChange(
+    row: ScheduledPlanChangeExtRefRow | undefined,
+  ): ScheduledPlanChangeView | null {
+    if (!row?.metadata) return null;
+    const meta = row.metadata;
+    const planCode = typeof meta['target_plan_code'] === 'string' ? meta['target_plan_code'] : null;
+    const planName = typeof meta['target_plan_name'] === 'string' ? meta['target_plan_name'] : null;
+    const effectiveAt = typeof meta['effective_at'] === 'string' ? meta['effective_at'] : null;
+    if (!planCode || !planName || !effectiveAt) return null;
+    return {
+      plan_code: planCode,
+      plan_name: planName,
+      price_amount:
+        typeof meta['target_price_amount'] === 'string' ? meta['target_price_amount'] : '0.0000',
+      currency_code:
+        typeof meta['target_currency_code'] === 'string' ? meta['target_currency_code'] : 'IDR',
+      effective_at: effectiveAt,
+      scheduled_at:
+        typeof meta['scheduled_at'] === 'string' ? meta['scheduled_at'] : new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Menghitung nilai kredit prorata dari sisa masa aktif paket berbayar (`ACTIVE`) saat ini.
+   * Hanya berlaku jika status `ACTIVE` dan masih ada sisa waktu sebelum `current_period_end`.
+   */
+  private computeUnusedActivePeriodCredit(params: {
+    status: string;
+    periodStart: Date;
+    periodEnd: Date;
+    currentMonthlyPrice: number;
+  }): { creditNumeric: number; remainingDays: number } {
+    if (params.status !== 'ACTIVE' || params.currentMonthlyPrice <= 0) {
+      return { creditNumeric: 0, remainingDays: 0 };
+    }
+    const nowMs = Date.now();
+    const startMs = params.periodStart.getTime();
+    const endMs = params.periodEnd.getTime();
+    const remainingMs = Math.max(0, endMs - nowMs);
+    if (remainingMs <= 0) {
+      return { creditNumeric: 0, remainingDays: 0 };
+    }
+    const totalMs = Math.max(86_400_000, endMs - startMs);
+    const totalDays = Math.round(totalMs / 86_400_000);
+    const cyclePaid =
+      totalDays >= 300 ? params.currentMonthlyPrice * 10 : params.currentMonthlyPrice;
+    const ratio = Math.min(1, remainingMs / totalMs);
+    const creditNumeric = Math.max(0, Math.round(cyclePaid * ratio));
+    const remainingDays = Math.max(1, Math.ceil(remainingMs / 86_400_000));
+    return { creditNumeric, remainingDays };
+  }
+
   async getCurrentSubscription(organizationId: string) {
-    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+    let appliedScheduled = false;
+    const payload = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const res = await client.query<SubscriptionWithPlanRow>(FIND_CURRENT_SUBSCRIPTION_SQL, [
         organizationId,
       ]);
-      const row = res.rows[0];
+      let row = res.rows[0];
       if (!row) {
         throw new DomainException({
           status: HttpStatus.NOT_FOUND,
@@ -188,6 +351,49 @@ export class SubscriptionsService {
           message: 'Data langganan tidak ditemukan.',
         });
       }
+
+      const scheduledRes = await client.query<ScheduledPlanChangeExtRefRow>(
+        FIND_SCHEDULED_PLAN_CHANGE_SQL,
+        [organizationId, row.id],
+      );
+      let scheduledChange = this.mapScheduledPlanChange(scheduledRes.rows[0]);
+
+      // Jika tanggal efektif downgrade terjadwal sudah tercapai, terapkan perubahan paket, entitlement & kuota cabang otomatis
+      if (scheduledChange && Date.parse(scheduledChange.effective_at) <= Date.now()) {
+        const targetPlanRes = await client.query<ChangePlanQueryRow>(FIND_ACTIVE_PLAN_BY_CODE_SQL, [
+          scheduledChange.plan_code,
+        ]);
+        const targetPlan = targetPlanRes.rows[0];
+        if (targetPlan) {
+          await client.query(APPLY_SCHEDULED_SUBSCRIPTION_PLAN_SQL, [
+            row.id,
+            targetPlan.id,
+            organizationId,
+          ]);
+          const { maxBranches } = await this.syncEntitlementsFromPlanInTx(
+            client,
+            organizationId,
+            targetPlan.id,
+          );
+          await this.enforceBranchQuotaForPlanInTx(client, organizationId, maxBranches);
+          await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [organizationId, row.id]);
+          appliedScheduled = true;
+          scheduledChange = null;
+          const refreshed = await client.query<SubscriptionWithPlanRow>(
+            FIND_CURRENT_SUBSCRIPTION_SQL,
+            [organizationId],
+          );
+          row = refreshed.rows[0] ?? row;
+        }
+      }
+
+      const prorationSummary = this.computeUnusedActivePeriodCredit({
+        status: row.status,
+        periodStart: row.current_period_start,
+        periodEnd: row.current_period_end,
+        currentMonthlyPrice: Number(row.price_amount),
+      });
+
       return {
         id: row.id,
         status: row.status,
@@ -195,6 +401,9 @@ export class SubscriptionsService {
         current_period_end: row.current_period_end.toISOString(),
         trial_ends_at: row.trial_ends_at?.toISOString() ?? null,
         grace_ends_at: row.grace_ends_at?.toISOString() ?? null,
+        scheduled_plan_change: scheduledChange,
+        proration_credit_available: prorationSummary.creditNumeric.toFixed(4),
+        remaining_days: prorationSummary.remainingDays,
         plan: {
           id: row.plan_id,
           code: row.plan_code,
@@ -206,6 +415,26 @@ export class SubscriptionsService {
         available_plans: await this.listAvailablePlans(),
       };
     });
+
+    if (appliedScheduled) {
+      await this.cache.invalidateOrgEntitlements(organizationId);
+      this.realtime.publishBranchEvent({
+        organizationId,
+        eventType: 'subscription.updated',
+        toastTone: 'info',
+        title: 'Paket Langganan Diperbarui',
+        message: `Paket ${payload.plan.name} mulai berlaku. Modul & kuota cabang telah disinkronkan.`,
+        invalidateKeys: [
+          'subscription-current',
+          'subscription-entitlements',
+          'subscription-usage',
+          'branches',
+          'organization-overview',
+          'organizations',
+        ],
+      });
+    }
+    return payload;
   }
 
   async getEntitlements(organizationId: string): Promise<OrganizationEntitlementRow[]> {
@@ -295,15 +524,158 @@ export class SubscriptionsService {
             this.config.get('ALLOW_DIRECT_PLAN_CHANGE') ||
             process.env['ALLOW_DIRECT_PLAN_CHANGE'] === 'true';
 
-          // Cegah upgrade ke paket berbayar lebih tinggi tanpa pelunasan checkout (P0 Monetisasi)
-          if (targetPrice > currentPrice && !allowDirectUpgrade) {
-            throw new DomainException({
-              status: HttpStatus.PAYMENT_REQUIRED,
-              code: 'BUSINESS_RULE_VIOLATION',
-              subCode: 'PAYMENT_REQUIRED_FOR_UPGRADE',
-              message:
-                'Upgrade ke paket berbayar yang lebih tinggi wajib melalui Checkout Pembayaran (QRIS / Virtual Account). Paket akan aktif otomatis setelah pelunasan terkonfirmasi.',
+          if (!allowDirectUpgrade) {
+            if (targetPlan.id === currentSub.plan_id) {
+              throw new DomainException({
+                status: HttpStatus.CONFLICT,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message: `Bisnis Anda sudah menggunakan paket ${targetPlan.name}.`,
+              });
+            }
+
+            // 1. Upgrade ke paket lebih mahal wajib melalui Checkout Midtrans
+            if (targetPrice > currentPrice) {
+              throw new DomainException({
+                status: HttpStatus.PAYMENT_REQUIRED,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'PAYMENT_REQUIRED_FOR_UPGRADE',
+                message:
+                  'Upgrade ke paket berbayar yang lebih tinggi wajib melalui Checkout Pembayaran Midtrans. Paket akan aktif otomatis setelah pelunasan terkonfirmasi.',
+              });
+            }
+
+            // 2. Jika belum ACTIVE (masih TRIALING / PAST_DUE / SUSPENDED), aktivasi paket mana pun wajib lewat Checkout Midtrans
+            if (currentSub.status !== 'ACTIVE') {
+              throw new DomainException({
+                status: HttpStatus.PAYMENT_REQUIRED,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'PAYMENT_REQUIRED_FOR_ACTIVATION',
+                message:
+                  'Langganan Anda belum berstatus Aktif berbayar. Selesaikan pembayaran melalui Checkout Midtrans di bawah untuk mengaktifkan paket ini.',
+              });
+            }
+
+            // 3. Downgrade dari paket ACTIVE berbayar:
+            //    - IMMEDIATE (default): langsung beralih paket, sinkronkan modul & otomatis nonaktifkan cabang non-utama melebihi kuota (Cabang Utama tetap aktif).
+            //    - END_OF_PERIOD: jadwalkan peralihan di akhir periode berjalan agar sisa masa aktif paket tinggi tetap dinikmati.
+            const downgradeMode = dto.mode ?? 'IMMEDIATE';
+            const effectiveAt = currentSub.current_period_end.toISOString();
+
+            if (downgradeMode === 'END_OF_PERIOD') {
+              const scheduledAt = new Date().toISOString();
+              await client.query(UPSERT_SCHEDULED_PLAN_CHANGE_SQL, [
+                organizationId,
+                currentSub.id,
+                currentSub.id,
+                JSON.stringify({
+                  target_plan_id: targetPlan.id,
+                  target_plan_code: targetPlan.code,
+                  target_plan_name: targetPlan.name,
+                  target_price_amount: targetPlan.price_amount,
+                  target_currency_code: 'IDR',
+                  effective_at: effectiveAt,
+                  scheduled_at: scheduledAt,
+                  scheduled_by: auth.userId,
+                }),
+              ]);
+
+              await this.outbox.publishInTx(client, {
+                organizationId,
+                aggregateType: 'Subscription',
+                aggregateId: currentSub.id,
+                eventType: 'subscription.downgrade.scheduled',
+                correlationId,
+                payload: {
+                  organization_id: organizationId,
+                  subscription_id: currentSub.id,
+                  target_plan_code: targetPlan.code,
+                  effective_at: effectiveAt,
+                },
+              });
+
+              await this.audit.recordInTx(client, {
+                organizationId,
+                actorUserId: auth.userId,
+                action: 'SUBSCRIPTION_DOWNGRADE_SCHEDULED',
+                resourceType: 'Subscription',
+                resourceId: currentSub.id,
+                correlationId,
+                metadata: {
+                  target_plan_code: targetPlan.code,
+                  effective_at: effectiveAt,
+                },
+              });
+
+              return {
+                subscription_id: currentSub.id,
+                status: currentSub.status,
+                scheduled: true,
+                mode: 'END_OF_PERIOD' as const,
+                effective_at: effectiveAt,
+                plan_code: targetPlan.code,
+                plan_name: targetPlan.name,
+                deactivated_branches: [] as DeactivatedBranchSummary[],
+              };
+            }
+
+            // Mode IMMEDIATE: ubah plan_id (pertahankan status ACTIVE & sisa current_period_end),
+            // sinkronkan entitlement modul, & sesuaikan cabang aktif sesuai kuota (pertahankan Cabang Utama)
+            await client.query(APPLY_SCHEDULED_SUBSCRIPTION_PLAN_SQL, [
+              currentSub.id,
+              targetPlan.id,
+              organizationId,
+            ]);
+            await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [organizationId, currentSub.id]);
+            const { maxBranches } = await this.syncEntitlementsFromPlanInTx(
+              client,
+              organizationId,
+              targetPlan.id,
+            );
+            const deactivatedBranches = await this.enforceBranchQuotaForPlanInTx(
+              client,
+              organizationId,
+              maxBranches,
+              auth.userId,
+              correlationId,
+            );
+
+            await this.outbox.publishInTx(client, {
+              organizationId,
+              aggregateType: 'Subscription',
+              aggregateId: currentSub.id,
+              eventType: 'subscription.downgraded',
+              correlationId,
+              payload: {
+                organization_id: organizationId,
+                subscription_id: currentSub.id,
+                plan_code: targetPlan.code,
+                deactivated_branch_ids: deactivatedBranches.map((b) => b.id),
+              },
             });
+
+            await this.audit.recordInTx(client, {
+              organizationId,
+              actorUserId: auth.userId,
+              action: 'SUBSCRIPTION_DOWNGRADED_IMMEDIATE',
+              resourceType: 'Subscription',
+              resourceId: currentSub.id,
+              correlationId,
+              metadata: {
+                new_plan_code: targetPlan.code,
+                deactivated_branches: deactivatedBranches.map((b) => b.code),
+              },
+            });
+
+            return {
+              subscription_id: currentSub.id,
+              status: 'ACTIVE',
+              scheduled: false,
+              mode: 'IMMEDIATE' as const,
+              effective_at: new Date().toISOString(),
+              plan_code: targetPlan.code,
+              plan_name: targetPlan.name,
+              deactivated_branches: deactivatedBranches,
+            };
           }
 
           await client.query(ACTIVATE_SUBSCRIPTION_PLAN_SQL, [
@@ -311,7 +683,22 @@ export class SubscriptionsService {
             targetPlan.id,
             organizationId,
           ]);
-          await this.syncEntitlementsFromPlanInTx(client, organizationId, targetPlan.id);
+          await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [organizationId, currentSub.id]);
+          const { maxBranches } = await this.syncEntitlementsFromPlanInTx(
+            client,
+            organizationId,
+            targetPlan.id,
+          );
+          const deactivatedBranches =
+            targetPrice < currentPrice
+              ? await this.enforceBranchQuotaForPlanInTx(
+                  client,
+                  organizationId,
+                  maxBranches,
+                  auth.userId,
+                  correlationId,
+                )
+              : [];
 
           await this.outbox.publishInTx(client, {
             organizationId,
@@ -339,15 +726,73 @@ export class SubscriptionsService {
           return {
             subscription_id: currentSub.id,
             status: 'ACTIVE',
+            scheduled: false,
+            mode: 'IMMEDIATE' as const,
             plan_code: targetPlan.code,
             plan_name: targetPlan.name,
+            deactivated_branches: deactivatedBranches,
           };
         },
       });
     });
 
     await this.cache.invalidateOrgEntitlements(organizationId);
-    return result.body;
+    const body = result.body;
+    this.realtime.publishBranchEvent({
+      organizationId,
+      eventType: 'subscription.updated',
+      invalidateKeys: body.scheduled
+        ? ['subscription-current']
+        : [
+            'subscription-current',
+            'subscription-entitlements',
+            'subscription-usage',
+            'branches',
+            'organization-overview',
+            'organizations',
+          ],
+    });
+    return body;
+  }
+
+  async cancelScheduledPlanChange(
+    auth: AuthContext,
+    correlationId?: string,
+  ): Promise<{ cancelled: boolean }> {
+    const organizationId = auth.organizationId as string;
+
+    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const subRes = await client.query<CheckoutSubscriptionQueryRow2>(
+        LOCK_LATEST_SUBSCRIPTION_WITH_STATUS_SQL,
+        [organizationId],
+      );
+      const currentSub = subRes.rows[0];
+      if (!currentSub) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Langganan organisasi tidak ditemukan.',
+        });
+      }
+
+      const delRes = await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [
+        organizationId,
+        currentSub.id,
+      ]);
+
+      if ((delRes.rowCount ?? 0) > 0) {
+        await this.audit.recordInTx(client, {
+          organizationId,
+          actorUserId: auth.userId,
+          action: 'SUBSCRIPTION_DOWNGRADE_CANCELLED',
+          resourceType: 'Subscription',
+          resourceId: currentSub.id,
+          correlationId,
+        });
+      }
+
+      return { cancelled: true };
+    });
   }
 
   private mapPendingRowToResponse(
@@ -388,6 +833,16 @@ export class SubscriptionsService {
       payment_code: typeof meta['payment_code'] === 'string' ? meta['payment_code'] : null,
       bank_code: typeof meta['bank_code'] === 'string' ? meta['bank_code'] : null,
       currency_code: typeof meta['currency_code'] === 'string' ? meta['currency_code'] : 'IDR',
+      base_amount:
+        typeof meta['base_amount'] === 'string'
+          ? meta['base_amount']
+          : typeof meta['amount'] === 'string'
+            ? meta['amount']
+            : '0.0000',
+      proration_credit:
+        typeof meta['proration_credit'] === 'string' ? meta['proration_credit'] : '0.0000',
+      remaining_days:
+        typeof meta['remaining_days'] === 'number' ? meta['remaining_days'] : undefined,
       amount: typeof meta['amount'] === 'string' ? meta['amount'] : '0.0000',
       expires_at: expiresAt,
       mode: meta['mode'] === 'LIVE' ? 'LIVE' : 'SANDBOX',
@@ -397,38 +852,98 @@ export class SubscriptionsService {
 
   async getCheckoutOptions(organizationId: string): Promise<SubscriptionCheckoutOptionsView> {
     const runtime = this.paymentGateway.getMidtransRuntimeStatus();
-    const paymentMethods = this.paymentGateway.listMidtransPaymentMethods();
+    const paymentMethods = await this.paymentGateway.listMidtransPaymentMethodsAsync();
 
-    const activePending = await this.prisma.withTenantTransaction(
-      organizationId,
-      async (client) => {
-        const res = await client.query<PendingSubscriptionCheckoutRow>(
-          FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL,
-          [organizationId],
-        );
-        const now = Date.now();
-        let active: SubscriptionCheckoutResponse | null = null;
+    let activePending = await this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const res = await client.query<PendingSubscriptionCheckoutRow>(
+        FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL,
+        [organizationId],
+      );
+      const now = Date.now();
+      let active: SubscriptionCheckoutResponse | null = null;
 
-        for (const row of res.rows) {
-          const mapped = this.mapPendingRowToResponse(row);
-          if (!mapped) continue;
-          const expiresMs = Date.parse(mapped.expires_at);
-          if (Number.isFinite(expiresMs) && expiresMs <= now) {
-            await client.query(MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL, [
-              row.id,
-              organizationId,
-              'TTL_EXPIRED',
-            ]);
-            continue;
+      for (const row of res.rows) {
+        const mapped = this.mapPendingRowToResponse(row);
+        if (!mapped) continue;
+        const expiresMs = Date.parse(mapped.expires_at);
+        if (Number.isFinite(expiresMs) && expiresMs <= now) {
+          const orderId = mapped.order_id || row.external_id;
+          if (row.provider === 'MIDTRANS') {
+            await this.paymentGateway.expireMidtransTransaction(orderId);
           }
-          if (!active) {
-            active = mapped;
+          await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
+            row.id,
+            organizationId,
+            'EXPIRED',
+            'TTL_EXPIRED',
+          ]);
+          continue;
+        }
+        if (!active) {
+          active = mapped;
+        }
+      }
+
+      return active;
+    });
+
+    let lastReconciledEvent: ReconciledCheckoutEvent | null = null;
+
+    // Rekonsiliasi live ke Midtrans Core API (`GET /v2/{order_id}/status`) saat ada tagihan PENDING aktif.
+    // Menjamin status langsung berubah ke Settlement/Expired/Cancelled/Deny saat kembali dari GoPay/ShopeePay atau refresh,
+    // termasuk pada pengujian lokal (localhost) ketika webhook Midtrans tidak dapat mencapai mesin lokal.
+    if (
+      activePending &&
+      activePending.provider === 'MIDTRANS' &&
+      activePending.mode === 'LIVE' &&
+      runtime.configured
+    ) {
+      const lookupRef = activePending.order_id || activePending.payment_reference;
+      const liveStatus = await this.paymentGateway.fetchMidtransTransactionStatus(lookupRef);
+      if (liveStatus.found && liveStatus.transactionStatus) {
+        const rawUpper = liveStatus.transactionStatus.trim().toUpperCase();
+        const fraudUpper = (liveStatus.fraudStatus ?? '').trim().toUpperCase();
+        const isSettled =
+          rawUpper === 'SETTLEMENT' ||
+          (rawUpper === 'CAPTURE' && fraudUpper !== 'DENY' && fraudUpper !== 'CHALLENGE');
+        const isFailed = ['EXPIRE', 'EXPIRED', 'CANCEL', 'CANCELLED', 'DENY', 'FAILURE'].includes(
+          rawUpper,
+        );
+
+        if (isSettled || isFailed) {
+          const pendingRef = activePending.payment_reference;
+          const eventId = liveStatus.transactionId
+            ? `${liveStatus.transactionId}:${rawUpper.toLowerCase()}`
+            : `midtrans-sync-${lookupRef}-${rawUpper.toLowerCase()}`;
+
+          const subOutcome = await this.prisma.withTenantTransaction(organizationId, (client) =>
+            this.trySettleSubscriptionWebhookInTx(client, {
+              organizationId,
+              provider: 'MIDTRANS',
+              providerRef: pendingRef,
+              eventId,
+              normalizedStatus: isSettled ? 'SUCCEEDED' : 'FAILED',
+              rawTransactionStatus: rawUpper,
+            }),
+          );
+
+          if (subOutcome.matched && subOutcome.terminalStatus) {
+            await this.finalizeSettledSubscriptionPostCommit({
+              organizationId,
+              terminalStatus: subOutcome.terminalStatus,
+              planName: subOutcome.planName,
+              ownerContact: subOutcome.ownerContact,
+            });
+            lastReconciledEvent = {
+              status: subOutcome.terminalStatus,
+              plan_code: subOutcome.planCode,
+              plan_name: subOutcome.planName,
+            };
+            activePending = null;
           }
         }
-
-        return active;
-      },
-    );
+      }
+    }
 
     return {
       provider: 'MIDTRANS',
@@ -436,6 +951,7 @@ export class SubscriptionsService {
       is_production: runtime.isProduction,
       payment_methods: paymentMethods,
       active_pending_checkout: activePending,
+      last_reconciled_event: lastReconciledEvent,
     };
   }
 
@@ -465,8 +981,9 @@ export class SubscriptionsService {
         LOCK_LATEST_SUBSCRIPTION_WITH_STATUS_SQL,
         [organizationId],
       );
-      let subscriptionId = subRes.rows[0]?.id;
-      let subscriptionStatus = subRes.rows[0]?.status ?? 'TRIALING';
+      const existingSub = subRes.rows[0];
+      let subscriptionId = existingSub?.id;
+      let subscriptionStatus = existingSub?.status ?? 'TRIALING';
       if (!subscriptionId) {
         const insSub = await client.query<ProvisionInitialSubscriptionInTxQueryRow2>(
           INSERT_TRIAL_SUBSCRIPTION_SQL,
@@ -492,25 +1009,61 @@ export class SubscriptionsService {
         if (prev.provider === 'MIDTRANS') {
           await this.paymentGateway.expireMidtransTransaction(prevOrderId);
         }
-        await client.query(MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL, [
+        await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
           prev.id,
           organizationId,
+          'CANCELLED',
           'REPLACED_BY_NEW_CHECKOUT',
         ]);
         cancelledPreviousOrders.push(prevOrderId);
       }
 
-      const basePrice = Number(targetPlan.price_amount);
-      const computedNumeric =
+      const targetMonthlyPrice = Number(targetPlan.price_amount);
+      const baseNumeric =
         dto.billing_interval === 'YEARLY' && targetPlan.billing_interval !== 'ANNUAL'
-          ? basePrice * 10
-          : basePrice;
-      const checkoutAmount = Math.max(0, computedNumeric).toFixed(4);
+          ? targetMonthlyPrice * 10
+          : targetMonthlyPrice;
+
+      // Hitung kredit prorata otomatis jika UPGRADE dari paket ACTIVE berbayar yang masih memiliki sisa periode
+      const currentMonthlyPrice = Number(existingSub?.current_price_amount ?? 0);
+      const isMidCycleUpgrade =
+        Boolean(existingSub) &&
+        subscriptionStatus === 'ACTIVE' &&
+        targetMonthlyPrice > currentMonthlyPrice;
+
+      let prorationCreditNumeric = 0;
+      let remainingDays = 0;
+      if (isMidCycleUpgrade && existingSub) {
+        const proration = this.computeUnusedActivePeriodCredit({
+          status: subscriptionStatus,
+          periodStart: existingSub.current_period_start,
+          periodEnd: existingSub.current_period_end,
+          currentMonthlyPrice,
+        });
+        // Pastikan nominal tagihan bersih tetap >= Rp 10.000 (batas minimum aman VA & gerai retail Midtrans)
+        const maxAllowedCredit = Math.max(0, baseNumeric - 10_000);
+        prorationCreditNumeric = Math.min(proration.creditNumeric, maxAllowedCredit);
+        remainingDays = proration.remainingDays;
+      }
+
+      const netNumeric = Math.max(0, baseNumeric - prorationCreditNumeric);
+      const baseAmountStr = Math.max(0, baseNumeric).toFixed(4);
+      const prorationCreditStr = Math.max(0, prorationCreditNumeric).toFixed(4);
+      const checkoutAmount = netNumeric.toFixed(4);
 
       const orderSuffix = idempotencyKey
         ? crypto.createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 12)
         : crypto.randomBytes(6).toString('hex');
       const orderId = `PCSUB-${organizationId.slice(0, 8)}-${orderSuffix}`.toUpperCase();
+
+      const enabledMethods = await this.paymentGateway.listMidtransPaymentMethodsAsync();
+      if (!enabledMethods.some((m) => m.code === dto.payment_method)) {
+        throw new DomainException({
+          status: HttpStatus.BAD_REQUEST,
+          code: 'VALIDATION_ERROR',
+          message: `Metode pembayaran '${dto.payment_method}' sedang tidak diaktifkan pada kanal Midtrans Pawsnora.`,
+        });
+      }
 
       // Pembayaran langganan SaaS Pawsnora selalu diproses melalui Midtrans milik platform
       const charge = await this.paymentGateway.createCharge({
@@ -544,6 +1097,9 @@ export class SubscriptionsService {
           plan_name: targetPlan.name,
           billing_interval: dto.billing_interval,
           payment_method: charge.payment_method,
+          base_amount: baseAmountStr,
+          proration_credit: prorationCreditStr,
+          remaining_days: remainingDays,
           amount: charge.amount,
           currency_code: charge.currency_code,
           mode: charge.mode,
@@ -606,6 +1162,9 @@ export class SubscriptionsService {
         plan_name: targetPlan.name,
         billing_interval: dto.billing_interval,
         order_id: orderId,
+        base_amount: baseAmountStr,
+        proration_credit: prorationCreditStr,
+        remaining_days: remainingDays,
         cancelled_previous_orders: cancelledPreviousOrders,
         ...charge,
       };
@@ -630,11 +1189,19 @@ export class SubscriptionsService {
   async cancelPendingCheckout(
     auth: AuthContext,
     paymentReference: string,
+    reason: 'USER_CANCELLED' | 'TTL_EXPIRED' = 'USER_CANCELLED',
     correlationId?: string,
-  ): Promise<{ cancelled: boolean; payment_reference: string; order_id: string }> {
+  ): Promise<{
+    cancelled: boolean;
+    status: SubscriptionCheckoutSettlementStatus;
+    payment_reference: string;
+    order_id: string;
+  }> {
     const organizationId = auth.organizationId as string;
+    const targetStatus: SubscriptionCheckoutSettlementStatus =
+      reason === 'TTL_EXPIRED' ? 'EXPIRED' : 'CANCELLED';
 
-    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+    const outcome = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const extRes = await client.query<SubscriptionCheckoutExtRefRow>(
         FIND_SUBSCRIPTION_CHECKOUT_EXT_REF_SQL,
         [organizationId, paymentReference.trim()],
@@ -649,44 +1216,127 @@ export class SubscriptionsService {
       }
 
       const meta = ext.metadata ?? {};
-      if (meta['settlement_status'] === 'PAID') {
+      const currentStatus =
+        typeof meta['settlement_status'] === 'string' ? meta['settlement_status'] : 'PENDING';
+      if (currentStatus === 'SETTLEMENT' || currentStatus === 'PAID') {
         throw new DomainException({
           status: HttpStatus.CONFLICT,
           code: 'BUSINESS_RULE_VIOLATION',
-          message: 'Tagihan ini sudah lunas dan tidak dapat dibatalkan.',
+          message: 'Tagihan ini sudah lunas (Settlement) dan tidak dapat dibatalkan.',
         });
       }
 
       const orderId = typeof meta['order_id'] === 'string' ? meta['order_id'] : ext.external_id;
 
-      if (meta['settlement_status'] !== 'EXPIRED') {
+      if (currentStatus === 'PENDING') {
         if (ext.provider === 'MIDTRANS') {
           await this.paymentGateway.expireMidtransTransaction(orderId);
         }
-        await client.query(MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL, [
+        await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
           ext.id,
           organizationId,
-          'USER_CANCELLED',
+          targetStatus,
+          reason,
         ]);
         await this.audit.recordInTx(client, {
           organizationId,
           actorUserId: auth.userId,
-          action: 'SUBSCRIPTION_CHECKOUT_CANCELLED',
+          action:
+            targetStatus === 'EXPIRED'
+              ? 'SUBSCRIPTION_CHECKOUT_EXPIRED'
+              : 'SUBSCRIPTION_CHECKOUT_CANCELLED',
           resourceType: 'Subscription',
           resourceId: ext.subscription_id,
           correlationId,
           metadata: {
             payment_reference: ext.external_id,
             order_id: orderId,
+            reason,
           },
         });
       }
 
       return {
         cancelled: true,
+        status: targetStatus,
         payment_reference: ext.external_id,
         order_id: orderId,
       };
+    });
+
+    this.realtime.publishBranchEvent({
+      organizationId,
+      eventType: 'subscription.updated',
+      invalidateKeys: [
+        'subscription-checkout-options',
+        'subscription-current',
+        'subscription-invoices',
+      ],
+    });
+
+    return outcome;
+  }
+
+  private normalizeStoredSettlementStatus(
+    meta: Record<string, unknown>,
+  ): SubscriptionCheckoutSettlementStatus {
+    const raw = typeof meta['settlement_status'] === 'string' ? meta['settlement_status'] : '';
+    if (raw === 'SETTLEMENT' || raw === 'PAID') return 'SETTLEMENT';
+    if (raw === 'CANCELLED') return 'CANCELLED';
+    if (raw === 'DENY') return 'DENY';
+    if (raw === 'EXPIRED') return 'EXPIRED';
+    if (typeof meta['expires_at'] === 'string') {
+      const expMs = Date.parse(meta['expires_at']);
+      if (Number.isFinite(expMs) && expMs <= Date.now()) {
+        return 'EXPIRED';
+      }
+    }
+    return 'PENDING';
+  }
+
+  async listInvoices(organizationId: string): Promise<SubscriptionInvoiceHistoryItem[]> {
+    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const res = await client.query<SubscriptionInvoiceHistoryRow>(
+        LIST_SUBSCRIPTION_INVOICES_SQL,
+        [organizationId],
+      );
+      return res.rows.map((row) => {
+        const meta = row.metadata ?? {};
+        const orderId = typeof meta['order_id'] === 'string' ? meta['order_id'] : row.external_id;
+        const planCode = typeof meta['plan_code'] === 'string' ? meta['plan_code'] : 'UNKNOWN';
+        const planName = typeof meta['plan_name'] === 'string' ? meta['plan_name'] : planCode;
+        const billingInterval: CheckoutBillingInterval =
+          meta['billing_interval'] === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+        const amount = typeof meta['amount'] === 'string' ? meta['amount'] : '0.0000';
+        const baseAmount = typeof meta['base_amount'] === 'string' ? meta['base_amount'] : amount;
+        const prorationCredit =
+          typeof meta['proration_credit'] === 'string' ? meta['proration_credit'] : '0.0000';
+        const status = this.normalizeStoredSettlementStatus(meta);
+
+        return {
+          id: row.id,
+          invoice_number: `INV-${orderId}`,
+          order_id: orderId,
+          payment_reference: row.external_id,
+          provider: row.provider,
+          plan_code: planCode,
+          plan_name: planName,
+          billing_interval: billingInterval,
+          payment_method:
+            typeof meta['payment_method'] === 'string' ? meta['payment_method'] : 'QRIS',
+          currency_code: typeof meta['currency_code'] === 'string' ? meta['currency_code'] : 'IDR',
+          base_amount: baseAmount,
+          proration_credit: prorationCredit,
+          amount,
+          status,
+          mode: meta['mode'] === 'LIVE' ? 'LIVE' : 'SANDBOX',
+          issued_at: row.created_at.toISOString(),
+          settled_at: typeof meta['settled_at'] === 'string' ? meta['settled_at'] : null,
+          expires_at: typeof meta['expires_at'] === 'string' ? meta['expires_at'] : null,
+          organization_name: row.organization_name,
+          tax_registration_no: row.tax_registration_no,
+        };
+      });
     });
   }
 
@@ -708,17 +1358,7 @@ export class SubscriptionsService {
         });
       }
       const meta = row.metadata ?? {};
-      let settlementStatus: 'PENDING' | 'PAID' | 'EXPIRED' = 'PENDING';
-      if (meta['settlement_status'] === 'PAID') {
-        settlementStatus = 'PAID';
-      } else if (meta['settlement_status'] === 'EXPIRED') {
-        settlementStatus = 'EXPIRED';
-      } else if (typeof meta['expires_at'] === 'string') {
-        const expMs = Date.parse(meta['expires_at']);
-        if (Number.isFinite(expMs) && expMs <= Date.now()) {
-          settlementStatus = 'EXPIRED';
-        }
-      }
+      const settlementStatus = this.normalizeStoredSettlementStatus(meta);
 
       return {
         payment_reference: row.payment_reference,
@@ -735,9 +1375,16 @@ export class SubscriptionsService {
     });
   }
 
+  private classifyWebhookFailureStatus(rawStatus?: string): 'EXPIRED' | 'CANCELLED' | 'DENY' {
+    const upper = (rawStatus ?? '').trim().toUpperCase();
+    if (upper === 'DENY' || upper === 'FAILURE' || upper === 'FAILED') return 'DENY';
+    if (upper === 'CANCEL' || upper === 'CANCELLED' || upper === 'VOID') return 'CANCELLED';
+    return 'EXPIRED';
+  }
+
   /**
-   * Menyelesaikan pelunasan checkout langganan SaaS (`PCSUB-*`) di dalam transaksi tenant RLS
-   * saat webhook pembayaran masuk (Midtrans / Xendit / HMAC) mengonfirmasi status lunas.
+   * Menyelesaikan pelunasan / terminal status checkout langganan SaaS (`PCSUB-*`) di dalam transaksi tenant RLS
+   * saat webhook pembayaran masuk (Midtrans) mengonfirmasi `settlement`, `expire`, `cancel`, atau `deny`.
    */
   async trySettleSubscriptionWebhookInTx(
     client: PoolClient,
@@ -747,6 +1394,7 @@ export class SubscriptionsService {
       providerRef: string;
       eventId: string;
       normalizedStatus: 'SUCCEEDED' | 'FAILED' | 'PENDING';
+      rawTransactionStatus?: string;
     },
   ): Promise<{
     matched: boolean;
@@ -754,6 +1402,7 @@ export class SubscriptionsService {
     planCode?: string;
     planName?: string;
     activated?: boolean;
+    terminalStatus?: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
     ownerContact?: OrgOwnerContactRow | null;
   }> {
     const extRes = await client.query<SubscriptionCheckoutExtRefRow>(
@@ -766,31 +1415,46 @@ export class SubscriptionsService {
     }
 
     const meta = ext.metadata ?? {};
+    const currentStatus =
+      typeof meta['settlement_status'] === 'string' ? meta['settlement_status'] : 'PENDING';
+    const metaPlanName = typeof meta['plan_name'] === 'string' ? meta['plan_name'] : undefined;
+    const metaPlanCode = typeof meta['plan_code'] === 'string' ? meta['plan_code'] : undefined;
+
     if (params.normalizedStatus === 'FAILED') {
-      if (meta['settlement_status'] !== 'PAID' && meta['settlement_status'] !== 'EXPIRED') {
-        await client.query(MARK_SUBSCRIPTION_CHECKOUT_EXPIRED_SQL, [
+      const terminalStatus = this.classifyWebhookFailureStatus(params.rawTransactionStatus);
+      if (currentStatus === 'PENDING') {
+        await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
           ext.id,
           params.organizationId,
-          'WEBHOOK_EXPIRED_OR_CANCELLED',
+          terminalStatus,
+          `MIDTRANS_WEBHOOK_${terminalStatus}`,
         ]);
       }
-      return { matched: true, subscriptionId: ext.subscription_id, activated: false };
+      return {
+        matched: true,
+        subscriptionId: ext.subscription_id,
+        planCode: metaPlanCode,
+        planName: metaPlanName,
+        activated: false,
+        terminalStatus,
+      };
     }
 
     if (params.normalizedStatus !== 'SUCCEEDED') {
       return { matched: true, subscriptionId: ext.subscription_id, activated: false };
     }
 
-    if (meta['settlement_status'] === 'PAID') {
+    if (currentStatus === 'SETTLEMENT' || currentStatus === 'PAID') {
       return {
         matched: true,
         subscriptionId: ext.subscription_id,
-        planCode: typeof meta['plan_code'] === 'string' ? meta['plan_code'] : undefined,
+        planCode: metaPlanCode,
+        planName: metaPlanName,
         activated: false,
       };
     }
 
-    const planCode = typeof meta['plan_code'] === 'string' ? meta['plan_code'] : null;
+    const planCode = metaPlanCode ?? null;
     if (!planCode) {
       return { matched: true, subscriptionId: ext.subscription_id, activated: false };
     }
@@ -813,6 +1477,11 @@ export class SubscriptionsService {
       params.organizationId,
       String(durationDays),
       ext.external_id,
+    ]);
+
+    await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [
+      params.organizationId,
+      ext.subscription_id,
     ]);
 
     await this.syncEntitlementsFromPlanInTx(client, params.organizationId, targetPlan.id);
@@ -864,28 +1533,92 @@ export class SubscriptionsService {
       planCode: targetPlan.code,
       planName: targetPlan.name,
       activated: true,
+      terminalStatus: 'SETTLEMENT',
       ownerContact: ownerRes.rows[0] ?? null,
     };
   }
 
   async finalizeSettledSubscriptionPostCommit(params: {
     organizationId: string;
+    terminalStatus?: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
     planName?: string;
     ownerContact?: OrgOwnerContactRow | null;
   }): Promise<void> {
-    await this.cache.invalidateOrgEntitlements(params.organizationId);
-    if (params.ownerContact?.email && params.planName) {
-      void this.mail
-        .sendActionEmail({
-          to: params.ownerContact.email,
-          subject: `Langganan ${params.planName} Pawsnora Aktif`,
-          heading: `Pembayaran langganan ${params.ownerContact.organization_name} telah diterima`,
-          body: `Terima kasih ${params.ownerContact.full_name}. Paket ${params.planName} Anda kini berstatus AKTIF dan seluruh modul pada paket tersebut sudah terbuka otomatis.`,
-          actionLabel: 'Buka Ruang Kerja',
-          actionUrl: `${this.mail.webBaseUrl}/select-org`,
-          footnote: 'Email ini dikirim otomatis oleh sistem penagihan Pawsnora.',
-        })
-        .catch(() => undefined);
+    const status = params.terminalStatus ?? 'SETTLEMENT';
+
+    if (status === 'SETTLEMENT') {
+      await this.cache.invalidateOrgEntitlements(params.organizationId);
+      this.realtime.publishBranchEvent({
+        organizationId: params.organizationId,
+        eventType: 'subscription.updated',
+        toastTone: 'ok',
+        title: 'Pembayaran Lunas (Settlement)',
+        message: params.planName
+          ? `Paket ${params.planName} kini AKTIF dan seluruh modul sudah terbuka.`
+          : 'Pembayaran langganan Anda berhasil diterima dan paket kini AKTIF.',
+        invalidateKeys: [
+          'subscription-current',
+          'subscription-entitlements',
+          'subscription-usage',
+          'subscription-checkout-options',
+          'subscription-invoices',
+          'branches',
+          'organization-overview',
+          'organizations',
+        ],
+      });
+
+      if (params.ownerContact?.email && params.planName) {
+        void this.mail
+          .sendActionEmail({
+            to: params.ownerContact.email,
+            subject: `Langganan ${params.planName} Pawsnora Aktif`,
+            heading: `Pembayaran langganan ${params.ownerContact.organization_name} telah diterima`,
+            body: `Terima kasih ${params.ownerContact.full_name}. Paket ${params.planName} Anda kini berstatus AKTIF dan seluruh modul pada paket tersebut sudah terbuka otomatis.`,
+            actionLabel: 'Buka Ruang Kerja',
+            actionUrl: `${this.mail.webBaseUrl}/select-org`,
+            footnote: 'Email ini dikirim otomatis oleh sistem penagihan Pawsnora.',
+          })
+          .catch(() => undefined);
+      }
+      return;
     }
+
+    const messageMap: Record<
+      'EXPIRED' | 'CANCELLED' | 'DENY',
+      { title: string; message: string; tone: 'danger' | 'info' }
+    > = {
+      EXPIRED: {
+        title: 'Tagihan Kedaluwarsa (Expired)',
+        message:
+          'Batas waktu pembayaran telah berakhir. Silakan terbitkan tagihan baru jika ingin melanjutkan.',
+        tone: 'info',
+      },
+      CANCELLED: {
+        title: 'Tagihan Dibatalkan (Cancelled)',
+        message: 'Tagihan langganan sebelumnya telah dibatalkan.',
+        tone: 'info',
+      },
+      DENY: {
+        title: 'Pembayaran Ditolak (Deny)',
+        message:
+          'Transaksi ditolak oleh penyedia pembayaran atau bank. Silakan coba metode pembayaran lain.',
+        tone: 'danger',
+      },
+    };
+    const info = messageMap[status];
+
+    this.realtime.publishBranchEvent({
+      organizationId: params.organizationId,
+      eventType: 'subscription.updated',
+      toastTone: info.tone,
+      title: info.title,
+      message: info.message,
+      invalidateKeys: [
+        'subscription-checkout-options',
+        'subscription-current',
+        'subscription-invoices',
+      ],
+    });
   }
 }

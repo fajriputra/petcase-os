@@ -76,6 +76,9 @@ export interface SubscriptionCheckoutResult {
   plan_code?: string;
   plan_name?: string;
   billing_interval?: 'MONTHLY' | 'YEARLY';
+  base_amount?: string;
+  proration_credit?: string;
+  remaining_days?: number;
   amount: string;
   qr_string: string | null;
   qr_image_url: string | null;
@@ -91,25 +94,44 @@ export interface SubscriptionCheckoutResult {
   cancelled_previous_orders?: string[];
 }
 
+export interface ReconciledCheckoutEvent {
+  status: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
+  plan_code?: string;
+  plan_name?: string;
+}
+
 export interface SubscriptionCheckoutOptions {
   provider: 'MIDTRANS';
   mode: 'LIVE' | 'SANDBOX';
   is_production: boolean;
   payment_methods: MidtransPaymentMethodOption[];
   active_pending_checkout: SubscriptionCheckoutResult | null;
+  last_reconciled_event?: ReconciledCheckoutEvent | null;
 }
+
+export type SubscriptionCheckoutSettlementStatus =
+  'PENDING' | 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
 
 export interface SubscriptionCheckoutStatusResult {
   payment_reference: string;
   order_id: string | null;
   provider: string;
-  settlement_status: 'PENDING' | 'PAID' | 'EXPIRED';
+  settlement_status: SubscriptionCheckoutSettlementStatus;
   settled_at: string | null;
   subscription_id: string;
   subscription_status: string;
   current_period_end: string;
   active_plan_code: string;
   active_plan_name: string;
+}
+
+export interface ScheduledPlanChange {
+  plan_code: string;
+  plan_name: string;
+  price_amount: string;
+  currency_code: string;
+  effective_at: string;
+  scheduled_at: string;
 }
 
 export interface AvailablePlan {
@@ -127,8 +149,38 @@ export interface AvailablePlan {
   enabled_modules?: string[];
 }
 
+export interface SubscriptionInvoiceHistoryItem {
+  id: string;
+  invoice_number: string;
+  order_id: string;
+  payment_reference: string;
+  provider: string;
+  plan_code: string;
+  plan_name: string;
+  billing_interval: 'MONTHLY' | 'YEARLY';
+  payment_method: string;
+  currency_code: string;
+  base_amount: string;
+  proration_credit: string;
+  amount: string;
+  status: SubscriptionCheckoutSettlementStatus;
+  mode: 'LIVE' | 'SANDBOX';
+  issued_at: string;
+  settled_at: string | null;
+  expires_at: string | null;
+  organization_name: string;
+  tax_registration_no: string | null;
+}
+
 export interface SubscriptionCurrent {
   status: string;
+  current_period_start?: string;
+  current_period_end?: string;
+  trial_ends_at?: string | null;
+  grace_ends_at?: string | null;
+  scheduled_plan_change?: ScheduledPlanChange | null;
+  proration_credit_available?: string;
+  remaining_days?: number;
   plan: { code: string; name: string; price_amount: string; currency_code: string };
   available_plans: AvailablePlan[];
 }
@@ -143,4 +195,35 @@ export interface EntitlementItem {
 export interface UsageSummary {
   branches: { used: number; limit: number | null };
   staff: { used: number; limit: number | null };
+}
+
+export interface SubscriptionCheckoutInstructionCardProps {
+  result: SubscriptionCheckoutResult;
+  methodLabel: string;
+  isProduction: boolean;
+  cancelling: boolean;
+  expiring: boolean;
+  onCancel: () => void;
+  onExpired: () => void;
+}
+
+export interface SubscriptionInvoiceHistoryPanelProps {
+  orgId: string;
+}
+
+export interface RoleDetailViewProps {
+  orgId: string;
+  orgSlug: string;
+  roleId: string;
+  canManage: boolean;
+  hasEntitlement: (featureCode: string | undefined) => boolean;
+}
+
+export interface RolePermissionMatrixPickerProps {
+  allPermissions: readonly PermissionItem[];
+  selectedCodes: readonly string[];
+  onChange: (nextCodes: string[]) => void;
+  can: (code: string) => boolean;
+  hasEntitlement: (featureCode: string | undefined) => boolean;
+  error?: string;
 }

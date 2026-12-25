@@ -1,34 +1,33 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Check, Minus } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { Badge } from '@/components/ui/panel';
-import { apiRequest } from '@/lib/api-client';
+import { useOptionalSession } from '@/hooks/use-optional-session';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { cn } from '@/lib/cn';
 import { formatIdr } from '@/lib/format';
+import { saveTrialIntent, type TrialPlanCode } from '@/lib/trial-intent';
 import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import {
+  HOME_DEFAULT_MIDTRANS_BADGES,
   HOME_PRICING_COMPARISON,
-  HOME_PRICING_PAYMENT_METHODS,
   HOME_PRICING_TIERS,
 } from './home.constants';
-import type { HomePricingTier, PublicPlanApiItem } from './home.types';
+import type { HomePricingComparisonRow, HomePricingTier } from './home.types';
 
 export function HomePricingSection() {
   const annual = usePublicPreferencesStore((s) => s.pricingAnnual);
   const setAnnual = usePublicPreferencesStore((s) => s.setPricingAnnual);
+  const { data: user } = useOptionalSession();
+  const billingParam = annual ? 'YEARLY' : 'MONTHLY';
 
-  const plansQuery = useQuery({
-    queryKey: ['public', 'subscription-plans'],
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-    queryFn: async () => (await apiRequest<PublicPlanApiItem[]>('/subscriptions/plans')).data,
-  });
+  const siteConfigQuery = usePublicSiteConfig();
+
+  const livePlans = siteConfigQuery.data?.plans;
 
   const tiers = useMemo<readonly HomePricingTier[]>(() => {
-    const livePlans = plansQuery.data;
     if (!livePlans || livePlans.length === 0) {
       return HOME_PRICING_TIERS;
     }
@@ -60,7 +59,43 @@ export function HomePricingSection() {
           live.max_staff !== null ? `Hingga ${live.max_staff} Anggota Tim` : fallback.staffLimit,
       };
     });
-  }, [plansQuery.data]);
+  }, [livePlans]);
+
+  const paymentMethodBadges = useMemo<readonly string[]>(() => {
+    const enabled = siteConfigQuery.data?.midtrans_enabled_methods;
+    if (!enabled || enabled.length === 0) return HOME_DEFAULT_MIDTRANS_BADGES;
+    return enabled.map((m) => m.label);
+  }, [siteConfigQuery.data?.midtrans_enabled_methods]);
+
+  const comparisonRows = useMemo<readonly HomePricingComparisonRow[]>(() => {
+    if (!livePlans || livePlans.length === 0) return HOME_PRICING_COMPARISON;
+    const byCode = new Map(livePlans.map((p) => [p.code, p]));
+    const starter = byCode.get('PETSHOP_STARTER');
+    const pro = byCode.get('CLINIC_PRO');
+    const enterprise = byCode.get('HOSPITAL_ENTERPRISE');
+
+    return HOME_PRICING_COMPARISON.map((row) => {
+      if (row.feature === 'Batas Cabang Operasional') {
+        return {
+          ...row,
+          starter: starter?.max_branches != null ? `${starter.max_branches} Cabang` : row.starter,
+          professional: pro?.max_branches != null ? `${pro.max_branches} Cabang` : row.professional,
+          enterprise:
+            enterprise?.max_branches != null ? `${enterprise.max_branches} Cabang` : row.enterprise,
+        };
+      }
+      if (row.feature === 'Batas Anggota Tim & Dokter') {
+        return {
+          ...row,
+          starter: starter?.max_staff != null ? `${starter.max_staff} Orang` : row.starter,
+          professional: pro?.max_staff != null ? `${pro.max_staff} Orang` : row.professional,
+          enterprise:
+            enterprise?.max_staff != null ? `${enterprise.max_staff} Orang` : row.enterprise,
+        };
+      }
+      return row;
+    });
+  }, [livePlans]);
 
   return (
     <section id="pricing" className="scroll-mt-20 border-y border-line bg-white">
@@ -169,7 +204,17 @@ export function HomePricingSection() {
                 </div>
 
                 <Link
-                  href={`/auth/register?type=business&plan=${tier.id}`}
+                  href={
+                    user && user.principal_type !== 'PORTAL_CUSTOMER'
+                      ? `/select-org?plan=${tier.id}&billing=${billingParam}`
+                      : `/auth/register?type=business&plan=${tier.id}&billing=${billingParam}`
+                  }
+                  onClick={() =>
+                    saveTrialIntent({
+                      planCode: tier.id as TrialPlanCode,
+                      billingInterval: billingParam,
+                    })
+                  }
                   className={cn(
                     'mt-6 inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors',
                     tier.popular
@@ -185,10 +230,10 @@ export function HomePricingSection() {
           })}
         </div>
 
-        {/* Metode Pembayaran */}
+        {/* Metode Pembayaran Midtrans Aktif */}
         <div className="mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-paper/45 px-4 py-3 text-xs text-ink-soft">
-          <span className="font-semibold text-ink">Metode Pembayaran:</span>
-          {HOME_PRICING_PAYMENT_METHODS.map((method) => (
+          <span className="font-semibold text-ink">Metode Pembayaran Midtrans:</span>
+          {paymentMethodBadges.map((method) => (
             <span
               key={method}
               className="rounded-full border border-line bg-white px-2.5 py-0.5 text-ink"
@@ -218,7 +263,7 @@ export function HomePricingSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/70">
-                {HOME_PRICING_COMPARISON.map((row) => (
+                {comparisonRows.map((row) => (
                   <tr key={row.feature} className="hover:bg-paper/25">
                     <td className="px-5 py-3 font-medium text-ink">{row.feature}</td>
                     {[row.starter, row.professional, row.enterprise].map((val, idx) => (

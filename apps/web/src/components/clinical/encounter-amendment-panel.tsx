@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import {
@@ -38,7 +38,6 @@ export function EncounterAmendmentPanel({
   const form = useZodForm(createAmendmentSchema, ENCOUNTER_AMENDMENT_INITIAL);
 
   const isFinalized = encounter.status === 'FINALIZED' || encounter.status === 'AMENDED';
-  if (!isFinalized) return null;
 
   const mutation = useMutation({
     mutationFn: (values: CreateAmendmentValues) =>
@@ -62,6 +61,8 @@ export function EncounterAmendmentPanel({
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menambahkan amandemen medis.')),
   });
+
+  if (!isFinalized) return null;
 
   return (
     <Panel
@@ -165,8 +166,10 @@ export function EncounterAmendmentPanel({
             <li key={am.id} className="rounded-lg border border-line bg-paper-deep/20 p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="ochre">{am.amendment_type}</Badge>
-                  {am.target_section && <Badge tone="neutral">{am.target_section}</Badge>}
+                  <Badge tone="ochre">{formatEnumLabel(am.amendment_type)}</Badge>
+                  {am.target_section && (
+                    <Badge tone="neutral">{formatEnumLabel(am.target_section)}</Badge>
+                  )}
                   <span className="text-xs font-medium text-ink">
                     oleh {am.author_name ?? 'Klinisi'}
                   </span>

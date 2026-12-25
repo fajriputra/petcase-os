@@ -12,19 +12,25 @@ import {
 import Link from 'next/link';
 import { Badge } from '@/components/ui/panel';
 import { PET_CARE_GUIDES } from './guides.constants';
-import type { PetCareGuide } from './guides.types';
-import type { PublicDirectoryBranch } from './public.types';
+import type { GuideDetailViewProps } from './guides.types';
 import { PublicNavbar } from './public-navbar';
 
 export function GuideDetailView({
   guide,
   recommendedBranches,
-}: {
-  guide: PetCareGuide;
-  recommendedBranches: PublicDirectoryBranch[];
-}) {
+  relatedGuides: relatedGuidesProp,
+}: GuideDetailViewProps) {
   const reviewerClinic = recommendedBranches[0] ?? null;
-  const relatedGuides = PET_CARE_GUIDES.filter((g) => g.slug !== guide.slug).slice(0, 3);
+  const relatedGuides =
+    relatedGuidesProp && relatedGuidesProp.length > 0
+      ? relatedGuidesProp
+      : PET_CARE_GUIDES.filter((g) => g.slug !== guide.slug).slice(0, 3);
+  const authorBranchHref =
+    guide.authorOrgSlug && guide.authorBranchCode
+      ? `/stores/${guide.authorOrgSlug}/${guide.authorBranchCode}`
+      : reviewerClinic
+        ? `/stores/${reviewerClinic.org_slug}/${reviewerClinic.branch_code}`
+        : null;
 
   return (
     <div className="min-h-screen bg-paper">
@@ -79,17 +85,21 @@ export function GuideDetailView({
                     <Stethoscope className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div>
-                    <p className="font-semibold text-ink">Tim Editorial Edukasi Pawsnora</p>
+                    <p className="font-semibold text-ink">
+                      {guide.authorName || 'Tim Editorial Edukasi Pawsnora'}
+                    </p>
                     <p className="text-ink-soft">
-                      {reviewerClinic
-                        ? `Didukung jaringan mitra klinik terverifikasi termasuk ${reviewerClinic.branch_name}`
-                        : 'Disusun sesuai standar perawatan hewan & edukasi veteriner Indonesia'}
+                      {guide.authorRole
+                        ? guide.authorRole
+                        : reviewerClinic
+                          ? `Didukung jaringan mitra klinik terverifikasi termasuk ${reviewerClinic.branch_name}`
+                          : 'Disusun sesuai standar perawatan hewan & edukasi veteriner Indonesia'}
                     </p>
                   </div>
                 </div>
-                {reviewerClinic && (
+                {authorBranchHref && (
                   <Link
-                    href={`/stores/${reviewerClinic.org_slug}/${reviewerClinic.branch_code}`}
+                    href={authorBranchHref}
                     className="inline-flex items-center gap-1 font-medium text-forest-700 hover:underline"
                   >
                     <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />

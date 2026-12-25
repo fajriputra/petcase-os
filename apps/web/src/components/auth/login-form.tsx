@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
 import type { LoginResponse } from '@/components/auth/auth.types';
@@ -33,6 +33,11 @@ export function LoginForm() {
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [otpMode, setOtpMode] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [isHydrated, setIsHydrated] = useState(false);
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
 
   const showDemo = getWebEnv().NEXT_PUBLIC_APP_ENV === 'development';
 
@@ -49,7 +54,13 @@ export function LoginForm() {
       }
       queryClient.clear();
       const principal = (res.data as { user?: { principal_type?: string } }).user?.principal_type;
-      router.replace(principal === 'PORTAL_CUSTOMER' ? '/portal' : '/select-org');
+      router.replace(
+        principal === 'PORTAL_CUSTOMER'
+          ? '/portal'
+          : principal === 'PLATFORM_ADMIN'
+            ? '/platform'
+            : '/select-org',
+      );
     },
     onError: (err) => {
       setFormError(describeApiError(err, 'Gagal masuk. Silakan coba lagi.'));
@@ -66,7 +77,13 @@ export function LoginForm() {
       queryClient.clear();
       const principal = (res.data as { user?: { principal_type?: string } } | undefined)?.user
         ?.principal_type;
-      router.replace(principal === 'PORTAL_CUSTOMER' ? '/portal' : '/select-org');
+      router.replace(
+        principal === 'PORTAL_CUSTOMER'
+          ? '/portal'
+          : principal === 'PLATFORM_ADMIN'
+            ? '/platform'
+            : '/select-org',
+      );
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.status === 401) {
@@ -163,7 +180,7 @@ export function LoginForm() {
 
         <AuthSocialPasskeyPanel emailHint={loginForm.values.email} />
 
-        <form noValidate onSubmit={handleLogin} className="mt-5 space-y-4">
+        <form method="post" noValidate onSubmit={handleLogin} className="mt-5 space-y-4">
           {sessionExpired && !formError && (
             <Alert tone="info">Sesi Anda berakhir. Silakan masuk kembali.</Alert>
           )}
@@ -219,6 +236,7 @@ export function LoginForm() {
             type="submit"
             size="lg"
             className="w-full"
+            disabled={!isHydrated}
             loading={loginMutation.isPending}
             loadingText="Memeriksa akun…"
             iconRight={<ArrowRight className="h-4 w-4" />}

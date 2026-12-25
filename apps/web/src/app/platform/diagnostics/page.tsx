@@ -143,8 +143,16 @@ export default function PlatformDiagnosticsPage() {
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
           <div className="flex items-center gap-3">
-            <Wordmark />
+            <Link href="/platform">
+              <Wordmark />
+            </Link>
             <Badge tone="warn">Platform Admin</Badge>
+            <Link
+              href="/platform"
+              className="rounded-lg border border-line bg-paper/60 px-2.5 py-1 text-xs font-medium text-ink-soft hover:bg-paper-deep hover:text-ink"
+            >
+              ← Konsol Pemilik SaaS
+            </Link>
           </div>
           <Button
             variant="ghost"

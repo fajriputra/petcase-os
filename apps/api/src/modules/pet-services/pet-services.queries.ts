@@ -84,6 +84,33 @@ export const LIST_BOARDING_ROOMS_SELECT_BOARDING_FACILITY_ROOMS_SQL = `
   ORDER BY r.code ASC
 `;
 
+export const LIST_BOARDING_ROOM_TIERS_SQL = `
+  SELECT id, organization_id, branch_id, code, name, description,
+         default_daily_rate::text AS default_daily_rate, sort_order, is_active, created_at
+  FROM boarding_room_tiers
+  WHERE organization_id = $1::uuid AND is_active = true
+  ORDER BY sort_order ASC, name ASC
+`;
+
+export const INSERT_BOARDING_ROOM_TIER_SQL = `
+  INSERT INTO boarding_room_tiers (
+    id, organization_id, branch_id, code, name, description,
+    default_daily_rate, sort_order, is_active, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5,
+    $6::numeric, 50, true, NOW(), NOW()
+  )
+  RETURNING id, organization_id, branch_id, code, name, description,
+            default_daily_rate::text AS default_daily_rate, sort_order, is_active, created_at
+`;
+
+export const DELETE_BOARDING_ROOM_TIER_SQL = `
+  DELETE FROM boarding_room_tiers
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+  RETURNING id
+`;
+
 export const CREATE_BOARDING_ROOM_INSERT_BOARDING_FACILITY_ROOMS_SQL = `
   INSERT INTO boarding_facility_rooms (
     id, organization_id, branch_id, code, name, room_tier,
@@ -211,8 +238,8 @@ export const UPSERT_BOARDING_DEPOSIT_META_SQL = `
     external_id, metadata, created_at, updated_at
   )
   VALUES (
-    gen_random_uuid(), $1, 'INTERNAL_BOARDING', 'BOARDING_DEPOSIT', $2,
-    $2::text, $3::jsonb, NOW(), NOW()
+    gen_random_uuid(), $1::uuid, 'INTERNAL_BOARDING', 'BOARDING_DEPOSIT', $2::uuid,
+    ($2::uuid)::text, $3::jsonb, NOW(), NOW()
   )
   ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
     metadata = EXCLUDED.metadata,

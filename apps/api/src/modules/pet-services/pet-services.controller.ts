@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   CurrentAuth,
   RequireEntitlement,
@@ -14,6 +14,7 @@ import {
   CreateBoardingDailyLogDto,
   CreateBoardingReservationDto,
   CreateBoardingRoomDto,
+  CreateBoardingRoomTierDto,
   CreateGroomingBookingDto,
   CreateGroomingChecklistDto,
   TransitionGroomingStatusDto,
@@ -82,6 +83,38 @@ export class PetServicesController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.petServices.addGroomingChecklist(auth, id, dto, meta.correlationId);
+  }
+
+  @Get('boarding/room-tiers')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.boarding', { allowReadOnlyOnLapse: true })
+  @RequirePermission('boarding.manage')
+  listBoardingRoomTiers(@CurrentAuth() auth: AuthContext) {
+    return this.petServices.listBoardingRoomTiers(auth);
+  }
+
+  @Post('boarding/room-tiers')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.boarding')
+  @RequirePermission('boarding.manage')
+  createBoardingRoomTier(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CreateBoardingRoomTierDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.petServices.createBoardingRoomTier(auth, dto, meta.correlationId);
+  }
+
+  @Delete('boarding/room-tiers/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.boarding')
+  @RequirePermission('boarding.manage')
+  deleteBoardingRoomTier(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.petServices.deleteBoardingRoomTier(auth, id, meta.correlationId);
   }
 
   @Get('boarding-rooms')

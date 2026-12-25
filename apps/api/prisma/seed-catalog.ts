@@ -564,7 +564,9 @@ export const SEED_PLANS: readonly PlanSeed[] = [
   },
 ];
 
-const TENANT_PERMISSIONS = RAW_PERMISSION_CODES.filter((code) => !code.startsWith('platform.'));
+const TENANT_PERMISSIONS = RAW_PERMISSION_CODES.filter(
+  (code) => !code.startsWith('platform.') && code !== 'governance.audit.read',
+);
 
 /**
  * 9 Templat Peran Sistem Kanonis (Role.isSystem = true) yang dikloning ke setiap Organization saat onboarding.
@@ -575,7 +577,7 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
     code: 'ORG_OWNER',
     name: 'Pemilik Bisnis',
     description:
-      'Akses penuh pengaturan bisnis, cabang, staf, peran, penagihan, audit, dan operasional.',
+      'Akses penuh pengaturan bisnis, cabang, staf, peran, penagihan, tata kelola, dan operasional.',
     permissions: TENANT_PERMISSIONS,
   },
   {
@@ -631,7 +633,6 @@ export const SYSTEM_ROLE_TEMPLATES: readonly SystemRoleTemplate[] = [
       'boarding.manage',
       'governance.approval.read',
       'governance.approval.act',
-      'governance.audit.read',
       'governance.incident.manage',
       'ecommerce.read',
       'ecommerce.manage',

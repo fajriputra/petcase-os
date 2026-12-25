@@ -17,7 +17,8 @@ import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
-import type { MfaEnrollResult, UserPasskeyItem } from './security.types';
+import { MfaEnrollPanel } from './mfa-enroll-panel';
+import type { MfaEnrollResult, SecurityMeProfile, UserPasskeyItem } from './security.types';
 
 export function MeSecurityView() {
   const qc = useQueryClient();
@@ -27,16 +28,7 @@ export function MeSecurityView() {
 
   const meQuery = useQuery({
     queryKey: ['auth', 'me'],
-    queryFn: async () =>
-      (
-        await apiRequest<{
-          id: string;
-          email: string;
-          full_name: string;
-          principal_type?: string;
-          mfa_enabled: boolean;
-        }>('/auth/me')
-      ).data,
+    queryFn: async () => (await apiRequest<SecurityMeProfile>('/auth/me')).data,
   });
 
   const passkeysQuery = useQuery({
@@ -49,7 +41,7 @@ export function MeSecurityView() {
     onSuccess: (res) => {
       setMfaDraft(res.data);
       toast.success(
-        'Kunci autentikator TOTP berhasil dibuat. Masukkan 6 digit kode untuk konfirmasi.',
+        'QR Code & kunci autentikator TOTP berhasil dibuat. Pindai lalu masukkan kode 6 digit.',
       );
     },
     onError: (e: Error) => toast.error(e.message),
@@ -59,10 +51,11 @@ export function MeSecurityView() {
     mutationFn: () =>
       apiRequest('/me/mfa/confirm', { method: 'POST', body: { code: totpCode.trim() } }),
     onSuccess: () => {
-      toast.success('Verifikasi dua langkah (MFA TOTP) aktif.');
+      toast.success('Verifikasi dua langkah (MFA TOTP) aktif & sesi langsung terverifikasi.');
       setMfaDraft(null);
       setTotpCode('');
       void qc.invalidateQueries({ queryKey: ['auth', 'me'] });
+      void qc.invalidateQueries({ queryKey: ['me'] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -110,6 +103,19 @@ export function MeSecurityView() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const backHref =
+    meQuery.data?.principal_type === 'PLATFORM_ADMIN'
+      ? '/platform'
+      : meQuery.data?.principal_type === 'PORTAL_CUSTOMER'
+        ? '/portal'
+        : '/select-org';
+  const backLabel =
+    meQuery.data?.principal_type === 'PLATFORM_ADMIN'
+      ? 'Kembali ke Konsol Pemilik SaaS'
+      : meQuery.data?.principal_type === 'PORTAL_CUSTOMER'
+        ? 'Kembali ke Portal Anabul'
+        : 'Kembali ke Ruang Kerja';
+
   return (
     <div className="min-h-screen bg-paper">
       <PublicNavbar />
@@ -117,11 +123,11 @@ export function MeSecurityView() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <Link
-              href="/select-org"
+              href={backHref}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-forest-700 hover:underline"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Kembali ke Ruang Kerja</span>
+              <span>{backLabel}</span>
             </Link>
             <h1 className="mt-2 font-display text-3xl text-ink">Profil Keamanan & Akses Akun</h1>
             <p className="mt-1 text-sm text-ink-soft">
@@ -135,7 +141,6 @@ export function MeSecurityView() {
           )}
         </div>
 
-        {/* Kartu MFA TOTP */}
         <Panel
           title="Autentikasi Dua Langkah (TOTP)"
           description="Lindungi akun Anda dengan kode 6 digit dari aplikasi Google Authenticator atau Authy."
@@ -173,47 +178,18 @@ export function MeSecurityView() {
               </div>
 
               {mfaDraft && (
-                <div className="space-y-4 rounded-xl border border-forest-700/25 bg-forest-50/45 p-5">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-forest-800">
-                      Langkah 1 — Salin Kunci Rahasia ke Aplikasi Autentikator
-                    </p>
-                    <p className="mt-2 rounded-lg border border-line bg-white px-3 py-2 font-mono text-sm font-semibold text-ink select-all">
-                      {mfaDraft.secret}
-                    </p>
-                    <p className="mt-1.5 break-all font-mono text-[11px] text-ink-mute">
-                      URI: {mfaDraft.otpauth_uri}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div className="flex-1">
-                      <Field label="Langkah 2 — Masukkan Kode 6 Digit" htmlFor="totp-code">
-                        <Input
-                          id="totp-code"
-                          value={totpCode}
-                          onChange={(e) => setTotpCode(e.target.value)}
-                          placeholder="Contoh: 123456"
-                          maxLength={6}
-                        />
-                      </Field>
-                    </div>
-                    <Button
-                      type="button"
-                      loading={confirmMfaMutation.isPending}
-                      disabled={totpCode.trim().length < 6}
-                      onClick={() => confirmMfaMutation.mutate()}
-                    >
-                      Konfirmasi & Aktifkan
-                    </Button>
-                  </div>
-                </div>
+                <MfaEnrollPanel
+                  draft={mfaDraft}
+                  totpCode={totpCode}
+                  confirming={confirmMfaMutation.isPending}
+                  onCodeChange={setTotpCode}
+                  onConfirm={() => confirmMfaMutation.mutate()}
+                />
               )}
             </div>
           )}
         </Panel>
 
-        {/* Kartu Passkey WebAuthn */}
         <Panel
           title="Passkey (Login Tanpa Kata Sandi)"
           description="Daftarkan perangkat ini untuk masuk cepat menggunakan biometrik atau kunci keamanan."

@@ -17,6 +17,8 @@
     "test": "pnpm -r --if-present test",
     "test:unit": "pnpm -r --if-present test:unit",
     "test:integration": "pnpm -r --if-present test:integration",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report",
     "build": "pnpm --filter @petcare/types build && pnpm --filter @petcare/shared build && pnpm --filter @petcare/api build && pnpm --filter @petcare/web build",
     "prisma:validate": "pnpm --filter @petcare/api prisma:validate",
     "prisma:generate": "pnpm --filter @petcare/api prisma:generate",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.35.0",
+    "@playwright/test": "^1.66.1",
     "eslint": "^9.35.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^16.4.0",

@@ -56,7 +56,9 @@ export function AuditLogsPageContent({ orgId, timezone }: { orgId: string; timez
       {
         accessorKey: 'resource_type',
         header: 'Objek',
-        cell: ({ getValue }) => <span className="text-sm text-ink-soft">{String(getValue())}</span>,
+        cell: ({ getValue }) => (
+          <span className="text-sm text-ink-soft">{formatEnumLabel(String(getValue()))}</span>
+        ),
       },
       {
         accessorKey: 'outcome',

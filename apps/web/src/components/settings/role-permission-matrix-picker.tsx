@@ -5,20 +5,14 @@ import { useMemo, useState } from 'react';
 import { CheckboxField } from '@/components/ui/field';
 import { Badge } from '@/components/ui/panel';
 import { cn } from '@/lib/cn';
+import { ROLE_PERMISSION_SECTION_ORDER } from './role-permissions-matrix.constants';
 import {
   collectMenuCodes,
   collectTabCodes,
+  countEffectiveRolePermissions,
   filterRolePermissionMatrix,
 } from './role-permissions-matrix.utils';
-import type { RoleMenuPermissionGroup } from './role-permissions-matrix.types';
-import type { PermissionItem } from './settings.types';
-
-const SECTION_ORDER: readonly RoleMenuPermissionGroup['section'][] = [
-  'Operasional',
-  'Klinis & Medis',
-  'Bisnis & Pengaturan',
-  'Tata Kelola & Lainnya',
-];
+import type { RolePermissionMatrixPickerProps } from './settings.types';
 
 export function RolePermissionMatrixPicker({
   allPermissions,
@@ -27,16 +21,13 @@ export function RolePermissionMatrixPicker({
   can,
   hasEntitlement,
   error,
-}: {
-  allPermissions: readonly PermissionItem[];
-  selectedCodes: readonly string[];
-  onChange: (nextCodes: string[]) => void;
-  can: (code: string) => boolean;
-  hasEntitlement: (featureCode: string | undefined) => boolean;
-  error?: string;
-}) {
+}: RolePermissionMatrixPickerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const selectedSet = useMemo(() => new Set(selectedCodes), [selectedCodes]);
+  const permStats = useMemo(
+    () => countEffectiveRolePermissions(selectedCodes, hasEntitlement),
+    [selectedCodes, hasEntitlement],
+  );
 
   const visibleMenus = useMemo(
     () =>
@@ -50,7 +41,7 @@ export function RolePermissionMatrixPicker({
   );
 
   const menusBySection = useMemo(() => {
-    return SECTION_ORDER.map((section) => ({
+    return ROLE_PERMISSION_SECTION_ORDER.map((section) => ({
       section,
       menus: visibleMenus.filter((m) => m.section === section),
     })).filter((g) => g.menus.length > 0);
@@ -77,7 +68,11 @@ export function RolePermissionMatrixPicker({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper/45 px-4 py-3">
         <div className="space-y-0.5">
           <p className="text-sm font-semibold text-ink">
-            Atur Hak Akses Menu & Tab ({selectedCodes.length} aktif)
+            Atur Hak Akses Menu & Tab ({permStats.activeCount} aktif
+            {permStats.hiddenByPlanCount > 0
+              ? ` · +${permStats.hiddenByPlanCount} di luar paket`
+              : ''}
+            )
           </p>
           <p className="text-xs text-ink-soft">
             Hanya menu sesuai paket langganan bisnis Anda yang ditampilkan. Menu atau tab tanpa

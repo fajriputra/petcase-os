@@ -4,6 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Clock } from 'lucide-react';
 import Link from 'next/link';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
+import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
+import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -37,6 +40,11 @@ export function BranchEditView({
   const [hours, setHours] = useState<OperatingHourRow[]>(() => defaultWeekHours());
   const [serverHours, setServerHours] = useState<OperatingHourRow[]>(() => defaultWeekHours());
   const [hourErrors, setHourErrors] = useState<Record<number, string>>({});
+  const [editAddress, setEditAddress] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editRegion, setEditRegion] = useState<IndonesiaRegionValue>({
+    ...EMPTY_INDONESIA_REGION,
+  });
   const lastBranchSync = useRef<string>('');
   const lastHoursKey = useRef<string>('');
 
@@ -67,12 +75,13 @@ export function BranchEditView({
     editIs24Hours: false,
     editIsEmergencyReady: false,
     editIsActive: true,
+    editIsPrimary: false,
   });
   const resetEditForm = editForm.reset;
 
   useEffect(() => {
     if (!branch) return;
-    const key = `${branch.id}:${branch.name}:${branch.is_24_hours}:${branch.is_emergency_ready}:${branch.is_active}`;
+    const key = `${branch.id}:${branch.name}:${branch.address ?? ''}:${branch.phone ?? ''}:${branch.province_code ?? ''}:${branch.city_code ?? ''}:${branch.district_code ?? ''}:${branch.village_code ?? ''}:${branch.postal_code ?? ''}:${branch.biteship_area_id ?? ''}:${branch.is_24_hours}:${branch.is_emergency_ready}:${branch.is_active}:${Boolean(branch.is_primary)}`;
     if (lastBranchSync.current !== key) {
       lastBranchSync.current = key;
       resetEditForm({
@@ -80,6 +89,17 @@ export function BranchEditView({
         editIs24Hours: branch.is_24_hours,
         editIsEmergencyReady: branch.is_emergency_ready,
         editIsActive: branch.is_active,
+        editIsPrimary: Boolean(branch.is_primary),
+      });
+      setEditAddress(branch.address ?? '');
+      setEditPhone(branch.phone ?? '');
+      setEditRegion({
+        province: branch.province_code ?? '',
+        city: branch.city_code ?? '',
+        district: branch.district_code ?? '',
+        subdistrict: branch.village_code ?? '',
+        postalCode: branch.postal_code ?? '',
+        biteshipAreaId: branch.biteship_area_id ?? '',
       });
     }
   }, [branch, resetEditForm]);
@@ -99,9 +119,18 @@ export function BranchEditView({
   const editProfileDirty =
     branch !== null &&
     (branch.name !== editForm.values.editName.trim() ||
+      (branch.address ?? '') !== editAddress.trim() ||
+      (branch.phone ?? '') !== editPhone.trim() ||
+      (branch.province_code ?? '') !== editRegion.province ||
+      (branch.city_code ?? '') !== editRegion.city ||
+      (branch.district_code ?? '') !== editRegion.district ||
+      (branch.village_code ?? '') !== editRegion.subdistrict ||
+      (branch.postal_code ?? '') !== editRegion.postalCode ||
+      (branch.biteship_area_id ?? '') !== editRegion.biteshipAreaId ||
       branch.is_24_hours !== editForm.values.editIs24Hours ||
       branch.is_emergency_ready !== editForm.values.editIsEmergencyReady ||
-      branch.is_active !== editForm.values.editIsActive);
+      branch.is_active !== editForm.values.editIsActive ||
+      Boolean(branch.is_primary) !== Boolean(editForm.values.editIsPrimary));
 
   const hoursDirty = branch !== null && JSON.stringify(hours) !== JSON.stringify(serverHours);
   useUnsavedChangesWarning(editProfileDirty || hoursDirty);
@@ -114,9 +143,18 @@ export function BranchEditView({
         branchId,
         body: {
           name: values.editName,
+          address: editAddress.trim() || undefined,
+          phone: editPhone.trim() || undefined,
+          province_code: editRegion.province || undefined,
+          city_code: editRegion.city || undefined,
+          district_code: editRegion.district || undefined,
+          village_code: editRegion.subdistrict || undefined,
+          postal_code: editRegion.postalCode || undefined,
+          biteship_area_id: editRegion.biteshipAreaId || undefined,
           is_24_hours: values.editIs24Hours,
           is_emergency_ready: values.editIsEmergencyReady,
           is_active: values.editIsActive,
+          ...(values.editIsPrimary && !branch?.is_primary ? { is_primary: true } : {}),
         },
       }),
     onSuccess: () => {
@@ -245,6 +283,37 @@ export function BranchEditView({
                 onBlur={() => editForm.blur('editName')}
               />
 
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField
+                  placeholder="Masukkan alamat lengkap cabang"
+                  name="editAddress"
+                  label="Alamat jalan cabang"
+                  disabled={!canManage}
+                  value={editAddress}
+                  onChange={(e) => setEditAddress(e.target.value)}
+                />
+                <TextField
+                  placeholder="0812xxxxxxxx"
+                  name="editPhone"
+                  label="Nomor telepon / WhatsApp cabang"
+                  disabled={!canManage}
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                />
+              </div>
+
+              <div className="rounded-xl border border-line bg-paper/40 p-4">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-forest-800">
+                  Wilayah Administratif &amp; Area Kurir Biteship
+                </p>
+                <IndonesiaRegionFields
+                  idPrefix="br-edit"
+                  disabled={!canManage}
+                  value={editRegion}
+                  onChange={setEditRegion}
+                />
+              </div>
+
               <div className="space-y-3">
                 <CheckboxField
                   name="editIs24Hours"
@@ -263,9 +332,31 @@ export function BranchEditView({
                 <CheckboxField
                   name="editIsActive"
                   label="Cabang aktif beroperasi"
-                  disabled={!canManage}
+                  description={
+                    branch.is_primary
+                      ? 'Cabang utama tidak dapat dinonaktifkan sebelum cabang aktif lain ditetapkan sebagai cabang utama.'
+                      : undefined
+                  }
+                  disabled={!canManage || Boolean(branch.is_primary)}
                   checked={editForm.values.editIsActive}
                   onChange={(e) => editForm.setValue('editIsActive', e.target.checked)}
+                />
+                <CheckboxField
+                  name="editIsPrimary"
+                  label="Tetapkan sebagai Cabang Utama"
+                  description={
+                    branch.is_primary
+                      ? 'Cabang ini adalah Cabang Utama aktif dan selalu dipertahankan aktif saat downgrade paket.'
+                      : 'Jika dicentang, cabang ini menggantikan cabang utama sebelumnya dan otomatis aktif.'
+                  }
+                  disabled={!canManage || Boolean(branch.is_primary)}
+                  checked={Boolean(editForm.values.editIsPrimary)}
+                  onChange={(e) => {
+                    editForm.setValue('editIsPrimary', e.target.checked);
+                    if (e.target.checked) {
+                      editForm.setValue('editIsActive', true);
+                    }
+                  }}
                 />
               </div>
 

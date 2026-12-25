@@ -16,6 +16,7 @@ import { VERIFY_BRANCH_STREAM_ACCESS_SQL } from './realtime.queries';
 import type {
   RealtimeEventPayload,
   RealtimeEventType,
+  RealtimeToastTone,
   VerifyBranchStreamAccessRow,
 } from './realtime.types';
 
@@ -77,6 +78,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     eventType: RealtimeEventType;
     title?: string;
     message?: string;
+    toastTone?: RealtimeToastTone;
     invalidateKeys: string[];
   }): void {
     const payload: RealtimeEventPayload = {
@@ -85,6 +87,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       branch_id: params.branchId,
       title: params.title,
       message: params.message,
+      toast_tone: params.toastTone,
       invalidate_keys: params.invalidateKeys,
       occurred_at: new Date().toISOString(),
     };
@@ -96,6 +99,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     eventType: RealtimeEventType;
     title?: string;
     message?: string;
+    toastTone?: RealtimeToastTone;
     invalidateKeys: string[];
   }): void {
     const payload: RealtimeEventPayload = {
@@ -103,6 +107,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       user_id: params.userId,
       title: params.title,
       message: params.message,
+      toast_tone: params.toastTone,
       invalidate_keys: params.invalidateKeys,
       occurred_at: new Date().toISOString(),
     };

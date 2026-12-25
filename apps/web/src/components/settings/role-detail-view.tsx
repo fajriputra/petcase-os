@@ -14,21 +14,17 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ROLE_PERMISSION_MENU_MATRIX } from '@/components/settings/role-permissions-matrix.constants';
-import type { RoleMenuPermissionGroup } from '@/components/settings/role-permissions-matrix.types';
-import type { RoleRow } from '@/components/settings/settings.types';
+import {
+  ROLE_PERMISSION_MENU_MATRIX,
+  ROLE_PERMISSION_SECTION_ORDER,
+} from '@/components/settings/role-permissions-matrix.constants';
+import { countEffectiveRolePermissions } from '@/components/settings/role-permissions-matrix.utils';
+import type { RoleDetailViewProps, RoleRow } from '@/components/settings/settings.types';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { tenantQueryKey } from '@/lib/query-keys';
-
-const SECTION_ORDER: readonly RoleMenuPermissionGroup['section'][] = [
-  'Operasional',
-  'Klinis & Medis',
-  'Bisnis & Pengaturan',
-  'Tata Kelola & Lainnya',
-];
 
 export function RoleDetailView({
   orgId,
@@ -36,13 +32,7 @@ export function RoleDetailView({
   roleId,
   canManage,
   hasEntitlement,
-}: {
-  orgId: string;
-  orgSlug: string;
-  roleId: string;
-  canManage: boolean;
-  hasEntitlement: (featureCode: string | undefined) => boolean;
-}) {
+}: RoleDetailViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const backHref = `/org/${orgSlug}/settings/roles`;
 
@@ -112,7 +102,7 @@ export function RoleDetailView({
       })
       .filter((m): m is NonNullable<typeof m> => m !== null);
 
-    return SECTION_ORDER.map((section) => ({
+    return ROLE_PERMISSION_SECTION_ORDER.map((section) => ({
       section,
       menus: menus.filter((m) => m.section === section),
     })).filter((g) => g.menus.length > 0);
@@ -157,6 +147,7 @@ export function RoleDetailView({
   }
 
   const isLockedOwner = role.is_system && role.code === 'ORG_OWNER';
+  const permStats = countEffectiveRolePermissions(role.permission_codes, hasEntitlement);
 
   return (
     <div className="space-y-6">
@@ -213,10 +204,15 @@ export function RoleDetailView({
             </p>
           </div>
           <div className="rounded-xl border border-forest-200 bg-forest-50/55 px-4 py-3 text-right">
-            <p className="text-xs font-medium text-forest-800">Total Hak Akses Aktif</p>
+            <p className="text-xs font-medium text-forest-800">Hak Akses Aktif (Sesuai Paket)</p>
             <p className="font-mono text-2xl font-bold tabular-nums text-forest-900">
-              {role.permission_codes.length}
+              {permStats.activeCount}
             </p>
+            {permStats.hiddenByPlanCount > 0 && (
+              <p className="mt-0.5 text-[11px] text-forest-800/80">
+                +{permStats.hiddenByPlanCount} izin modul paket lain tersimpan aman
+              </p>
+            )}
           </div>
         </div>
       </Panel>

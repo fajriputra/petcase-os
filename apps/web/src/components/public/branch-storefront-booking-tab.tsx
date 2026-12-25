@@ -1,9 +1,10 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { CalendarCheck2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Combobox } from '@/components/ui/combobox';
 import { Alert, EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
@@ -11,19 +12,31 @@ import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
-import { PUBLIC_BOOKING_INITIAL } from './public.constants';
+import { DEFAULT_PUBLIC_SPECIES_OPTIONS, PUBLIC_BOOKING_INITIAL } from './public.constants';
 import { publicBookingSchema, type PublicBookingValues } from './public.schemas';
-import type { PublicBookingItem, PublicDirectoryBranch, PublicServiceItem } from './public.types';
+import type {
+  BranchStorefrontBookingTabProps,
+  PublicBookingItem,
+  PublicSpeciesOptionItem,
+} from './public.types';
 
-export function BranchStorefrontBookingTab({
-  profile,
-  services,
-}: {
-  profile: PublicDirectoryBranch;
-  services: PublicServiceItem[];
-}) {
+export function BranchStorefrontBookingTab({ profile, services }: BranchStorefrontBookingTabProps) {
   const [createdBooking, setCreatedBooking] = useState<PublicBookingItem | null>(null);
   const form = useZodForm(publicBookingSchema, PUBLIC_BOOKING_INITIAL);
+
+  const speciesQuery = useQuery({
+    queryKey: ['public', 'species'],
+    staleTime: 30 * 60_000,
+    queryFn: async () => (await apiRequest<PublicSpeciesOptionItem[]>('/public/species')).data,
+  });
+
+  const speciesOptions = useMemo(() => {
+    const items = speciesQuery.data ?? [];
+    if (items.length === 0) {
+      return [...DEFAULT_PUBLIC_SPECIES_OPTIONS];
+    }
+    return items.map((s) => ({ value: s.name, label: s.name }));
+  }, [speciesQuery.data]);
 
   const mutation = useMutation({
     mutationFn: (values: PublicBookingValues) => {
@@ -185,17 +198,18 @@ export function BranchStorefrontBookingTab({
               />
             </Field>
             <Field
-              label="Jenis hewan"
+              label="Jenis hewan (spesies)"
               htmlFor="bk-species"
               required
               error={form.errors.species_label}
             >
-              <Input
+              <Combobox
                 id="bk-species"
-                placeholder="Contoh: Kucing Persia / Anjing Poodle"
-                invalid={Boolean(form.errors.species_label)}
+                placeholder="Pilih spesies hewan…"
+                searchPlaceholder="Cari spesies (Kucing, Anjing, Kelinci…)"
                 value={form.values.species_label}
-                onChange={(e) => form.setValue('species_label', e.target.value)}
+                options={speciesOptions}
+                onValueChange={(next) => form.setValue('species_label', next)}
               />
             </Field>
           </div>

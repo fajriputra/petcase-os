@@ -17,6 +17,7 @@ import type {
   WorkspaceShellProps,
 } from '../workspace-shell.types';
 import { EmailVerificationBanner } from './email-verification-banner';
+import { SubscriptionStatusBanner } from './subscription-status-banner';
 import { WorkspaceAccessDenied } from './workspace-access-denied';
 import { WorkspaceOrgNotFound } from './workspace-org-not-found';
 import { WorkspaceSidebar } from './workspace-sidebar';
@@ -41,10 +42,14 @@ export function WorkspaceShellInner({
   const orgsQuery = useQuery({
     queryKey: ['me', 'organizations'],
     queryFn: async () => (await apiRequest<MyOrganizationSummary[]>('/me/organizations')).data,
+    retry: (count, err) => !(err instanceof ApiClientError && err.isUnauthenticated) && count < 2,
+    retryDelay: 1500,
   });
   const meQuery = useQuery({
     queryKey: ['me'],
     queryFn: async () => (await apiRequest<CurrentUser>('/me')).data,
+    retry: (count, err) => !(err instanceof ApiClientError && err.isUnauthenticated) && count < 2,
+    retryDelay: 1500,
   });
 
   const logoutMutation = useMutation({
@@ -138,8 +143,9 @@ export function WorkspaceShellInner({
   const effectiveEntitlement = entitlement ?? matchedNavItem?.entitlement;
   const effectivePermission = permission ?? matchedNavItem?.permission;
 
-  const hasPageAccess =
-    matchesPermissionRule(effectivePermission, can) && hasEntitlement(effectiveEntitlement);
+  const hasPermissionAccess = matchesPermissionRule(effectivePermission, can);
+  const hasEntitlementAccess = hasEntitlement(effectiveEntitlement);
+  const hasPageAccess = hasPermissionAccess && hasEntitlementAccess;
   const canSwitchOrg = (orgsQuery.data?.length ?? 0) > 1 || Boolean(user?.can_create_organization);
 
   return (
@@ -194,6 +200,14 @@ export function WorkspaceShellInner({
             />
           )}
 
+          <SubscriptionStatusBanner
+            orgSlug={orgSlug}
+            branchSuffix={branchSuffix}
+            pathname={pathname}
+            subscription={activeOrg.subscription}
+            canManageBilling={can('org.billing.read')}
+          />
+
           {hasPageAccess ? (
             <>
               <PageHeader title={title} description={resolvedDescription} actions={actions} />
@@ -214,6 +228,8 @@ export function WorkspaceShellInner({
               branchSuffix={branchSuffix}
               entityLabel={entityLabel}
               title={title}
+              reason={!hasEntitlementAccess ? 'entitlement' : 'permission'}
+              canManageBilling={can('org.billing.read')}
             />
           )}
         </main>

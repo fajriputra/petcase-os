@@ -18,3 +18,5 @@ export const SAFE_FILE_MIME_TYPES = new Set<string>([
   'image/webp',
   'application/pdf',
 ]);
+
+export const STOREFRONT_ORDER_UNPAID_EXPIRY_MINUTES = 60;

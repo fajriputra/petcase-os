@@ -17,16 +17,10 @@ import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
+import { EcommerceOrderPaymentProofPanel } from './ecommerce-order-payment-proof-panel';
+import type { EcommerceOrdersTabProps } from './ecommerce.types';
 
-export function EcommerceOrdersTab({
-  orgId,
-  branchId,
-  canManage,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-  canManage: boolean;
-}) {
+export function EcommerceOrdersTab({ orgId, branchId, canManage }: EcommerceOrdersTabProps) {
   const queryClient = useQueryClient();
   const [selectedStatus, setSelectedStatus] = useState<Record<string, StorefrontOrderStatus>>({});
   const [trackingNo, setTrackingNo] = useState<Record<string, string>>({});
@@ -156,6 +150,20 @@ export function EcommerceOrdersTab({
                     </p>
                   </div>
                 </div>
+
+                {order.payment_instruction?.payment_proof_url && (
+                  <EcommerceOrderPaymentProofPanel
+                    orderNumber={order.order_number}
+                    proofUrl={order.payment_instruction.payment_proof_url}
+                    uploadedAt={order.payment_instruction.payment_proof_uploaded_at}
+                    note={order.payment_instruction.payment_proof_note}
+                    canVerifyPaid={canManage && order.status === 'PENDING_PAYMENT'}
+                    verifying={advanceMutation.isPending}
+                    onConfirmPaid={() =>
+                      advanceMutation.mutate({ orderId: order.id, status: 'PAID' })
+                    }
+                  />
+                )}
 
                 {canManage && !isTerminal && (
                   <div className="mt-4 grid gap-2.5 border-t border-line pt-3 sm:grid-cols-[200px_minmax(0,1fr)_auto]">

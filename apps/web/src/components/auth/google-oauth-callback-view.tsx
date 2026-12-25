@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { buildTrialQueryString, loadTrialIntent } from '@/lib/trial-intent';
 import { toast } from '@/stores/toast.store';
 
 export function GoogleOAuthCallbackView() {
@@ -33,14 +34,15 @@ export function GoogleOAuthCallbackView() {
       queryClient.clear();
       toast.success('Berhasil masuk dengan akun Google.');
       const principal = res.data.user.principal_type;
+      const intentQs = buildTrialQueryString(loadTrialIntent());
       if (principal === 'PORTAL_CUSTOMER') {
         router.replace('/portal');
       } else if (principal === 'PLATFORM_ADMIN') {
-        router.replace('/platform/diagnostics');
+        router.replace('/platform');
       } else if (res.data.is_new_user) {
-        router.replace('/onboarding');
+        router.replace(`/onboarding${intentQs}`);
       } else {
-        router.replace('/select-org');
+        router.replace(`/select-org${intentQs}`);
       }
     },
     onError: (err) => {

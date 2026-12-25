@@ -1,8 +1,11 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2 } from 'lucide-react';
+import { CalendarClock, CheckCircle2 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
+import { normalizeTrialBillingInterval, normalizeTrialPlanCode } from '@/lib/trial-intent';
+import type { BranchRow } from '@/components/branches/branches.types';
 import type {
   AvailablePlan,
   EntitlementItem,
@@ -10,6 +13,7 @@ import type {
   UsageSummary,
 } from '@/components/settings/settings.types';
 import { SubscriptionCheckoutPanel } from '@/components/settings/subscription-checkout-panel';
+import { SubscriptionInvoiceHistoryPanel } from '@/components/settings/subscription-invoice-history-panel';
 import { SubscriptionMeterBar } from '@/components/settings/subscription-meter-bar';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -17,7 +21,12 @@ import { Alert, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import type { CurrentUser } from '@/components/workspace-shell';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { entitlementLabel, formatCurrencyString, subscriptionStatusLabel } from '@/lib/format';
+import {
+  entitlementLabel,
+  formatCurrencyString,
+  formatDateTime,
+  subscriptionStatusLabel,
+} from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
 import { cn } from '@/lib/cn';
@@ -32,8 +41,14 @@ export function SubscriptionPageContent({
   canManage: boolean;
 }) {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const urlRequestedPlan = normalizeTrialPlanCode(searchParams.get('plan'));
+  const urlRequestedBilling = normalizeTrialBillingInterval(searchParams.get('billing'));
   const [pendingPlan, setPendingPlan] = useState<AvailablePlan | null>(null);
-  const [checkoutTargetPlan, setCheckoutTargetPlan] = useState<string | undefined>(undefined);
+  const [downgradeMode, setDowngradeMode] = useState<'IMMEDIATE' | 'END_OF_PERIOD'>('IMMEDIATE');
+  const [checkoutTargetPlan, setCheckoutTargetPlan] = useState<string | undefined>(
+    urlRequestedPlan,
+  );
 
   const subQuery = useQuery({
     queryKey: tenantQueryKey(orgId, null, 'subscription-current'),
@@ -58,17 +73,42 @@ export function SubscriptionPageContent({
     retry: false,
   });
 
+  const branchesQuery = useQuery({
+    queryKey: tenantQueryKey(orgId, null, 'branches'),
+    queryFn: async () =>
+      (await apiRequest<BranchRow[]>('/branches', { organizationId: orgId })).data,
+    retry: false,
+  });
+
   const changePlanMutation = useMutation({
-    mutationFn: (planCode: string) =>
-      apiRequest('/subscription/change-plan', {
+    mutationFn: (params: { planCode: string; mode: 'IMMEDIATE' | 'END_OF_PERIOD' }) =>
+      apiRequest<{
+        scheduled?: boolean;
+        effective_at?: string;
+        plan_name?: string;
+        deactivated_branches?: Array<{ id: string; code: string; name: string }>;
+      }>('/subscription/change-plan', {
         method: 'POST',
         organizationId: orgId,
-        idempotencyKey: `change-plan-${orgId}-${planCode}-${Date.now()}`,
-        body: { plan_code: planCode },
+        idempotencyKey: `change-plan-${orgId}-${params.planCode}-${params.mode}-${Date.now()}`,
+        body: { plan_code: params.planCode, mode: params.mode },
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setPendingPlan(null);
-      toast.success('Paket langganan diperbarui dan seluruh entitlement modul telah disinkronkan.');
+      const deactivated = res.data?.deactivated_branches ?? [];
+      if (res.data?.scheduled) {
+        toast.success(
+          `Downgrade ke paket ${res.data.plan_name ?? ''} dijadwalkan untuk akhir periode berjalan.`,
+        );
+      } else if (deactivated.length > 0) {
+        toast.success(
+          `Paket beralih ke ${res.data?.plan_name ?? ''}. Modul disinkronkan & ${deactivated.length} cabang non-utama otomatis dinonaktifkan (Cabang Utama tetap aktif).`,
+        );
+      } else {
+        toast.success(
+          'Paket langganan diperbarui dan seluruh modul & kuota cabang telah disinkronkan secara real-time.',
+        );
+      }
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, null, 'subscription-current'),
       });
@@ -78,12 +118,34 @@ export function SubscriptionPageContent({
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, null, 'subscription-usage'),
       });
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, null, 'branches'),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, null, 'organization-overview'),
+      });
       void queryClient.invalidateQueries({ queryKey: ['me', 'organizations'] });
     },
     onError: (err) => {
       setPendingPlan(null);
       toast.error(describeApiError(err, 'Gagal mengubah paket langganan.'));
     },
+  });
+
+  const cancelScheduledMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<{ cancelled: boolean }>('/subscription/scheduled-change', {
+        method: 'DELETE',
+        organizationId: orgId,
+      }),
+    onSuccess: () => {
+      toast.success('Jadwal downgrade paket telah dibatalkan. Paket aktif Anda tetap dilanjutkan.');
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, null, 'subscription-current'),
+      });
+    },
+    onError: (err) =>
+      toast.error(describeApiError(err, 'Gagal membatalkan jadwal downgrade paket.')),
   });
 
   if (subQuery.isLoading || usageQuery.isLoading) {
@@ -113,6 +175,40 @@ export function SubscriptionPageContent({
         Perlindungan data: Apabila langganan ditangguhkan atau berakhir, rekam medis dan faktur
         historis tetap dapat dibaca dan diekspor minimal 365 hari.
       </Alert>
+
+      {current?.scheduled_plan_change && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 text-sm text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <div>
+              <p className="font-semibold">
+                Downgrade terjadwal ke paket {current.scheduled_plan_change.plan_name} (
+                {formatCurrencyString(
+                  current.scheduled_plan_change.price_amount,
+                  current.scheduled_plan_change.currency_code,
+                )}
+                /bln)
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900/90">
+                Paket <strong>{current.plan.name}</strong> Anda tetap aktif hingga{' '}
+                <strong>{formatDateTime(current.scheduled_plan_change.effective_at)}</strong> tanpa
+                biaya tambahan hari ini. Perubahan berlaku otomatis di akhir periode.
+              </p>
+            </div>
+          </div>
+          {canManage && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              loading={cancelScheduledMutation.isPending}
+              onClick={() => cancelScheduledMutation.mutate()}
+            >
+              Batalkan Jadwal Downgrade
+            </Button>
+          )}
+        </div>
+      )}
 
       {current && usage && (
         <div className="grid gap-4 sm:grid-cols-3">
@@ -195,33 +291,42 @@ export function SubscriptionPageContent({
                   {canManage && (
                     <div className="mt-5">
                       {(() => {
+                        const isActiveSub = current.status === 'ACTIVE';
                         const isUpgrade =
                           Number(p.price_amount) > Number(current.plan.price_amount);
+                        const requiresCheckout = !isActiveSub || isUpgrade;
+                        const isScheduledTarget =
+                          current.scheduled_plan_change?.plan_code === p.code;
                         return (
                           <Button
-                            variant={isCurrent ? 'secondary' : 'primary'}
+                            variant={isCurrent || isScheduledTarget ? 'secondary' : 'primary'}
                             size="sm"
                             className="w-full"
-                            disabled={isCurrent || emailUnverified}
+                            disabled={isCurrent || isScheduledTarget || emailUnverified}
                             onClick={() => {
-                              if (isUpgrade) {
+                              if (requiresCheckout) {
                                 setCheckoutTargetPlan(p.code);
                                 document
                                   .getElementById('subscription-checkout-section')
                                   ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                                 toast.info(
-                                  `Paket ${p.name} dipilih. Selesaikan pembayaran di panel checkout di bawah untuk aktivasi otomatis.`,
+                                  `Paket ${p.name} dipilih. Selesaikan pembayaran di panel checkout Midtrans di bawah untuk aktivasi otomatis.`,
                                 );
                               } else {
+                                setDowngradeMode('IMMEDIATE');
                                 setPendingPlan(p);
                               }
                             }}
                           >
                             {isCurrent
                               ? 'Paket saat ini'
-                              : isUpgrade
-                                ? 'Upgrade via Checkout'
-                                : 'Beralih ke paket ini'}
+                              : isScheduledTarget
+                                ? 'Downgrade Terjadwal'
+                                : isUpgrade
+                                  ? 'Upgrade via Checkout'
+                                  : !isActiveSub
+                                    ? 'Aktifkan via Checkout'
+                                    : 'Downgrade Paket'}
                           </Button>
                         );
                       })()}
@@ -241,9 +346,17 @@ export function SubscriptionPageContent({
             plans={subQuery.data.available_plans}
             defaultPlanCode={subQuery.data.plan.code}
             selectedPlanCode={checkoutTargetPlan}
+            defaultBillingInterval={urlRequestedBilling}
+            currentSubscriptionStatus={subQuery.data.status}
+            currentPlanPrice={subQuery.data.plan.price_amount}
+            currentPlanName={subQuery.data.plan.name}
+            prorationCreditAvailable={subQuery.data.proration_credit_available}
+            remainingDays={subQuery.data.remaining_days}
           />
         </div>
       )}
+
+      <SubscriptionInvoiceHistoryPanel orgId={orgId} />
 
       <Panel
         title={`Daftar entitlement aktif (${entQuery.data ? `${entQuery.data.length} fitur` : 'memuat…'})`}
@@ -282,24 +395,121 @@ export function SubscriptionPageContent({
 
       <ConfirmDialog
         open={Boolean(pendingPlan)}
-        title={`Beralih ke ${pendingPlan?.name ?? ''}?`}
+        title={`Downgrade ke ${pendingPlan?.name ?? ''}?`}
         description={
-          pendingPlan ? (
-            <>
-              Biaya paket baru adalah{' '}
-              <strong>
-                {formatCurrencyString(pendingPlan.price_amount, pendingPlan.currency_code)} / bulan
-              </strong>
-              . Kuota cabang, kuota staf, serta daftar modul aktif akan langsung disinkronkan.
-            </>
+          pendingPlan && current ? (
+            <div className="space-y-3 text-left">
+              <p>
+                Paket <strong>{current.plan.name}</strong> Anda sudah dibayar untuk periode
+                berjalan, sehingga <strong>tidak ada tagihan tambahan hari ini</strong>.
+                Perpanjangan berikutnya menggunakan tarif{' '}
+                <strong>
+                  {formatCurrencyString(pendingPlan.price_amount, pendingPlan.currency_code)} /
+                  bulan
+                </strong>
+                .
+              </p>
+
+              <div className="space-y-2 rounded-lg border border-line bg-paper/45 p-3">
+                <p className="text-xs font-semibold text-ink">Pilih waktu penerapan downgrade:</p>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line bg-white p-2.5 text-xs">
+                  <input
+                    type="radio"
+                    name="downgrade-mode"
+                    className="mt-0.5 accent-forest-700"
+                    checked={downgradeMode === 'IMMEDIATE'}
+                    onChange={() => setDowngradeMode('IMMEDIATE')}
+                  />
+                  <span>
+                    <strong className="text-ink">Terapkan Sekarang</strong> — Paket, modul sidebar,
+                    dan kuota cabang langsung disesuaikan secara real-time hari ini.
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line bg-white p-2.5 text-xs">
+                  <input
+                    type="radio"
+                    name="downgrade-mode"
+                    className="mt-0.5 accent-forest-700"
+                    checked={downgradeMode === 'END_OF_PERIOD'}
+                    onChange={() => setDowngradeMode('END_OF_PERIOD')}
+                  />
+                  <span>
+                    <strong className="text-ink">Jadwalkan di Akhir Periode</strong> — Tetap nikmati
+                    fitur {current.plan.name} hingga{' '}
+                    <strong>
+                      {current.current_period_end
+                        ? formatDateTime(current.current_period_end)
+                        : 'akhir periode'}
+                    </strong>
+                    , lalu beralih otomatis.
+                  </span>
+                </label>
+              </div>
+
+              {(() => {
+                const activeBranches = (branchesQuery.data ?? []).filter((b) => b.is_active);
+                const primaryBranch =
+                  activeBranches.find((b) => b.is_primary) ?? activeBranches[0] ?? null;
+                const targetMax = pendingPlan.max_branches ?? null;
+                const excessCount =
+                  targetMax !== null ? Math.max(0, activeBranches.length - targetMax) : 0;
+                const deactivatedPreview =
+                  excessCount > 0 && targetMax !== null
+                    ? activeBranches
+                        .filter((b) => b.id !== primaryBranch?.id)
+                        .slice(Math.max(0, targetMax - 1))
+                    : [];
+
+                const currentModules = new Set(
+                  (entQuery.data ?? [])
+                    .filter((e) => e.feature_code.startsWith('module.') && e.is_enabled)
+                    .map((e) => e.feature_code),
+                );
+                const targetModules = new Set(pendingPlan.enabled_modules ?? []);
+                const disabledModules = [...currentModules].filter((m) => !targetModules.has(m));
+
+                return (
+                  <div className="space-y-2 text-xs">
+                    {excessCount > 0 && (
+                      <div className="rounded-lg border border-amber-300/70 bg-amber-50/75 px-3 py-2 text-amber-950">
+                        <p className="font-semibold">
+                          Penyesuaian Kuota Cabang Otomatis (maks {targetMax} cabang aktif):
+                        </p>
+                        <p className="mt-0.5">
+                          <strong>Cabang Utama ({primaryBranch?.name ?? 'Utama'})</strong> tetap
+                          aktif. {excessCount} cabang lainnya (
+                          {deactivatedPreview.map((b) => b.name).join(', ')}) akan otomatis{' '}
+                          <strong>dinonaktifkan</strong> tanpa menghapus data historis dan dapat
+                          diaktifkan kembali saat upgrade.
+                        </p>
+                      </div>
+                    )}
+                    {disabledModules.length > 0 && (
+                      <div className="rounded-lg border border-line bg-paper/50 px-3 py-2 text-ink-soft">
+                        <p className="font-semibold text-ink">
+                          Modul yang otomatis ditutup ({disabledModules.length}):
+                        </p>
+                        <p className="mt-0.5">
+                          {disabledModules.map((m) => entitlementLabel(m)).join(', ')}.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           ) : null
         }
-        confirmLabel="Ya, beralih paket"
+        confirmLabel={
+          downgradeMode === 'IMMEDIATE'
+            ? 'Ya, terapkan downgrade sekarang'
+            : 'Ya, jadwalkan downgrade'
+        }
         loading={changePlanMutation.isPending}
         onCancel={() => setPendingPlan(null)}
         onConfirm={() => {
           if (pendingPlan) {
-            changePlanMutation.mutate(pendingPlan.code);
+            changePlanMutation.mutate({ planCode: pendingPlan.code, mode: downgradeMode });
           }
         }}
       />

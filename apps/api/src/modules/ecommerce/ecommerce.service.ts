@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { decryptAesGcm } from '../../common/security/crypto.util';
@@ -18,8 +19,12 @@ import { CourierGatewayAdapterService } from './courier-gateway-adapter.service'
 import {
   COURIER_FEE_SURCHARGE_IDR,
   DEFAULT_SUPPORTED_COURIERS,
-  VALID_COURIER_FOR_METHOD,
+  isCourierAllowedForDeliveryMethod,
 } from './ecommerce.constants';
+import {
+  INDONESIA_PROVINCES_AND_CITIES,
+  INDONESIA_SAMPLE_DISTRICTS,
+} from './indonesia-regions.data';
 import type {
   AdvanceStorefrontOrderDto,
   CourierQuoteDto,
@@ -29,6 +34,7 @@ import type {
   PublicBookingCreateDto,
   RejectPublicBookingDto,
   ReplyBranchReviewDto,
+  UploadStorefrontPaymentProofDto,
   UpsertBranchPublicProfileDto,
 } from './ecommerce.dto';
 import { generatePublicCode, mapDirectoryRow } from './ecommerce.helpers';
@@ -37,6 +43,8 @@ import {
   ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_2_SQL,
   ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_SQL,
   ADVANCE_STOREFRONT_ORDER_UPDATE_STOREFRONT_ORDERS_SQL,
+  CHECK_DUPLICATE_REVIEW_BY_REF_SQL,
+  CHECK_RECENT_VISITOR_REVIEW_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENTS_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENT_SERVICES_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_CUSTOMERS_SQL,
@@ -62,7 +70,9 @@ import {
   INSERT_STOREFRONT_ORDER_SQL,
   LIST_ALL_ACTIVE_ORGS_FOR_SHIPPING_WEBHOOK_SQL,
   LIST_BRANCH_ONLINE_BOOKINGS_SQL,
+  LIST_PUBLIC_SPECIES_SQL,
   LIST_STOREFRONT_ORDERS_SQL,
+  MERGE_STOREFRONT_ORDER_PAYMENT_PROOF_SQL,
   REFRESH_BRANCH_RATING_SQL,
   REPLY_BRANCH_REVIEW_SQL,
   SELECT_BRANCH_DEFAULT_WAREHOUSE_SQL,
@@ -84,6 +94,10 @@ import {
   UPDATE_ONLINE_BOOKING_STATUS_SQL,
   UPSERT_BRANCH_PUBLIC_PROFILE_SQL,
   UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL,
+  VERIFY_REVIEW_BOOKING_SQL,
+  VERIFY_REVIEW_INVOICE_SQL,
+  VERIFY_REVIEW_POS_SALE_SQL,
+  VERIFY_REVIEW_STOREFRONT_ORDER_SQL,
 } from './ecommerce.queries';
 import type {
   AdvanceStorefrontOrderQueryRow,
@@ -109,7 +123,10 @@ import type {
   PublicCheckoutPaymentOption,
   PublicDirectoryBranchView,
   PublicGlobalProductView,
+  PublicRegionCityCount,
   PublicRegionHierarchyView,
+  PublicSpeciesRow,
+  PublicSpeciesView,
   PublicServiceCatalogItem,
   PublicStorefrontCatalogItem,
   ShipmentTrackingEventView,
@@ -133,6 +150,7 @@ export class EcommerceService {
     private readonly paymentGateway: PaymentGatewayAdapterService,
     private readonly storage: StorageService,
     private readonly showcase: BranchShowcaseService,
+    private readonly cache: AuthCacheService,
   ) {}
 
   listPublicCourierCatalog() {
@@ -393,8 +411,8 @@ export class EcommerceService {
       });
     }
 
-    const allowedCouriers = VALID_COURIER_FOR_METHOD[dto.delivery_method];
-    if (!allowedCouriers.includes(dto.courier_provider)) {
+    const normalizedCourier = dto.courier_provider.trim().toUpperCase();
+    if (!isCourierAllowedForDeliveryMethod(dto.delivery_method, normalizedCourier)) {
       throw new DomainException({
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'VALIDATION_ERROR',
@@ -402,10 +420,16 @@ export class EcommerceService {
       });
     }
 
-    if (
-      profile.supported_couriers.length > 0 &&
-      !profile.supported_couriers.includes(dto.courier_provider)
-    ) {
+    const supportedUpper = new Set(profile.supported_couriers.map((c) => c.trim().toUpperCase()));
+    const matchesSupported =
+      supportedUpper.size === 0 ||
+      supportedUpper.has(normalizedCourier) ||
+      (normalizedCourier === 'GOJEK' && supportedUpper.has('GOSEND')) ||
+      (normalizedCourier === 'GOSEND' && supportedUpper.has('GOJEK')) ||
+      (normalizedCourier === 'GRAB' && supportedUpper.has('GRABEXPRESS')) ||
+      (normalizedCourier === 'GRABEXPRESS' && supportedUpper.has('GRAB'));
+
+    if (!matchesSupported) {
       throw new DomainException({
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'VALIDATION_ERROR',
@@ -422,6 +446,24 @@ export class EcommerceService {
     }
 
     const orderNumber = generatePublicCode('ORD');
+    const totalWeightGrams = Math.max(
+      500,
+      Math.round(dto.items.reduce((sum, i) => sum + Math.max(1, Number(i.quantity || 1)), 0) * 500),
+    );
+    const liveShippingQuote =
+      dto.delivery_method === 'PICKUP'
+        ? null
+        : await this.quoteCourierShipping({
+            org_slug: dto.org_slug,
+            branch_code: dto.branch_code,
+            delivery_method: dto.delivery_method,
+            courier_provider: normalizedCourier,
+            destination_area_id: dto.destination_biteship_area_id,
+            destination_postal_code: dto.destination_postal_code,
+            destination_latitude: dto.destination_latitude,
+            destination_longitude: dto.destination_longitude,
+            weight_grams: totalWeightGrams,
+          }).catch(() => null);
 
     return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
       const tenantGateway = await this.resolveTenantPaymentGatewayInTx(
@@ -496,11 +538,17 @@ export class EcommerceService {
         });
       }
 
-      const baseShip = dto.delivery_method === 'PICKUP' ? '0' : profile.base_shipping_fee;
-      const surcharge = String(COURIER_FEE_SURCHARGE_IDR[dto.courier_provider] ?? 0);
+      const resolvedShippingFee =
+        dto.delivery_method === 'PICKUP'
+          ? '0'
+          : (liveShippingQuote?.total_shipping_fee ??
+            String(
+              Number(profile.base_shipping_fee) +
+                (COURIER_FEE_SURCHARGE_IDR[normalizedCourier] ?? 12000),
+            ));
       const totalsRes = await client.query<CreatePublicStorefrontOrderQueryRow3>(
         CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_2_SQL,
-        [baseShip, surcharge, subtotalResVal],
+        [resolvedShippingFee, '0', subtotalResVal],
       );
       const shippingFee = totalsRes.rows[0]?.shipping_fee ?? '0.0000';
       const totalAmount = totalsRes.rows[0]?.total_amount ?? subtotalResVal;
@@ -513,12 +561,18 @@ export class EcommerceService {
         dto.customer_phone.trim(),
         dto.customer_email?.trim() ?? null,
         dto.delivery_method,
-        dto.courier_provider,
+        normalizedCourier,
         dto.shipping_address?.trim() ?? null,
         shippingFee,
         subtotalResVal,
         totalAmount,
         dto.notes?.trim() ?? null,
+        dto.destination_province?.trim() ?? null,
+        dto.destination_city?.trim() ?? null,
+        dto.destination_district?.trim() ?? null,
+        dto.destination_subdistrict?.trim() ?? null,
+        dto.destination_postal_code?.trim() ?? null,
+        dto.destination_biteship_area_id?.trim() ?? null,
       ]);
       const orderRow = orderRes.rows[0];
       if (!orderRow) {
@@ -678,22 +732,204 @@ export class EcommerceService {
     };
   }
 
-  async createPublicReview(dto: CreatePublicReviewDto): Promise<BranchReviewView> {
+  async uploadStorefrontPaymentProof(
+    orderNumber: string,
+    dto: UploadStorefrontPaymentProofDto,
+  ): Promise<StorefrontOrderView> {
+    const cleanNo = orderNumber.trim();
+    const orderRow = await this.prisma.withPublicLookupTransaction(cleanNo, async (client) => {
+      const res = await client.query<Record<string, unknown>>(
+        SELECT_STOREFRONT_ORDER_BY_NUMBER_SQL,
+        [cleanNo],
+      );
+      return res.rows[0] ?? null;
+    });
+
+    if (!orderRow) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Nomor pesanan tidak ditemukan.',
+      });
+    }
+
+    const status = String(orderRow.status) as StorefrontOrderStatus;
+    if (status !== 'PENDING_PAYMENT') {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        message:
+          'Bukti pembayaran hanya dapat diunggah saat pesanan berstatus Menunggu Pembayaran.',
+      });
+    }
+
+    const orgId = String(orderRow.organization_id);
+    const branchId = String(orderRow.branch_id);
+    const orderId = String(orderRow.id);
+
+    const uploaded = await this.showcase.uploadSanitizedImageForPublicMedia({
+      orgId,
+      folder: 'storefront-payment-proofs',
+      dataUrl: dto.data_url,
+    });
+    const uploadedAt = new Date().toISOString();
+    const noteText = dto.note?.trim() || null;
+
+    const updatedView = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const patchMeta = {
+        payment_proof_url: uploaded.signedUrl,
+        payment_proof_uploaded_at: uploadedAt,
+        payment_proof_note: noteText,
+      };
+      const merged = await client.query<{ id: string }>(MERGE_STOREFRONT_ORDER_PAYMENT_PROOF_SQL, [
+        orgId,
+        orderId,
+        JSON.stringify(patchMeta),
+      ]);
+      if (!merged.rows[0]) {
+        await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
+          orgId,
+          'BRANCH_STATIC',
+          orderId,
+          `STATIC-${cleanNo}`,
+          JSON.stringify({
+            order_number: cleanNo,
+            payment_method: 'QRIS_STATIC',
+            payment_status: 'PENDING',
+            mode: 'STATIC',
+            amount: String(orderRow.total_amount),
+            ...patchMeta,
+          }),
+        ]);
+      }
+
+      await client.query(INSERT_SHIPMENT_TRACKING_SQL, [
+        orgId,
+        orderId,
+        'PENDING_PAYMENT',
+        'Bukti Pembayaran',
+        noteText
+          ? `Pembeli mengunggah bukti pembayaran QRIS Statis (${noteText}). Menunggu verifikasi kasir.`
+          : 'Pembeli mengunggah bukti pembayaran QRIS Statis. Menunggu verifikasi kasir cabang.',
+      ]);
+
+      return this.loadOrderViewInTx(client, orgId, orderRow);
+    });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'ecommerce.updated',
+      title: 'Bukti Pembayaran QRIS Diunggah',
+      message: `Pembeli pesanan ${cleanNo} mengunggah bukti pembayaran QRIS Statis. Silakan verifikasi di tab Pesanan.`,
+      invalidateKeys: ['ecommerce-orders', 'dashboard'],
+    });
+
+    return updatedView;
+  }
+
+  async createPublicReview(
+    dto: CreatePublicReviewDto,
+    options?: { fromAuthenticatedPortal?: boolean },
+  ): Promise<BranchReviewView> {
     const profile = await this.resolvePublicProfile(dto.org_slug, dto.branch_code);
     return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
-      const sourceType = dto.verified_source_type ?? 'STOREFRONT';
-      const commentText = dto.comment?.trim()
-        ? dto.source_reference?.trim()
-          ? `${dto.comment.trim()} [Ref: ${dto.source_reference.trim()}]`
-          : dto.comment.trim()
-        : null;
+      const refCode = dto.source_reference?.trim().toUpperCase() || null;
+      let verifiedSourceType = 'UNVERIFIED_VISITOR';
+
+      if (refCode) {
+        const dupRef = await client.query<{ id: string }>(CHECK_DUPLICATE_REVIEW_BY_REF_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          `%[Ref: ${refCode}]%`,
+        ]);
+        if (dupRef.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode transaksi ${refCode} sudah pernah digunakan untuk memberikan ulasan di cabang ini.`,
+          });
+        }
+
+        const orderMatch = await client.query<{ id: string }>(VERIFY_REVIEW_STOREFRONT_ORDER_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          refCode,
+        ]);
+        const bookingMatch = orderMatch.rows[0]
+          ? null
+          : await client.query<{ id: string }>(VERIFY_REVIEW_BOOKING_SQL, [
+              profile.organization_id,
+              profile.branch_id,
+              refCode,
+            ]);
+        const invoiceMatch =
+          orderMatch.rows[0] || bookingMatch?.rows[0]
+            ? null
+            : await client.query<{ id: string }>(VERIFY_REVIEW_INVOICE_SQL, [
+                profile.organization_id,
+                profile.branch_id,
+                refCode,
+              ]);
+        const saleMatch =
+          orderMatch.rows[0] || bookingMatch?.rows[0] || invoiceMatch?.rows[0]
+            ? null
+            : await client.query<{ id: string }>(VERIFY_REVIEW_POS_SALE_SQL, [
+                profile.organization_id,
+                profile.branch_id,
+                refCode,
+              ]);
+
+        if (orderMatch.rows[0]) {
+          verifiedSourceType = 'ONLINE_ORDER';
+        } else if (bookingMatch?.rows[0]) {
+          verifiedSourceType = 'ONLINE_BOOKING';
+        } else if (invoiceMatch?.rows[0] || saleMatch?.rows[0]) {
+          verifiedSourceType = 'POS_SALE';
+        } else if (
+          options?.fromAuthenticatedPortal &&
+          dto.verified_source_type === 'CLINIC_VISIT'
+        ) {
+          verifiedSourceType = 'CLINIC_VISIT';
+        } else {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: `Kode transaksi '${refCode}' tidak ditemukan di cabang ini. Periksa kembali nomor pesanan, kode booking, atau nomor struk Anda.`,
+          });
+        }
+      } else if (options?.fromAuthenticatedPortal && dto.verified_source_type === 'CLINIC_VISIT') {
+        verifiedSourceType = 'CLINIC_VISIT';
+      } else {
+        const recentVisitor = await client.query<{ id: string }>(CHECK_RECENT_VISITOR_REVIEW_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          dto.customer_name.trim(),
+        ]);
+        if (recentVisitor.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message:
+              'Anda baru saja mengirim ulasan untuk cabang ini dalam 24 jam terakhir. Sertakan kode transaksi lain atau coba lagi besok.',
+          });
+        }
+      }
+
+      const cleanComment = dto.comment?.trim() || '';
+      const commentText = refCode
+        ? cleanComment
+          ? `${cleanComment} [Ref: ${refCode}]`
+          : `[Ref: ${refCode}]`
+        : cleanComment || null;
+
       const res = await client.query<Record<string, unknown>>(INSERT_BRANCH_REVIEW_SQL, [
         profile.organization_id,
         profile.branch_id,
         dto.customer_name.trim(),
         dto.rating,
         commentText,
-        sourceType,
+        verifiedSourceType,
       ]);
       await client.query(REFRESH_BRANCH_RATING_SQL, [profile.organization_id, profile.branch_id]);
       const row = res.rows[0];
@@ -722,20 +958,57 @@ export class EcommerceService {
       lng: query.lng,
       radius_km: query.radius_km,
     });
+    if (branches.length === 0) return [];
+
+    const selectedBranches = branches.slice(0, 40);
+    const branchProductsMap = new Map<string, PublicStorefrontCatalogItem[]>();
+    const uncachedByOrg = new Map<string, PublicDirectoryBranchView[]>();
+
+    // 1. Cek cache Redis per cabang (TTL 90 detik) agar ribuan request tidak membebani PostgreSQL
+    await Promise.all(
+      selectedBranches.map(async (branch) => {
+        const cacheKey = `org:${branch.organization_id}:public:products:${branch.branch_id}`;
+        const cached = await this.cache.getJson<PublicStorefrontCatalogItem[]>(cacheKey);
+        if (cached) {
+          branchProductsMap.set(branch.branch_id, cached);
+          return;
+        }
+        const list = uncachedByOrg.get(branch.organization_id) ?? [];
+        list.push(branch);
+        uncachedByOrg.set(branch.organization_id, list);
+      }),
+    );
+
+    // 2. Untuk cabang yang belum ter-cache, kelompokkan per organisasi lalu fetch paralel (hemat transaksi RLS)
+    if (uncachedByOrg.size > 0) {
+      await Promise.all(
+        Array.from(uncachedByOrg.entries()).map(async ([orgId, orgBranches]) => {
+          const loaded = await this.prisma.withTenantTransaction(orgId, async (client) => {
+            const perBranch: Array<{ branchId: string; rows: PublicStorefrontCatalogItem[] }> = [];
+            for (const b of orgBranches) {
+              const res = await client.query<PublicStorefrontCatalogItem>(
+                SELECT_PUBLIC_PRODUCTS_SQL,
+                [orgId, b.branch_id],
+              );
+              perBranch.push({ branchId: b.branch_id, rows: res.rows });
+            }
+            return perBranch;
+          });
+          await Promise.all(
+            loaded.map(async ({ branchId, rows }) => {
+              branchProductsMap.set(branchId, rows);
+              await this.cache.setJson(`org:${orgId}:public:products:${branchId}`, rows, 90);
+            }),
+          );
+        }),
+      );
+    }
+
     const keyword = query.q?.trim().toLowerCase();
     const results: PublicGlobalProductView[] = [];
 
-    for (const branch of branches.slice(0, 25)) {
-      const products = await this.prisma.withTenantTransaction(
-        branch.organization_id,
-        async (client) => {
-          const res = await client.query<PublicStorefrontCatalogItem>(SELECT_PUBLIC_PRODUCTS_SQL, [
-            branch.organization_id,
-            branch.branch_id,
-          ]);
-          return res.rows;
-        },
-      );
+    for (const branch of selectedBranches) {
+      const products = branchProductsMap.get(branch.branch_id) ?? [];
       for (const p of products) {
         if (
           keyword &&
@@ -792,13 +1065,114 @@ export class EcommerceService {
     const subdistricts = [
       ...new Set(byDist.map((b) => b.subdistrict).filter(Boolean) as string[]),
     ].sort();
-    return { provinces, cities, districts, subdistricts };
+    const cityCountMap = new Map<string, PublicRegionCityCount>();
+    for (const b of branches) {
+      const cityName = b.city?.trim();
+      if (!cityName) continue;
+      const key = cityName.toLowerCase();
+      const existing = cityCountMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        const slug = cityName
+          .toLowerCase()
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        cityCountMap.set(key, {
+          city: cityName,
+          slug,
+          province: b.province ?? null,
+          count: 1,
+        });
+      }
+    }
+    const cityCounts = Array.from(cityCountMap.values()).sort(
+      (a, b) => b.count - a.count || a.city.localeCompare(b.city),
+    );
+    return { provinces, cities, districts, subdistricts, city_counts: cityCounts };
+  }
+
+  async getIndonesiaRegions(query: {
+    level?: string;
+    province?: string;
+    city?: string;
+    district?: string;
+    q?: string;
+  }) {
+    const q = (query.q ?? '').trim();
+    const qLower = q.toLowerCase();
+    const level = (query.level ?? 'areas').toLowerCase();
+
+    if (level === 'provinces') {
+      const provinces = Object.keys(INDONESIA_PROVINCES_AND_CITIES)
+        .filter((p) => !qLower || p.toLowerCase().includes(qLower))
+        .sort();
+      return { level: 'provinces', items: provinces };
+    }
+
+    if (level === 'cities') {
+      const provKey = query.province
+        ? Object.keys(INDONESIA_PROVINCES_AND_CITIES).find(
+            (p) => p.toLowerCase() === query.province!.trim().toLowerCase(),
+          )
+        : undefined;
+      const pool = provKey
+        ? [...(INDONESIA_PROVINCES_AND_CITIES[provKey] ?? [])]
+        : Object.values(INDONESIA_PROVINCES_AND_CITIES).flat();
+      const cities = [...new Set(pool)]
+        .filter((c) => !qLower || c.toLowerCase().includes(qLower))
+        .sort();
+      return { level: 'cities', items: cities };
+    }
+
+    if (level === 'districts') {
+      const cityLower = (query.city ?? '').trim().toLowerCase();
+      const matched = INDONESIA_SAMPLE_DISTRICTS.filter(
+        (d) =>
+          (!cityLower || d.city.toLowerCase() === cityLower) &&
+          (!qLower || d.district.toLowerCase().includes(qLower)),
+      ).map((d) => d.district);
+      return { level: 'districts', items: [...new Set(matched)].sort() };
+    }
+
+    if (level === 'subdistricts') {
+      const cityLower = (query.city ?? '').trim().toLowerCase();
+      const distLower = (query.district ?? '').trim().toLowerCase();
+      const items = INDONESIA_SAMPLE_DISTRICTS.filter(
+        (d) =>
+          (!cityLower || d.city.toLowerCase() === cityLower) &&
+          (!distLower || d.district.toLowerCase() === distLower),
+      )
+        .flatMap((d) => d.subdistricts)
+        .filter((s) => !qLower || s.name.toLowerCase().includes(qLower));
+      return { level: 'subdistricts', items };
+    }
+
+    // Default: pencarian area terpadu Biteship Maps Area API (/v1/maps/areas) + fallback master wilayah Indonesia
+    const searchQuery = [query.district, query.city, query.province, q]
+      .filter((part): part is string => Boolean(part && part.trim()))
+      .join(' ');
+    return this.courierGateway.searchIndonesianAreas(searchQuery || q);
+  }
+
+  async listPublicSpecies(): Promise<PublicSpeciesView[]> {
+    const res = await this.prisma.queryGlobal<PublicSpeciesRow>(LIST_PUBLIC_SPECIES_SQL);
+    return res.rows.map((r) => ({
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      breeds: Array.isArray(r.breeds)
+        ? r.breeds.filter((b): b is string => typeof b === 'string')
+        : [],
+    }));
   }
 
   async quoteCourierShipping(dto: CourierQuoteDto): Promise<CourierQuoteView> {
     const profile = await this.resolvePublicProfile(dto.org_slug, dto.branch_code);
-    const allowedCouriers = VALID_COURIER_FOR_METHOD[dto.delivery_method];
-    if (!allowedCouriers.includes(dto.courier_provider)) {
+    const normalizedCourier = dto.courier_provider.trim().toUpperCase();
+    if (!isCourierAllowedForDeliveryMethod(dto.delivery_method, normalizedCourier)) {
       throw new DomainException({
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'VALIDATION_ERROR',
@@ -809,11 +1183,15 @@ export class EcommerceService {
       dto.delivery_method === 'PICKUP'
         ? null
         : await this.courierGateway.quoteWithBiteship({
-            courierProvider: dto.courier_provider,
+            courierProvider: normalizedCourier,
             originLatitude: profile.latitude != null ? Number(profile.latitude) : null,
             originLongitude: profile.longitude != null ? Number(profile.longitude) : null,
+            originAreaId: profile.biteship_area_id ?? null,
+            originPostalCode: profile.postal_code ?? null,
             destinationLatitude: dto.destination_latitude,
             destinationLongitude: dto.destination_longitude,
+            destinationAreaId: dto.destination_area_id ?? null,
+            destinationPostalCode: dto.destination_postal_code ?? null,
             weightGrams: dto.weight_grams ?? 1000,
           });
 
@@ -897,9 +1275,17 @@ export class EcommerceService {
         originName: profile?.branch_name ?? 'Cabang Pawsnora',
         originPhone: profile?.phone ?? '081200000000',
         originAddress: profile?.address ?? 'Indonesia',
+        originAreaId: profile?.biteship_area_id ?? null,
+        originPostalCode: profile?.postal_code ?? null,
         destinationName: String(orderRow.customer_name),
         destinationPhone: String(orderRow.customer_phone),
         destinationAddress: String(orderRow.shipping_address ?? 'Alamat pelanggan'),
+        destinationAreaId: orderRow.destination_biteship_area_id
+          ? String(orderRow.destination_biteship_area_id)
+          : null,
+        destinationPostalCode: orderRow.destination_postal_code
+          ? String(orderRow.destination_postal_code)
+          : null,
         pickupNotes: dto.pickup_notes,
       });
       if (liveShipment) {
@@ -1202,87 +1588,93 @@ export class EcommerceService {
     correlationId: string,
   ): Promise<PublicDirectoryBranchView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const snapRes = await client.query<Record<string, unknown>>(
-        SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL,
-        [orgId, branchId],
-      );
-      const snap = snapRes.rows[0];
-      if (!snap) {
-        throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Cabang tidak ditemukan.',
+    return this.prisma
+      .withTenantTransaction(orgId, async (client) => {
+        const snapRes = await client.query<Record<string, unknown>>(
+          SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL,
+          [orgId, branchId],
+        );
+        const snap = snapRes.rows[0];
+        if (!snap) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Cabang tidak ditemukan.',
+          });
+        }
+        const hoursRes = await client.query(SELECT_BRANCH_HOURS_SQL, [orgId, branchId]);
+        const couriers = dto.supported_couriers?.length
+          ? dto.supported_couriers
+          : DEFAULT_SUPPORTED_COURIERS;
+
+        const res = await client.query<Record<string, unknown>>(UPSERT_BRANCH_PUBLIC_PROFILE_SQL, [
+          orgId,
+          branchId,
+          snap.org_slug,
+          snap.org_name,
+          snap.business_type,
+          snap.branch_code,
+          snap.branch_name,
+          snap.address ?? null,
+          snap.city ?? null,
+          snap.province ?? null,
+          snap.phone ?? null,
+          snap.latitude ?? null,
+          snap.longitude ?? null,
+          Boolean(snap.is_24_hours),
+          Boolean(snap.is_emergency_ready),
+          JSON.stringify(hoursRes.rows),
+          dto.is_listed,
+          dto.headline?.trim() ?? null,
+          dto.description?.trim() ?? null,
+          dto.accepts_online_booking,
+          dto.accepts_ecommerce,
+          dto.delivery_radius_km ?? null,
+          JSON.stringify(couriers),
+          dto.base_shipping_fee ?? '0',
+          dto.district?.trim() || (snap.district ? String(snap.district) : null),
+          dto.subdistrict?.trim() || (snap.subdistrict ? String(snap.subdistrict) : null),
+          snap.postal_code ? String(snap.postal_code) : null,
+          snap.biteship_area_id ? String(snap.biteship_area_id) : null,
+        ]);
+
+        // Kontrol slot Mitra Unggulan (is_featured / featured_tagline / featured_until)
+        // dikelola eksklusif oleh Pemilik SaaS melalui Konsol /platform agar tidak bisa diaktifkan gratis oleh tenant.
+        const showcaseMeta = await this.showcase.upsertShowcaseMetaInTx(client, orgId, branchId, {
+          video_url: dto.video_url,
+          instagram_handle: dto.instagram_handle,
+          tiktok_handle: dto.tiktok_handle,
+          website_url: dto.website_url,
         });
-      }
-      const hoursRes = await client.query(SELECT_BRANCH_HOURS_SQL, [orgId, branchId]);
-      const couriers = dto.supported_couriers?.length
-        ? dto.supported_couriers
-        : DEFAULT_SUPPORTED_COURIERS;
 
-      const res = await client.query<Record<string, unknown>>(UPSERT_BRANCH_PUBLIC_PROFILE_SQL, [
-        orgId,
-        branchId,
-        snap.org_slug,
-        snap.org_name,
-        snap.business_type,
-        snap.branch_code,
-        snap.branch_name,
-        snap.address ?? null,
-        snap.city ?? null,
-        snap.province ?? null,
-        snap.phone ?? null,
-        snap.latitude ?? null,
-        snap.longitude ?? null,
-        Boolean(snap.is_24_hours),
-        Boolean(snap.is_emergency_ready),
-        JSON.stringify(hoursRes.rows),
-        dto.is_listed,
-        dto.headline?.trim() ?? null,
-        dto.description?.trim() ?? null,
-        dto.accepts_online_booking,
-        dto.accepts_ecommerce,
-        dto.delivery_radius_km ?? null,
-        JSON.stringify(couriers),
-        dto.base_shipping_fee ?? '0',
-        dto.district?.trim() ?? null,
-        dto.subdistrict?.trim() ?? null,
-      ]);
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'BRANCH_PUBLIC_PROFILE_UPDATED',
+          resourceType: 'BranchPublicProfile',
+          resourceId: String(res.rows[0]?.id ?? branchId),
+          outcome: 'SUCCESS',
+          correlationId,
+          metadata: {
+            is_listed: dto.is_listed,
+            accepts_ecommerce: dto.accepts_ecommerce,
+            accepts_online_booking: dto.accepts_online_booking,
+            is_featured: showcaseMeta.is_featured,
+          },
+        });
 
-      const showcaseMeta = await this.showcase.upsertShowcaseMetaInTx(client, orgId, branchId, {
-        video_url: dto.video_url,
-        is_featured: dto.is_featured,
-        featured_tagline: dto.featured_tagline,
-        featured_until: dto.featured_until,
-        instagram_handle: dto.instagram_handle,
-        tiktok_handle: dto.tiktok_handle,
-        website_url: dto.website_url,
+        return this.showcase.enrichBranchView(
+          mapDirectoryRow(res.rows[0] as Record<string, unknown>),
+          showcaseMeta,
+          true,
+        );
+      })
+      .then(async (view) => {
+        await this.cache.deleteKey(`org:${orgId}:public:products:${branchId}`);
+        return view;
       });
-
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        branchId,
-        actorType: 'USER',
-        actorUserId: auth.userId,
-        action: 'BRANCH_PUBLIC_PROFILE_UPDATED',
-        resourceType: 'BranchPublicProfile',
-        resourceId: String(res.rows[0]?.id ?? branchId),
-        outcome: 'SUCCESS',
-        correlationId,
-        metadata: {
-          is_listed: dto.is_listed,
-          accepts_ecommerce: dto.accepts_ecommerce,
-          accepts_online_booking: dto.accepts_online_booking,
-          is_featured: showcaseMeta.is_featured,
-        },
-      });
-
-      return this.showcase.enrichBranchView(
-        mapDirectoryRow(res.rows[0] as Record<string, unknown>),
-        showcaseMeta,
-        true,
-      );
-    });
   }
 
   async listStorefrontOrders(auth: AuthContext): Promise<StorefrontOrderView[]> {
@@ -1648,6 +2040,11 @@ export class EcommerceService {
             static_qris_url: staticQrisUrl,
             amount: String(meta.amount ?? row.total_amount),
             expires_at: meta.expires_at ? String(meta.expires_at) : null,
+            payment_proof_url: meta.payment_proof_url ? String(meta.payment_proof_url) : null,
+            payment_proof_uploaded_at: meta.payment_proof_uploaded_at
+              ? String(meta.payment_proof_uploaded_at)
+              : null,
+            payment_proof_note: meta.payment_proof_note ? String(meta.payment_proof_note) : null,
           }
         : null;
 
@@ -1787,13 +2184,25 @@ export class EcommerceService {
       });
     }
 
+    const enabledUpper = new Set<string>(
+      (profile.supported_couriers.length > 0 ? profile.supported_couriers : ['SELF_PICKUP']).map(
+        (c) => c.trim().toUpperCase(),
+      ),
+    );
     const enabledThirdParty = catalog.couriers
-      .filter((entry) => enabledSet.has(entry.provider))
+      .filter(
+        (entry) =>
+          enabledUpper.has(entry.provider.toUpperCase()) ||
+          (entry.provider === 'GOJEK' && enabledUpper.has('GOSEND')) ||
+          (entry.provider === 'GRAB' && enabledUpper.has('GRABEXPRESS')),
+      )
       .map((entry) => ({
         provider: entry.provider,
         label: entry.service_label,
         eta_label: entry.eta_label,
-        estimated_fee: (baseFeeNum + (COURIER_FEE_SURCHARGE_IDR[entry.provider] ?? 0)).toFixed(4),
+        estimated_fee: (
+          baseFeeNum + (COURIER_FEE_SURCHARGE_IDR[entry.provider.toUpperCase()] ?? 12000)
+        ).toFixed(4),
         source: entry.live_from_biteship ? ('BITESHIP_LIVE' as const) : ('ESTIMATED' as const),
       }));
 

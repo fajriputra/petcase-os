@@ -10,7 +10,7 @@ export const SYSTEM_ROLE_BLUEPRINTS: readonly SystemRoleBlueprint[] = [
     code: 'ORG_OWNER',
     name: 'Pemilik Bisnis',
     description:
-      'Akses penuh pengaturan bisnis, cabang, staf, peran, penagihan, audit, dan operasional.',
+      'Akses penuh pengaturan bisnis, cabang, staf, peran, penagihan, tata kelola, dan operasional.',
     permissions: ['*TENANT_ALL*'],
   },
   {
@@ -66,7 +66,6 @@ export const SYSTEM_ROLE_BLUEPRINTS: readonly SystemRoleBlueprint[] = [
       'boarding.manage',
       'governance.approval.read',
       'governance.approval.act',
-      'governance.audit.read',
       'governance.incident.manage',
     ],
   },

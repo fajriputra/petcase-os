@@ -1,7 +1,8 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { useMemo } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
@@ -11,23 +12,40 @@ import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { QUEUE_SERVICE_OPTIONS, QUEUE_TICKET_CREATE_INITIAL } from './scheduling.constants';
 import { createQueueTicketSchema, type CreateQueueTicketValues } from './scheduling.schemas';
-import type { QueueTicketItem } from './scheduling.types';
+import type {
+  OrgServiceItem,
+  QueueTicketCreateFormProps,
+  QueueTicketItem,
+} from './scheduling.types';
+import { mapCategoryToQueueServiceType } from './scheduling.utils';
 
-export function QueueTicketCreateForm({
-  orgId,
-  orgSlug,
-  branchId,
-}: {
-  orgId: string;
-  orgSlug: string;
-  branchId: string | undefined;
-}) {
+export function QueueTicketCreateForm({ orgId, orgSlug, branchId }: QueueTicketCreateFormProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const backHref = `/org/${orgSlug}/queues`;
   const form = useZodForm(createQueueTicketSchema, QUEUE_TICKET_CREATE_INITIAL);
 
   const petCombo = usePetCombobox(orgId);
+
+  const servicesQuery = useQuery({
+    queryKey: ['catalogs', orgId, 'services-for-queue'],
+    staleTime: 5 * 60_000,
+    queryFn: async () =>
+      (await apiRequest<OrgServiceItem[]>('/catalogs/services', { organizationId: orgId })).data,
+  });
+
+  const serviceOptions = useMemo(() => {
+    const activeServices = (servicesQuery.data ?? []).filter((s) => s.is_active);
+    if (activeServices.length === 0) {
+      return QUEUE_SERVICE_OPTIONS;
+    }
+    const usedTypes = new Set<string>(
+      activeServices.map((s) => mapCategoryToQueueServiceType(s.category)),
+    );
+    usedTypes.add('PHARMACY');
+    usedTypes.add('WALK_IN');
+    return QUEUE_SERVICE_OPTIONS.filter((opt) => usedTypes.has(opt.value));
+  }, [servicesQuery.data]);
 
   const mutation = useMutation({
     mutationFn: (values: CreateQueueTicketValues) =>
@@ -50,7 +68,7 @@ export function QueueTicketCreateForm({
       backHref={backHref}
       backLabel="Kembali ke papan antrean"
       title="Buat tiket antrean walk-in"
-      description="Nomor antrean dibuat berurutan otomatis untuk cabang dan layanan terpilih."
+      description="Nomor antrean dibuat berurutan otomatis berdasarkan layanan aktif cabang Anda."
     >
       <form
         noValidate
@@ -68,7 +86,7 @@ export function QueueTicketCreateForm({
           />
         </Field>
 
-        <Field label="Jenis layanan" htmlFor="q-svc">
+        <Field label="Jenis layanan antrean" htmlFor="q-svc">
           <Select
             placeholder="Pilih jenis layanan…"
             id="q-svc"
@@ -79,7 +97,7 @@ export function QueueTicketCreateForm({
                 e.target.value as CreateQueueTicketValues['service_type'],
               )
             }
-            options={QUEUE_SERVICE_OPTIONS}
+            options={serviceOptions}
           />
         </Field>
 

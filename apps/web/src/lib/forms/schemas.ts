@@ -189,6 +189,7 @@ export const branchCreateSchema = z.object({
     .max(150, 'Nama cabang maksimal 150 karakter.'),
   is24Hours: z.boolean(),
   isEmergencyReady: z.boolean(),
+  isPrimary: z.boolean().optional(),
 });
 export type BranchCreateValues = z.infer<typeof branchCreateSchema>;
 
@@ -201,6 +202,7 @@ export const branchEditSchema = z.object({
   editIs24Hours: z.boolean(),
   editIsEmergencyReady: z.boolean(),
   editIsActive: z.boolean(),
+  editIsPrimary: z.boolean().optional(),
 });
 export type BranchEditValues = z.infer<typeof branchEditSchema>;
 

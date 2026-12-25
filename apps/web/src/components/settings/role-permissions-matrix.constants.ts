@@ -1,5 +1,12 @@
 import type { RoleMenuPermissionGroup } from './role-permissions-matrix.types';
 
+export const ROLE_PERMISSION_SECTION_ORDER: readonly RoleMenuPermissionGroup['section'][] = [
+  'Operasional',
+  'Klinis & Medis',
+  'Bisnis & Pengaturan',
+  'Tata Kelola & Lainnya',
+];
+
 /**
  * Matriks visual Menu -> Tab -> Aksi dalam Bahasa Indonesia.
  * Terhubung 1:1 dengan sidebar navigasi & filter TabBar pada seluruh modul workspace.
@@ -468,6 +475,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
     section: 'Tata Kelola & Lainnya',
     label: 'AI, Forecasting & EDI',
     description: 'Prediksi stok, asisten draf klinis, dan integrasi EDI.',
+    entitlement: 'module.hospital',
     actions: [
       { code: 'intelligence.read', label: 'Lihat analisis & prediksi AI' },
       { code: 'intelligence.manage', label: 'Kelola prediksi & integrasi EDI' },
@@ -507,12 +515,11 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
     ],
   },
   {
-    id: 'audit-notifications-files',
+    id: 'notifications-files',
     section: 'Tata Kelola & Lainnya',
-    label: 'Log Audit, Notifikasi & Berkas',
-    description: 'Jejak aktivitas keamanan, kotak notifikasi, dan unggah dokumen/foto.',
+    label: 'Notifikasi & Berkas',
+    description: 'Kotak notifikasi operasional dan unggah dokumen/foto cabang.',
     actions: [
-      { code: 'governance.audit.read', label: 'Lihat log audit aktivitas bisnis' },
       { code: 'notifications.read', label: 'Lihat pusat notifikasi' },
       { code: 'file.upload', label: 'Unggah foto & lampiran berkas' },
       { code: 'file.delete', label: 'Hapus berkas yang belum terkunci' },

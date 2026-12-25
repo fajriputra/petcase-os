@@ -558,7 +558,7 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
       'Buku besar stok FEFO, opname buta & etalase toko online + kurir',
       'WhatsApp nomor bisnis sendiri, poin loyalitas member & voucher promo',
     ],
-    ctaLabel: 'Pilih Starter',
+    ctaLabel: 'Coba Gratis 14 Hari — Starter',
   },
   {
     id: 'CLINIC_PRO',
@@ -577,7 +577,7 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
       'Pengadaan pemasok (PO, GRN, retur), transfer antar-cabang & webhook API',
       'Booking online 24/7, QRIS dinamis, chat cabang realtime & laporan BI',
     ],
-    ctaLabel: 'Mulai Uji Coba 14 Hari',
+    ctaLabel: 'Coba Gratis 14 Hari — Klinik Pro',
   },
   {
     id: 'HOSPITAL_ENTERPRISE',
@@ -595,16 +595,8 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
       'Akuntansi Buku Besar Double-Entry, Neraca, Laba Rugi & e-Faktur DJP',
       'Asisten AI terkendali, Demand Forecasting & EDI Pemasok multi-cabang',
     ],
-    ctaLabel: 'Pilih Rumah Sakit & Jaringan',
+    ctaLabel: 'Coba Gratis 14 Hari — RS & Jaringan',
   },
-];
-
-export const HOME_PRICING_PAYMENT_METHODS: readonly string[] = [
-  'QRIS',
-  'Virtual Account (BCA, Mandiri, BNI, BRI)',
-  'GoPay & Dompet Digital',
-  'Kartu Kredit (Midtrans/Xendit)',
-  'Transfer Bank Manual',
 ];
 
 export const HOME_PRICING_COMPARISON: readonly HomePricingComparisonRow[] = [
@@ -744,4 +736,12 @@ export const HOME_PET_PARENT_BENEFITS: readonly string[] = [
   'Belanja pakan & kebutuhan anabul lintas cabang dengan QRIS & pilihan kurir cepat',
   'Buku Vaksin Digital (Health Passport), progres grooming live & foto harian pet hotel',
   'Pencari Klinik Darurat IGD 24 Jam + Chat cabang & Tele-Triage dokter hewan',
+];
+
+export const HOME_DEFAULT_MIDTRANS_BADGES: readonly string[] = [
+  'QRIS Dinamis',
+  'GoPay',
+  'ShopeePay',
+  'Virtual Account (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga)',
+  'Alfamart & Indomaret',
 ];

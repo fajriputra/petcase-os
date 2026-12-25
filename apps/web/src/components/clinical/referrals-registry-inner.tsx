@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
-import { apiRequest } from '@/lib/api-client';
+import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { printClinicalDocumentA4 } from '@/lib/print-document';
 import { toast } from '@/stores/toast.store';
@@ -40,16 +40,17 @@ export function ReferralsRegistryInner({
         branchId,
         body: {
           pet_id: petId,
-          referred_to_facility: referredTo.trim(),
+          referred_to_name: referredTo.trim(),
+          referred_to_clinic: referredTo.trim(),
           reason: reason.trim(),
-          clinical_summary: summary.trim() || undefined,
+          clinical_summary: summary.trim(),
         },
       }),
     onSuccess: (res) => {
       setSavedDoc(res.data);
       toast.success('Surat rujukan klinis berhasil diterbitkan.');
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toast.error(describeApiError(e, 'Gagal menerbitkan surat rujukan.')),
   });
 
   const petOptions = (petsQuery.data ?? []).map((p) => ({ value: p.id, label: p.name }));
@@ -88,13 +89,13 @@ export function ReferralsRegistryInner({
               placeholder="Mis. Evaluasi radiologi lanjutan & tindakan bedah"
             />
           </Field>
-          <Field label="Ringkasan Klinis" htmlFor="ref-summary">
+          <Field label="Ringkasan Klinis" htmlFor="ref-summary" required>
             <Textarea
               id="ref-summary"
               rows={4}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
-              placeholder="Tuliskan temuan pemeriksaan fisik, terapi yang telah diberikan, dan hasil penunjang…"
+              placeholder="Tuliskan temuan pemeriksaan fisik, terapi yang telah diberikan, dan hasil penunjang (minimal 10 karakter)…"
             />
           </Field>
         </div>
@@ -102,7 +103,12 @@ export function ReferralsRegistryInner({
           <Button
             type="button"
             loading={createMutation.isPending}
-            disabled={!petId || !referredTo.trim() || !reason.trim()}
+            disabled={
+              !petId ||
+              referredTo.trim().length < 2 ||
+              reason.trim().length < 4 ||
+              summary.trim().length < 10
+            }
             iconLeft={<FileOutput className="h-4 w-4" />}
             onClick={() => createMutation.mutate()}
           >
@@ -121,7 +127,7 @@ export function ReferralsRegistryInner({
                   { label: 'Pasien Hewan', value: petName },
                   {
                     label: 'Fasilitas / Dokter Tujuan',
-                    value: String(savedDoc?.referred_to_facility ?? (referredTo || '—')),
+                    value: String(savedDoc?.referred_to_name ?? (referredTo || '—')),
                   },
                   { label: 'Alasan Rujukan', value: String(savedDoc?.reason ?? (reason || '—')) },
                   { label: 'Tanggal Rujukan', value: new Date().toLocaleDateString('id-ID') },
@@ -142,7 +148,7 @@ export function ReferralsRegistryInner({
         <Panel title="Pratinjau Surat Rujukan">
           <div className="space-y-1.5 rounded-xl border border-line bg-paper/40 p-5 text-sm">
             <p className="font-semibold text-ink">
-              Tujuan: {String(savedDoc.referred_to_facility ?? referredTo)}
+              Tujuan: {String(savedDoc.referred_to_name ?? referredTo)}
             </p>
             <p className="text-ink-soft">Alasan: {String(savedDoc.reason ?? reason)}</p>
             <p className="whitespace-pre-wrap text-ink-soft">

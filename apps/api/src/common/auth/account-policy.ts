@@ -60,3 +60,21 @@ export async function userCanCreateOrganization(
   }
   return false;
 }
+
+/**
+ * Mengembalikan true jika akun pengguna sudah pernah memiliki keanggotaan bisnis sebelumnya
+ * (dipakai untuk membatasi uji coba gratis 14 hari hanya 1x per akun pemilik bisnis baru).
+ */
+export async function userHasPriorOrganization(
+  prisma: PrismaService,
+  userId: string,
+): Promise<boolean> {
+  const memberships = await prisma.withSystemAuthTransaction(userId, async (client) => {
+    const res = await client.query<UserCanCreateOrganizationQueryRow>(
+      USER_CAN_CREATE_ORGANIZATION_SELECT_MEMBERSHIPS_SQL,
+      [userId],
+    );
+    return res.rows;
+  });
+  return memberships.length > 0;
+}

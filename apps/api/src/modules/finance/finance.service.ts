@@ -5,10 +5,11 @@ import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
-import { sha256Hex } from '../../common/security/crypto.util';
+import { decryptAesGcm, sha256Hex } from '../../common/security/crypto.util';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { formatDateOnly } from '../../common/utils/format.util';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -54,6 +55,8 @@ import type {
   CreatePaymentQueryRow2,
   CreateRefundQueryRow,
   CreateRefundQueryRow2,
+  ExpenseCategoryOptionView,
+  ExpenseCoaAccountRow,
   ExpenseView,
   HandleInboundPaymentWebhookQueryRow,
   HandleInboundPaymentWebhookQueryRow2,
@@ -68,7 +71,11 @@ import type {
   LoadPaymentInTxQueryRow,
   OpenCashSessionQueryRow,
   OpenCashSessionQueryRow2,
+  OrgActiveGatewayRow,
   PaymentView,
+  PosBranchStaticQrisRow,
+  PosCheckoutOptionsView,
+  PosCheckoutPaymentOptionView,
   SaleView,
   StorefrontOrderWebhookMatchRow,
   VoidInvoiceQueryRow,
@@ -110,21 +117,30 @@ import {
   CREATE_REFUND_INSERT_REFUNDS_SQL,
   CREATE_REFUND_SELECT_PAYMENTS_SQL,
   CREATE_REFUND_SELECT_REFUNDS_SQL,
+  FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL,
+  CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL,
+  FIND_ORG_ACTIVE_GATEWAY_CREDENTIALS_SQL,
+  FIND_ORG_BY_SLUG_FOR_WEBHOOK_SQL,
+  FIND_POS_BRANCH_STATIC_QRIS_SQL,
+  FIND_STOREFRONT_ORDER_ORG_BY_NUMBER_SQL,
   FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_ORGANIZATIONS_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENTS_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENT_WEBHOOK_EVENTS_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_UPDATE_PAYMENTS_SQL,
+  INSERT_STOREFRONT_CANCELLED_TRACKING_EVENT_SQL,
   INSERT_STOREFRONT_PAID_TRACKING_EVENT_SQL,
   MARK_STOREFRONT_ORDER_PAID_BY_WEBHOOK_SQL,
   MARK_STOREFRONT_PAYMENT_REF_PAID_SQL,
+  RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL,
   ISSUE_CREDIT_NOTE_INSERT_CREDIT_NOTES_SQL,
   ISSUE_CREDIT_NOTE_SELECT_INVOICES_SQL,
   ISSUE_CREDIT_NOTE_UPDATE_INVOICES_SQL,
   ISSUE_INVOICE_SELECT_INVOICES_SQL,
   ISSUE_INVOICE_UPDATE_INVOICES_SQL,
   LIST_CASH_SESSIONS_SELECT_CASH_SESSIONS_SQL,
+  LIST_EXPENSE_COA_ACCOUNTS_SQL,
   LIST_EXPENSES_SELECT_EXPENSES_SQL,
   LOAD_INVOICE_IN_TX_SELECT_INVOICES_SQL,
   LOAD_INVOICE_IN_TX_SELECT_INVOICE_LINES_SQL,
@@ -150,6 +166,7 @@ export class FinanceService {
     private readonly subscriptions: SubscriptionsService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly config: AppConfigService,
   ) {}
 
   // ==================== CASH SESSIONS ====================
@@ -806,6 +823,7 @@ export class FinanceService {
     provider: string,
     payload: InboundPaymentWebhookPayload,
     meta: { rawBody?: Buffer; webhookSignature?: string; xenditCallbackToken?: string },
+    orgSlug?: string,
   ) {
     const rawBody = meta.rawBody ? meta.rawBody.toString('utf8') : JSON.stringify(payload ?? {});
     return this.handleInboundPaymentWebhook({
@@ -814,36 +832,41 @@ export class FinanceService {
       signatureHeader: meta.webhookSignature,
       xenditCallbackToken: meta.xenditCallbackToken,
       payload: payload ?? {},
+      orgSlug,
     });
   }
 
-  private verifyPaymentWebhookAuth(params: {
+  private verifySignatureWithKeySet(params: {
     provider: string;
     rawBody: string;
     signatureHeader?: string;
     xenditCallbackToken?: string;
     payload: InboundPaymentWebhookPayload;
+    midtransKeys: string[];
+    xenditTokens: string[];
+    hmacSecrets: string[];
   }): boolean {
-    const { provider, rawBody, signatureHeader, xenditCallbackToken, payload } = params;
-
-    // 1. Midtrans Core API native signature_key: SHA-512(order_id + status_code + gross_amount + signingKey)
-    // Mendukung Midtrans Access Key baru (MIDTRANS_SIGNATURE_KEY) maupun Server Key klasik (MIDTRANS_SERVER_KEY).
-    const midtransSigningCandidates = [
-      process.env['MIDTRANS_SIGNATURE_KEY']?.trim(),
-      process.env['MIDTRANS_SERVER_KEY']?.trim(),
-      process.env['PAYMENT_WEBHOOK_SECRET']?.trim(),
-    ].filter((k): k is string => Boolean(k));
+    const {
+      provider,
+      rawBody,
+      signatureHeader,
+      xenditCallbackToken,
+      payload,
+      midtransKeys,
+      xenditTokens,
+      hmacSecrets,
+    } = params;
 
     if (
       provider === 'MIDTRANS' &&
-      midtransSigningCandidates.length > 0 &&
+      midtransKeys.length > 0 &&
       payload.signature_key &&
       payload.order_id &&
       payload.status_code &&
       payload.gross_amount
     ) {
       const providedMidtrans = payload.signature_key.trim().toLowerCase();
-      for (const candidateKey of midtransSigningCandidates) {
+      for (const candidateKey of midtransKeys) {
         const expectedMidtrans = crypto
           .createHash('sha512')
           .update(`${payload.order_id}${payload.status_code}${payload.gross_amount}${candidateKey}`)
@@ -860,29 +883,150 @@ export class FinanceService {
       }
     }
 
-    // 2. Xendit native callback verification token (x-callback-token)
-    const xenditToken = process.env['XENDIT_WEBHOOK_TOKEN']?.trim();
-    if (provider === 'XENDIT' && xenditToken && xenditCallbackToken) {
+    if (provider === 'XENDIT' && xenditTokens.length > 0 && xenditCallbackToken) {
       const providedXendit = xenditCallbackToken.trim();
-      if (
-        providedXendit.length === xenditToken.length &&
-        crypto.timingSafeEqual(
-          Buffer.from(providedXendit, 'utf8'),
-          Buffer.from(xenditToken, 'utf8'),
-        )
-      ) {
-        return true;
+      for (const token of xenditTokens) {
+        if (
+          providedXendit.length === token.length &&
+          crypto.timingSafeEqual(Buffer.from(providedXendit, 'utf8'), Buffer.from(token, 'utf8'))
+        ) {
+          return true;
+        }
       }
     }
 
-    // 3. Generic HMAC-SHA256 (X-Webhook-Signature)
-    const secret = process.env['PAYMENT_WEBHOOK_SECRET'] || WEBHOOK_DEFAULT_SECRET;
-    const expectedSig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
     const provided = (signatureHeader ?? '').trim();
-    return (
-      provided.length === expectedSig.length &&
-      crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expectedSig, 'utf8'))
+    if (provided) {
+      for (const secret of hmacSecrets) {
+        const expectedSig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+        if (
+          provided.length === expectedSig.length &&
+          crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expectedSig, 'utf8'))
+        ) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  private verifyGlobalPaymentWebhookAuth(params: {
+    provider: string;
+    rawBody: string;
+    signatureHeader?: string;
+    xenditCallbackToken?: string;
+    payload: InboundPaymentWebhookPayload;
+  }): boolean {
+    const midtransKeys = [
+      process.env['MIDTRANS_SIGNATURE_KEY']?.trim(),
+      process.env['MIDTRANS_SERVER_KEY']?.trim(),
+      process.env['PAYMENT_WEBHOOK_SECRET']?.trim(),
+    ].filter((k): k is string => Boolean(k));
+    const xenditTokens = [process.env['XENDIT_WEBHOOK_TOKEN']?.trim()].filter((k): k is string =>
+      Boolean(k),
     );
+    const hmacSecrets = [process.env['PAYMENT_WEBHOOK_SECRET'] || WEBHOOK_DEFAULT_SECRET];
+
+    return this.verifySignatureWithKeySet({
+      ...params,
+      midtransKeys,
+      xenditTokens,
+      hmacSecrets,
+    });
+  }
+
+  /**
+   * Memverifikasi signature webhook menggunakan kredensial Midtrans/Xendit milik organisasi tenant
+   * sendiri (dari tabel `integration_credentials`) untuk pelunasan transaksi POS / Toko Online cabang.
+   */
+  private async verifyTenantPaymentWebhookAuth(params: {
+    provider: string;
+    rawBody: string;
+    signatureHeader?: string;
+    xenditCallbackToken?: string;
+    payload: InboundPaymentWebhookPayload;
+    orgSlug?: string;
+  }): Promise<string | null> {
+    let candidateOrgId: string | null = null;
+
+    if (params.orgSlug?.trim()) {
+      const slugRes = await this.prisma.queryGlobal<{ id: string }>(
+        FIND_ORG_BY_SLUG_FOR_WEBHOOK_SQL,
+        [params.orgSlug.trim()],
+      );
+      candidateOrgId = slugRes.rows[0]?.id ?? null;
+    }
+
+    if (!candidateOrgId && params.payload.order_id?.startsWith('PCORD-')) {
+      const orderNumber = params.payload.order_id.slice('PCORD-'.length).trim();
+      if (orderNumber) {
+        candidateOrgId = await this.prisma.withPublicLookupTransaction(
+          orderNumber,
+          async (client) => {
+            const r = await client.query<{ organization_id: string }>(
+              FIND_STOREFRONT_ORDER_ORG_BY_NUMBER_SQL,
+              [orderNumber],
+            );
+            return r.rows[0]?.organization_id ?? null;
+          },
+        );
+      }
+    }
+
+    if (!candidateOrgId) return null;
+
+    const encKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
+    const creds = await this.prisma.withTenantTransaction(candidateOrgId, async (client) => {
+      const r = await client.query<{
+        id: string;
+        provider: string;
+        encrypted_config: string | null;
+      }>(FIND_ORG_ACTIVE_GATEWAY_CREDENTIALS_SQL, [candidateOrgId, params.provider]);
+      return r.rows;
+    });
+
+    const midtransKeys: string[] = [];
+    const xenditTokens: string[] = [];
+    const hmacSecrets: string[] = [];
+
+    for (const row of creds) {
+      if (!row.encrypted_config) continue;
+      try {
+        const plain = decryptAesGcm(row.encrypted_config, encKey);
+        const cfg = JSON.parse(plain) as Record<string, unknown>;
+        for (const field of ['signature_key', 'server_key', 'api_key', 'secret_key']) {
+          const val = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
+          if (val) midtransKeys.push(val);
+        }
+        for (const field of ['webhook_token', 'callback_token', 'xendit_webhook_token']) {
+          const val = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
+          if (val) xenditTokens.push(val);
+        }
+        for (const field of ['webhook_secret', 'signing_secret', 'server_key']) {
+          const val = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
+          if (val) hmacSecrets.push(val);
+        }
+      } catch {
+        // lewati kredensial yang format enkripsinya tidak cocok
+      }
+    }
+
+    if (midtransKeys.length === 0 && xenditTokens.length === 0 && hmacSecrets.length === 0) {
+      return null;
+    }
+
+    const ok = this.verifySignatureWithKeySet({
+      provider: params.provider,
+      rawBody: params.rawBody,
+      signatureHeader: params.signatureHeader,
+      xenditCallbackToken: params.xenditCallbackToken,
+      payload: params.payload,
+      midtransKeys,
+      xenditTokens,
+      hmacSecrets,
+    });
+    return ok ? candidateOrgId : null;
   }
 
   private normalizeWebhookStatus(
@@ -904,9 +1048,10 @@ export class FinanceService {
     signatureHeader: string | undefined;
     xenditCallbackToken?: string;
     payload: InboundPaymentWebhookPayload;
+    orgSlug?: string;
   }) {
     const provider = params.provider.trim().toUpperCase();
-    const sigValid = this.verifyPaymentWebhookAuth({
+    const verifiedByPlatform = this.verifyGlobalPaymentWebhookAuth({
       provider,
       rawBody: params.rawBody,
       signatureHeader: params.signatureHeader,
@@ -914,7 +1059,19 @@ export class FinanceService {
       payload: params.payload,
     });
 
-    if (!sigValid) {
+    let scopedTenantOrgId: string | null = null;
+    if (!verifiedByPlatform) {
+      scopedTenantOrgId = await this.verifyTenantPaymentWebhookAuth({
+        provider,
+        rawBody: params.rawBody,
+        signatureHeader: params.signatureHeader,
+        xenditCallbackToken: params.xenditCallbackToken,
+        payload: params.payload,
+        orgSlug: params.orgSlug,
+      });
+    }
+
+    if (!verifiedByPlatform && !scopedTenantOrgId) {
       throw new DomainException({
         status: HttpStatus.UNAUTHORIZED,
         code: 'UNAUTHENTICATED',
@@ -922,9 +1079,18 @@ export class FinanceService {
       });
     }
 
+    const rawTxStatus = (params.payload.transaction_status ?? params.payload.status ?? '')
+      .trim()
+      .toLowerCase();
+    // Di Midtrans, `transaction_id` sama untuk transisi pending -> settlement / expire / cancel / deny.
+    // Gabungkan dengan status transaksi agar webhook `settlement` tidak ditolak sebagai duplikat dari `pending`.
     const eventId =
       params.payload.event_id ??
-      params.payload.transaction_id ??
+      (params.payload.transaction_id
+        ? rawTxStatus
+          ? `${params.payload.transaction_id}:${rawTxStatus}`
+          : params.payload.transaction_id
+        : undefined) ??
       params.payload.id ??
       sha256Hex(params.rawBody);
     const providerRef =
@@ -936,14 +1102,20 @@ export class FinanceService {
       params.payload.payment_id;
     const normalizedStatus = this.normalizeWebhookStatus(params.payload);
 
-    // Patuhi strict RLS (ADR-0002): cari organisasi pemilik provider_ref melalui withTenantTransaction
-    const orgsRes = await this.prisma.queryGlobal<HandleInboundPaymentWebhookQueryRow2>(
-      HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_ORGANIZATIONS_SQL,
-    );
+    // Patuhi strict RLS (ADR-0002): bila terverifikasi dengan kunci tenant, batasi ketat ke organisasi tersebut saja.
+    const candidateOrgIds: string[] = scopedTenantOrgId
+      ? [scopedTenantOrgId]
+      : (
+          await this.prisma.queryGlobal<HandleInboundPaymentWebhookQueryRow2>(
+            HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_ORGANIZATIONS_SQL,
+          )
+        ).rows.map((r) => r.id);
 
-    for (const org of orgsRes.rows) {
+    for (const orgId of candidateOrgIds) {
+      const org = { id: orgId };
       let postCommitSub: {
         organizationId: string;
+        terminalStatus?: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
         planName?: string;
         ownerContact?: { email: string; full_name: string; organization_name: string } | null;
       } | null = null;
@@ -1001,14 +1173,17 @@ export class FinanceService {
           };
         }
 
-        // B. Cek pelunasan Checkout Langganan SaaS Platform (PCSUB-*)
-        const subOutcome = await this.subscriptions.trySettleSubscriptionWebhookInTx(client, {
-          organizationId: org.id,
-          provider,
-          providerRef,
-          eventId,
-          normalizedStatus,
-        });
+        // B. Cek pelunasan Checkout Langganan SaaS Platform (PCSUB-*) — hanya bila terverifikasi kunci Platform SaaS!
+        const subOutcome = verifiedByPlatform
+          ? await this.subscriptions.trySettleSubscriptionWebhookInTx(client, {
+              organizationId: org.id,
+              provider,
+              providerRef,
+              eventId,
+              normalizedStatus,
+              rawTransactionStatus: params.payload.transaction_status ?? params.payload.status,
+            })
+          : { matched: false as const };
         if (!subOutcome.matched) {
           // C. Cek pelunasan QRIS Dinamis Pesanan Toko Online Publik (PCORD-*)
           const ordRes = await client.query<StorefrontOrderWebhookMatchRow>(
@@ -1045,6 +1220,17 @@ export class FinanceService {
                 `Pembayaran QRIS untuk pesanan ${ord.order_number} berhasil diverifikasi otomatis.`,
               ]);
             }
+          } else if (normalizedStatus === 'FAILED' && ord.order_status === 'PENDING_PAYMENT') {
+            await client.query(CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL, [ord.order_id, org.id]);
+            await client.query(RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL, [
+              org.id,
+              ord.order_id,
+            ]);
+            await client.query(INSERT_STOREFRONT_CANCELLED_TRACKING_EVENT_SQL, [
+              org.id,
+              ord.order_id,
+              `Pembayaran QRIS pesanan ${ord.order_number} kedaluwarsa atau dibatalkan; reservasi stok dilepaskan otomatis.`,
+            ]);
           }
 
           return {
@@ -1070,9 +1256,10 @@ export class FinanceService {
           }),
         ]);
 
-        if (subOutcome.activated) {
+        if (subOutcome.terminalStatus) {
           postCommitSub = {
             organizationId: org.id,
+            terminalStatus: subOutcome.terminalStatus,
             planName: subOutcome.planName,
             ownerContact: subOutcome.ownerContact,
           };
@@ -1083,6 +1270,7 @@ export class FinanceService {
           subscription_id: subOutcome.subscriptionId,
           plan_code: subOutcome.planCode,
           activated: Boolean(subOutcome.activated),
+          settlement_status: subOutcome.terminalStatus ?? 'PENDING',
           provider_event_id: eventId,
         };
       });
@@ -1619,6 +1807,155 @@ export class FinanceService {
     return exec.body;
   }
 
+  async getPosCheckoutOptions(auth: AuthContext): Promise<PosCheckoutOptionsView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const gwRes = await client.query<OrgActiveGatewayRow>(FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL, [
+        orgId,
+      ]);
+      const branchRes = await client.query<PosBranchStaticQrisRow>(
+        FIND_POS_BRANCH_STATIC_QRIS_SQL,
+        [branchId, orgId],
+      );
+      const dynamicProvider = gwRes.rows[0]?.provider ?? null;
+      const hasDynamicQris = Boolean(dynamicProvider);
+      const hasStaticQris = Boolean(branchRes.rows[0]?.static_qris_file_asset_id);
+      const staticMerchantName = branchRes.rows[0]?.static_qris_merchant_name ?? null;
+
+      const methods: PosCheckoutPaymentOptionView[] = [
+        {
+          code: 'CASH',
+          payment_method: 'CASH',
+          qris_mode: null,
+          label: 'Tunai (Wajib Sesi Kas)',
+          description: 'Pembayaran tunai langsung di laci kasir.',
+        },
+      ];
+
+      if (hasDynamicQris) {
+        const providerLabel = dynamicProvider === 'XENDIT' ? 'Xendit' : 'Midtrans';
+        methods.push({
+          code: 'QRIS_DYNAMIC',
+          payment_method: 'QRIS',
+          qris_mode: 'DYNAMIC',
+          label: `QRIS Dinamis (${providerLabel})`,
+          description:
+            'Nominal otomatis sesuai tagihan dan diverifikasi langsung dari payment gateway.',
+        });
+      }
+
+      if (hasStaticQris) {
+        methods.push({
+          code: 'QRIS_STATIC',
+          payment_method: 'QRIS',
+          qris_mode: 'STATIC',
+          label: staticMerchantName
+            ? `QRIS Statis Cabang (${staticMerchantName})`
+            : 'QRIS Statis Cabang',
+          description: 'Pelanggan memindai QRIS statis cabang; kasir memeriksa mutasi masuk.',
+        });
+      }
+
+      methods.push(
+        {
+          code: 'CARD',
+          payment_method: 'CARD',
+          qris_mode: null,
+          label: 'Kartu Debit / Kredit (EDC)',
+          description: 'Pembayaran melalui mesin EDC debit/kredit cabang.',
+        },
+        {
+          code: 'BANK_TRANSFER',
+          payment_method: 'BANK_TRANSFER',
+          qris_mode: null,
+          label: 'Transfer Bank',
+          description: 'Transfer ke rekening resmi bisnis.',
+        },
+        {
+          code: 'EWALLET',
+          payment_method: 'EWALLET',
+          qris_mode: null,
+          label: 'E-Wallet Manual',
+          description: 'Pembayaran e-wallet langsung (GoPay/OVO/DANA/ShopeePay).',
+        },
+      );
+
+      return {
+        has_dynamic_qris: hasDynamicQris,
+        has_static_qris: hasStaticQris,
+        dynamic_provider: dynamicProvider,
+        static_qris_merchant_name: staticMerchantName,
+        payment_methods: methods,
+      };
+    });
+  }
+
+  async listExpenseCategories(auth: AuthContext): Promise<{ items: ExpenseCategoryOptionView[] }> {
+    const orgId = auth.organizationId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const res = await client.query<ExpenseCoaAccountRow>(LIST_EXPENSE_COA_ACCOUNTS_SQL, [orgId]);
+      if (res.rows.length > 0) {
+        return {
+          items: res.rows.map((r) => ({
+            coa_account_id: r.id,
+            code: r.code,
+            name: r.name,
+            label: `${r.code} — ${r.name}`,
+            from_coa: true,
+          })),
+        };
+      }
+      // Fallback kategori COA beban standar bila modul Buku Besar belum diinisialisasi
+      return {
+        items: [
+          {
+            coa_account_id: null,
+            code: '5101',
+            name: 'Beban Gaji & Tunjangan',
+            label: '5101 — Beban Gaji & Tunjangan',
+            from_coa: false,
+          },
+          {
+            coa_account_id: null,
+            code: '5201',
+            name: 'Beban Listrik, Air & Internet',
+            label: '5201 — Beban Listrik, Air & Internet',
+            from_coa: false,
+          },
+          {
+            coa_account_id: null,
+            code: '5202',
+            name: 'Beban Sewa & Kebersihan Cabang',
+            label: '5202 — Beban Sewa & Kebersihan Cabang',
+            from_coa: false,
+          },
+          {
+            coa_account_id: null,
+            code: '5203',
+            name: 'Beban Perlengkapan Medis & Grooming',
+            label: '5203 — Beban Perlengkapan Medis & Grooming',
+            from_coa: false,
+          },
+          {
+            coa_account_id: null,
+            code: '5204',
+            name: 'Beban Pemasaran & Promosi',
+            label: '5204 — Beban Pemasaran & Promosi',
+            from_coa: false,
+          },
+          {
+            coa_account_id: null,
+            code: '5299',
+            name: 'Beban Operasional Lainnya',
+            label: '5299 — Beban Operasional Lainnya',
+            from_coa: false,
+          },
+        ],
+      };
+    });
+  }
+
   async listExpenses(auth: AuthContext): Promise<{ items: ExpenseView[] }> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
@@ -1654,6 +1991,7 @@ export class FinanceService {
         incurred,
         dto.vendor_name?.trim() ?? null,
         auth.userId,
+        dto.coa_account_id ?? null,
       ]);
       const r = res.rows[0]!;
       return {

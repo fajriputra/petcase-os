@@ -18,6 +18,7 @@
     "prisma:migrate:status": "prisma migrate status",
     "prisma:seed": "node prisma/seed.ts",
     "prisma:seed:demo": "node prisma/seed-demo.ts",
+    "platform:promote-admin": "node prisma/promote-platform-admin.ts",
     "prisma:verify": "node prisma/verify-db-invariants.ts"
   },
   "dependencies": {

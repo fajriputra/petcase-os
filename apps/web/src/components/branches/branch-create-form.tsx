@@ -2,7 +2,10 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
+import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
+import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
+import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
 import { CheckboxField, TextField } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
@@ -22,7 +25,11 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
     name: '',
     is24Hours: false,
     isEmergencyReady: false,
+    isPrimary: false,
   });
+  const [address, setAddress] = useState('');
+  const [phone, setPhone] = useState('');
+  const [region, setRegion] = useState<IndonesiaRegionValue>({ ...EMPTY_INDONESIA_REGION });
 
   const createMutation = useMutation({
     mutationFn: (v: BranchCreateValues) =>
@@ -32,8 +39,17 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
         body: {
           code: v.code,
           name: v.name,
+          address: address.trim() || undefined,
+          phone: phone.trim() || undefined,
+          province_code: region.province || undefined,
+          city_code: region.city || undefined,
+          district_code: region.district || undefined,
+          village_code: region.subdistrict || undefined,
+          postal_code: region.postalCode || undefined,
+          biteship_area_id: region.biteshipAreaId || undefined,
           is_24_hours: v.is24Hours,
           is_emergency_ready: v.isEmergencyReady,
+          is_primary: Boolean(v.isPrimary),
         },
       }),
     onSuccess: () => {
@@ -84,6 +100,30 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
           />
         </div>
 
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            name="address"
+            label="Alamat jalan cabang"
+            placeholder="Jl. Kemang Raya No. 88"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+          <TextField
+            name="phone"
+            label="Nomor telepon / WhatsApp cabang"
+            placeholder="0812xxxxxxxx"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+          />
+        </div>
+
+        <div className="rounded-xl border border-line bg-paper/40 p-4">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-forest-800">
+            Wilayah Administratif &amp; Area Kurir Biteship
+          </p>
+          <IndonesiaRegionFields idPrefix="br-new" value={region} onChange={setRegion} />
+        </div>
+
         <div className="space-y-3 border-t border-line pt-4">
           <CheckboxField
             name="is24Hours"
@@ -96,6 +136,13 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
             label="Siap menerima kasus darurat (IGD)"
             checked={form.values.isEmergencyReady}
             onChange={(e) => form.setValue('isEmergencyReady', e.target.checked)}
+          />
+          <CheckboxField
+            name="isPrimary"
+            label="Jadikan sebagai Cabang Utama"
+            description="Cabang utama tetap dipertahankan aktif secara otomatis apabila kuota cabang diturunkan (downgrade paket)."
+            checked={Boolean(form.values.isPrimary)}
+            onChange={(e) => form.setValue('isPrimary', e.target.checked)}
           />
         </div>
 

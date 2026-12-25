@@ -12,6 +12,13 @@ import { Alert, EmptyState } from '@/components/ui/feedback';
 import { Wordmark } from '@/components/ui/logo';
 import type { CurrentUser, MyOrganizationSummary } from '@/components/workspace-shell';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
+import {
+  buildTrialQueryString,
+  clearTrialIntent,
+  loadTrialIntent,
+  normalizeTrialBillingInterval,
+  normalizeTrialPlanCode,
+} from '@/lib/trial-intent';
 
 export function SelectOrgContent() {
   const router = useRouter();
@@ -49,19 +56,34 @@ export function SelectOrgContent() {
 
   useEffect(() => {
     if (forcePicker || !orgsQuery.data) return;
+    const savedIntent = loadTrialIntent();
+    const planCode = normalizeTrialPlanCode(searchParams.get('plan')) ?? savedIntent.planCode;
+    const billingInterval =
+      normalizeTrialBillingInterval(searchParams.get('billing')) ?? savedIntent.billingInterval;
+    const intentQs = buildTrialQueryString({ planCode, billingInterval });
+
     if (orgsQuery.data.length === 1) {
       const only = orgsQuery.data[0];
       if (only) {
         const firstBranch = only.branches[0];
+        if (planCode) {
+          clearTrialIntent();
+          const params = new URLSearchParams();
+          if (firstBranch) params.set('branch', firstBranch.code);
+          params.set('plan', planCode);
+          if (billingInterval) params.set('billing', billingInterval);
+          router.replace(`/org/${only.slug}/settings/subscription?${params.toString()}`);
+          return;
+        }
         const suffix = firstBranch ? `?branch=${encodeURIComponent(firstBranch.code)}` : '';
         router.replace(`/org/${only.slug}/dashboard${suffix}`);
       }
       return;
     }
     if (orgsQuery.data.length === 0 && meQuery.data?.can_create_organization) {
-      router.replace('/onboarding');
+      router.replace(`/onboarding${intentQs}`);
     }
-  }, [forcePicker, orgsQuery.data, meQuery.data?.can_create_organization, router]);
+  }, [forcePicker, orgsQuery.data, meQuery.data?.can_create_organization, router, searchParams]);
 
   return (
     <div className="min-h-screen bg-paper">

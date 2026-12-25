@@ -1231,11 +1231,27 @@ export class ClinicalService {
     const branchId = auth.activeBranchId as string;
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      let encounterId = dto.encounter_id;
+      if (!encounterId) {
+        const latestEnc = await client.query<{ id: string }>(
+          `SELECT id FROM encounters WHERE organization_id = $1 AND pet_id = $2 ORDER BY occurred_at DESC LIMIT 1`,
+          [orgId, dto.pet_id],
+        );
+        encounterId = latestEnc.rows[0]?.id;
+        if (!encounterId) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message:
+              'Pasien belum memiliki riwayat kunjungan klinis. Buka kunjungan klinis terlebih dahulu sebelum menerbitkan surat rujukan.',
+          });
+        }
+      }
       const res = await client.query<CreateReferralQueryRow>(CREATE_REFERRAL_INSERT_REFERRALS_SQL, [
         orgId,
         branchId,
         dto.pet_id,
-        dto.encounter_id,
+        encounterId,
         dto.referred_to_name.trim(),
         dto.referred_to_clinic?.trim() ?? null,
         dto.reason.trim(),

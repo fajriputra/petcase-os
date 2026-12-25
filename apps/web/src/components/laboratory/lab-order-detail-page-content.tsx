@@ -10,7 +10,7 @@ import { Alert, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import {
@@ -195,7 +195,7 @@ export function LabOrderDetailPageContent({
                     </p>
                     {s.notes && <p className="text-xs text-ink-mute">{s.notes}</p>}
                   </div>
-                  <Badge tone="neutral">{s.status}</Badge>
+                  <Badge tone="neutral">{formatEnumLabel(s.status)}</Badge>
                 </li>
               ))}
             </ul>
@@ -278,7 +278,7 @@ export function LabOrderDetailPageContent({
                                 : 'ok'
                           }
                         >
-                          {r.flag}
+                          {formatEnumLabel(r.flag)}
                         </Badge>
                       </td>
                     </tr>

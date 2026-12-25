@@ -1,21 +1,17 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { CalendarSearch, PackageSearch, Search, Truck } from 'lucide-react';
+import { CalendarSearch, PackageSearch, Search } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
-import { Badge, Panel } from '@/components/ui/panel';
+import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime, formatMoney } from '@/lib/format';
-import {
-  COURIER_LABELS,
-  PUBLIC_BOOKING_STATUS_LABELS,
-  STOREFRONT_ORDER_STATUS_LABELS,
-} from './public.constants';
-import type { PublicBookingItem, StorefrontOrder } from './public.types';
 import { PortalAuthenticatedDashboard } from './portal-authenticated-dashboard';
+import { PortalBookingTrackingCard } from './portal-booking-tracking-card';
+import { PortalOrderTrackingCard } from './portal-order-tracking-card';
+import type { PublicBookingItem, StorefrontOrder } from './public.types';
 import { PublicNavbar } from './public-navbar';
 
 export function PetParentPortalView() {
@@ -73,7 +69,7 @@ export function PetParentPortalView() {
         <div className="grid gap-6 lg:grid-cols-2">
           <Panel
             title="Lacak Pesanan & Pengiriman Kurir"
-            description="Pantau status pengemasan, nomor resi, dan riwayat perjalanan paket Anda."
+            description="Pantau status pengemasan, unggah bukti bayar QRIS Statis, nomor resi, dan riwayat paket Anda."
           >
             <form
               onSubmit={(e) => {
@@ -103,49 +99,7 @@ export function PetParentPortalView() {
             )}
 
             {orderResult && (
-              <div className="mt-5 space-y-4 rounded-xl border border-line bg-paper/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-mono text-sm font-semibold text-ink">
-                      {orderResult.order_number}
-                    </p>
-                    <p className="text-xs text-ink-soft">
-                      {orderResult.customer_name} · {COURIER_LABELS[orderResult.courier_provider]}
-                    </p>
-                  </div>
-                  <Badge tone="forest">{STOREFRONT_ORDER_STATUS_LABELS[orderResult.status]}</Badge>
-                </div>
-
-                <div className="flex flex-wrap justify-between gap-2 border-y border-line py-2.5 text-xs">
-                  <span className="text-ink-mute">
-                    No. Resi:{' '}
-                    <strong className="font-mono text-ink">
-                      {orderResult.tracking_number ?? 'Belum diterbitkan'}
-                    </strong>
-                  </span>
-                  <span className="font-mono font-semibold text-ink">
-                    Total {formatMoney(orderResult.total_amount)}
-                  </span>
-                </div>
-
-                <div>
-                  <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <Truck className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
-                    Riwayat Pengiriman
-                  </p>
-                  <ol className="space-y-2 border-l-2 border-forest-200 pl-3 text-xs">
-                    {orderResult.tracking_events.map((ev) => (
-                      <li key={ev.id}>
-                        <p className="font-medium text-ink">{ev.description}</p>
-                        <p className="text-ink-mute">
-                          {formatDateTime(ev.occurred_at)}
-                          {ev.location_note ? ` · ${ev.location_note}` : ''}
-                        </p>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              </div>
+              <PortalOrderTrackingCard order={orderResult} onOrderUpdated={setOrderResult} />
             )}
           </Panel>
 
@@ -180,52 +134,7 @@ export function PetParentPortalView() {
               </div>
             )}
 
-            {bookingResult && (
-              <div className="mt-5 space-y-3 rounded-xl border border-line bg-paper/40 p-4 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-ink">
-                    {bookingResult.booking_code}
-                  </span>
-                  <Badge
-                    tone={
-                      bookingResult.status === 'CONFIRMED'
-                        ? 'ok'
-                        : bookingResult.status === 'REJECTED'
-                          ? 'danger'
-                          : 'warn'
-                    }
-                  >
-                    {PUBLIC_BOOKING_STATUS_LABELS[bookingResult.status]}
-                  </Badge>
-                </div>
-                <dl className="grid gap-1.5 text-xs text-ink-soft">
-                  <div>
-                    <dt className="inline text-ink-mute">Layanan: </dt>
-                    <dd className="inline font-medium text-ink">
-                      {bookingResult.service_name_snapshot}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-ink-mute">Hewan: </dt>
-                    <dd className="inline font-medium text-ink">
-                      {bookingResult.pet_name} ({bookingResult.species_label})
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="inline text-ink-mute">Jadwal diminta: </dt>
-                    <dd className="inline font-mono text-ink">
-                      {formatDateTime(bookingResult.requested_start_at)}
-                    </dd>
-                  </div>
-                  {bookingResult.rejection_reason && (
-                    <div className="text-danger-600">
-                      <dt className="inline font-medium">Alasan penolakan: </dt>
-                      <dd className="inline">{bookingResult.rejection_reason}</dd>
-                    </div>
-                  )}
-                </dl>
-              </div>
-            )}
+            {bookingResult && <PortalBookingTrackingCard booking={bookingResult} />}
 
             <div className="mt-5 rounded-xl border border-dashed border-line-strong bg-paper/40 p-4 text-xs text-ink-soft">
               <p className="flex items-center gap-1.5 font-medium text-ink">

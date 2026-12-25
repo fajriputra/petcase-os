@@ -401,8 +401,9 @@ export class CreateReferralDto {
   @IsUUID()
   pet_id!: string;
 
+  @IsOptional()
   @IsUUID()
-  encounter_id!: string;
+  encounter_id?: string;
 
   @IsString()
   @MinLength(2)

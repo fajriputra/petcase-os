@@ -120,6 +120,7 @@ export interface GetMyOrganizationsQueryRow2 {
   code: string;
   name: string;
   is_active: boolean;
+  is_primary: boolean;
 }
 
 export interface GetMyOrganizationsQueryRow3 {
@@ -138,6 +139,15 @@ export interface GetMyOrganizationsQueryRow4 {
 export interface GetMyOrganizationsQueryRow5 {
   branch_id: string | null;
   code: string;
+}
+
+export interface GetMyOrganizationsSubscriptionRow {
+  status: string;
+  current_period_end: Date;
+  trial_ends_at: Date | null;
+  grace_ends_at: Date | null;
+  plan_code: string;
+  plan_name: string;
 }
 
 export interface HandleGoogleOAuthCallbackQueryRow {

@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import { SupplierReturnsPanel } from './supplier-returns-panel';
 import type { PurchaseOrderItem, SupplierItem } from './inventory.types';
@@ -146,7 +146,7 @@ export function ProcurementTab({
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-semibold">{po.po_number}</span>
                       <Badge tone={po.status === 'RECEIVED' ? 'forest' : 'ochre'}>
-                        {po.status}
+                        {formatEnumLabel(po.status)}
                       </Badge>
                     </div>
                     <p className="text-xs text-ink-mute">

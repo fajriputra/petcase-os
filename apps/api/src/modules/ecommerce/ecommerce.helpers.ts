@@ -60,6 +60,8 @@ export function mapDirectoryRow(
     province: row.province ? String(row.province) : null,
     district: row.district ? String(row.district) : null,
     subdistrict: row.subdistrict ? String(row.subdistrict) : null,
+    postal_code: row.postal_code ? String(row.postal_code) : null,
+    biteship_area_id: row.biteship_area_id ? String(row.biteship_area_id) : null,
     phone: row.phone ? String(row.phone) : null,
     latitude: latStr,
     longitude: lngStr,

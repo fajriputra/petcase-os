@@ -221,3 +221,26 @@ export class ResetPasswordDto {
   @MaxLength(128)
   new_password!: string;
 }
+
+export class RegisterDeviceTokenDto {
+  @IsIn(['ANDROID', 'IOS', 'WEB'])
+  platform!: 'ANDROID' | 'IOS' | 'WEB';
+
+  @IsIn(['FCM', 'APNS', 'EXPO', 'WEB_PUSH'])
+  provider!: 'FCM' | 'APNS' | 'EXPO' | 'WEB_PUSH';
+
+  @IsString()
+  @MinLength(16)
+  @MaxLength(512)
+  push_token!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  device_name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  app_version?: string;
+}

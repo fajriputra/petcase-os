@@ -580,16 +580,27 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
       .expect(404);
     expect(crossRoleTarget.body.error.code).toBe('RESOURCE_NOT_FOUND');
 
-    // 10. Verifikasi Log Audit Append-Only
-    const auditRes = await request(httpServer())
+    // 10. Verifikasi Pemisahan Akses Log Audit (Tenant ORG_OWNER ditolak 403; eksklusif PLATFORM_ADMIN)
+    const auditBlockedForTenant = await request(httpServer())
       .get('/api/v1/audit-logs?limit=20')
       .set('Authorization', `Bearer ${accessA}`)
       .set('X-Organization-Id', orgAId)
-      .expect(200);
-    expect(Array.isArray(auditRes.body.data)).toBe(true);
-    expect(auditRes.body.data.length).toBeGreaterThanOrEqual(5);
-    for (const entry of auditRes.body.data as Array<{ organization_id: string }>) {
-      expect(entry.organization_id).toBe(orgAId);
+      .expect(403);
+    expect(auditBlockedForTenant.body.error.code).toBe('FORBIDDEN');
+
+    const auditVerifyPool = new Pool({
+      connectionString:
+        process.env['DIRECT_DATABASE_URL'] ??
+        'postgresql://petcare_owner:petcare_owner_dev_password@localhost:5433/petcare_os?schema=public',
+    });
+    try {
+      const auditCountDb = await auditVerifyPool.query<{ cnt: string }>(
+        `SELECT count(*)::text AS cnt FROM audit_logs WHERE organization_id = $1`,
+        [orgAId],
+      );
+      expect(Number(auditCountDb.rows[0]?.cnt ?? 0)).toBeGreaterThanOrEqual(5);
+    } finally {
+      await auditVerifyPool.end();
     }
   }, 30_000);
 });

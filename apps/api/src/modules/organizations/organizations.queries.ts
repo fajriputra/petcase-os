@@ -113,19 +113,144 @@ export const CREATE_BRANCH_INSERT_BRANCHES_SQL = `
   INSERT INTO branches (
     id, organization_id, code, name, address, phone,
     latitude, longitude, province_code, city_code, district_code, village_code,
+    postal_code, biteship_area_id,
     timezone, is_24_hours, is_emergency_ready, emergency_phone, is_public_listed,
     is_active, created_at, updated_at
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5,
     $6::numeric, $7::numeric, $8, $9, $10, $11,
+    $17, $18,
     $12, $13, $14, $15, $16,
     true, NOW(), NOW()
   )
   RETURNING id, code, name, is_24_hours, is_emergency_ready, is_public_listed, is_active, created_at
 `;
 
-export const UPDATE_BRANCH_SELECT_BRANCHES_SQL = `SELECT id FROM branches WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
+export const UPSERT_PRIMARY_BRANCH_SQL = `
+  INSERT INTO external_references (
+    id, organization_id, provider, entity_type, entity_id,
+    external_id, metadata, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1::uuid, 'PAWSNORA', 'PRIMARY_BRANCH', $2::uuid,
+    'PRIMARY', jsonb_build_object('set_at', NOW()::text), NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
+    entity_id = EXCLUDED.entity_id,
+    metadata = EXCLUDED.metadata,
+    updated_at = NOW()
+`;
+
+export const FIND_PRIMARY_BRANCH_ID_SQL = `
+  SELECT COALESCE(
+    (
+      SELECT b.id
+      FROM external_references er
+      JOIN branches b
+        ON b.id = er.entity_id
+       AND b.organization_id = er.organization_id
+       AND b.deleted_at IS NULL
+      WHERE er.organization_id = $1::uuid
+        AND er.provider = 'PAWSNORA'
+        AND er.entity_type = 'PRIMARY_BRANCH'
+        AND er.external_id = 'PRIMARY'
+      LIMIT 1
+    ),
+    (
+      SELECT b.id
+      FROM branches b
+      WHERE b.organization_id = $1::uuid
+        AND b.deleted_at IS NULL
+      ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+      LIMIT 1
+    )
+  ) AS id
+`;
+
+export const LIST_BRANCHES_ALL_SQL = `
+  WITH resolved_primary AS (
+    SELECT COALESCE(
+      (
+        SELECT b.id
+        FROM external_references er
+        JOIN branches b
+          ON b.id = er.entity_id
+         AND b.organization_id = er.organization_id
+         AND b.deleted_at IS NULL
+        WHERE er.organization_id = $1::uuid
+          AND er.provider = 'PAWSNORA'
+          AND er.entity_type = 'PRIMARY_BRANCH'
+          AND er.external_id = 'PRIMARY'
+        LIMIT 1
+      ),
+      (
+        SELECT b.id
+        FROM branches b
+        WHERE b.organization_id = $1::uuid
+          AND b.deleted_at IS NULL
+        ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+        LIMIT 1
+      )
+    ) AS primary_id
+  )
+  SELECT b.id, b.code, b.name, b.address, b.phone, b.latitude::text, b.longitude::text,
+         b.province_code, b.city_code, b.district_code, b.village_code,
+         b.postal_code, b.biteship_area_id,
+         b.timezone, b.currency_code, b.is_24_hours, b.is_emergency_ready,
+         b.emergency_phone, b.is_public_listed, b.static_qris_file_asset_id,
+         b.static_qris_merchant_name, b.is_active,
+         (b.id = rp.primary_id) AS is_primary,
+         b.created_at
+  FROM branches b
+  CROSS JOIN resolved_primary rp
+  WHERE b.organization_id = $1::uuid AND b.deleted_at IS NULL
+  ORDER BY (b.id = rp.primary_id) DESC, b.created_at ASC
+`;
+
+export const LIST_BRANCHES_EXPLICIT_SQL = `
+  WITH resolved_primary AS (
+    SELECT COALESCE(
+      (
+        SELECT b.id
+        FROM external_references er
+        JOIN branches b
+          ON b.id = er.entity_id
+         AND b.organization_id = er.organization_id
+         AND b.deleted_at IS NULL
+        WHERE er.organization_id = $1::uuid
+          AND er.provider = 'PAWSNORA'
+          AND er.entity_type = 'PRIMARY_BRANCH'
+          AND er.external_id = 'PRIMARY'
+        LIMIT 1
+      ),
+      (
+        SELECT b.id
+        FROM branches b
+        WHERE b.organization_id = $1::uuid
+          AND b.deleted_at IS NULL
+        ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+        LIMIT 1
+      )
+    ) AS primary_id
+  )
+  SELECT b.id, b.code, b.name, b.address, b.phone, b.latitude::text, b.longitude::text,
+         b.province_code, b.city_code, b.district_code, b.village_code,
+         b.postal_code, b.biteship_area_id,
+         b.timezone, b.currency_code, b.is_24_hours, b.is_emergency_ready,
+         b.emergency_phone, b.is_public_listed, b.static_qris_file_asset_id,
+         b.static_qris_merchant_name, b.is_active,
+         (b.id = rp.primary_id) AS is_primary,
+         b.created_at
+  FROM branches b
+  CROSS JOIN resolved_primary rp
+  WHERE b.organization_id = $1::uuid AND b.deleted_at IS NULL AND b.id = ANY($2::uuid[])
+  ORDER BY (b.id = rp.primary_id) DESC, b.created_at ASC
+`;
+
+export const UPDATE_BRANCH_SELECT_BRANCHES_SQL = `
+  SELECT id, is_active FROM branches WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1
+`;
 
 export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
   UPDATE branches
@@ -134,6 +259,12 @@ export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
       phone = COALESCE($5, phone),
       latitude = COALESCE($6::numeric, latitude),
       longitude = COALESCE($7::numeric, longitude),
+      province_code = COALESCE($14, province_code),
+      city_code = COALESCE($15, city_code),
+      district_code = COALESCE($16, district_code),
+      village_code = COALESCE($17, village_code),
+      postal_code = COALESCE($18, postal_code),
+      biteship_area_id = COALESCE($19, biteship_area_id),
       timezone = COALESCE($8, timezone),
       is_24_hours = COALESCE($9, is_24_hours),
       is_emergency_ready = COALESCE($10, is_emergency_ready),
@@ -142,8 +273,24 @@ export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
       is_active = COALESCE($13, is_active),
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2
-  RETURNING id, code, name, address, phone, is_24_hours, is_emergency_ready,
+  RETURNING id, code, name, address, phone, province_code, city_code, district_code, village_code,
+            postal_code, biteship_area_id, is_24_hours, is_emergency_ready,
             emergency_phone, is_public_listed, is_active
+`;
+
+export const SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL = `
+  UPDATE branch_public_profiles
+  SET branch_name = COALESCE($3, branch_name),
+      address = COALESCE($4, address),
+      phone = COALESCE($5, phone),
+      province = COALESCE($6, province),
+      city = COALESCE($7, city),
+      district = COALESCE($8, district),
+      subdistrict = COALESCE($9, subdistrict),
+      postal_code = COALESCE($10, postal_code),
+      biteship_area_id = COALESCE($11, biteship_area_id),
+      updated_at = NOW()
+  WHERE organization_id = $1::uuid AND branch_id = $2::uuid
 `;
 
 export const UPDATE_BRANCH_STATIC_QRIS_UPDATE_BRANCHES_SQL = `

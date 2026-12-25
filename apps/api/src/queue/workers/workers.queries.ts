@@ -191,6 +191,53 @@ export const DELETE_EXPIRED_SESSIONS_SQL = `
   RETURNING id
 `;
 
+export const FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL = `
+  SELECT s.id AS subscription_id,
+         s.status::text AS status,
+         s.trial_ends_at,
+         s.current_period_end,
+         p.name AS plan_name,
+         u.id AS owner_user_id,
+         u.email AS owner_email,
+         u.phone AS owner_phone,
+         u.full_name AS owner_name,
+         o.name AS organization_name,
+         o.slug AS organization_slug
+  FROM subscriptions s
+  JOIN plans p ON p.id = s.plan_id
+  JOIN organizations o ON o.id = s.organization_id
+  JOIN LATERAL (
+    SELECT m.user_id
+    FROM memberships m
+    LEFT JOIN membership_roles mr
+      ON mr.membership_id = m.id AND mr.organization_id = m.organization_id
+    LEFT JOIN roles r
+      ON r.id = mr.role_id AND r.organization_id = m.organization_id
+    WHERE m.organization_id = s.organization_id
+      AND m.status = 'ACTIVE'::"MembershipStatus"
+    ORDER BY CASE WHEN r.code IN ('ORG_OWNER', 'OWNER') THEN 0 ELSE 1 END ASC, m.created_at ASC
+    LIMIT 1
+  ) owner_mem ON true
+  JOIN users u ON u.id = owner_mem.user_id
+  WHERE s.organization_id = $1::uuid
+    AND s.status IN ('TRIALING'::"SubscriptionStatus", 'ACTIVE'::"SubscriptionStatus")
+  ORDER BY s.created_at DESC
+  LIMIT 1
+`;
+
+export const CLAIM_SUBSCRIPTION_REMINDER_MARKER_SQL = `
+  INSERT INTO external_references (
+    id, organization_id, provider, entity_type, entity_id,
+    external_id, metadata, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1::uuid, 'PAWSNORA', 'SUBSCRIPTION_REMINDER', $2::uuid,
+    $3::text, $4::jsonb, NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, provider, entity_type, external_id) DO NOTHING
+  RETURNING id
+`;
+
 export const EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL = `
   UPDATE subscriptions
   SET status = 'PAST_DUE'::"SubscriptionStatus",
@@ -240,4 +287,53 @@ export const LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL = `
       c.created_at
     ) < NOW() - ($2::int * INTERVAL '1 day')
   LIMIT 50
+`;
+
+export const LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL = `
+  SELECT so.id, so.order_number
+  FROM storefront_orders so
+  LEFT JOIN LATERAL (
+    SELECT metadata
+    FROM external_references er
+    WHERE er.organization_id = so.organization_id
+      AND er.entity_type = 'STOREFRONT_ORDER_PAYMENT'
+      AND er.entity_id = so.id
+    ORDER BY er.created_at DESC
+    LIMIT 1
+  ) pay_ref ON true
+  WHERE so.organization_id = $1
+    AND so.status = 'PENDING_PAYMENT'::"StorefrontOrderStatus"
+    AND so.created_at < NOW() - ($2::int * INTERVAL '1 minute')
+    AND COALESCE(pay_ref.metadata->>'payment_method', 'QRIS_DYNAMIC') <> 'PAY_ON_DELIVERY'
+    AND COALESCE(pay_ref.metadata->>'payment_proof_url', '') = ''
+  ORDER BY so.created_at ASC
+  LIMIT 50
+  FOR UPDATE OF so SKIP LOCKED
+`;
+
+export const CANCEL_EXPIRED_STOREFRONT_ORDER_SQL = `
+  UPDATE storefront_orders
+  SET status = 'CANCELLED'::"StorefrontOrderStatus",
+      updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+    AND status = 'PENDING_PAYMENT'::"StorefrontOrderStatus"
+`;
+
+export const RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL = `
+  UPDATE stock_reservations
+  SET status = 'RELEASED', released_at = NOW(), updated_at = NOW()
+  WHERE organization_id = $1
+    AND source_type = 'ECOMMERCE_ORDER'
+    AND source_id = $2
+    AND status = 'ACTIVE'
+  RETURNING id
+`;
+
+export const INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL = `
+  INSERT INTO shipment_tracking_events (
+    id, organization_id, order_id, status, location_note, description, occurred_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, 'CANCELLED'::"StorefrontOrderStatus", 'Sistem Otomatis', $3, NOW()
+  )
 `;

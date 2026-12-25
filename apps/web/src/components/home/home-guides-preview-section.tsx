@@ -1,10 +1,21 @@
+'use client';
+
 import { ArrowRight, BookOpen, Clock } from 'lucide-react';
 import Link from 'next/link';
+import { useMemo } from 'react';
 import { PET_CARE_GUIDES } from '@/components/public/guides.constants';
+import { mapCmsArticleToGuide, type PetCareGuide } from '@/components/public/guides.types';
 import { Badge } from '@/components/ui/panel';
+import { usePublicCmsArticles } from '@/hooks/use-public-site-config';
 
 export function HomeGuidesPreviewSection() {
-  const featuredGuides = PET_CARE_GUIDES.slice(0, 3);
+  const cmsQuery = usePublicCmsArticles();
+  const featuredGuides = useMemo<readonly PetCareGuide[]>(() => {
+    if (cmsQuery.data && cmsQuery.data.length > 0) {
+      return cmsQuery.data.slice(0, 3).map(mapCmsArticleToGuide);
+    }
+    return PET_CARE_GUIDES.slice(0, 3);
+  }, [cmsQuery.data]);
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
@@ -12,10 +23,10 @@ export function HomeGuidesPreviewSection() {
         <div>
           <p className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.12em] text-forest-700">
             <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            Panduan Kesehatan & Perawatan Anabul
+            Panduan Kesehatan &amp; Perawatan Anabul
           </p>
           <h2 className="mt-1.5 font-display text-2xl tracking-tight text-ink sm:text-3xl">
-            Artikel terkurasi untuk pemilik kucing & anjing
+            Artikel terkurasi untuk pemilik kucing &amp; anjing
           </h2>
         </div>
         <Link

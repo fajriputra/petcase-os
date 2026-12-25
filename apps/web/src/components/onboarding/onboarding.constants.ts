@@ -58,6 +58,53 @@ export const ONBOARDING_PLAN_TO_BUSINESS_TYPE: Record<string, OnboardingValues['
   HOSPITAL_ENTERPRISE: 'ANIMAL_HOSPITAL',
 };
 
+export const ONBOARDING_BUSINESS_TYPE_TO_DEFAULT_PLAN: Record<
+  OnboardingValues['businessType'],
+  'PETSHOP_STARTER' | 'CLINIC_PRO' | 'HOSPITAL_ENTERPRISE'
+> = {
+  PETSHOP: 'PETSHOP_STARTER',
+  VETERINARY_PRACTICE: 'CLINIC_PRO',
+  VETERINARY_CLINIC: 'CLINIC_PRO',
+  ANIMAL_HOSPITAL: 'HOSPITAL_ENTERPRISE',
+  MIXED: 'HOSPITAL_ENTERPRISE',
+};
+
+export const ONBOARDING_TRIAL_PLANS: ReadonlyArray<{
+  code: 'PETSHOP_STARTER' | 'CLINIC_PRO' | 'HOSPITAL_ENTERPRISE';
+  name: string;
+  monthlyPrice: number;
+  branchText: string;
+  staffText: string;
+  highlight: string;
+  popular?: boolean;
+}> = [
+  {
+    code: 'PETSHOP_STARTER',
+    name: 'Petshop & Grooming Starter',
+    monthlyPrice: 299000,
+    branchText: '1 cabang',
+    staffText: 'Maks 5 staf',
+    highlight: 'Kasir POS, grooming, pet hotel, stok FEFO & toko online.',
+  },
+  {
+    code: 'CLINIC_PRO',
+    name: 'Klinik Hewan Pro',
+    monthlyPrice: 799000,
+    branchText: 'Hingga 3 cabang',
+    staffText: 'Maks 25 staf',
+    highlight: 'Semua fitur Starter + Rekam Medis SOAP, farmasi, lab & pengadaan.',
+    popular: true,
+  },
+  {
+    code: 'HOSPITAL_ENTERPRISE',
+    name: 'Rumah Sakit & Jaringan',
+    monthlyPrice: 1999000,
+    branchText: 'Hingga 25 cabang',
+    staffText: 'Maks 200 staf',
+    highlight: 'Semua fitur Pro + Rawat Inap ICU, IGD 24 jam, bedah & akuntansi.',
+  },
+];
+
 export const ONBOARDING_COUNTRY_OPTIONS: readonly SelectOption[] = [
   { value: 'ID', label: 'Indonesia' },
   { value: 'SG', label: 'Singapura' },

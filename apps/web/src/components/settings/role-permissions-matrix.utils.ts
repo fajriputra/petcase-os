@@ -71,3 +71,64 @@ export function filterRolePermissionMatrix(params: {
 
   return result;
 }
+
+/**
+ * Menghitung jumlah izin peran yang benar-benar aktif sesuai modul pada paket langganan berjalan,
+ * serta jumlah izin yang tersimpan aman namun sementara terkunci karena paket saat ini tidak mencakup modulnya.
+ */
+export function countEffectiveRolePermissions(
+  permissionCodes: readonly string[],
+  hasEntitlement?: (featureCode: string | undefined) => boolean,
+): { activeCount: number; hiddenByPlanCount: number; totalStored: number } {
+  const uniqueCodes = [...new Set(permissionCodes)];
+  if (!hasEntitlement) {
+    return {
+      activeCount: uniqueCodes.length,
+      hiddenByPlanCount: 0,
+      totalStored: uniqueCodes.length,
+    };
+  }
+
+  // Kumpulkan seluruh entitlement yang menaungi tiap kode izin di matriks menu & tab
+  const codeEntitlements = new Map<string, Set<string | undefined>>();
+  const register = (code: string, entitlement: string | undefined) => {
+    const bucket = codeEntitlements.get(code);
+    if (bucket) bucket.add(entitlement);
+    else codeEntitlements.set(code, new Set([entitlement]));
+  };
+
+  for (const menu of ROLE_PERMISSION_MENU_MATRIX) {
+    for (const action of menu.actions ?? []) {
+      register(action.code, menu.entitlement);
+    }
+    for (const tab of menu.tabs ?? []) {
+      const tabEnt = tab.entitlement ?? menu.entitlement;
+      for (const action of tab.actions) {
+        register(action.code, tabEnt);
+      }
+    }
+  }
+
+  let activeCount = 0;
+  let hiddenByPlanCount = 0;
+
+  for (const code of uniqueCodes) {
+    const ents = codeEntitlements.get(code);
+    if (!ents || ents.size === 0) {
+      activeCount += 1;
+      continue;
+    }
+    const enabledInAnyMenu = [...ents].some((ent) => !ent || hasEntitlement(ent));
+    if (enabledInAnyMenu) {
+      activeCount += 1;
+    } else {
+      hiddenByPlanCount += 1;
+    }
+  }
+
+  return {
+    activeCount,
+    hiddenByPlanCount,
+    totalStored: uniqueCodes.length,
+  };
+}

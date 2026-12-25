@@ -2,11 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
+import { MailService } from '../../common/mail/mail.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { decryptAesGcm } from '../../common/security/crypto.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { AutoNotificationService } from '../../modules/notifications/auto-notification.service';
 import {
+  ENQUEUE_IN_APP_DELIVERY_SQL,
+  ENQUEUE_WHATSAPP_DELIVERY_SQL,
   LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL,
   LIST_UPCOMING_VACCINE_REMINDERS_SQL,
 } from '../../modules/notifications/auto-notification.queries';
@@ -19,6 +22,7 @@ import {
   CLAMAV_TIMEOUT_MS,
   FILE_SCAN_BATCH_LIMIT,
   SAFE_FILE_MIME_TYPES,
+  STOREFRONT_ORDER_UNPAID_EXPIRY_MINUTES,
   WEBHOOK_BATCH_LIMIT,
   WEBHOOK_CIRCUIT_BREAKER_THRESHOLD,
   WEBHOOK_HTTP_TIMEOUT_MS,
@@ -28,14 +32,19 @@ import {
   WHATSAPP_QUIET_START_HOUR_WIB,
 } from './workers.constants';
 import {
+  CANCEL_EXPIRED_STOREFRONT_ORDER_SQL,
+  CLAIM_SUBSCRIPTION_REMINDER_MARKER_SQL,
   COUNT_ALL_PENDING_WHATSAPP_SQL,
   DELETE_EXPIRED_SESSIONS_SQL,
   ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL,
   EXPIRE_ORPHAN_PENDING_FILES_SQL,
   EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL,
   FIND_ACTIVE_WHATSAPP_CHANNEL_SQL,
+  FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL,
+  INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL,
   LIST_ACTIVE_ORGANIZATION_IDS_SQL,
   LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL,
+  LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL,
   LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL,
   LIST_PENDING_WEBHOOK_DELIVERIES_SQL,
   LIST_PENDING_WHATSAPP_DELIVERIES_SQL,
@@ -45,6 +54,7 @@ import {
   MARK_WHATSAPP_DELIVERY_FAILED_SQL,
   MARK_WHATSAPP_DELIVERY_SENT_SQL,
   RECORD_WEBHOOK_ENDPOINT_FAILURE_SQL,
+  RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL,
   RESET_WEBHOOK_ENDPOINT_FAILURES_SQL,
   SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL,
   UPDATE_WEBHOOK_DELIVERY_RESULT_SQL,
@@ -63,6 +73,8 @@ import type {
   PendingWhatsappDeliveryRow,
   QuarantinedFileRow,
   ScanPendingFilesAndCleanupOrphansQueryRow,
+  StorefrontOrderExpiryRunSummary,
+  SubscriptionExpiryReminderCandidateRow,
   SubscriptionLifecycleRunSummary,
   WebhookDeliveryRunSummary,
   WhatsappDispatchRunSummary,
@@ -83,6 +95,7 @@ export class QueueWorkersService {
     private readonly storage: StorageService,
     private readonly cache: AuthCacheService,
     private readonly autoNotify: AutoNotificationService,
+    private readonly mail: MailService,
   ) {}
 
   async handleDomainEventJob(jobName: string, payload: OutboxJobPayload): Promise<void> {
@@ -498,7 +511,8 @@ export class QueueWorkersService {
   }
 
   /**
-   * Menegakkan siklus hidup langganan SaaS otomatis:
+   * Menegakkan siklus hidup langganan SaaS otomatis + pengingat idempoten H-3 & H-1:
+   * - Pengingat Email, In-App & WhatsApp saat sisa masa `TRIALING` / `ACTIVE` tinggal <= 3 hari (H-3) atau <= 1 hari (H-1)
    * - `TRIALING` lewat `trial_ends_at` atau `ACTIVE` lewat `current_period_end` -> `PAST_DUE` (masa tenggang 7 hari)
    * - `PAST_DUE` lewat `grace_ends_at` -> `SUSPENDED` (rekam medis & faktur tetap read-only/ekspor 365 hari)
    */
@@ -507,13 +521,95 @@ export class QueueWorkersService {
   ): Promise<SubscriptionLifecycleRunSummary> {
     const orgIds = targetOrgId ? [targetOrgId] : await this.listActiveOrganizationIds();
     const summary: SubscriptionLifecycleRunSummary = {
+      reminders_sent: 0,
       marked_past_due: 0,
       suspended: 0,
     };
 
     for (const orgId of orgIds) {
       let changed = false;
+      let emailReminderJob: {
+        to: string;
+        subject: string;
+        heading: string;
+        body: string;
+        actionUrl: string;
+      } | null = null;
+
       await this.prisma.withTenantTransaction(orgId, async (client) => {
+        // 1. Kirim pengingat H-3 & H-1 sebelum masa uji coba atau langganan aktif berakhir
+        const candRes = await client.query<SubscriptionExpiryReminderCandidateRow>(
+          FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL,
+          [orgId],
+        );
+        const cand = candRes.rows[0];
+        if (cand) {
+          const targetExpiry =
+            cand.status === 'TRIALING' && cand.trial_ends_at
+              ? cand.trial_ends_at
+              : cand.current_period_end;
+          const remainingMs = targetExpiry.getTime() - Date.now();
+          if (remainingMs > 0 && remainingMs <= 3 * 86_400_000) {
+            const milestone = remainingMs <= 86_400_000 ? 'H1' : 'H3';
+            const milestoneLabel = milestone === 'H1' ? 'H-1 (kurang dari 24 jam)' : 'H-3';
+            const markerKey = `${cand.subscription_id}:${cand.status}:${targetExpiry.toISOString().slice(0, 10)}:${milestone}`;
+            const claimRes = await client.query<DeliverPendingWebhooksQueryRow>(
+              CLAIM_SUBSCRIPTION_REMINDER_MARKER_SQL,
+              [
+                orgId,
+                cand.subscription_id,
+                markerKey,
+                JSON.stringify({
+                  milestone,
+                  status: cand.status,
+                  expires_at: targetExpiry.toISOString(),
+                }),
+              ],
+            );
+
+            if (claimRes.rows[0]) {
+              const isTrial = cand.status === 'TRIALING';
+              const periodLabel = isTrial ? 'Uji Coba Gratis 14 Hari' : 'Langganan Aktif';
+              const expiryDateLabel = new Intl.DateTimeFormat('id-ID', {
+                dateStyle: 'long',
+                timeZone: 'Asia/Jakarta',
+              }).format(targetExpiry);
+              const subject = `Pengingat ${milestoneLabel}: ${periodLabel} ${cand.plan_name} Pawsnora`;
+              const body = `Halo ${cand.owner_name}, masa ${periodLabel.toLowerCase()} paket ${cand.plan_name} untuk ${cand.organization_name} akan berakhir pada ${expiryDateLabel}. Lakukan aktivasi atau perpanjangan melalui Checkout Midtrans agar operasional bisnis tetap berjalan lancar.`;
+
+              await client.query(ENQUEUE_IN_APP_DELIVERY_SQL, [
+                orgId,
+                cand.owner_user_id,
+                subject,
+                body,
+                `sub-rem-inapp:${markerKey}`,
+              ]);
+
+              if (cand.owner_phone && cand.owner_phone.trim().length >= 8) {
+                await client.query(ENQUEUE_WHATSAPP_DELIVERY_SQL, [
+                  orgId,
+                  cand.owner_user_id,
+                  null,
+                  cand.owner_phone.trim(),
+                  subject,
+                  body,
+                  `sub-rem-wa:${markerKey}`,
+                ]);
+              }
+
+              emailReminderJob = {
+                to: cand.owner_email,
+                subject,
+                heading: `${periodLabel} ${cand.organization_name} segera berakhir`,
+                body,
+                actionUrl: `${this.mail.webBaseUrl}/org/${cand.organization_slug}/settings/subscription`,
+              };
+              summary.reminders_sent += 1;
+            }
+          }
+        }
+
+        // 2. Transisi TRIALING/ACTIVE lewat batas -> PAST_DUE (masa tenggang 7 hari)
         const pastDueRes = await client.query<DeliverPendingWebhooksQueryRow>(
           EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL,
           [orgId],
@@ -524,6 +620,7 @@ export class QueueWorkersService {
           changed = true;
         }
 
+        // 3. Transisi PAST_DUE lewat masa tenggang -> SUSPENDED
         const suspendRes = await client.query<DeliverPendingWebhooksQueryRow>(
           SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL,
           [orgId],
@@ -534,6 +631,27 @@ export class QueueWorkersService {
           changed = true;
         }
       });
+
+      if (emailReminderJob) {
+        const job = emailReminderJob as {
+          to: string;
+          subject: string;
+          heading: string;
+          body: string;
+          actionUrl: string;
+        };
+        void this.mail
+          .sendActionEmail({
+            to: job.to,
+            subject: job.subject,
+            heading: job.heading,
+            body: job.body,
+            actionLabel: 'Kelola Langganan Sekarang',
+            actionUrl: job.actionUrl,
+            footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
+          })
+          .catch(() => undefined);
+      }
 
       if (changed) {
         await this.cache.invalidateOrgEntitlements(orgId);
@@ -643,7 +761,47 @@ export class QueueWorkersService {
   }
 
   /**
-   * Menjalankan satu siklus penuh pemeliharaan asinkron (Outbox + Webhook + Pengingat + Re-Engagement + WhatsApp + File Hygiene + Siklus Langganan).
+   * Membatalkan otomatis pesanan toko online `PENDING_PAYMENT` yang melewati batas waktu pembayaran
+   * (kecuali bayar di lokasi / sudah mengunggah bukti bayar QRIS Statis) & melepaskan reservasi stoknya.
+   */
+  async expireUnpaidStorefrontOrders(
+    expiryMinutes = STOREFRONT_ORDER_UNPAID_EXPIRY_MINUTES,
+  ): Promise<StorefrontOrderExpiryRunSummary> {
+    const orgIds = await this.listActiveOrganizationIds();
+    const summary: StorefrontOrderExpiryRunSummary = {
+      expired_orders: 0,
+      released_reservations: 0,
+    };
+
+    for (const orgId of orgIds) {
+      await this.prisma.withTenantTransaction(orgId, async (client) => {
+        const candidates = await client.query<{ id: string; order_number: string }>(
+          LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL,
+          [orgId, expiryMinutes],
+        );
+
+        for (const ord of candidates.rows) {
+          await client.query(CANCEL_EXPIRED_STOREFRONT_ORDER_SQL, [orgId, ord.id]);
+          const rel = await client.query<{ id: string }>(RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL, [
+            orgId,
+            ord.id,
+          ]);
+          await client.query(INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL, [
+            orgId,
+            ord.id,
+            `Pesanan ${ord.order_number} dibatalkan otomatis karena melewati batas waktu pembayaran (${expiryMinutes} menit) dan reservasi stok telah dilepaskan.`,
+          ]);
+          summary.expired_orders += 1;
+          summary.released_reservations += rel.rowCount ?? rel.rows.length;
+        }
+      });
+    }
+
+    return summary;
+  }
+
+  /**
+   * Menjalankan satu siklus penuh pemeliharaan asinkron (Outbox + Webhook + Pengingat + Re-Engagement + WhatsApp + File Hygiene + Siklus Langganan + Auto-Expire Order Toko Online).
    */
   async runMaintenanceCycle(options?: {
     bypassQuietHours?: boolean;
@@ -657,6 +815,7 @@ export class QueueWorkersService {
     });
     const filesResult = await this.scanPendingFilesAndCleanupOrphans();
     const subscriptionsResult = await this.processSubscriptionLifecycle();
+    const storefrontOrdersResult = await this.expireUnpaidStorefrontOrders();
 
     return {
       executed_at: new Date().toISOString(),
@@ -665,6 +824,7 @@ export class QueueWorkersService {
       whatsapp: whatsappResult,
       files: filesResult,
       subscriptions: subscriptionsResult,
+      storefront_orders: storefrontOrdersResult,
     };
   }
 

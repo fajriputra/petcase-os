@@ -1163,4 +1163,87 @@ export class IntegrationsService {
       return { channel_id: channelId, connection_status: 'CONNECTED' };
     });
   }
+
+  listWebhookEventCatalog() {
+    return [
+      {
+        code: 'invoice.issued',
+        label: 'Faktur Diterbitkan',
+        category: 'Keuangan',
+        description: 'Terkirim saat faktur tagihan pelanggan resmi diterbitkan.',
+      },
+      {
+        code: 'payment.succeeded',
+        label: 'Pembayaran Lunas',
+        category: 'Keuangan',
+        description: 'Terkirim saat pembayaran faktur atau POS berhasil diverifikasi.',
+      },
+      {
+        code: 'sale.completed',
+        label: 'Transaksi POS Selesai',
+        category: 'Kasir POS',
+        description: 'Terkirim setiap transaksi kasir POS berhasil dibukukan.',
+      },
+      {
+        code: 'appointment.created',
+        label: 'Janji Temu Dibuat',
+        category: 'Jadwal',
+        description: 'Terkirim saat jadwal konsultasi atau grooming baru dibuat.',
+      },
+      {
+        code: 'appointment.completed',
+        label: 'Janji Temu Selesai',
+        category: 'Jadwal',
+        description: 'Terkirim saat kunjungan pasien telah diselesaikan.',
+      },
+      {
+        code: 'storefront.order.created',
+        label: 'Pesanan Toko Online Baru',
+        category: 'Toko Online',
+        description: 'Terkirim saat pelanggan membuat pesanan di etalase cabang.',
+      },
+      {
+        code: 'storefront.order.paid',
+        label: 'Pesanan Toko Online Dibayar',
+        category: 'Toko Online',
+        description: 'Terkirim saat pesanan toko online berstatus lunas.',
+      },
+      {
+        code: 'storefront.order.shipped',
+        label: 'Pesanan Dikirim Kurir',
+        category: 'Toko Online',
+        description: 'Terkirim saat resi pengiriman diterbitkan dan paket diserahkan ke kurir.',
+      },
+      {
+        code: 'inventory.stock.low',
+        label: 'Peringatan Stok Menipis',
+        category: 'Inventaris',
+        description: 'Terkirim saat stok produk turun di bawah ambang batas minimum.',
+      },
+      {
+        code: 'clinical.encounter.finalized',
+        label: 'Rekam Medis SOAP Difinalisasi',
+        category: 'Klinis',
+        description: 'Terkirim saat kunjungan dokter hewan dikunci final.',
+      },
+      {
+        code: 'boarding.checked_in',
+        label: 'Check-In Pet Hotel',
+        category: 'Pet Hotel',
+        description: 'Terkirim saat anabul resmi check-in ke kamar penitipan.',
+      },
+      {
+        code: 'boarding.checked_out',
+        label: 'Check-Out Pet Hotel',
+        category: 'Pet Hotel',
+        description: 'Terkirim saat anabul selesai menginap dan dijemput pemilik.',
+      },
+      {
+        code: 'subscription.updated',
+        label: 'Status Langganan Diperbarui',
+        category: 'Langganan',
+        description: 'Terkirim saat paket atau status langganan organisasi berubah.',
+      },
+    ];
+  }
 }

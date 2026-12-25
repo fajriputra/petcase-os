@@ -1,21 +1,28 @@
 'use client';
 
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { cn } from '@/lib/cn';
 import { HOME_FAQ_ITEMS } from './home.constants';
 
 export function HomeFaqSection() {
+  const siteConfigQuery = usePublicSiteConfig();
+  const faqItems = useMemo(() => {
+    const live = siteConfigQuery.data?.home_faqs;
+    return live && live.length > 0 ? live : HOME_FAQ_ITEMS;
+  }, [siteConfigQuery.data?.home_faqs]);
+
   const [openIds, setOpenIds] = useState<string[]>([HOME_FAQ_ITEMS[0]?.id ?? 'trial']);
-  const allOpen = openIds.length === HOME_FAQ_ITEMS.length;
+  const allOpen = faqItems.length > 0 && openIds.length >= faqItems.length;
 
   function toggleOne(id: string) {
     setOpenIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   }
 
   function toggleAll() {
-    setOpenIds(allOpen ? [] : HOME_FAQ_ITEMS.map((item) => item.id));
+    setOpenIds(allOpen ? [] : faqItems.map((item) => item.id));
   }
 
   return (
@@ -35,7 +42,7 @@ export function HomeFaqSection() {
       </div>
 
       <div className="mt-6 space-y-2.5">
-        {HOME_FAQ_ITEMS.map((item) => {
+        {faqItems.map((item) => {
           const isOpen = openIds.includes(item.id);
           return (
             <div

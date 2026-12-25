@@ -6,6 +6,7 @@ import { Copy, Eye, Lock, Pencil, Plus, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { DataTable } from '@/components/data-table';
+import { countEffectiveRolePermissions } from '@/components/settings/role-permissions-matrix.utils';
 import type { RoleRow } from '@/components/settings/settings.types';
 import { Alert, ErrorState } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
@@ -17,6 +18,7 @@ export function RolesPageContent({
   orgSlug,
   entityLabel,
   canManage,
+  hasEntitlement,
 }: {
   orgId: string;
   orgSlug: string;
@@ -73,11 +75,24 @@ export function RolesPageContent({
       {
         id: 'perm_count',
         header: 'Hak akses',
-        cell: ({ row }) => (
-          <span className="font-mono text-xs tabular-nums text-ink-soft">
-            {row.original.permission_codes.length} izin
-          </span>
-        ),
+        cell: ({ row }) => {
+          const stats = countEffectiveRolePermissions(
+            row.original.permission_codes,
+            hasEntitlement,
+          );
+          return (
+            <div className="space-y-0.5">
+              <span className="font-mono text-xs tabular-nums text-ink-soft">
+                {stats.activeCount} izin aktif
+              </span>
+              {stats.hiddenByPlanCount > 0 && (
+                <p className="text-[11px] text-ink-mute">
+                  +{stats.hiddenByPlanCount} di luar paket
+                </p>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: 'actions',
@@ -117,7 +132,7 @@ export function RolesPageContent({
         },
       },
     ],
-    [canManage, orgSlug],
+    [canManage, hasEntitlement, orgSlug],
   );
 
   return (

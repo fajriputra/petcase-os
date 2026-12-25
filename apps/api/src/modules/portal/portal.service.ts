@@ -933,15 +933,18 @@ export class PortalService {
 
   async createVerifiedReview(auth: AuthContext, dto: CreatePortalReviewDto) {
     const profile = await this.loadUserProfile(auth.userId);
-    return this.ecommerce.createPublicReview({
-      org_slug: dto.org_slug,
-      branch_code: dto.branch_code,
-      customer_name: profile.full_name,
-      rating: dto.rating,
-      comment: dto.comment,
-      verified_source_type: dto.verified_source_type,
-      source_reference: dto.source_reference,
-    });
+    return this.ecommerce.createPublicReview(
+      {
+        org_slug: dto.org_slug,
+        branch_code: dto.branch_code,
+        customer_name: profile.full_name,
+        rating: dto.rating,
+        comment: dto.comment,
+        verified_source_type: dto.verified_source_type,
+        source_reference: dto.source_reference,
+      },
+      { fromAuthenticatedPortal: true },
+    );
   }
 
   private mapLinkedClinic(row: Record<string, unknown>): PortalLinkedClinicView {

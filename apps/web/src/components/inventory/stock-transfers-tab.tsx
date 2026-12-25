@@ -10,7 +10,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
 interface StockTransferItem {
@@ -103,7 +103,7 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
         body: { version },
       }),
     onSuccess: () => {
-      toast.success('Stok keluar (TRANSFER_OUT) berhasil dikirim ke gudang tujuan.');
+      toast.success('Stok keluar (Transfer Out) berhasil dikirim ke gudang tujuan.');
       void qc.invalidateQueries({ queryKey: ['inventory', orgId] });
     },
     onError: (e) => toast.error(describeApiError(e, 'Gagal mengirim transfer stok.')),
@@ -118,7 +118,7 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
         body: { version },
       }),
     onSuccess: () => {
-      toast.success('Stok masuk (TRANSFER_IN) berhasil diterima di gudang tujuan.');
+      toast.success('Stok masuk (Transfer In) berhasil diterima di gudang tujuan.');
       void qc.invalidateQueries({ queryKey: ['inventory', orgId] });
     },
     onError: (e) => toast.error(describeApiError(e, 'Gagal menerima transfer stok.')),
@@ -129,7 +129,7 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
       {canManage && (
         <Panel
           title="Buat Pindah Stok Antar-Gudang / Cabang"
-          description="Kirim barang dari gudang asal ke gudang cabang tujuan dengan buku besar TRANSFER_OUT dan TRANSFER_IN."
+          description="Kirim barang dari gudang asal ke gudang cabang tujuan dengan buku besar Transfer Out dan Transfer In."
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Gudang Asal" htmlFor="tr-src" required>
@@ -223,7 +223,7 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
                             : 'neutral'
                       }
                     >
-                      {tr.status}
+                      {formatEnumLabel(tr.status)}
                     </Badge>
                   </div>
                   <p className="text-xs text-ink-soft">

@@ -10,6 +10,8 @@ export type RealtimeEventType =
   | 'ecommerce.updated'
   | 'subscription.updated';
 
+export type RealtimeToastTone = 'ok' | 'danger' | 'info';
+
 export interface RealtimeEventPayload {
   event_type: RealtimeEventType;
   organization_id?: string;
@@ -17,6 +19,7 @@ export interface RealtimeEventPayload {
   user_id?: string;
   title?: string;
   message?: string;
+  toast_tone?: RealtimeToastTone;
   invalidate_keys: string[];
   occurred_at: string;
 }

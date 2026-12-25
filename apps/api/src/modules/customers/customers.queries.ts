@@ -15,7 +15,7 @@ export const GET_BY_ID_SELECT_CUSTOMER_CONTACTS_SQL = `
 `;
 
 export const GET_BY_ID_SELECT_CUSTOMER_ADDRESSES_SQL = `
-  SELECT id, label, line1, line2, city, province, postal_code, country_code, is_primary
+  SELECT id, label, line1, line2, city, province, district, subdistrict, postal_code, biteship_area_id, country_code, is_primary
   FROM customer_addresses
   WHERE organization_id = $1 AND customer_id = $2
   ORDER BY is_primary DESC, created_at ASC
@@ -101,10 +101,10 @@ export const REPLACE_CONTACTS_IN_TX_INSERT_CUSTOMER_CONTACTS_SQL = `
 export const REPLACE_ADDRESSES_IN_TX_INSERT_CUSTOMER_ADDRESSES_SQL = `
   INSERT INTO customer_addresses (
     id, organization_id, customer_id, label, line1, line2, city, province,
-    postal_code, country_code, is_primary, created_at, updated_at
+    district, subdistrict, postal_code, biteship_area_id, country_code, is_primary, created_at, updated_at
   )
-  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
-  RETURNING id, label, line1, line2, city, province, postal_code, country_code, is_primary
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $11, $12, $8, $13, $9, $10, NOW(), NOW())
+  RETURNING id, label, line1, line2, city, province, district, subdistrict, postal_code, biteship_area_id, country_code, is_primary
 `;
 
 export function buildListSELECTPetOwnersSql(

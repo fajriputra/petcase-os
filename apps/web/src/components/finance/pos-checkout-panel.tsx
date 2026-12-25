@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Printer, QrCode, ShoppingBag, ShoppingCart, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { Info, QrCode, ShoppingBag, ShoppingCart, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,38 +10,63 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime, formatMoney } from '@/lib/format';
-import { printThermalPosReceipt } from '@/lib/print-document';
+import { formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import { POS_PAYMENT_METHOD_OPTIONS } from './finance.constants';
-import type { CartRow, CompletedSaleReceipt } from './finance.types';
-
-interface MemberQrLookup {
-  customer_id: string;
-  customer_code: string;
-  full_name: string;
-  qr_token: string;
-  loyalty_points_balance: number;
-  tier_name: string;
-  discount_percent: number;
-  perk_label: string | null;
-}
-
-interface PosCheckoutPanelProps {
-  orgId: string;
-  branchId: string | undefined;
-}
+import type {
+  CartRow,
+  CompletedSaleReceipt,
+  MemberQrLookup,
+  PosCheckoutOptions,
+  PosCheckoutPanelProps,
+  PosPaymentOption,
+} from './finance.types';
+import { PosReceiptPanel } from './pos-receipt-panel';
 
 export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('CASH');
+  const [selectedPayCode, setSelectedPayCode] = useState('CASH');
   const [voucherCode, setVoucherCode] = useState('');
   const [memberQrInput, setMemberQrInput] = useState('');
   const [activeMember, setActiveMember] = useState<MemberQrLookup | null>(null);
   const [cart, setCart] = useState<CartRow[]>([]);
   const [receipt, setReceipt] = useState<CompletedSaleReceipt | null>(null);
+
+  const checkoutOptionsQuery = useQuery({
+    queryKey: ['finance', orgId, branchId, 'pos-checkout-options'],
+    enabled: Boolean(branchId),
+    staleTime: 60_000,
+    queryFn: async () =>
+      (
+        await apiRequest<PosCheckoutOptions>('/sales/checkout-options', {
+          organizationId: orgId,
+          branchId,
+        })
+      ).data,
+  });
+
+  const paymentOptions = useMemo<PosPaymentOption[]>(() => {
+    const live = checkoutOptionsQuery.data?.payment_methods;
+    if (live && live.length > 0) return live;
+    return POS_PAYMENT_METHOD_OPTIONS.filter((o) => o.value !== 'QRIS').map((o) => ({
+      code: o.value,
+      payment_method: o.value as PosPaymentOption['payment_method'],
+      qris_mode: null,
+      label: o.label,
+      description: '',
+    }));
+  }, [checkoutOptionsQuery.data?.payment_methods]);
+
+  useEffect(() => {
+    if (!paymentOptions.some((o) => o.code === selectedPayCode) && paymentOptions[0]) {
+      setSelectedPayCode(paymentOptions[0].code);
+    }
+  }, [paymentOptions, selectedPayCode]);
+
+  const activePaymentOption =
+    paymentOptions.find((o) => o.code === selectedPayCode) ?? paymentOptions[0]!;
 
   const memberLookupMutation = useMutation({
     mutationFn: async (token: string) =>
@@ -71,13 +96,23 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
   });
 
   const warehousesQuery = useQuery({
-    queryKey: ['inventory', orgId, 'warehouses'],
+    queryKey: ['inventory', orgId, branchId ?? 'all', 'warehouses'],
     queryFn: async () =>
       (await apiRequest<{ items: WarehouseItem[] }>('/warehouses', { organizationId: orgId })).data
         .items,
   });
 
-  const activeWhId = warehouseId || warehousesQuery.data?.[0]?.id || '';
+  const branchWarehouses = useMemo(() => {
+    const all = warehousesQuery.data ?? [];
+    if (!branchId) return all;
+    const matched = all.filter((w) => !w.branch_id || w.branch_id === branchId);
+    return matched.length > 0 ? matched : all;
+  }, [warehousesQuery.data, branchId]);
+
+  const activeWhId =
+    (warehouseId && branchWarehouses.some((w) => w.id === warehouseId) ? warehouseId : '') ||
+    branchWarehouses[0]?.id ||
+    '';
 
   const checkoutMutation = useMutation({
     mutationFn: () =>
@@ -89,8 +124,8 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
         body: {
           warehouse_id: activeWhId,
           customer_id: activeMember?.customer_id || undefined,
-          payment_method: paymentMethod,
-          qris_mode: paymentMethod === 'QRIS' ? 'STATIC' : undefined,
+          payment_method: activePaymentOption.payment_method,
+          qris_mode: activePaymentOption.qris_mode ?? undefined,
           voucher_code: voucherCode.trim() || undefined,
           lines: cart.map((c) => ({ product_variant_id: c.variantId, quantity: String(c.qty) })),
         },
@@ -150,7 +185,7 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
             className="w-48"
             aria-label="Gudang sumber POS"
           >
-            {(warehousesQuery.data ?? []).map((w) => (
+            {branchWarehouses.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
               </option>
@@ -265,12 +300,12 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Select
                   placeholder="Pilih metode pembayaran pos…"
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  value={selectedPayCode}
+                  onChange={(e) => setSelectedPayCode(e.target.value)}
                   aria-label="Metode pembayaran POS"
                 >
-                  {POS_PAYMENT_METHOD_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
+                  {paymentOptions.map((o) => (
+                    <option key={o.code} value={o.code}>
                       {o.label}
                     </option>
                   ))}
@@ -281,6 +316,22 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
                   onChange={(e) => setVoucherCode(e.target.value)}
                 />
               </div>
+
+              {checkoutOptionsQuery.data &&
+                !checkoutOptionsQuery.data.has_dynamic_qris &&
+                !checkoutOptionsQuery.data.has_static_qris && (
+                  <div className="flex items-start gap-2 rounded-lg border border-line bg-paper/55 px-3 py-2 text-[11px] text-ink-soft">
+                    <Info
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-700"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Opsi QRIS otomatis muncul setelah Anda menghubungkan Midtrans/Xendit di menu{' '}
+                      <strong>Integrasi</strong> atau mengunggah QRIS Statis di menu{' '}
+                      <strong>Cabang</strong>.
+                    </span>
+                  </div>
+                )}
 
               <Button
                 className="w-full"
@@ -295,57 +346,7 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
           )}
         </Panel>
 
-        {receipt && (
-          <Panel
-            title={`Struk ${receipt.sale_number}`}
-            description={formatDateTime(receipt.completed_at)}
-            actions={
-              <div className="flex flex-wrap gap-1.5 print:hidden">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => printThermalPosReceipt({ ...receipt, width: '58' })}
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  Termal 58mm
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => printThermalPosReceipt({ ...receipt, width: '80' })}
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  Termal 80mm
-                </Button>
-              </div>
-            }
-          >
-            <ul className="space-y-1 text-xs">
-              {receipt.lines.map((l) => (
-                <li key={l.id} className="flex justify-between">
-                  <span>
-                    {l.description} × {Number(l.quantity)}
-                  </span>
-                  <span className="font-mono">{formatMoney(l.line_total)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3 space-y-1 border-t border-line pt-2 text-xs">
-              <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span className="font-mono">{formatMoney(receipt.subtotal)}</span>
-              </div>
-              <div className="flex justify-between text-forest-700">
-                <span>Diskon</span>
-                <span className="font-mono">-{formatMoney(receipt.discount_total)}</span>
-              </div>
-              <div className="flex justify-between text-sm font-semibold text-ink">
-                <span>Total dibayar</span>
-                <span className="font-mono">{formatMoney(receipt.grand_total)}</span>
-              </div>
-            </div>
-          </Panel>
-        )}
+        {receipt && <PosReceiptPanel receipt={receipt} />}
       </div>
     </div>
   );

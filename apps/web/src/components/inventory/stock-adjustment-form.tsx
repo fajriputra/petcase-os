@@ -27,11 +27,18 @@ export function StockAdjustmentForm({
   const form = useZodForm(stockAdjustmentSchema, STOCK_ADJUSTMENT_INITIAL);
 
   const warehousesQuery = useQuery({
-    queryKey: ['inventory', orgId, 'warehouses'],
+    queryKey: ['inventory', orgId, branchId ?? 'all', 'warehouses'],
     queryFn: async () =>
       (await apiRequest<{ items: WarehouseItem[] }>('/warehouses', { organizationId: orgId })).data
         .items,
   });
+
+  const branchWarehouses = (() => {
+    const all = warehousesQuery.data ?? [];
+    if (!branchId) return all;
+    const matched = all.filter((w) => !w.branch_id || w.branch_id === branchId);
+    return matched.length > 0 ? matched : all;
+  })();
 
   const productsQuery = useQuery({
     queryKey: ['products', orgId],
@@ -58,7 +65,7 @@ export function StockAdjustmentForm({
   });
 
   const allVariants = (productsQuery.data ?? []).flatMap((p) =>
-    p.variants.map((v) => ({ id: v.id, label: `${p.name} â€” ${v.name} (${v.sku})` })),
+    p.variants.map((v) => ({ id: v.id, label: `${p.name} — ${v.name} (${v.sku})` })),
   );
 
   return (
@@ -82,7 +89,7 @@ export function StockAdjustmentForm({
             onChange={(e) => form.setValue('warehouse_id', e.target.value)}
           >
             <option value="">Pilih gudang...</option>
-            {(warehousesQuery.data ?? []).map((w) => (
+            {branchWarehouses.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name} ({w.code})
               </option>

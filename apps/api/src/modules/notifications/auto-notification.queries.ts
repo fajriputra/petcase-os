@@ -50,15 +50,17 @@ export const LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL = `
          COALESCE(p.name, 'Anabul') AS pet_name,
          b.name AS branch_name,
          COALESCE(a.reason, 'Janji Temu Klinik') AS label,
-         TO_CHAR(a.scheduled_start AT TIME ZONE 'Asia/Jakarta', 'DD Mon YYYY HH24:MI') AS target_date
+         TO_CHAR(a.starts_at AT TIME ZONE 'Asia/Jakarta', 'DD Mon YYYY HH24:MI') AS target_date
   FROM appointments a
-  JOIN customers c ON c.id = a.customer_id AND c.organization_id = a.organization_id
-  LEFT JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id
+  JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id
+  JOIN pet_owners po ON po.pet_id = p.id AND po.organization_id = a.organization_id
+    AND po.is_primary = true AND po.valid_until IS NULL
+  JOIN customers c ON c.id = po.customer_id AND c.organization_id = a.organization_id
   JOIN branches b ON b.id = a.branch_id AND b.organization_id = a.organization_id
   WHERE a.organization_id = $1
-    AND a.status IN ('SCHEDULED'::"AppointmentStatus", 'CONFIRMED'::"AppointmentStatus")
+    AND a.status IN ('PENDING'::"AppointmentStatus", 'CONFIRMED'::"AppointmentStatus")
     AND c.phone IS NOT NULL AND length(trim(c.phone)) >= 8
-    AND a.scheduled_start BETWEEN NOW() + INTERVAL '1 hour' AND NOW() + INTERVAL '26 hours'
+    AND a.starts_at BETWEEN NOW() + INTERVAL '1 hour' AND NOW() + INTERVAL '26 hours'
   LIMIT 50
 `;
 

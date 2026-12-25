@@ -571,6 +571,9 @@ export class CustomersService {
           a.postal_code?.trim() ?? null,
           a.country_code?.trim().toUpperCase() ?? 'ID',
           a.is_primary ?? false,
+          a.district?.trim() ?? null,
+          a.subdistrict?.trim() ?? null,
+          a.biteship_area_id?.trim() ?? null,
         ],
       );
       if (res.rows[0]) {

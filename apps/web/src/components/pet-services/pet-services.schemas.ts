@@ -22,7 +22,12 @@ export const createGroomingSchema = z
 export const createBoardingRoomSchema = z.object({
   code: z.string().trim().min(1, 'Kode kamar wajib diisi').max(40),
   name: z.string().trim().min(1, 'Nama kamar wajib diisi').max(120),
-  room_tier: z.enum(['STANDARD', 'VIP', 'CAT_CONDO', 'LARGE_DOG']),
+  room_tier: z
+    .string()
+    .trim()
+    .min(2, 'Pilih atau tambah tipe kamar')
+    .max(40)
+    .regex(/^[A-Za-z0-9_-]+$/, 'Kode tipe kamar hanya boleh huruf, angka, _ atau -'),
   daily_rate: positiveMoney,
 });
 

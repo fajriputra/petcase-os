@@ -11,22 +11,36 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import {
+  buildTrialQueryString,
+  loadTrialIntent,
+  saveTrialIntent,
+  type TrialBillingInterval,
+  type TrialPlanCode,
+} from '@/lib/trial-intent';
 import { toast } from '@/stores/toast.store';
 
 export function AuthSocialPasskeyPanel({
   emailHint,
   accountType = 'business',
   showPasskey = true,
+  planCode,
+  billingInterval,
 }: {
   emailHint?: string;
   accountType?: 'business' | 'pet_parent';
   showPasskey?: boolean;
+  planCode?: TrialPlanCode;
+  billingInterval?: TrialBillingInterval;
 }) {
   const router = useRouter();
   const qc = useQueryClient();
 
   const googleMutation = useMutation({
     mutationFn: async () => {
+      if (accountType === 'business' && (planCode || billingInterval)) {
+        saveTrialIntent({ planCode, billingInterval });
+      }
       const urlRes = (
         await apiRequest<{
           configured: boolean;
@@ -68,7 +82,12 @@ export function AuthSocialPasskeyPanel({
       if (!data) return;
       qc.clear();
       toast.success('Berhasil masuk dengan akun Google.');
-      router.replace(data.user.principal_type === 'PORTAL_CUSTOMER' ? '/portal' : '/select-org');
+      if (data.user.principal_type === 'PORTAL_CUSTOMER') {
+        router.replace('/portal');
+      } else {
+        const intent = loadTrialIntent();
+        router.replace(`/select-org${buildTrialQueryString(intent)}`);
+      }
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal masuk dengan Google.')),
   });

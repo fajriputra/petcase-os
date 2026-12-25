@@ -9,6 +9,7 @@ interface RealtimeMessagePayload {
   event_type: string;
   title?: string;
   message?: string;
+  toast_tone?: 'ok' | 'danger' | 'info';
   invalidate_keys?: string[];
 }
 
@@ -38,7 +39,14 @@ export function useBranchRealtime(
           });
         }
         if (parsed.message) {
-          toast.info(parsed.title ? `${parsed.title}: ${parsed.message}` : parsed.message);
+          const text = parsed.title ? `${parsed.title}: ${parsed.message}` : parsed.message;
+          if (parsed.toast_tone === 'ok') {
+            toast.success(text);
+          } else if (parsed.toast_tone === 'danger') {
+            toast.error(text);
+          } else {
+            toast.info(text);
+          }
         }
       } catch {
         // abaikan event malformed

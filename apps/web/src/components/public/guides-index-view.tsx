@@ -2,32 +2,33 @@
 
 import { ArrowRight, BookOpen, Clock, Compass, Siren } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/panel';
+import { usePublicCmsArticles } from '@/hooks/use-public-site-config';
 import { cn } from '@/lib/cn';
 import { PET_CARE_GUIDES } from './guides.constants';
-import type { PetCareGuide } from './guides.types';
+import { type GuidesIndexViewProps, mapCmsArticleToGuide, type PetCareGuide } from './guides.types';
 import { PublicNavbar } from './public-navbar';
 
-const GUIDE_CATEGORIES: ReadonlyArray<'Semua' | PetCareGuide['category']> = [
-  'Semua',
-  'Vaksinasi',
-  'Darurat IGD',
-  'Grooming',
-  'Pet Hotel',
-  'Nutrisi',
-  'Klinis',
-];
+export function GuidesIndexView({ initialGuides }: GuidesIndexViewProps = {}) {
+  const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
+  const cmsQuery = usePublicCmsArticles();
 
-export function GuidesIndexView() {
-  const [selectedCategory, setSelectedCategory] = useState<'Semua' | PetCareGuide['category']>(
-    'Semua',
+  const guides = useMemo<readonly PetCareGuide[]>(() => {
+    if (cmsQuery.data && cmsQuery.data.length > 0) {
+      return cmsQuery.data.map(mapCmsArticleToGuide);
+    }
+    if (initialGuides && initialGuides.length > 0) return initialGuides;
+    return PET_CARE_GUIDES;
+  }, [cmsQuery.data, initialGuides]);
+
+  const categories = useMemo(
+    () => ['Semua', ...Array.from(new Set(guides.map((g) => g.category)))],
+    [guides],
   );
 
   const visibleGuides =
-    selectedCategory === 'Semua'
-      ? PET_CARE_GUIDES
-      : PET_CARE_GUIDES.filter((g) => g.category === selectedCategory);
+    selectedCategory === 'Semua' ? guides : guides.filter((g) => g.category === selectedCategory);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -48,7 +49,7 @@ export function GuidesIndexView() {
           </p>
 
           <div className="mt-5 flex flex-wrap gap-2">
-            {GUIDE_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 key={cat}
                 type="button"

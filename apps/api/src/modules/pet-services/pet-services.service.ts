@@ -18,6 +18,7 @@ import type {
   CreateBoardingDailyLogDto,
   CreateBoardingReservationDto,
   CreateBoardingRoomDto,
+  CreateBoardingRoomTierDto,
   CreateGroomingBookingDto,
   CreateGroomingChecklistDto,
   TransitionGroomingStatusDto,
@@ -29,6 +30,8 @@ import type {
   BoardingDepositInfo,
   BoardingDepositMetaRow,
   BoardingReservationView,
+  BoardingRoomTierRow,
+  BoardingRoomTierView,
   BoardingRoomView,
   BoardingStayPetRefRow,
   BoardingStayView,
@@ -39,6 +42,7 @@ import type {
   CreateBoardingReservationQueryRow,
   CreateBoardingRoomQueryRow,
   CreateGroomingBookingQueryRow,
+  DeleteBoardingRoomTierRow,
   GetGroomingBookingInTxQueryRow,
   GroomingBookingView,
   GroomingChecklistView,
@@ -68,10 +72,13 @@ import {
   CREATE_GROOMING_BOOKING_SELECT_PETS_SQL,
   CREATE_GROOMING_BOOKING_SELECT_RESOURCES_SQL,
   CREATE_GROOMING_BOOKING_SELECT_SERVICES_SQL,
+  DELETE_BOARDING_ROOM_TIER_SQL,
   FIND_BOARDING_DEPOSIT_META_SQL,
   GET_GROOMING_BOOKING_IN_TX_SELECT_GROOMING_BOOKINGS_SQL,
   GET_GROOMING_BOOKING_IN_TX_SELECT_GROOMING_CHECKLISTS_SQL,
   INSERT_BOARDING_PET_PHOTO_SQL,
+  INSERT_BOARDING_ROOM_TIER_SQL,
+  LIST_BOARDING_ROOM_TIERS_SQL,
   LIST_BOARDING_ROOMS_SELECT_BOARDING_FACILITY_ROOMS_SQL,
   LIST_BOARDING_STAYS_SELECT_BOARDING_DAILY_LOGS_SQL,
   MARK_BOARDING_PHOTO_SHARED_SQL,
@@ -559,6 +566,154 @@ export class PetServicesService {
         }
         throw err;
       }
+    });
+  }
+
+  async listBoardingRoomTiers(auth: AuthContext): Promise<BoardingRoomTierView[]> {
+    const { orgId } = this.requireContext(auth);
+    const builtins: BoardingRoomTierView[] = [
+      {
+        id: null,
+        code: 'STANDARD',
+        name: 'Standar',
+        description: 'Kamar penitipan standar nyaman',
+        default_daily_rate: null,
+        is_custom: false,
+      },
+      {
+        id: null,
+        code: 'VIP',
+        name: 'VIP Suite',
+        description: 'Suite luas dengan ventilasi & fasilitas premium',
+        default_daily_rate: null,
+        is_custom: false,
+      },
+      {
+        id: null,
+        code: 'CAT_CONDO',
+        name: 'Cat Condo',
+        description: 'Kamar bertingkat khusus kucing dengan area bermain',
+        default_daily_rate: null,
+        is_custom: false,
+      },
+      {
+        id: null,
+        code: 'LARGE_DOG',
+        name: 'Anjing Besar',
+        description: 'Kennel ekstra luas untuk anjing ras besar',
+        default_daily_rate: null,
+        is_custom: false,
+      },
+    ];
+
+    const customRows = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const res = await client.query<BoardingRoomTierRow>(LIST_BOARDING_ROOM_TIERS_SQL, [orgId]);
+      return res.rows;
+    });
+
+    const byCode = new Map<string, BoardingRoomTierView>(builtins.map((b) => [b.code, b]));
+    for (const row of customRows) {
+      byCode.set(row.code.toUpperCase(), {
+        id: row.id,
+        code: row.code.toUpperCase(),
+        name: row.name,
+        description: row.description,
+        default_daily_rate: row.default_daily_rate,
+        is_custom: true,
+      });
+    }
+    return Array.from(byCode.values());
+  }
+
+  async createBoardingRoomTier(
+    auth: AuthContext,
+    dto: CreateBoardingRoomTierDto,
+    correlationId: string,
+  ): Promise<BoardingRoomTierView> {
+    const { orgId, branchId } = this.requireContext(auth);
+    const derivedCode = (
+      dto.code?.trim() ||
+      dto.name
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+    ).slice(0, 40);
+
+    if (derivedCode.length < 2) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Nama/kode tipe kamar minimal 2 karakter.',
+      });
+    }
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      try {
+        const res = await client.query<BoardingRoomTierRow>(INSERT_BOARDING_ROOM_TIER_SQL, [
+          orgId,
+          branchId,
+          derivedCode,
+          dto.name.trim(),
+          dto.description?.trim() ?? null,
+          dto.default_daily_rate ?? null,
+        ]);
+        const row = res.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorUserId: auth.userId,
+          action: 'boarding.room_tier.created',
+          resourceType: 'BoardingRoomTier',
+          resourceId: row.id,
+          correlationId,
+          metadata: { code: row.code, name: row.name },
+        });
+        return {
+          id: row.id,
+          code: row.code,
+          name: row.name,
+          description: row.description,
+          default_daily_rate: row.default_daily_rate,
+          is_custom: true,
+        };
+      } catch (err) {
+        if (getPgConstraint(err).code === '23505') {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Tipe kamar '${derivedCode}' sudah ada pada bisnis ini.`,
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async deleteBoardingRoomTier(auth: AuthContext, tierId: string, correlationId: string) {
+    const { orgId, branchId } = this.requireContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const res = await client.query<DeleteBoardingRoomTierRow>(DELETE_BOARDING_ROOM_TIER_SQL, [
+        tierId,
+        orgId,
+      ]);
+      if (!res.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Tipe kamar kustom tidak ditemukan.',
+        });
+      }
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'boarding.room_tier.deleted',
+        resourceType: 'BoardingRoomTier',
+        resourceId: tierId,
+        correlationId,
+      });
+      return { deleted: true, id: tierId };
     });
   }
 

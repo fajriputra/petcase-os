@@ -2,14 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EyeOff, Package, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import type { StockCountItem, WarehouseItem } from './inventory.types';
 
@@ -29,8 +29,19 @@ export function StockCountTab({
   canApprove,
 }: StockCountTabProps) {
   const queryClient = useQueryClient();
-  const [selectedWh, setSelectedWh] = useState(warehouses[0]?.id ?? '');
+  const branchWarehouses = useMemo(() => {
+    if (!branchId) return warehouses;
+    const matched = warehouses.filter((w) => !w.branch_id || w.branch_id === branchId);
+    return matched.length > 0 ? matched : warehouses;
+  }, [warehouses, branchId]);
+  const [selectedWh, setSelectedWh] = useState(branchWarehouses[0]?.id ?? '');
   const [blindMode, setBlindMode] = useState(true);
+
+  useEffect(() => {
+    if (!branchWarehouses.some((w) => w.id === selectedWh)) {
+      setSelectedWh(branchWarehouses[0]?.id ?? '');
+    }
+  }, [branchWarehouses, selectedWh]);
 
   const query = useQuery({
     queryKey: ['inventory', orgId, 'stock-counts'],
@@ -45,7 +56,7 @@ export function StockCountTab({
         method: 'POST',
         organizationId: orgId,
         branchId,
-        body: { warehouse_id: selectedWh || warehouses[0]?.id, is_blind_count: blindMode },
+        body: { warehouse_id: selectedWh || branchWarehouses[0]?.id, is_blind_count: blindMode },
       }),
     onSuccess: () => {
       toast.success('Sesi stock opname baru dibuat.');
@@ -85,7 +96,7 @@ export function StockCountTab({
 
   return (
     <div className="space-y-5">
-      {canExecute && warehouses.length > 0 && (
+      {canExecute && branchWarehouses.length > 0 && (
         <Panel
           title="Mulai stock opname baru"
           description="Pada mode Blind Opname, stok sistem disembunyikan di sisi server sampai dokumen diajukan."
@@ -93,12 +104,12 @@ export function StockCountTab({
           <div className="flex flex-wrap items-center gap-3">
             <Select
               placeholder="Pilih gudang opname…"
-              value={selectedWh || warehouses[0]?.id || ''}
+              value={selectedWh || branchWarehouses[0]?.id || ''}
               onChange={(e) => setSelectedWh(e.target.value)}
               className="w-64"
               aria-label="Pilih gudang opname"
             >
-              {warehouses.map((w) => (
+              {branchWarehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name} ({w.code})
                 </option>
@@ -141,7 +152,9 @@ export function StockCountTab({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-semibold text-ink">{sc.count_number}</span>
-                    <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>{sc.status}</Badge>
+                    <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>
+                      {formatEnumLabel(sc.status)}
+                    </Badge>
                     {sc.is_blind_count && (
                       <Badge tone="neutral">
                         <EyeOff className="mr-1 h-3 w-3" />

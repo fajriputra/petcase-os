@@ -479,6 +479,62 @@ export class BranchShowcaseService {
     return { branches, cities };
   }
 
+  async uploadSanitizedImageForPublicMedia(params: {
+    orgId: string;
+    folder: string;
+    dataUrl: string;
+  }): Promise<{ assetId: string; objectKey: string; signedUrl: string; mimeType: string }> {
+    const match = /^data:([^;]+);base64,(.+)$/.exec(params.dataUrl.trim());
+    const rawBase64 = match ? match[2]! : params.dataUrl.trim();
+    const buffer = Buffer.from(rawBase64, 'base64');
+
+    if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Ukuran gambar tidak valid (maksimal 5 MB).',
+      });
+    }
+
+    const detected = detectMimeFromMagicBytes(buffer.subarray(0, 64));
+    if (!detected || !['image/jpeg', 'image/png', 'image/webp'].includes(detected)) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Format gambar harus JPG, PNG, atau WebP yang valid.',
+      });
+    }
+
+    const scanRes = await this.clamav.scanBuffer(buffer);
+    if (!scanRes.clean) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Gambar ditolak karena terdeteksi potensi ancaman keamanan oleh antivirus.',
+      });
+    }
+
+    const sanitized =
+      detected === 'image/jpeg' || detected === 'image/png'
+        ? stripImageMetadata(buffer, detected)
+        : { buffer, stripped: false };
+
+    const ext = detected === 'image/png' ? 'png' : detected === 'image/webp' ? 'webp' : 'jpg';
+    const assetId = crypto.randomUUID();
+    const objectKey = this.storage.buildTenantObjectKey(params.orgId, params.folder, assetId, ext);
+
+    await this.storage.putObjectBuffer({
+      objectKey,
+      body: sanitized.buffer,
+      contentType: detected,
+    });
+
+    const signedUrl = `/api/v1/public/media/${this.signPublicMediaToken(objectKey, detected)}`;
+    return { assetId, objectKey, signedUrl, mimeType: detected };
+  }
+
   private signPublicMediaToken(objectKey: string, mimeType: string): string {
     const payloadB64 = Buffer.from(JSON.stringify({ k: objectKey, m: mimeType })).toString(
       'base64url',

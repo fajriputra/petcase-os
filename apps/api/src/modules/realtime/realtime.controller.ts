@@ -1,6 +1,6 @@
 import { Controller, type MessageEvent, Query, Sse } from '@nestjs/common';
 import type { Observable } from 'rxjs';
-import { CurrentAuth, RouteScope } from '../../common/auth/auth.decorators';
+import { CurrentAuth, PrincipalSurface, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RealtimeService } from './realtime.service';
 
@@ -19,6 +19,7 @@ export class RealtimeController {
   }
 
   @Sse('portal-stream')
+  @PrincipalSurface('ANY')
   @RouteScope('AUTH_ONLY')
   streamPortal(@CurrentAuth() auth: AuthContext): Observable<MessageEvent> {
     return this.realtime.streamForPortal(auth);

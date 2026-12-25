@@ -143,23 +143,33 @@ export class CreateBranchDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(32)
+  @MaxLength(120)
   province_code?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(32)
+  @MaxLength(120)
   city_code?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(32)
+  @MaxLength(120)
   district_code?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(32)
+  @MaxLength(120)
   village_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  postal_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  biteship_area_id?: string;
 
   @IsOptional()
   @IsString()
@@ -182,6 +192,10 @@ export class CreateBranchDto {
   @IsOptional()
   @IsBoolean()
   is_public_listed?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_primary?: boolean;
 }
 
 export class UpdateBranchDto {
@@ -213,6 +227,36 @@ export class UpdateBranchDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
+  province_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  city_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  district_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  village_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  postal_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  biteship_area_id?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(64)
   timezone?: string;
 
@@ -236,6 +280,10 @@ export class UpdateBranchDto {
   @IsOptional()
   @IsBoolean()
   is_active?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_primary?: boolean;
 }
 
 export class OperatingHourItemDto {
@@ -315,6 +363,10 @@ export class UpdateDepartmentDto {
   @IsOptional()
   @IsBoolean()
   is_active?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_primary?: boolean;
 }
 
 export class UpdateBranchStaticQrisDto {

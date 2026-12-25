@@ -25,7 +25,10 @@ import {
 } from '../../common/security/crypto.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { AccountEmailService } from '../../common/mail/account-email.service';
-import { userCanCreateOrganization } from '../../common/auth/account-policy';
+import {
+  userCanCreateOrganization,
+  userHasPriorOrganization,
+} from '../../common/auth/account-policy';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type {
@@ -36,6 +39,7 @@ import type {
   PasskeyLoginOptionsDto,
   PasskeyLoginVerifyDto,
   PasskeyRegisterVerifyDto,
+  RegisterDeviceTokenDto,
   RegisterDto,
   ResetPasswordDto,
 } from './auth.dto';
@@ -51,6 +55,7 @@ import type {
   GetMyOrganizationsQueryRow3,
   GetMyOrganizationsQueryRow4,
   GetMyOrganizationsQueryRow5,
+  GetMyOrganizationsSubscriptionRow,
   GetPasskeyRegisterOptionsQueryRow,
   GoogleOAuthUrlResult,
   HandleGoogleOAuthCallbackQueryRow,
@@ -76,6 +81,9 @@ import type {
 import {
   CONFIRM_MFA_SELECT_MFA_FACTORS_SQL,
   CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL,
+  DEVICE_TOKEN_DELETE_BY_ID_SQL,
+  DEVICE_TOKEN_LIST_BY_USER_SQL,
+  DEVICE_TOKEN_UPSERT_SQL,
   ENROLL_MFA_DELETE_MFA_FACTORS_SQL,
   ENROLL_MFA_INSERT_MFA_FACTORS_SQL,
   FORGOT_PASSWORD_SELECT_USERS_SQL,
@@ -86,6 +94,7 @@ import {
   GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIP_ROLES_2_SQL,
   GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIP_ROLES_SQL,
   GET_MY_ORGANIZATIONS_SELECT_ORGANIZATION_ENTITLEMENTS_SQL,
+  GET_MY_ORGANIZATIONS_SELECT_SUBSCRIPTION_SQL,
   ISSUE_SESSION_INSERT_USER_SESSIONS_SQL,
   LOGIN_SELECT_MFA_FACTORS_SQL,
   LOGIN_SELECT_USERS_SQL,
@@ -647,7 +656,11 @@ export class AuthService {
     };
   }
 
-  async confirmMfa(auth: AuthContext, code: string) {
+  async confirmMfa(
+    auth: AuthContext,
+    code: string,
+    meta?: { ip?: string; userAgent?: string; correlationId?: string },
+  ): Promise<{ mfa_enabled: true; mfa_verified: true; tokens: SessionTokensResult }> {
     const res = await this.prisma.queryGlobal<ConfirmMfaQueryRow>(
       CONFIRM_MFA_SELECT_MFA_FACTORS_SQL,
       [auth.userId],
@@ -673,7 +686,40 @@ export class AuthService {
     }
 
     await this.prisma.queryGlobal(CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL, [factor.id]);
-    return { mfa_enabled: true };
+
+    const userRes = await this.prisma.queryGlobal<VerifyMfaLoginQueryRow2>(
+      VERIFY_MFA_LOGIN_SELECT_USERS_SQL,
+      [auth.userId],
+    );
+    const user = userRes.rows[0];
+    if (!user) {
+      throw new DomainException({
+        status: HttpStatus.UNAUTHORIZED,
+        code: 'UNAUTHENTICATED',
+        message: 'Akun pengguna tidak aktif.',
+      });
+    }
+
+    // Terbitkan ulang sesi dengan klaim `mfa: true` agar Pemilik SaaS langsung bisa masuk /platform tanpa logout manual
+    const tokens = await this.issueSession({
+      user,
+      mfaVerified: true,
+      ip: meta?.ip,
+      userAgent: meta?.userAgent,
+    });
+
+    await this.audit.recordBestEffort({
+      actorUserId: user.id,
+      action: 'AUTH_MFA_CONFIRMED',
+      resourceType: 'UserSession',
+      resourceId: tokens.sessionId,
+      outcome: 'SUCCESS',
+      correlationId: meta?.correlationId,
+      ipAddress: meta?.ip,
+      userAgent: meta?.userAgent,
+    });
+
+    return { mfa_enabled: true, mfa_verified: true, tokens };
   }
 
   async getMe(auth: AuthContext) {
@@ -691,6 +737,13 @@ export class AuthService {
         message: 'Pengguna tidak ditemukan.',
       });
     }
+    const canCreateOrg =
+      u.principal_type === 'PORTAL_CUSTOMER'
+        ? false
+        : await userCanCreateOrganization(this.prisma, auth.userId);
+    const trialEligible =
+      canCreateOrg && !(await userHasPriorOrganization(this.prisma, auth.userId));
+
     return {
       id: u.id,
       email: u.email,
@@ -699,12 +752,12 @@ export class AuthService {
       principal_type: u.principal_type,
       is_active: u.is_active,
       mfa_enabled: Boolean(mfaRes.rows[0]),
+      mfa_verified: auth.mfaVerified,
+      transport: auth.transport,
       email_verified_at: u.email_verified_at?.toISOString() ?? null,
       last_login_at: u.last_login_at?.toISOString() ?? null,
-      can_create_organization:
-        u.principal_type === 'PORTAL_CUSTOMER'
-          ? false
-          : await userCanCreateOrganization(this.prisma, auth.userId),
+      can_create_organization: canCreateOrg,
+      trial_eligible: trialEligible,
     };
   }
 
@@ -745,10 +798,17 @@ export class AuthService {
           [m.organization_id, m.membership_id],
         );
 
+        const subQuery = client.query<GetMyOrganizationsSubscriptionRow>(
+          GET_MY_ORGANIZATIONS_SELECT_SUBSCRIPTION_SQL,
+          [m.organization_id],
+        );
+
         const branchesRes = await branchesQuery;
         const rolesRes = await rolesQuery;
         const entRes = await entQuery;
         const permRes = await permQuery;
+        const subRes = await subQuery;
+        const subRow = subRes.rows[0];
 
         const orgWidePerms = new Set<string>();
         const allPerms = new Set<string>();
@@ -781,6 +841,16 @@ export class AuthService {
           permissions: [...allPerms].sort(),
           org_wide_permissions: [...orgWidePerms].sort(),
           permissions_by_branch: permissionsByBranch,
+          subscription: subRow
+            ? {
+                status: subRow.status,
+                plan_code: subRow.plan_code,
+                plan_name: subRow.plan_name,
+                current_period_end: subRow.current_period_end.toISOString(),
+                trial_ends_at: subRow.trial_ends_at?.toISOString() ?? null,
+                grace_ends_at: subRow.grace_ends_at?.toISOString() ?? null,
+              }
+            : null,
         };
       });
 
@@ -800,6 +870,7 @@ export class AuthService {
         permissions: detail.permissions,
         org_wide_permissions: detail.org_wide_permissions,
         permissions_by_branch: detail.permissions_by_branch,
+        subscription: detail.subscription,
       });
     }
 
@@ -1595,6 +1666,71 @@ export class AuthService {
       return null;
     }
     return local.value as T;
+  }
+
+  async listDeviceTokens(auth: AuthContext) {
+    const res = await this.prisma.queryGlobal<{
+      id: string;
+      platform: string;
+      provider: string;
+      push_token: string;
+      device_name: string | null;
+      app_version: string | null;
+      is_active: boolean;
+      last_seen_at: Date;
+      created_at: Date;
+      updated_at: Date;
+    }>(DEVICE_TOKEN_LIST_BY_USER_SQL, [auth.userId]);
+    return res.rows.map((r) => ({
+      ...r,
+      last_seen_at: r.last_seen_at.toISOString(),
+      created_at: r.created_at.toISOString(),
+      updated_at: r.updated_at.toISOString(),
+    }));
+  }
+
+  async registerDeviceToken(auth: AuthContext, dto: RegisterDeviceTokenDto) {
+    const res = await this.prisma.queryGlobal<{
+      id: string;
+      platform: string;
+      provider: string;
+      push_token: string;
+      device_name: string | null;
+      app_version: string | null;
+      is_active: boolean;
+      last_seen_at: Date;
+      created_at: Date;
+      updated_at: Date;
+    }>(DEVICE_TOKEN_UPSERT_SQL, [
+      auth.userId,
+      dto.platform,
+      dto.provider,
+      dto.push_token.trim(),
+      dto.device_name?.trim() || null,
+      dto.app_version?.trim() || null,
+    ]);
+    const row = res.rows[0]!;
+    return {
+      ...row,
+      last_seen_at: row.last_seen_at.toISOString(),
+      created_at: row.created_at.toISOString(),
+      updated_at: row.updated_at.toISOString(),
+    };
+  }
+
+  async deleteDeviceToken(auth: AuthContext, deviceId: string) {
+    const res = await this.prisma.queryGlobal<{ id: string }>(DEVICE_TOKEN_DELETE_BY_ID_SQL, [
+      deviceId,
+      auth.userId,
+    ]);
+    if (!res.rows[0]) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Perangkat push notification tidak ditemukan.',
+      });
+    }
+    return { deleted: true, id: deviceId };
   }
 
   private async deleteEphemeral(key: string): Promise<void> {

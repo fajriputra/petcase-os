@@ -19,15 +19,7 @@ export const publicCheckoutSchema = z
     customer_phone: z.string().trim().min(8, 'Nomor WhatsApp penerima wajib diisi.'),
     customer_email: z.string().trim().email('Format email tidak valid.').or(z.literal('')),
     delivery_method: z.enum(['PICKUP', 'BRANCH_COURIER', 'THIRD_PARTY_COURIER']),
-    courier_provider: z.enum([
-      'SELF_PICKUP',
-      'BRANCH_DRIVER',
-      'GOSEND',
-      'GRABEXPRESS',
-      'JNE',
-      'JNT',
-      'SICEPAT',
-    ]),
+    courier_provider: z.string().trim().min(2, 'Pilih layanan kurir.').max(40),
     payment_method: z
       .enum(['QRIS_DYNAMIC', 'QRIS_STATIC', 'PAY_ON_DELIVERY'])
       .default('QRIS_DYNAMIC'),
@@ -49,6 +41,7 @@ export type PublicCheckoutValues = z.infer<typeof publicCheckoutSchema>;
 export const publicReviewSchema = z.object({
   customer_name: z.string().trim().min(2, 'Nama Anda minimal 2 karakter.'),
   rating: z.string().regex(/^[1-5]$/, 'Pilih rating 1 sampai 5 bintang.'),
+  source_reference: z.string().trim().max(100).optional().default(''),
   comment: z.string().trim().max(800).optional().default(''),
 });
 

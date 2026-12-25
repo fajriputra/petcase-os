@@ -1,7 +1,6 @@
 export type DeliveryMethod = 'PICKUP' | 'BRANCH_COURIER' | 'THIRD_PARTY_COURIER';
 
-export type CourierProvider =
-  'SELF_PICKUP' | 'BRANCH_DRIVER' | 'GOSEND' | 'GRABEXPRESS' | 'JNE' | 'JNT' | 'SICEPAT';
+export type CourierProvider = string;
 
 export type StorefrontOrderStatus =
   | 'PENDING_PAYMENT'
@@ -99,6 +98,8 @@ export interface PublicDirectoryBranchView {
   province: string | null;
   district: string | null;
   subdistrict: string | null;
+  postal_code?: string | null;
+  biteship_area_id?: string | null;
   phone: string | null;
   latitude: string | null;
   longitude: string | null;
@@ -165,11 +166,33 @@ export interface PublicGlobalProductView extends PublicStorefrontCatalogItem {
   base_shipping_fee: string;
 }
 
+export interface PublicRegionCityCount {
+  city: string;
+  slug: string;
+  province: string | null;
+  count: number;
+}
+
 export interface PublicRegionHierarchyView {
   provinces: string[];
   cities: string[];
   districts: string[];
   subdistricts: string[];
+  city_counts: PublicRegionCityCount[];
+}
+
+export interface PublicSpeciesRow {
+  id: string;
+  code: string;
+  name: string;
+  breeds: string[] | unknown;
+}
+
+export interface PublicSpeciesView {
+  id: string;
+  code: string;
+  name: string;
+  breeds: string[];
 }
 
 export interface CourierQuoteView {
@@ -296,6 +319,9 @@ export interface StorefrontOrderPaymentInstructionView {
   static_qris_url: string | null;
   amount: string;
   expires_at: string | null;
+  payment_proof_url?: string | null;
+  payment_proof_uploaded_at?: string | null;
+  payment_proof_note?: string | null;
 }
 
 export interface BranchStaticQrisKeyRow {

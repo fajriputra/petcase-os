@@ -1,9 +1,10 @@
 import { BookOpen, Compass, HeartHandshake, ShoppingBag, Siren } from 'lucide-react';
 import type { SelectOption } from '@/components/ui/select.types';
 import type {
-  CourierProvider,
   DeliveryMethod,
   PublicBookingStatus,
+  PublicCheckoutDeliveryOption,
+  PublicCheckoutPaymentOption,
   PublicNavItem,
   StorefrontOrderStatus,
   StorefrontPaymentMethod,
@@ -42,34 +43,23 @@ export const PUBLIC_RADIUS_OPTIONS: readonly SelectOption[] = [
   { value: '50', label: 'Dalam 50 km' },
 ];
 
-export const DELIVERY_METHOD_OPTIONS: readonly SelectOption<DeliveryMethod>[] = [
-  { value: 'PICKUP', label: 'Ambil sendiri di toko (Gratis)' },
-  { value: 'BRANCH_COURIER', label: 'Kurir internal cabang' },
-  { value: 'THIRD_PARTY_COURIER', label: 'Kurir pihak ketiga (GoSend / Grab / JNE / J&T)' },
-];
-
-export const COURIER_OPTIONS_BY_METHOD: Readonly<
-  Record<DeliveryMethod, readonly SelectOption<CourierProvider>[]>
-> = {
-  PICKUP: [{ value: 'SELF_PICKUP', label: 'Ambil sendiri di cabang' }],
-  BRANCH_COURIER: [{ value: 'BRANCH_DRIVER', label: 'Kurir resmi cabang' }],
-  THIRD_PARTY_COURIER: [
-    { value: 'GOSEND', label: 'GoSend Instant / Same Day (+Rp18.000)' },
-    { value: 'GRABEXPRESS', label: 'GrabExpress Instant (+Rp18.000)' },
-    { value: 'JNE', label: 'JNE Reguler (+Rp12.000)' },
-    { value: 'JNT', label: 'J&T Express (+Rp12.000)' },
-    { value: 'SICEPAT', label: 'SiCepat Reguler (+Rp12.000)' },
-  ],
-};
-
-export const COURIER_LABELS: Readonly<Record<CourierProvider, string>> = {
+export const COURIER_LABELS: Readonly<Record<string, string>> = {
   SELF_PICKUP: 'Ambil di Toko',
   BRANCH_DRIVER: 'Kurir Cabang',
   GOSEND: 'GoSend',
+  GOJEK: 'GoSend',
   GRABEXPRESS: 'GrabExpress',
+  GRAB: 'GrabExpress',
   JNE: 'JNE',
   JNT: 'J&T Express',
   SICEPAT: 'SiCepat',
+  PAXEL: 'Paxel',
+  ANTERAJA: 'AnterAja',
+  NINJA: 'Ninja Xpress',
+  LALAMOVE: 'Lalamove',
+  POS: 'Pos Indonesia',
+  LION: 'Lion Parcel',
+  TIKI: 'TIKI',
 };
 
 export const STOREFRONT_ORDER_STATUS_LABELS: Readonly<Record<StorefrontOrderStatus, string>> = {
@@ -135,18 +125,12 @@ export const PUBLIC_BOOKING_INITIAL = {
   notes: '',
 };
 
-export const STOREFRONT_PAYMENT_METHOD_OPTIONS: readonly SelectOption<StorefrontPaymentMethod>[] = [
-  { value: 'QRIS_DYNAMIC', label: 'QRIS Dinamis (Otomatis Terverifikasi)' },
-  { value: 'QRIS_STATIC', label: 'QRIS Statis Cabang' },
-  { value: 'PAY_ON_DELIVERY', label: 'Bayar di Lokasi / Saat Terima' },
-];
-
 export const PUBLIC_CHECKOUT_INITIAL = {
   customer_name: '',
   customer_phone: '',
   customer_email: '',
   delivery_method: 'PICKUP' as DeliveryMethod,
-  courier_provider: 'SELF_PICKUP' as CourierProvider,
+  courier_provider: 'SELF_PICKUP',
   payment_method: 'QRIS_DYNAMIC' as StorefrontPaymentMethod,
   shipping_address: '',
   notes: '',
@@ -155,5 +139,56 @@ export const PUBLIC_CHECKOUT_INITIAL = {
 export const PUBLIC_REVIEW_INITIAL = {
   customer_name: '',
   rating: '5',
+  source_reference: '',
   comment: '',
 };
+
+export const REVIEW_SOURCE_BADGE_MAP: Readonly<
+  Record<string, { label: string; tone: 'ok' | 'warn' | 'forest' | 'neutral' }>
+> = {
+  GOOGLE_REVIEWS: { label: 'Google Reviews', tone: 'warn' },
+  ONLINE_ORDER: { label: 'Pembeli Terverifikasi', tone: 'ok' },
+  ONLINE_BOOKING: { label: 'Booking Terverifikasi', tone: 'ok' },
+  CLINIC_VISIT: { label: 'Pasien Terverifikasi', tone: 'ok' },
+  POS_SALE: { label: 'Transaksi Kasir Terverifikasi', tone: 'ok' },
+  STOREFRONT: { label: 'Pelanggan Cabang', tone: 'forest' },
+  UNVERIFIED_VISITOR: { label: 'Ulasan Pengunjung', tone: 'neutral' },
+};
+
+export const DISCOVER_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
+  { value: '4', label: '4 / halaman' },
+  { value: '8', label: '8 / halaman' },
+  { value: '12', label: '12 / halaman' },
+  { value: '20', label: '20 / halaman' },
+];
+
+export const DEFAULT_PUBLIC_SPECIES_OPTIONS: readonly SelectOption[] = [
+  { value: 'Kucing', label: 'Kucing' },
+  { value: 'Anjing', label: 'Anjing' },
+];
+
+export const FALLBACK_DELIVERY_OPTIONS: readonly PublicCheckoutDeliveryOption[] = [
+  {
+    method: 'PICKUP',
+    label: 'Ambil Sendiri di Toko (Gratis)',
+    description: 'Pesanan diambil langsung di kasir cabang.',
+    couriers: [
+      {
+        provider: 'SELF_PICKUP',
+        label: 'Ambil Sendiri di Cabang',
+        eta_label: 'Siap diambil ±30 menit',
+        estimated_fee: '0',
+        source: 'BRANCH',
+      },
+    ],
+  },
+];
+
+export const FALLBACK_PAYMENT_OPTIONS: readonly PublicCheckoutPaymentOption[] = [
+  {
+    method: 'PAY_ON_DELIVERY',
+    label: 'Bayar di Lokasi / Saat Terima',
+    description: 'Bayar langsung di kasir saat ambil di toko atau saat kurir tiba.',
+    provider_label: null,
+  },
+];

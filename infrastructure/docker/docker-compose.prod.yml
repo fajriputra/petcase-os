@@ -74,6 +74,8 @@ services:
       NODE_ENV: production
       DIRECT_DATABASE_URL: postgresql://petcare_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/petcare_os?schema=public
       DATABASE_URL: postgresql://petcare_app:${POSTGRES_APP_PASSWORD}@postgres:5432/petcare_os?schema=public
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-hellopawsnora@gmail.com}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-}
     entrypoint: ['/bin/sh', '-c']
     command:
       - 'pnpm --filter @petcare/api prisma:migrate:deploy && pnpm --filter @petcare/api prisma:seed'
@@ -97,6 +99,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      ENABLE_QUEUE_WORKERS: ${ENABLE_QUEUE_WORKERS:-true}
       APP_VERSION: ${APP_VERSION:-1.0.0}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       API_PORT: 3001
@@ -127,6 +130,7 @@ services:
       MIDTRANS_CLIENT_KEY: ${MIDTRANS_CLIENT_KEY:-}
       MIDTRANS_SIGNATURE_KEY: ${MIDTRANS_SIGNATURE_KEY:-}
       MIDTRANS_IS_PRODUCTION: ${MIDTRANS_IS_PRODUCTION:-false}
+      MIDTRANS_ENABLED_METHODS: ${MIDTRANS_ENABLED_METHODS:-}
       XENDIT_SECRET_KEY: ${XENDIT_SECRET_KEY:-}
       XENDIT_WEBHOOK_TOKEN: ${XENDIT_WEBHOOK_TOKEN:-}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}

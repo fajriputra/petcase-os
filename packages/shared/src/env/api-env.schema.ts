@@ -60,10 +60,15 @@ export const ApiEnvSchema = z.object({
   MIDTRANS_CLIENT_KEY: optionalNonEmptyString,
   MIDTRANS_SIGNATURE_KEY: optionalNonEmptyString,
   MIDTRANS_IS_PRODUCTION: booleanFromEnv.default(false),
+  MIDTRANS_ENABLED_METHODS: optionalNonEmptyString,
   XENDIT_SECRET_KEY: optionalNonEmptyString,
   XENDIT_WEBHOOK_TOKEN: optionalNonEmptyString,
   PAYMENT_WEBHOOK_SECRET: optionalNonEmptyString,
   ALLOW_DIRECT_PLAN_CHANGE: booleanFromEnv.default(false),
+
+  // Pemilik SaaS / Platform Admin kanonis (dipromosikan/dibuat aman lewat seed & skrip)
+  PLATFORM_ADMIN_EMAIL: z.string().email().default('hellopawsnora@gmail.com'),
+  PLATFORM_ADMIN_PASSWORD: optionalNonEmptyString,
 
   // Google OAuth 2.0 (otomatis LIVE bila CLIENT_ID & CLIENT_SECRET terisi)
   GOOGLE_CLIENT_ID: optionalNonEmptyString,

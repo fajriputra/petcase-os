@@ -23,6 +23,9 @@ export default function robots(): MetadataRoute.Robots {
         ],
         disallow: [
           '/org/',
+          '/platform',
+          '/platform/',
+          '/select-org',
           '/auth/',
           '/me/',
           '/onboarding',

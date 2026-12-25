@@ -1,37 +1,69 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Alert } from '@/components/ui/feedback';
-import { Field, Input } from '@/components/ui/field';
+import { Alert, Skeleton } from '@/components/ui/feedback';
+import { CheckboxField, Field, Input } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { createWebhookSchema } from './integrations.schemas';
-import type { WebhookEndpointItem } from './integrations.types';
+import type {
+  WebhookEndpointCreateFormProps,
+  WebhookEndpointItem,
+  WebhookEventCatalogEntry,
+} from './integrations.types';
+import { WebhookSecretCreatedCard } from './webhook-secret-created-card';
 
-export function WebhookEndpointCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
+export function WebhookEndpointCreateForm({ orgId, orgSlug }: WebhookEndpointCreateFormProps) {
   const router = useRouter();
   const qc = useQueryClient();
   const backHref = `/org/${orgSlug}/settings/integrations`;
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
+  const [selectedEvents, setSelectedEvents] = useState<string[]>([
+    'invoice.issued',
+    'payment.succeeded',
+  ]);
+
+  const catalogQuery = useQuery({
+    queryKey: ['webhook-event-catalog', orgId],
+    staleTime: 15 * 60_000,
+    queryFn: async () =>
+      (
+        await apiRequest<WebhookEventCatalogEntry[]>('/webhook-endpoints/event-catalog', {
+          organizationId: orgId,
+        })
+      ).data,
+  });
 
   const form = useZodForm(createWebhookSchema, {
     url: '',
     events_csv: 'invoice.issued,payment.succeeded',
   });
 
+  function toggleEvent(code: string) {
+    setSelectedEvents((prev) => {
+      const next = prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code];
+      form.setValue('events_csv', next.join(','));
+      return next;
+    });
+  }
+
   const createMut = useMutation({
     mutationFn: async (vals: typeof form.values) => {
-      const events = vals.events_csv
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const events = [
+        ...new Set([
+          ...selectedEvents,
+          ...vals.events_csv
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ]),
+      ];
       const res = await apiRequest<WebhookEndpointItem>('/webhook-endpoints', {
         method: 'POST',
         organizationId: orgId,
@@ -61,28 +93,11 @@ export function WebhookEndpointCreateForm({ orgId, orgSlug }: { orgId: string; o
       description="Hubungkan alamat sistem eksternal aman untuk menerima pembaruan transaksi otomatis."
     >
       {createdSecret ? (
-        <div className="space-y-4">
-          <Alert tone="ok">
-            <p className="font-semibold">
-              Kunci verifikasi hanya ditampilkan sekali â€” harap salin dan simpan sekarang:
-            </p>
-            <code className="mt-2 block break-all rounded bg-white/80 p-2 font-mono text-xs text-ink">
-              {createdSecret}
-            </code>
-          </Alert>
-          <div className="flex justify-end">
-            <Link
-              href={backHref}
-              className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper hover:bg-forest-800"
-            >
-              Selesai & kembali
-            </Link>
-          </div>
-        </div>
+        <WebhookSecretCreatedCard secret={createdSecret} backHref={backHref} />
       ) : (
         <form
           noValidate
-          className="space-y-4"
+          className="space-y-5"
           onSubmit={form.handleSubmit((v) => createMut.mutate(v))}
         >
           {errMsg && <Alert tone="danger">{errMsg}</Alert>}
@@ -94,18 +109,32 @@ export function WebhookEndpointCreateForm({ orgId, orgSlug }: { orgId: string; o
               placeholder="https://erp.klinikanda.id/notifikasi"
             />
           </Field>
-          <Field
-            label="Jenis kejadian (pisahkan dengan koma)"
-            error={form.errors.events_csv}
-            required
-          >
-            <Input
-              placeholder="Masukkan jenis kejadian (pisahkan dengan koma)"
-              value={form.values.events_csv}
-              hasError={Boolean(form.errors.events_csv)}
-              onChange={(e) => form.setValue('events_csv', e.target.value)}
-            />
-          </Field>
+
+          <fieldset className="space-y-2.5">
+            <legend className="text-[13px] font-medium text-ink">
+              Pilih kejadian sistem yang ingin dipantau ({selectedEvents.length} dipilih)
+            </legend>
+            {catalogQuery.isLoading ? (
+              <Skeleton className="h-32 w-full" />
+            ) : (
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {(catalogQuery.data ?? []).map((ev) => (
+                  <CheckboxField
+                    key={ev.code}
+                    name={`wh-ev-${ev.code}`}
+                    label={`${ev.label} (${ev.category})`}
+                    description={ev.description}
+                    checked={selectedEvents.includes(ev.code)}
+                    onChange={() => toggleEvent(ev.code)}
+                  />
+                ))}
+              </div>
+            )}
+            {form.errors.events_csv && (
+              <p className="text-xs text-danger-600">{form.errors.events_csv}</p>
+            )}
+          </fieldset>
+
           <FormPageActions
             cancelHref={backHref}
             submitLabel="Daftarkan tujuan"

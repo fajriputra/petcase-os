@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import {
   CurrentAuth,
   PublicEndpoint,
@@ -8,7 +8,7 @@ import {
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
-import { ChangePlanDto, CheckoutSubscriptionDto } from './subscriptions.dto';
+import { CancelCheckoutDto, ChangePlanDto, CheckoutSubscriptionDto } from './subscriptions.dto';
 import { SubscriptionsService } from './subscriptions.service';
 
 @Controller(['subscription', 'subscriptions'])
@@ -42,6 +42,13 @@ export class SubscriptionsController {
     return this.subscriptionsService.getUsage(auth.organizationId as string);
   }
 
+  @Get('invoices')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.read')
+  listInvoices(@CurrentAuth() auth: AuthContext) {
+    return this.subscriptionsService.listInvoices(auth.organizationId as string);
+  }
+
   @Post('change-plan')
   @RouteScope('ORG_WIDE')
   @RequirePermission('org.billing.manage')
@@ -55,6 +62,17 @@ export class SubscriptionsController {
       auth,
       dto,
       meta.idempotencyKey,
+      meta.correlationId || undefined,
+    );
+  }
+
+  @Delete('scheduled-change')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.billing.manage')
+  @HttpCode(HttpStatus.OK)
+  cancelScheduledChange(@CurrentAuth() auth: AuthContext, @RequestMeta() meta: RequestMetaContext) {
+    return this.subscriptionsService.cancelScheduledPlanChange(
+      auth,
       meta.correlationId || undefined,
     );
   }
@@ -90,11 +108,13 @@ export class SubscriptionsController {
   cancelCheckout(
     @CurrentAuth() auth: AuthContext,
     @Param('paymentReference') paymentReference: string,
+    @Body() dto: CancelCheckoutDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.subscriptionsService.cancelPendingCheckout(
       auth,
       paymentReference,
+      dto?.reason,
       meta.correlationId || undefined,
     );
   }

@@ -1,10 +1,10 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Building2, HeartHandshake } from 'lucide-react';
+import { ArrowRight, Building2, HeartHandshake, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,14 @@ import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { registerSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
+import {
+  buildTrialQueryString,
+  loadTrialIntent,
+  normalizeTrialBillingInterval,
+  normalizeTrialPlanCode,
+  saveTrialIntent,
+  TRIAL_PLAN_LABELS,
+} from '@/lib/trial-intent';
 import { toast } from '@/stores/toast.store';
 
 export function RegisterFormContent() {
@@ -23,7 +31,18 @@ export function RegisterFormContent() {
   const [accountType, setAccountType] = useState<'business' | 'pet_parent'>(() =>
     searchParams.get('type') === 'pet_parent' ? 'pet_parent' : 'business',
   );
-  const selectedPlanParam = searchParams.get('plan');
+  const urlPlan = normalizeTrialPlanCode(searchParams.get('plan'));
+  const urlBilling = normalizeTrialBillingInterval(searchParams.get('billing'));
+  const savedIntent = loadTrialIntent();
+  const selectedPlanCode = urlPlan ?? savedIntent.planCode;
+  const selectedBillingInterval = urlBilling ?? savedIntent.billingInterval;
+  const selectedPlanMeta = selectedPlanCode ? TRIAL_PLAN_LABELS[selectedPlanCode] : null;
+
+  useEffect(() => {
+    if (accountType === 'business' && (urlPlan || urlBilling)) {
+      saveTrialIntent({ planCode: urlPlan, billingInterval: urlBilling });
+    }
+  }, [accountType, urlPlan, urlBilling]);
   const form = useZodForm(registerSchema, {
     fullName: '',
     email: '',
@@ -56,10 +75,11 @@ export function RegisterFormContent() {
         toast.info(
           'Akun siap! Cek kotak masuk email Anda untuk verifikasi sambil menyiapkan bisnis.',
         );
-        const onboardingTarget = selectedPlanParam
-          ? `/onboarding?plan=${encodeURIComponent(selectedPlanParam)}`
-          : '/onboarding';
-        router.replace(onboardingTarget);
+        const intentQs = buildTrialQueryString({
+          planCode: selectedPlanCode,
+          billingInterval: selectedBillingInterval,
+        });
+        router.replace(`/onboarding${intentQs}`);
       }
     },
     onError: (err) => {
@@ -149,10 +169,35 @@ export function RegisterFormContent() {
           </button>
         </div>
 
+        {accountType === 'business' && selectedPlanMeta && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-forest-200 bg-forest-50/65 px-3.5 py-2.5 text-xs">
+            <div className="flex items-start gap-2">
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden="true" />
+              <div>
+                <p className="font-semibold text-forest-900">
+                  Uji Coba Gratis 14 Hari · {selectedPlanMeta.name} (
+                  {selectedPlanMeta.monthlyPriceLabel})
+                </p>
+                <p className="mt-0.5 text-forest-800/85">
+                  {selectedPlanMeta.summary} · Tanpa kartu kredit.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/#pricing"
+              className="shrink-0 font-medium text-forest-700 underline underline-offset-4 hover:text-forest-900"
+            >
+              Ganti paket
+            </Link>
+          </div>
+        )}
+
         <AuthSocialPasskeyPanel
           emailHint={form.values.email}
           accountType={accountType}
           showPasskey={false}
+          planCode={selectedPlanCode}
+          billingInterval={selectedBillingInterval}
         />
 
         {/* Tata letak ringkas 2 kolom agar tidak terlalu panjang ke bawah */}

@@ -57,8 +57,23 @@ export class CustomerAddressInputDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  district?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  subdistrict?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(24)
   postal_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  biteship_area_id?: string;
 
   @IsOptional()
   @IsString()

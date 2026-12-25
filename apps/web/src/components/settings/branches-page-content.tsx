@@ -38,7 +38,12 @@ export function BranchesPageContent({
       {
         accessorKey: 'name',
         header: 'Nama cabang',
-        cell: ({ getValue }) => <span className="font-medium">{String(getValue())}</span>,
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{row.original.name}</span>
+            {row.original.is_primary && <Badge tone="forest">Cabang Utama</Badge>}
+          </div>
+        ),
       },
       {
         accessorKey: 'is_24_hours',

@@ -31,6 +31,7 @@ import {
   PasskeyLoginVerifyDto,
   PasskeyRegisterVerifyDto,
   RefreshTokenDto,
+  RegisterDeviceTokenDto,
   RegisterDto,
   ResetPasswordDto,
   VerifyEmailDto,
@@ -221,13 +222,41 @@ export class AuthController {
   @PrincipalSurface('ANY')
   @RouteScope('AUTH_ONLY')
   @HttpCode(HttpStatus.OK)
-  confirmMfa(@CurrentAuth() auth: AuthContext, @Body() dto: MfaConfirmDto) {
-    return this.authTransport.confirmMfa(auth, dto);
+  confirmMfa(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: MfaConfirmDto,
+    @RequestMeta() meta: RequestMetaContext,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authTransport.confirmMfa(auth, dto, meta, res);
   }
 
   @Get('me/organizations')
   @RouteScope('AUTH_ONLY')
   getMyOrganizations(@CurrentAuth() auth: AuthContext) {
     return this.authTransport.getMyOrganizations(auth);
+  }
+
+  @Get('me/devices')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  listMyDevices(@CurrentAuth() auth: AuthContext) {
+    return this.authTransport.listDeviceTokens(auth);
+  }
+
+  @Post('me/devices')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  @HttpCode(HttpStatus.OK)
+  registerMyDevice(@CurrentAuth() auth: AuthContext, @Body() dto: RegisterDeviceTokenDto) {
+    return this.authTransport.registerDeviceToken(auth, dto);
+  }
+
+  @Delete('me/devices/:id')
+  @PrincipalSurface('ANY')
+  @RouteScope('AUTH_ONLY')
+  @HttpCode(HttpStatus.OK)
+  deleteMyDevice(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.authTransport.deleteDeviceToken(auth, id);
   }
 }

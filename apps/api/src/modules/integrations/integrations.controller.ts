@@ -195,6 +195,14 @@ export class IntegrationsController {
     return this.integrations.updateNotificationTemplate(auth, id, dto, meta.correlationId);
   }
 
+  @Get('webhook-endpoints/event-catalog')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.webhooks', { allowReadOnlyOnLapse: true })
+  @RequirePermission('integration.webhook.manage')
+  listWebhookEventCatalog() {
+    return this.integrations.listWebhookEventCatalog();
+  }
+
   @Get('webhook-endpoints')
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.webhooks', { allowReadOnlyOnLapse: true })

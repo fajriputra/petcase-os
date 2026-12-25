@@ -2,7 +2,10 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
+import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
+import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
@@ -29,6 +32,7 @@ export function CustomerForm({
 
   const form = useZodForm(customerFormSchema, CUSTOMER_FORM_INITIAL);
   const resetForm = form.reset;
+  const [region, setRegion] = useState<IndonesiaRegionValue>({ ...EMPTY_INDONESIA_REGION });
 
   useEffect(() => {
     if (editingCustomer) {
@@ -41,8 +45,17 @@ export function CustomerForm({
         address_line1: primaryAddr?.line1 ?? '',
         address_city: primaryAddr?.city ?? '',
       });
+      setRegion({
+        province: primaryAddr?.province ?? '',
+        city: primaryAddr?.city ?? '',
+        district: primaryAddr?.district ?? '',
+        subdistrict: primaryAddr?.subdistrict ?? '',
+        postalCode: primaryAddr?.postal_code ?? '',
+        biteshipAreaId: primaryAddr?.biteship_area_id ?? '',
+      });
     } else {
       resetForm(CUSTOMER_FORM_INITIAL);
+      setRegion({ ...EMPTY_INDONESIA_REGION });
     }
   }, [editingCustomer, resetForm]);
 
@@ -59,7 +72,12 @@ export function CustomerForm({
           {
             label: 'HOME',
             line1: values.address_line1.trim(),
-            city: values.address_city?.trim() || undefined,
+            province: region.province || undefined,
+            city: region.city || values.address_city?.trim() || undefined,
+            district: region.district || undefined,
+            subdistrict: region.subdistrict || undefined,
+            postal_code: region.postalCode || undefined,
+            biteship_area_id: region.biteshipAreaId || undefined,
             is_primary: true,
           },
         ];
@@ -135,24 +153,27 @@ export function CustomerForm({
           </Field>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Alamat utama" htmlFor="cust-addr" error={form.errors.address_line1}>
-            <Input
-              id="cust-addr"
-              placeholder="Jl. Melati No. 12"
-              value={form.values.address_line1 ?? ''}
-              onChange={(e) => form.setValue('address_line1', e.target.value)}
-            />
-          </Field>
+        <Field label="Alamat jalan utama" htmlFor="cust-addr" error={form.errors.address_line1}>
+          <Input
+            id="cust-addr"
+            placeholder="Jl. Melati No. 12"
+            value={form.values.address_line1 ?? ''}
+            onChange={(e) => form.setValue('address_line1', e.target.value)}
+          />
+        </Field>
 
-          <Field label="Kota / Kabupaten" htmlFor="cust-city" error={form.errors.address_city}>
-            <Input
-              id="cust-city"
-              placeholder="Jakarta Selatan"
-              value={form.values.address_city ?? ''}
-              onChange={(e) => form.setValue('address_city', e.target.value)}
-            />
-          </Field>
+        <div className="rounded-xl border border-line bg-paper/40 p-4">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-forest-800">
+            Wilayah Alamat Pelanggan
+          </p>
+          <IndonesiaRegionFields
+            idPrefix="cust-reg"
+            value={region}
+            onChange={(next) => {
+              setRegion(next);
+              form.setValue('address_city', next.city);
+            }}
+          />
         </div>
 
         <Field label="Catatan pelanggan" htmlFor="cust-notes" error={form.errors.notes}>

@@ -1,7 +1,13 @@
+'use client';
+
 import Link from 'next/link';
 import { Wordmark } from '@/components/ui/logo';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 
 export function HomeFooter() {
+  const siteConfig = usePublicSiteConfig();
+  const profile = siteConfig.data?.site_profile;
+
   return (
     <footer className="border-t border-line bg-white">
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
@@ -9,13 +15,16 @@ export function HomeFooter() {
           <div className="space-y-3">
             <Wordmark />
             <p className="text-sm leading-relaxed text-ink-soft">
-              Ekosistem digital untuk pemilik hewan dan pelaku usaha pet care di Indonesia—mendukung
-              zona waktu WIB/WITA/WIT, pembayaran lokal QRIS, serta perlindungan data pribadi sesuai
-              UU PDP.
+              {profile?.footer_summary ??
+                'Ekosistem digital untuk pemilik hewan dan pelaku usaha pet care di Indonesia—mendukung zona waktu WIB/WITA/WIT, pembayaran lokal QRIS, serta perlindungan data pribadi sesuai UU PDP.'}
             </p>
             <div className="pt-1 text-xs text-ink-mute">
-              <p>Dukungan Operasional: Senin–Sabtu 08.00–20.00 WIB</p>
-              <p className="mt-0.5 font-mono text-ink-soft">hellopawsnora@gmail.com</p>
+              <p>
+                Dukungan Operasional: {profile?.support_hours ?? 'Senin–Sabtu, 08.00–20.00 WIB'}
+              </p>
+              <p className="mt-0.5 font-mono text-ink-soft">
+                {profile?.support_email ?? 'hellopawsnora@gmail.com'}
+              </p>
             </div>
           </div>
 

@@ -89,3 +89,27 @@ export interface BoardingStayItem {
   check_in_assessment: string | null;
   daily_logs?: BoardingDailyLogItem[];
 }
+
+export interface BoardingRoomTierItem {
+  id: string | null;
+  code: string;
+  name: string;
+  description: string | null;
+  default_daily_rate: string | null;
+  is_custom: boolean;
+}
+
+export interface BoardingRoomCreateFormProps {
+  orgId: string;
+  orgSlug: string;
+  branchId: string | undefined;
+}
+
+export interface BoardingCustomTierFormProps {
+  name: string;
+  rate: string;
+  saving: boolean;
+  onNameChange: (next: string) => void;
+  onRateChange: (next: string) => void;
+  onSubmit: () => void;
+}

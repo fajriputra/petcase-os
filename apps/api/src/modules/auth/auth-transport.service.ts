@@ -15,6 +15,7 @@ import type {
   PasskeyLoginVerifyDto,
   PasskeyRegisterVerifyDto,
   RefreshTokenDto,
+  RegisterDeviceTokenDto,
   RegisterDto,
   ResetPasswordDto,
   VerifyEmailDto,
@@ -188,12 +189,44 @@ export class AuthTransportService {
     return this.authService.enrollMfa(auth);
   }
 
-  confirmMfa(auth: AuthContext, dto: MfaConfirmDto) {
-    return this.authService.confirmMfa(auth, dto.code);
+  async confirmMfa(auth: AuthContext, dto: MfaConfirmDto, meta: RequestMetaContext, res: Response) {
+    const result = await this.authService.confirmMfa(auth, dto.code, {
+      ip: meta.ipAddress,
+      userAgent: meta.userAgent,
+      correlationId: meta.correlationId || undefined,
+    });
+
+    if (auth.transport === 'COOKIE') {
+      this.setAuthCookies(res, result.tokens);
+      return {
+        mfa_enabled: result.mfa_enabled,
+        mfa_verified: result.mfa_verified,
+        csrf_token: result.tokens.csrfToken,
+      };
+    }
+
+    return {
+      mfa_enabled: result.mfa_enabled,
+      mfa_verified: result.mfa_verified,
+      access_token: result.tokens.accessToken,
+      refresh_token: result.tokens.refreshToken,
+    };
   }
 
   getMyOrganizations(auth: AuthContext) {
     return this.authService.getMyOrganizations(auth);
+  }
+
+  listDeviceTokens(auth: AuthContext) {
+    return this.authService.listDeviceTokens(auth);
+  }
+
+  registerDeviceToken(auth: AuthContext, dto: RegisterDeviceTokenDto) {
+    return this.authService.registerDeviceToken(auth, dto);
+  }
+
+  deleteDeviceToken(auth: AuthContext, deviceId: string) {
+    return this.authService.deleteDeviceToken(auth, deviceId);
   }
 
   getGoogleOAuthUrl(accountType?: string) {

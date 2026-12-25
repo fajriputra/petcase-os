@@ -148,6 +148,8 @@ export interface ListBranchesQueryRow {
   city_code: string | null;
   district_code: string | null;
   village_code: string | null;
+  postal_code: string | null;
+  biteship_area_id: string | null;
   timezone: string | null;
   currency_code: string | null;
   is_24_hours: boolean;
@@ -157,7 +159,17 @@ export interface ListBranchesQueryRow {
   static_qris_file_asset_id: string | null;
   static_qris_merchant_name: string | null;
   is_active: boolean;
+  is_primary: boolean;
   created_at: Date;
+}
+
+export interface UpdateBranchExistingRow {
+  id: string;
+  is_active: boolean;
+}
+
+export interface PrimaryBranchIdRow {
+  id: string;
 }
 
 export interface CreateBranchQueryRow {
@@ -186,11 +198,18 @@ export interface UpdateBranchQueryRow {
   name: string;
   address: string | null;
   phone: string | null;
+  province_code?: string | null;
+  city_code?: string | null;
+  district_code?: string | null;
+  village_code?: string | null;
+  postal_code?: string | null;
+  biteship_area_id?: string | null;
   is_24_hours: boolean;
   is_emergency_ready: boolean;
   emergency_phone: string | null;
   is_public_listed: boolean;
   is_active: boolean;
+  is_primary?: boolean;
 }
 
 export interface UpdateBranchStaticQrisQueryRow {

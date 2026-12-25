@@ -16,6 +16,7 @@ export const LIST_PERMISSIONS_SELECT_PERMISSIONS_SQL = `
   SELECT id, code, module_code, description
   FROM permissions
   WHERE code NOT LIKE 'platform.%'
+    AND code <> 'governance.audit.read'
   ORDER BY module_code ASC, code ASC
 `;
 

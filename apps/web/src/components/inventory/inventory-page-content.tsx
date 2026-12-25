@@ -23,7 +23,7 @@ import { Panel } from '@/components/ui/panel';
 import { TabBar } from '@/components/ui/tab-bar';
 import { useAuthorizedTabs } from '@/components/ui/tab-bar.utils';
 import { apiRequest } from '@/lib/api-client';
-import { formatMoney } from '@/lib/format';
+import { formatEnumLabel, formatMoney } from '@/lib/format';
 
 export function InventoryPageContent({
   orgId,
@@ -80,7 +80,7 @@ export function InventoryPageContent({
       {
         accessorKey: 'kind',
         header: 'Jenis',
-        cell: ({ row }) => <Badge tone="neutral">{row.original.kind}</Badge>,
+        cell: ({ row }) => <Badge tone="neutral">{formatEnumLabel(row.original.kind)}</Badge>,
       },
       {
         id: 'price',

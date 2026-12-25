@@ -61,3 +61,16 @@ export interface AppointmentItem {
   created_at: string;
   updated_at: string;
 }
+
+export interface OrgServiceItem {
+  id: string;
+  name: string;
+  category: string;
+  is_active: boolean;
+}
+
+export interface QueueTicketCreateFormProps {
+  orgId: string;
+  orgSlug: string;
+  branchId: string | undefined;
+}

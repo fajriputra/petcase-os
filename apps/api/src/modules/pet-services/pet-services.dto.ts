@@ -12,9 +12,10 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { BOARDING_ROOM_TIERS, GROOMING_CHECKLIST_PHASES } from './pet-services.constants';
+import { GROOMING_CHECKLIST_PHASES } from './pet-services.constants';
 
 const POSITIVE_MONEY_REGEX = /^(?!0+(?:\.0+)?$)\d{1,16}(?:\.\d{1,4})?$/;
+const ROOM_TIER_CODE_REGEX = /^[A-Za-z0-9_-]{2,40}$/;
 
 export class CreateGroomingBookingDto {
   @IsUUID()
@@ -90,8 +91,12 @@ export class CreateBoardingRoomDto {
   name!: string;
 
   @IsOptional()
-  @IsIn(BOARDING_ROOM_TIERS)
-  room_tier?: (typeof BOARDING_ROOM_TIERS)[number];
+  @IsString()
+  @Matches(ROOM_TIER_CODE_REGEX, {
+    message:
+      'Kode tipe kamar hanya boleh huruf, angka, garis bawah, atau tanda hubung (2–40 karakter).',
+  })
+  room_tier?: string;
 
   @Matches(POSITIVE_MONEY_REGEX, {
     message: 'daily_rate harus berupa angka desimal positif yang valid',
@@ -104,6 +109,31 @@ export class CreateBoardingRoomDto {
   currency_code?: string;
 }
 
+export class CreateBoardingRoomTierDto {
+  @IsOptional()
+  @IsString()
+  @Matches(ROOM_TIER_CODE_REGEX, {
+    message: 'Kode tipe kamar hanya boleh huruf, angka, garis bawah, atau tanda hubung.',
+  })
+  code?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  description?: string;
+
+  @IsOptional()
+  @Matches(POSITIVE_MONEY_REGEX, {
+    message: 'Tarif default harian harus berupa angka desimal positif yang valid.',
+  })
+  default_daily_rate?: string;
+}
+
 export class UpdateBoardingRoomDto {
   @IsOptional()
   @IsString()
@@ -112,8 +142,9 @@ export class UpdateBoardingRoomDto {
   name?: string;
 
   @IsOptional()
-  @IsIn(BOARDING_ROOM_TIERS)
-  room_tier?: (typeof BOARDING_ROOM_TIERS)[number];
+  @IsString()
+  @Matches(ROOM_TIER_CODE_REGEX)
+  room_tier?: string;
 
   @IsOptional()
   @Matches(POSITIVE_MONEY_REGEX, {

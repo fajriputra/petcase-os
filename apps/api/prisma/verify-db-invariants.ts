@@ -58,7 +58,7 @@ async function runVerification(): Promise<void> {
     const tablesRes = await ownerPool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`,
     );
-    assert.equal(Number(tablesRes.rows[0]?.count), 195, 'Harus ada tepat 195 tabel domain');
+    assert.equal(Number(tablesRes.rows[0]?.count), 199, 'Harus ada tepat 199 tabel domain');
 
     const nonSnakeTables = await ownerPool.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> '_prisma_migrations' AND table_name !~ '^[a-z0-9_]+$'`,
@@ -75,8 +75,8 @@ async function runVerification(): Promise<void> {
     );
     assert.equal(
       Number(rlsRes.rows[0]?.count),
-      179,
-      'Harus ada tepat 179 tabel dengan ENABLE + FORCE ROW LEVEL SECURITY',
+      180,
+      'Harus ada tepat 180 tabel dengan ENABLE + FORCE ROW LEVEL SECURITY',
     );
 
     const permCount = await ownerPool.query<{ count: string }>(

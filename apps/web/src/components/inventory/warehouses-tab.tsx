@@ -11,6 +11,7 @@ import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
 interface WarehouseLocationItem {
@@ -177,7 +178,7 @@ export function WarehousesTab({
                   <p className="text-sm font-semibold text-ink">{w.name}</p>
                   <p className="font-mono text-xs text-ink-mute">{w.code}</p>
                 </div>
-                <Badge tone="neutral">{w.warehouse_type}</Badge>
+                <Badge tone="neutral">{formatEnumLabel(w.warehouse_type)}</Badge>
               </button>
             ))}
           </div>

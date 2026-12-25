@@ -1,18 +1,16 @@
 import type { MetadataRoute } from 'next';
 import { PET_CARE_GUIDES } from '@/components/public/guides.constants';
-import { fetchPublicSeoIndexServer } from '@/lib/public-server-api';
-import {
-  POPULAR_INDONESIAN_CITIES,
-  SEO_CATEGORY_DEFINITIONS,
-  slugifyCity,
-  toAbsoluteSiteUrl,
-} from '@/lib/seo';
+import { fetchPublicCmsArticlesServer, fetchPublicSeoIndexServer } from '@/lib/public-server-api';
+import { SEO_CATEGORY_DEFINITIONS, slugifyCity, toAbsoluteSiteUrl } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  const seoIndex = await fetchPublicSeoIndexServer();
+  const [seoIndex, cmsArticles] = await Promise.all([
+    fetchPublicSeoIndexServer(),
+    fetchPublicCmsArticlesServer(),
+  ]);
 
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: toAbsoluteSiteUrl('/'), lastModified: now, changeFrequency: 'daily', priority: 1.0 },
@@ -72,12 +70,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  const guideRoutes: MetadataRoute.Sitemap = PET_CARE_GUIDES.map((guide) => ({
-    url: toAbsoluteSiteUrl(`/guides/${guide.slug}`),
-    lastModified: new Date(guide.updatedAt),
-    changeFrequency: 'monthly',
-    priority: 0.8,
-  }));
+  const guideRoutes: MetadataRoute.Sitemap =
+    cmsArticles.length > 0
+      ? cmsArticles.map((art) => ({
+          url: toAbsoluteSiteUrl(`/guides/${art.slug}`),
+          lastModified: new Date(art.updated_at),
+          changeFrequency: 'monthly',
+          priority: 0.8,
+        }))
+      : PET_CARE_GUIDES.map((guide) => ({
+          url: toAbsoluteSiteUrl(`/guides/${guide.slug}`),
+          lastModified: new Date(guide.updatedAt),
+          changeFrequency: 'monthly',
+          priority: 0.8,
+        }));
 
   const branchRoutes: MetadataRoute.Sitemap = seoIndex.branches.map((branch) => ({
     url: toAbsoluteSiteUrl(`/stores/${branch.org_slug}/${branch.branch_code}`),
@@ -86,11 +92,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: branch.is_featured ? 0.92 : 0.85,
   }));
 
+  // Hanya masukkan kota yang benar-benar memiliki cabang aktif tampil di direktori publik
   const citySlugs = new Set<string>();
-  for (const city of POPULAR_INDONESIAN_CITIES) {
-    const slug = slugifyCity(city);
-    if (slug) citySlugs.add(slug);
-  }
   for (const city of seoIndex.cities) {
     const slug = slugifyCity(city);
     if (slug) citySlugs.add(slug);

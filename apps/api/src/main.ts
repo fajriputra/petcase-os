@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import crypto from 'node:crypto';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { AppConfigService } from './config/app-config.service';
@@ -14,10 +15,13 @@ async function bootstrap(): Promise<void> {
   }
 
   // rawBody: true wajib untuk verifikasi HMAC webhook pembayaran (ADR-0013)
-  const app = await NestFactory.create(AppModule, {
+  // Limit 10mb agar upload foto galeri cabang & bukti bayar QRIS Statis (base64 maks 5 MB) tidak kena 413
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     rawBody: true,
   });
+  app.useBodyParser('json', { limit: '10mb' });
+  app.useBodyParser('urlencoded', { limit: '10mb', extended: true });
 
   configureApiApp(app);
 

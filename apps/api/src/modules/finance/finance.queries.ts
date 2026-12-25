@@ -404,23 +404,54 @@ export const COMPLETE_POS_SALE_INSERT_LOYALTY_POINT_LEDGERS_SQL = `
 `;
 
 export const LIST_EXPENSES_SELECT_EXPENSES_SQL = `
-  SELECT id, branch_id, category, description, currency_code, amount::text,
-         incurred_date, vendor_name, created_at
-  FROM expenses WHERE organization_id = $1 AND branch_id = $2
-  ORDER BY incurred_date DESC, created_at DESC LIMIT 100
+  SELECT e.id, e.branch_id, e.coa_account_id,
+         ga.code AS coa_account_code, ga.name AS coa_account_name,
+         e.category, e.description, e.currency_code, e.amount::text,
+         e.incurred_date, e.vendor_name, e.created_at
+  FROM expenses e
+  LEFT JOIN gl_accounts ga
+    ON ga.id = e.coa_account_id AND ga.organization_id = e.organization_id
+  WHERE e.organization_id = $1 AND e.branch_id = $2
+  ORDER BY e.incurred_date DESC, e.created_at DESC LIMIT 100
 `;
 
 export const CREATE_EXPENSE_INSERT_EXPENSES_SQL = `
   INSERT INTO expenses (
-    id, organization_id, branch_id, category, description, currency_code,
+    id, organization_id, branch_id, coa_account_id, category, description, currency_code,
     amount, incurred_date, vendor_name, recorded_by_user_id, created_at, updated_at
   )
   VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, 'IDR',
+    gen_random_uuid(), $1, $2, $9::uuid, $3, $4, 'IDR',
     $5::numeric(20,4), $6::date, $7, $8, NOW(), NOW()
   )
-  RETURNING id, branch_id, category, description, currency_code, amount::text,
+  RETURNING id, branch_id, coa_account_id, category, description, currency_code, amount::text,
             incurred_date, vendor_name, created_at
+`;
+
+export const FIND_POS_BRANCH_STATIC_QRIS_SQL = `
+  SELECT static_qris_file_asset_id, static_qris_merchant_name
+  FROM branches
+  WHERE id = $1::uuid AND organization_id = $2::uuid AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL = `
+  SELECT provider
+  FROM integration_credentials
+  WHERE organization_id = $1::uuid
+    AND provider IN ('MIDTRANS', 'XENDIT')
+    AND is_active = true
+  ORDER BY CASE WHEN provider = 'MIDTRANS' THEN 0 ELSE 1 END ASC, updated_at DESC
+  LIMIT 1
+`;
+
+export const LIST_EXPENSE_COA_ACCOUNTS_SQL = `
+  SELECT id, code, name
+  FROM gl_accounts
+  WHERE organization_id = $1::uuid
+    AND account_type = 'EXPENSE'
+    AND is_active = true
+  ORDER BY code ASC
 `;
 
 export const APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_PAYMENT_ALLOCATIONS_SQL = `
@@ -509,5 +540,52 @@ export const INSERT_STOREFRONT_PAID_TRACKING_EVENT_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, 'PAID'::"StorefrontOrderStatus", 'Pembayaran QRIS', $3, NOW()
+  )
+`;
+
+export const FIND_ORG_BY_SLUG_FOR_WEBHOOK_SQL = `
+  SELECT id FROM organizations
+  WHERE lower(slug) = lower($1) AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const FIND_STOREFRONT_ORDER_ORG_BY_NUMBER_SQL = `
+  SELECT organization_id FROM storefront_orders
+  WHERE order_number = $1
+  LIMIT 1
+`;
+
+export const FIND_ORG_ACTIVE_GATEWAY_CREDENTIALS_SQL = `
+  SELECT id, provider, encrypted_config
+  FROM integration_credentials
+  WHERE organization_id = $1
+    AND upper(provider) = upper($2)
+    AND is_active = true
+  ORDER BY updated_at DESC
+  LIMIT 5
+`;
+
+export const CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL = `
+  UPDATE storefront_orders
+  SET status = 'CANCELLED'::"StorefrontOrderStatus",
+      updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2 AND status = 'PENDING_PAYMENT'::"StorefrontOrderStatus"
+`;
+
+export const RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL = `
+  UPDATE stock_reservations
+  SET status = 'RELEASED', released_at = NOW(), updated_at = NOW()
+  WHERE organization_id = $1
+    AND source_type = 'ECOMMERCE_ORDER'
+    AND source_id = $2
+    AND status = 'ACTIVE'
+`;
+
+export const INSERT_STOREFRONT_CANCELLED_TRACKING_EVENT_SQL = `
+  INSERT INTO shipment_tracking_events (
+    id, organization_id, order_id, status, location_note, description, occurred_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, 'CANCELLED'::"StorefrontOrderStatus", 'Pembayaran QRIS', $3, NOW()
   )
 `;

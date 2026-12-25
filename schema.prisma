@@ -690,6 +690,7 @@ model Organization {
   labSamples              LabSample[]
   labResults              LabResult[]
   stockReservations       StockReservation[]
+  boardingRoomTiers       BoardingRoomTier[]
 
   @@index([status])
   @@map("organizations")
@@ -727,6 +728,8 @@ model Branch {
   cityCode               String?   @map("city_code")
   districtCode           String?   @map("district_code")
   villageCode            String?   @map("village_code")
+  postalCode             String?   @map("postal_code")
+  biteshipAreaId         String?   @map("biteship_area_id")
   timezone               String? // Falls back to Organization.timezone
   currencyCode           String?   @map("currency_code") // Falls back to Organization.currencyCode
   blindStockOpname       Boolean?  @map("blind_stock_opname") // Optional branch override
@@ -843,6 +846,7 @@ model User {
 
   identities               UserIdentity[]
   sessions                 UserSession[]
+  deviceTokens             UserDeviceToken[]
   passwordResetTokens      PasswordResetToken[]
   mfaFactors               MfaFactor[]
   memberships              Membership[]
@@ -1479,7 +1483,10 @@ model CustomerAddress {
   line2          String?
   city           String?
   province       String?
+  district       String?
+  subdistrict    String?
   postalCode     String? @map("postal_code")
+  biteshipAreaId String? @map("biteship_area_id")
   countryCode    String   @default("ID") @map("country_code")
   isPrimary      Boolean  @default(false) @map("is_primary")
   createdAt      DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
@@ -3976,6 +3983,7 @@ model Expense {
   id               String   @id @default(uuid()) @db.Uuid
   organizationId   String   @db.Uuid @map("organization_id")
   branchId         String   @db.Uuid @map("branch_id")
+  coaAccountId     String?  @db.Uuid @map("coa_account_id")
   category         String
   description      String
   currencyCode     String   @default("IDR") @map("currency_code")
@@ -4671,16 +4679,6 @@ enum DeliveryMethod {
   THIRD_PARTY_COURIER
 }
 
-enum CourierProvider {
-  SELF_PICKUP
-  BRANCH_DRIVER
-  GOSEND
-  GRABEXPRESS
-  JNE
-  JNT
-  SICEPAT
-}
-
 enum StorefrontOrderStatus {
   PENDING_PAYMENT
   PAID
@@ -4761,6 +4759,8 @@ model BranchPublicProfile {
   province              String?
   district              String?
   subdistrict           String?
+  postalCode            String?  @map("postal_code")
+  biteshipAreaId        String?  @map("biteship_area_id")
   phone                 String?
   latitude              Decimal? @db.Decimal(10, 7)
   longitude             Decimal? @db.Decimal(10, 7)
@@ -4849,11 +4849,17 @@ model StorefrontOrder {
   customerName    String                @map("customer_name")
   customerPhone   String                @map("customer_phone")
   customerEmail   String?               @map("customer_email")
-  status          StorefrontOrderStatus @default(PENDING_PAYMENT)
-  deliveryMethod  DeliveryMethod        @map("delivery_method")
-  courierProvider CourierProvider       @map("courier_provider")
-  shippingAddress String?               @map("shipping_address")
-  shippingFee     Decimal               @default(0) @db.Decimal(20, 4) @map("shipping_fee")
+  status                    StorefrontOrderStatus @default(PENDING_PAYMENT)
+  deliveryMethod            DeliveryMethod        @map("delivery_method")
+  courierProvider           String                @map("courier_provider")
+  shippingAddress           String?               @map("shipping_address")
+  destinationProvince       String?               @map("destination_province")
+  destinationCity           String?               @map("destination_city")
+  destinationDistrict       String?               @map("destination_district")
+  destinationSubdistrict    String?               @map("destination_subdistrict")
+  destinationPostalCode     String?               @map("destination_postal_code")
+  destinationBiteshipAreaId String?               @map("destination_biteship_area_id")
+  shippingFee               Decimal               @default(0) @db.Decimal(20, 4) @map("shipping_fee")
   subtotalAmount  Decimal               @db.Decimal(20, 4) @map("subtotal_amount")
   totalAmount     Decimal               @db.Decimal(20, 4) @map("total_amount")
   trackingNumber  String?               @map("tracking_number")
@@ -5560,4 +5566,86 @@ model SupplierEdiMessage {
   @@unique([id, organizationId])
   @@index([organizationId, branchId, createdAt])
   @@map("supplier_edi_messages")
+}
+
+// =============================================================================
+// M11: Konsol Pemilik SaaS (CMS Artikel & Pengaturan Situs), Tipe Kamar Kustom
+// & Wilayah Indonesia Terintegrasi Biteship
+// =============================================================================
+
+model PlatformCmsArticle {
+  id                      String   @id @default(uuid()) @db.Uuid
+  slug                    String   @unique
+  title                   String
+  summary                 String
+  category                String
+  readingMinutes          Int      @default(5) @map("reading_minutes")
+  coverImageUrl           String?  @map("cover_image_url")
+  targetDiscoverHref      String   @default("/discover") @map("target_discover_href")
+  targetDiscoverLabel     String   @default("Cari Mitra Terdekat") @map("target_discover_label")
+  recommendedBusinessType String   @default("VETERINARY_CLINIC") @map("recommended_business_type")
+  keywordsJson            Json     @default("[]") @map("keywords_json")
+  sectionsJson            Json     @default("[]") @map("sections_json")
+  faqsJson                Json     @default("[]") @map("faqs_json")
+  authorName              String?  @map("author_name")
+  authorRole              String?  @map("author_role")
+  authorOrgSlug           String?  @map("author_org_slug")
+  authorBranchCode        String?  @map("author_branch_code")
+  isPublished             Boolean  @default(true) @map("is_published")
+  publishedAt             DateTime @default(now()) @db.Timestamptz(6) @map("published_at")
+  createdAt               DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt               DateTime @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  @@index([isPublished, category, publishedAt])
+  @@map("platform_cms_articles")
+}
+
+model PlatformSiteSetting {
+  key             String   @id
+  valueJson       Json     @map("value_json")
+  updatedByUserId String?  @db.Uuid @map("updated_by_user_id")
+  updatedAt       DateTime @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  @@map("platform_site_settings")
+}
+
+model BoardingRoomTier {
+  id               String   @id @default(uuid()) @db.Uuid
+  organizationId   String   @db.Uuid @map("organization_id")
+  branchId         String?  @db.Uuid @map("branch_id")
+  code             String
+  name             String
+  description      String?
+  defaultDailyRate Decimal? @db.Decimal(20, 4) @map("default_daily_rate")
+  sortOrder        Int      @default(0) @map("sort_order")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, code])
+  @@index([organizationId, isActive, sortOrder])
+  @@map("boarding_room_tiers")
+}
+
+model UserDeviceToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid @map("user_id")
+  platform   String
+  provider   String
+  pushToken  String   @map("push_token")
+  deviceName String?  @map("device_name")
+  appVersion String?  @map("app_version")
+  isActive   Boolean  @default(true) @map("is_active")
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(6) @map("last_seen_at")
+  createdAt  DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, pushToken])
+  @@index([userId, isActive, lastSeenAt])
+  @@map("user_device_tokens")
 }

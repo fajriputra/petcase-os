@@ -26,15 +26,7 @@ const DELIVERY_METHODS: readonly DeliveryMethod[] = [
   'THIRD_PARTY_COURIER',
 ];
 
-const COURIER_PROVIDERS: readonly CourierProvider[] = [
-  'SELF_PICKUP',
-  'BRANCH_DRIVER',
-  'GOSEND',
-  'GRABEXPRESS',
-  'JNE',
-  'JNT',
-  'SICEPAT',
-];
+const COURIER_CODE_REGEX = /^[A-Za-z0-9_-]{2,40}$/;
 
 const ORDER_STATUSES: readonly StorefrontOrderStatus[] = [
   'PENDING_PAYMENT',
@@ -72,7 +64,8 @@ export class UpsertBranchPublicProfileDto {
 
   @IsOptional()
   @IsArray()
-  @IsIn(COURIER_PROVIDERS, { each: true })
+  @IsString({ each: true })
+  @Matches(COURIER_CODE_REGEX, { each: true })
   supported_couriers?: CourierProvider[];
 
   @IsOptional()
@@ -237,13 +230,56 @@ export class CreatePublicStorefrontOrderDto {
   @IsIn(DELIVERY_METHODS)
   delivery_method!: DeliveryMethod;
 
-  @IsIn(COURIER_PROVIDERS)
+  @IsString()
+  @Matches(COURIER_CODE_REGEX)
   courier_provider!: CourierProvider;
 
   @IsOptional()
   @IsString()
   @MaxLength(500)
   shipping_address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  destination_province?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  destination_city?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  destination_district?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  destination_subdistrict?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  destination_postal_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  destination_biteship_area_id?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  destination_latitude?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  destination_longitude?: number;
 
   @IsOptional()
   @IsString()
@@ -342,8 +378,19 @@ export class CourierQuoteDto {
   @IsIn(DELIVERY_METHODS)
   delivery_method!: DeliveryMethod;
 
-  @IsIn(COURIER_PROVIDERS)
+  @IsString()
+  @Matches(COURIER_CODE_REGEX)
   courier_provider!: CourierProvider;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  destination_area_id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  destination_postal_code?: string;
 
   @IsOptional()
   @Min(0)
@@ -391,4 +438,24 @@ export class UpsertGoogleReviewsConfigDto {
   @IsString()
   @MaxLength(500)
   google_maps_url?: string;
+}
+
+export class UploadStorefrontPaymentProofDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  filename!: string;
+
+  @IsString()
+  @IsIn(['image/jpeg', 'image/png', 'image/webp'])
+  mime_type!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  data_url!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
 }

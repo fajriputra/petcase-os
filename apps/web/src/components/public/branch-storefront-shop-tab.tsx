@@ -1,77 +1,44 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Info, Minus, Plus, QrCode, ShoppingBag, Truck } from 'lucide-react';
+import { Info, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
+import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
+import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
 import { Button } from '@/components/ui/button';
-import { Alert, EmptyState } from '@/components/ui/feedback';
+import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
-import { Badge, Panel } from '@/components/ui/panel';
-import { QrCodeImage } from '@/components/ui/qr-code-image';
+import { Panel } from '@/components/ui/panel';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import { toast } from '@/stores/toast.store';
-import { PUBLIC_CHECKOUT_INITIAL } from './public.constants';
+import {
+  FALLBACK_DELIVERY_OPTIONS,
+  FALLBACK_PAYMENT_OPTIONS,
+  PUBLIC_CHECKOUT_INITIAL,
+} from './public.constants';
 import { publicCheckoutSchema, type PublicCheckoutValues } from './public.schemas';
 import type {
+  BranchStorefrontShopTabProps,
   CourierProvider,
+  CourierQuoteResult,
   DeliveryMethod,
-  PublicBranchCheckoutOptions,
-  PublicCheckoutDeliveryOption,
-  PublicCheckoutPaymentOption,
-  PublicDirectoryBranch,
   PublicProductItem,
   StorefrontOrder,
   StorefrontOrderPaymentInstruction,
   StorefrontPaymentMethod,
 } from './public.types';
-
-interface CourierQuoteResult {
-  delivery_method: DeliveryMethod;
-  courier_provider: CourierProvider;
-  total_shipping_fee: string;
-  eta_label: string;
-  mode: 'LIVE' | 'ESTIMATED';
-}
-
-const FALLBACK_DELIVERY_OPTIONS: readonly PublicCheckoutDeliveryOption[] = [
-  {
-    method: 'PICKUP',
-    label: 'Ambil Sendiri di Toko (Gratis)',
-    description: 'Pesanan diambil langsung di kasir cabang.',
-    couriers: [
-      {
-        provider: 'SELF_PICKUP',
-        label: 'Ambil Sendiri di Cabang',
-        eta_label: 'Siap diambil ±30 menit',
-        estimated_fee: '0',
-        source: 'BRANCH',
-      },
-    ],
-  },
-];
-
-const FALLBACK_PAYMENT_OPTIONS: readonly PublicCheckoutPaymentOption[] = [
-  {
-    method: 'PAY_ON_DELIVERY',
-    label: 'Bayar di Lokasi / Saat Terima',
-    description: 'Bayar langsung di kasir saat ambil di toko atau saat kurir tiba.',
-    provider_label: null,
-  },
-];
+import { StorefrontOrderCreatedCard } from './storefront-order-created-card';
 
 export function BranchStorefrontShopTab({
   profile,
   products,
   checkoutOptions,
-}: {
-  profile: PublicDirectoryBranch;
-  products: PublicProductItem[];
-  checkoutOptions?: PublicBranchCheckoutOptions;
-}) {
+}: BranchStorefrontShopTabProps) {
   const { coords } = useAutoGpsLocation();
   const branchKey = `${profile.org_slug}:${profile.branch_code}`;
   const storedCart = usePublicPreferencesStore((s) => s.storefrontCarts[branchKey]);
@@ -79,6 +46,9 @@ export function BranchStorefrontShopTab({
   const clearBranchCart = usePublicPreferencesStore((s) => s.clearBranchCart);
   const cart = storedCart ?? [];
   const [createdOrder, setCreatedOrder] = useState<StorefrontOrder | null>(null);
+  const [destRegion, setDestRegion] = useState<IndonesiaRegionValue>({
+    ...EMPTY_INDONESIA_REGION,
+  });
 
   const deliveryMethods = useMemo(
     () =>
@@ -148,6 +118,8 @@ export function BranchStorefrontShopTab({
       form.values.courier_provider,
       coords?.lat ?? null,
       coords?.lng ?? null,
+      destRegion.biteshipAreaId,
+      destRegion.postalCode,
       cart.length,
     ],
     enabled:
@@ -166,6 +138,8 @@ export function BranchStorefrontShopTab({
             courier_provider: form.values.courier_provider,
             destination_latitude: coords?.lat,
             destination_longitude: coords?.lng,
+            destination_area_id: destRegion.biteshipAreaId || undefined,
+            destination_postal_code: destRegion.postalCode || undefined,
             weight_grams: Math.max(500, cart.reduce((sum, i) => sum + i.quantity, 0) * 500),
           },
         })
@@ -186,6 +160,14 @@ export function BranchStorefrontShopTab({
           courier_provider: values.courier_provider,
           payment_method: values.payment_method,
           shipping_address: values.shipping_address || undefined,
+          destination_province: destRegion.province || undefined,
+          destination_city: destRegion.city || undefined,
+          destination_district: destRegion.district || undefined,
+          destination_subdistrict: destRegion.subdistrict || undefined,
+          destination_postal_code: destRegion.postalCode || undefined,
+          destination_biteship_area_id: destRegion.biteshipAreaId || undefined,
+          destination_latitude: coords?.lat,
+          destination_longitude: coords?.lng,
           notes: values.notes || undefined,
           items: cart.map((c) => ({
             product_variant_id: c.variant_id,
@@ -344,66 +326,11 @@ export function BranchStorefrontShopTab({
 
       <div className="space-y-4">
         {createdOrder && (
-          <div className="space-y-3 rounded-2xl border border-forest-700/25 bg-white p-4 shadow-sm">
-            <Alert tone="ok">
-              Pesanan <strong>{createdOrder.order_number}</strong> berhasil dibuat! Total{' '}
-              <strong>{formatMoney(createdOrder.total_amount)}</strong>.
-            </Alert>
-            {liveOrderStatus === 'PAID' ? (
-              <div className="flex items-center gap-2 rounded-xl bg-forest-50 p-3 text-sm font-medium text-forest-800">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                Pembayaran QRIS terverifikasi lunas! Pesanan segera diproses cabang.
-              </div>
-            ) : livePaymentInstruction &&
-              livePaymentInstruction.payment_method !== 'PAY_ON_DELIVERY' ? (
-              <div className="space-y-3 rounded-xl border border-line bg-paper/45 p-4 text-center">
-                <div className="flex items-center justify-center gap-2">
-                  <QrCode className="h-4 w-4 text-forest-700" />
-                  <p className="text-sm font-semibold text-ink">
-                    {livePaymentInstruction.payment_method === 'QRIS_DYNAMIC'
-                      ? 'Scan QRIS Dinamis untuk Membayar'
-                      : 'Scan QRIS Statis Cabang'}
-                  </p>
-                </div>
-                {livePaymentInstruction.qr_string ? (
-                  <div className="flex justify-center">
-                    <QrCodeImage
-                      value={livePaymentInstruction.qr_string}
-                      size={184}
-                      alt={`QRIS Pesanan ${createdOrder.order_number}`}
-                    />
-                  </div>
-                ) : livePaymentInstruction.static_qris_url ? (
-                  <div className="flex justify-center">
-                    <img
-                      src={livePaymentInstruction.static_qris_url}
-                      alt="QRIS Statis Cabang"
-                      className="max-h-56 rounded-lg border border-line bg-white p-2"
-                    />
-                  </div>
-                ) : (
-                  <p className="text-xs text-ink-soft">
-                    Hubungi kasir cabang untuk menyelesaikan konfirmasi pembayaran.
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
-                  <Badge tone="forest">Total {formatMoney(livePaymentInstruction.amount)}</Badge>
-                  <Badge tone="warn">Menunggu Pembayaran (Cek Otomatis)</Badge>
-                </div>
-                {livePaymentInstruction.payment_reference && (
-                  <p className="font-mono text-[11px] text-ink-mute">
-                    Ref: {livePaymentInstruction.payment_reference}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-ink-soft">
-                Simpan nomor pesanan <strong>{createdOrder.order_number}</strong> untuk melacak
-                pengiriman di Portal Pelanggan. Pembayaran dilakukan saat ambil di lokasi atau saat
-                kurir tiba.
-              </p>
-            )}
-          </div>
+          <StorefrontOrderCreatedCard
+            order={createdOrder}
+            liveStatus={liveOrderStatus}
+            liveInstruction={livePaymentInstruction}
+          />
         )}
 
         <Panel
@@ -571,21 +498,28 @@ export function BranchStorefrontShopTab({
               )}
 
             {form.values.delivery_method !== 'PICKUP' && (
-              <Field
-                label="Alamat pengiriman lengkap"
-                htmlFor="sf-addr"
-                required
-                error={form.errors.shipping_address}
-              >
-                <Textarea
-                  id="sf-addr"
-                  rows={2}
-                  placeholder="Tulis jalan, nomor rumah, RT/RW, patokan, dan kode pos…"
-                  invalid={Boolean(form.errors.shipping_address)}
-                  value={form.values.shipping_address}
-                  onChange={(e) => form.setValue('shipping_address', e.target.value)}
+              <div className="space-y-3 rounded-xl border border-line bg-paper/40 p-3.5">
+                <IndonesiaRegionFields
+                  idPrefix="sf-dest"
+                  value={destRegion}
+                  onChange={setDestRegion}
                 />
-              </Field>
+                <Field
+                  label="Detail jalan / nomor rumah / patokan"
+                  htmlFor="sf-addr"
+                  required
+                  error={form.errors.shipping_address}
+                >
+                  <Textarea
+                    id="sf-addr"
+                    rows={2}
+                    placeholder="Tulis nama jalan, nomor rumah, RT/RW, dan patokan…"
+                    invalid={Boolean(form.errors.shipping_address)}
+                    value={form.values.shipping_address}
+                    onChange={(e) => form.setValue('shipping_address', e.target.value)}
+                  />
+                </Field>
+              </div>
             )}
 
             <Field label="Catatan pesanan (opsional)" htmlFor="sf-notes">

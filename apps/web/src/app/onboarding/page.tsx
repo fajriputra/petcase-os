@@ -38,6 +38,7 @@ export default function OnboardingPage() {
       <OnboardingForm
         email={meQuery.data?.email}
         emailVerifiedAt={meQuery.data?.email_verified_at}
+        trialEligible={meQuery.data?.trial_eligible ?? true}
       />
     </Suspense>
   );

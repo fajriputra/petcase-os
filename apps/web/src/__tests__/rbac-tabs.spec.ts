@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FINANCE_TABS } from '@/components/finance/finance.constants';
-import { filterRolePermissionMatrix } from '@/components/settings/role-permissions-matrix.utils';
+import {
+  countEffectiveRolePermissions,
+  filterRolePermissionMatrix,
+} from '@/components/settings/role-permissions-matrix.utils';
 import { filterAuthorizedTabs, matchesPermissionRule } from '@/components/ui/tab-bar.utils';
 
 describe('RBAC Level Tab (filterAuthorizedTabs & matchesPermissionRule)', () => {
@@ -58,5 +61,16 @@ describe('Matriks Visual Peran & Izin (filterRolePermissionMatrix)', () => {
     // Tab Promo & Loyalitas (module.loyalty) juga hilang pada menu Keuangan
     const finance = menus.find((m) => m.id === 'finance');
     expect(finance?.tabs?.map((t) => t.id)).toEqual(['invoices', 'expenses']);
+  });
+
+  it('countEffectiveRolePermissions memisahkan izin aktif paket vs izin modul terkunci paket', () => {
+    const enabledModules = new Set(['module.pos', 'module.inventory']);
+    const stats = countEffectiveRolePermissions(
+      ['customer.read', 'pos.sale.execute', 'clinical.encounter.read', 'surgery.read'],
+      (feature) => !feature || enabledModules.has(feature),
+    );
+    expect(stats.activeCount).toBe(2);
+    expect(stats.hiddenByPlanCount).toBe(2);
+    expect(stats.totalStored).toBe(4);
   });
 });

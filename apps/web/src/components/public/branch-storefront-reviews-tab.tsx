@@ -10,17 +10,11 @@ import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
-import { PUBLIC_REVIEW_INITIAL, RATING_OPTIONS } from './public.constants';
+import { PUBLIC_REVIEW_INITIAL, RATING_OPTIONS, REVIEW_SOURCE_BADGE_MAP } from './public.constants';
 import { publicReviewSchema, type PublicReviewValues } from './public.schemas';
-import type { BranchReviewItem, PublicDirectoryBranch } from './public.types';
+import type { BranchReviewItem, BranchStorefrontReviewsTabProps } from './public.types';
 
-export function BranchStorefrontReviewsTab({
-  profile,
-  reviews,
-}: {
-  profile: PublicDirectoryBranch;
-  reviews: BranchReviewItem[];
-}) {
+export function BranchStorefrontReviewsTab({ profile, reviews }: BranchStorefrontReviewsTabProps) {
   const queryClient = useQueryClient();
   const form = useZodForm(publicReviewSchema, PUBLIC_REVIEW_INITIAL);
 
@@ -33,6 +27,7 @@ export function BranchStorefrontReviewsTab({
           branch_code: profile.branch_code,
           customer_name: values.customer_name,
           rating: Number(values.rating),
+          source_reference: values.source_reference?.trim() || undefined,
           comment: values.comment || undefined,
         },
       }),
@@ -61,60 +56,46 @@ export function BranchStorefrontReviewsTab({
           />
         ) : (
           <ul className="divide-y divide-line">
-            {reviews.map((rev) => (
-              <li key={rev.id} className="py-4 first:pt-0 last:pb-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <p className="font-medium text-ink">{rev.customer_name}</p>
-                    <Badge
-                      tone={
-                        rev.verified_source_type === 'GOOGLE_REVIEWS'
-                          ? 'warn'
-                          : rev.verified_source_type === 'ONLINE_ORDER' ||
-                              rev.verified_source_type === 'ONLINE_BOOKING' ||
-                              rev.verified_source_type === 'POS_SALE'
-                            ? 'ok'
-                            : 'forest'
-                      }
-                    >
-                      {rev.verified_source_type === 'GOOGLE_REVIEWS'
-                        ? 'Google Reviews'
-                        : rev.verified_source_type === 'ONLINE_ORDER'
-                          ? 'Pembeli Terverifikasi'
-                          : rev.verified_source_type === 'ONLINE_BOOKING'
-                            ? 'Booking Terverifikasi'
-                            : rev.verified_source_type === 'CLINIC_VISIT'
-                              ? 'Pasien Terverifikasi'
-                              : rev.verified_source_type === 'POS_SALE'
-                                ? 'Transaksi Kasir'
-                                : 'Terverifikasi'}
-                    </Badge>
+            {reviews.map((rev) => {
+              const badge = REVIEW_SOURCE_BADGE_MAP[rev.verified_source_type] ?? {
+                label: 'Ulasan Pengunjung',
+                tone: 'neutral' as const,
+              };
+              return (
+                <li key={rev.id} className="py-4 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <p className="font-medium text-ink">{rev.customer_name}</p>
+                      <Badge tone={badge.tone}>{badge.label}</Badge>
+                    </div>
+                    <div className="flex items-center gap-0.5 text-warn-500">
+                      {Array.from({ length: rev.rating }).map((_, idx) => (
+                        <Star key={idx} className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-0.5 text-warn-500">
-                    {Array.from({ length: rev.rating }).map((_, idx) => (
-                      <Star key={idx} className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                    ))}
-                  </div>
-                </div>
-                {rev.comment && (
-                  <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{rev.comment}</p>
-                )}
-                <p className="mt-1 text-xs text-ink-mute">{formatDateTime(rev.created_at)}</p>
-                {rev.reply_text && (
-                  <div className="mt-2.5 rounded-lg border border-forest-200 bg-forest-50/50 p-3 text-xs text-ink-soft">
-                    <p className="font-semibold text-forest-800">Balasan {profile.branch_name}:</p>
-                    <p className="mt-0.5">{rev.reply_text}</p>
-                  </div>
-                )}
-              </li>
-            ))}
+                  {rev.comment && (
+                    <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{rev.comment}</p>
+                  )}
+                  <p className="mt-1 text-xs text-ink-mute">{formatDateTime(rev.created_at)}</p>
+                  {rev.reply_text && (
+                    <div className="mt-2.5 rounded-lg border border-forest-200 bg-forest-50/50 p-3 text-xs text-ink-soft">
+                      <p className="font-semibold text-forest-800">
+                        Balasan {profile.branch_name}:
+                      </p>
+                      <p className="mt-0.5">{rev.reply_text}</p>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Panel>
 
       <Panel
         title="Tulis ulasan Anda"
-        description="Bagikan pengalaman kunjungan atau belanja Anda."
+        description="Sertakan nomor pesanan, kode booking, atau nomor struk untuk mendapatkan lencana Terverifikasi."
       >
         <form
           noValidate
@@ -128,6 +109,18 @@ export function BranchStorefrontReviewsTab({
               invalid={Boolean(form.errors.customer_name)}
               value={form.values.customer_name}
               onChange={(e) => form.setValue('customer_name', e.target.value)}
+            />
+          </Field>
+          <Field
+            label="Kode pesanan / booking / struk (opsional)"
+            htmlFor="rev-ref"
+            hint="Diisi untuk verifikasi otomatis lencana Pembeli/Booking/Transaksi Terverifikasi."
+          >
+            <Input
+              id="rev-ref"
+              placeholder="Contoh: ORD-261224-XXXXXX atau BKG-..."
+              value={form.values.source_reference}
+              onChange={(e) => form.setValue('source_reference', e.target.value)}
             />
           </Field>
           <Field label="Penilaian" htmlFor="rev-rating" required error={form.errors.rating}>

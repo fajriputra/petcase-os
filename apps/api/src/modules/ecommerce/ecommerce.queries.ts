@@ -30,6 +30,10 @@ export const SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL = `
     b.address,
     b.city_code AS city,
     b.province_code AS province,
+    b.district_code AS district,
+    b.village_code AS subdistrict,
+    b.postal_code,
+    b.biteship_area_id,
     COALESCE(b.emergency_phone, b.phone) AS phone,
     b.latitude,
     b.longitude,
@@ -51,7 +55,8 @@ export const SELECT_BRANCH_HOURS_SQL = `
 export const UPSERT_BRANCH_PUBLIC_PROFILE_SQL = `
   INSERT INTO branch_public_profiles (
     id, organization_id, branch_id, org_slug, org_name, business_type,
-    branch_code, branch_name, address, city, province, district, subdistrict, phone,
+    branch_code, branch_name, address, city, province, district, subdistrict,
+    postal_code, biteship_area_id, phone,
     latitude, longitude, is_24_hours, is_emergency_ready, operating_hours_json,
     is_listed, headline, description, accepts_online_booking, accepts_ecommerce,
     delivery_radius_km, supported_couriers_json, base_shipping_fee,
@@ -59,7 +64,8 @@ export const UPSERT_BRANCH_PUBLIC_PROFILE_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5,
-    $6, $7, $8, $9, $10, $25, $26, $11,
+    $6, $7, $8, $9, $10, $25, $26,
+    $27, $28, $11,
     $12, $13, $14, $15, $16::jsonb,
     $17, $18, $19, $20, $21,
     $22, $23::jsonb, $24,
@@ -76,6 +82,8 @@ export const UPSERT_BRANCH_PUBLIC_PROFILE_SQL = `
     province = EXCLUDED.province,
     district = EXCLUDED.district,
     subdistrict = EXCLUDED.subdistrict,
+    postal_code = EXCLUDED.postal_code,
+    biteship_area_id = EXCLUDED.biteship_area_id,
     phone = EXCLUDED.phone,
     latitude = EXCLUDED.latitude,
     longitude = EXCLUDED.longitude,
@@ -225,17 +233,36 @@ export const INSERT_STOREFRONT_ORDER_SQL = `
     id, organization_id, branch_id, order_number,
     customer_name, customer_phone, customer_email,
     status, delivery_method, courier_provider,
-    shipping_address, shipping_fee, subtotal_amount, total_amount,
+    shipping_address, destination_province, destination_city,
+    destination_district, destination_subdistrict,
+    destination_postal_code, destination_biteship_area_id,
+    shipping_fee, subtotal_amount, total_amount,
     notes, created_at, updated_at
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3,
     $4, $5, $6,
-    'PENDING_PAYMENT', $7::"DeliveryMethod", $8::"CourierProvider",
-    $9, $10::numeric, $11::numeric, $12::numeric,
+    'PENDING_PAYMENT', $7::"DeliveryMethod", $8,
+    $9, $14, $15,
+    $16, $17,
+    $18, $19,
+    $10::numeric, $11::numeric, $12::numeric,
     $13, NOW(), NOW()
   )
   RETURNING *
+`;
+
+export const LIST_PUBLIC_SPECIES_SQL = `
+  SELECT s.id, s.code, s.name,
+         COALESCE(
+           json_agg(b.name ORDER BY b.name ASC) FILTER (WHERE b.id IS NOT NULL AND b.is_active = true),
+           '[]'::json
+         ) AS breeds
+  FROM species s
+  LEFT JOIN breeds b ON b.species_id = s.id AND b.is_active = true
+  WHERE s.is_active = true
+  GROUP BY s.id, s.code, s.name
+  ORDER BY s.name ASC
 `;
 
 export const INSERT_STOREFRONT_ORDER_ITEM_SQL = `
@@ -504,3 +531,60 @@ export const SELECT_PUBLIC_ACTIVE_VOUCHERS_SQL = `
     AND (usage_limit_total IS NULL OR usage_count < usage_limit_total)
   ORDER BY created_at DESC
   LIMIT 30`;
+
+export const VERIFY_REVIEW_STOREFRONT_ORDER_SQL = `
+  SELECT id FROM storefront_orders
+  WHERE organization_id = $1 AND branch_id = $2
+    AND upper(order_number) = upper($3)
+    AND status <> 'CANCELLED'::"StorefrontOrderStatus"
+  LIMIT 1
+`;
+
+export const VERIFY_REVIEW_BOOKING_SQL = `
+  SELECT id FROM public_booking_requests
+  WHERE organization_id = $1 AND branch_id = $2
+    AND upper(booking_code) = upper($3)
+    AND status <> 'REJECTED'::"PublicBookingStatus"
+  LIMIT 1
+`;
+
+export const VERIFY_REVIEW_INVOICE_SQL = `
+  SELECT id FROM invoices
+  WHERE organization_id = $1 AND branch_id = $2
+    AND upper(invoice_number) = upper($3)
+    AND status <> 'VOIDED'::"InvoiceStatus"
+  LIMIT 1
+`;
+
+export const VERIFY_REVIEW_POS_SALE_SQL = `
+  SELECT id FROM sales
+  WHERE organization_id = $1 AND branch_id = $2
+    AND upper(sale_number) = upper($3)
+    AND status = 'COMPLETED'::"SaleStatus"
+  LIMIT 1
+`;
+
+export const CHECK_DUPLICATE_REVIEW_BY_REF_SQL = `
+  SELECT id FROM branch_reviews
+  WHERE organization_id = $1 AND branch_id = $2
+    AND comment ILIKE $3
+  LIMIT 1
+`;
+
+export const CHECK_RECENT_VISITOR_REVIEW_SQL = `
+  SELECT id FROM branch_reviews
+  WHERE organization_id = $1 AND branch_id = $2
+    AND lower(customer_name) = lower($3)
+    AND created_at >= NOW() - INTERVAL '24 hours'
+  LIMIT 1
+`;
+
+export const MERGE_STOREFRONT_ORDER_PAYMENT_PROOF_SQL = `
+  UPDATE external_references
+  SET metadata = COALESCE(metadata, '{}'::jsonb) || $3::jsonb,
+      updated_at = NOW()
+  WHERE organization_id = $1
+    AND entity_type = 'STOREFRONT_ORDER_PAYMENT'
+    AND entity_id = $2
+  RETURNING id
+`;

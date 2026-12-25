@@ -27,3 +27,20 @@ export interface WebhookEndpointItem {
   consecutive_failures: number;
   signing_secret_once?: string;
 }
+
+export interface WebhookEventCatalogEntry {
+  code: string;
+  label: string;
+  category: string;
+  description: string;
+}
+
+export interface WebhookEndpointCreateFormProps {
+  orgId: string;
+  orgSlug: string;
+}
+
+export interface WebhookSecretCreatedCardProps {
+  secret: string;
+  backHref: string;
+}

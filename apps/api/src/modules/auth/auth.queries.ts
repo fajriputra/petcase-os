@@ -120,18 +120,71 @@ export const GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIPS_SQL = `
 `;
 
 export const GET_MY_ORGANIZATIONS_SELECT_BRANCHES_SQL = `
-  SELECT id, code, name, is_active FROM branches
-  WHERE organization_id = $1 AND deleted_at IS NULL AND is_active = true
-  ORDER BY created_at ASC
+  WITH resolved_primary AS (
+    SELECT COALESCE(
+      (
+        SELECT b.id
+        FROM external_references er
+        JOIN branches b
+          ON b.id = er.entity_id
+         AND b.organization_id = er.organization_id
+         AND b.deleted_at IS NULL
+        WHERE er.organization_id = $1::uuid
+          AND er.provider = 'PAWSNORA'
+          AND er.entity_type = 'PRIMARY_BRANCH'
+          AND er.external_id = 'PRIMARY'
+        LIMIT 1
+      ),
+      (
+        SELECT b.id
+        FROM branches b
+        WHERE b.organization_id = $1::uuid
+          AND b.deleted_at IS NULL
+        ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+        LIMIT 1
+      )
+    ) AS primary_id
+  )
+  SELECT b.id, b.code, b.name, b.is_active, (b.id = rp.primary_id) AS is_primary
+  FROM branches b
+  CROSS JOIN resolved_primary rp
+  WHERE b.organization_id = $1::uuid AND b.deleted_at IS NULL AND b.is_active = true
+  ORDER BY (b.id = rp.primary_id) DESC, b.created_at ASC
 `;
 
 export const GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIP_BRANCHES_SQL = `
-  SELECT b.id, b.code, b.name, b.is_active
+  WITH resolved_primary AS (
+    SELECT COALESCE(
+      (
+        SELECT b.id
+        FROM external_references er
+        JOIN branches b
+          ON b.id = er.entity_id
+         AND b.organization_id = er.organization_id
+         AND b.deleted_at IS NULL
+        WHERE er.organization_id = $1::uuid
+          AND er.provider = 'PAWSNORA'
+          AND er.entity_type = 'PRIMARY_BRANCH'
+          AND er.external_id = 'PRIMARY'
+        LIMIT 1
+      ),
+      (
+        SELECT b.id
+        FROM branches b
+        WHERE b.organization_id = $1::uuid
+          AND b.deleted_at IS NULL
+        ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+        LIMIT 1
+      )
+    ) AS primary_id
+  )
+  SELECT b.id, b.code, b.name, b.is_active, (b.id = rp.primary_id) AS is_primary
   FROM membership_branches mb
   JOIN branches b ON b.id = mb.branch_id AND b.organization_id = mb.organization_id
-  WHERE mb.organization_id = $1 AND mb.membership_id = $2
+  CROSS JOIN resolved_primary rp
+  WHERE mb.organization_id = $1::uuid AND mb.membership_id = $2::uuid
     AND b.deleted_at IS NULL AND b.is_active = true
-  ORDER BY b.created_at ASC
+  ORDER BY (b.id = rp.primary_id) DESC, b.created_at ASC
 `;
 
 export const GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIP_ROLES_SQL = `
@@ -145,6 +198,20 @@ export const GET_MY_ORGANIZATIONS_SELECT_ORGANIZATION_ENTITLEMENTS_SQL = `
   SELECT feature_code, entitlement_type, is_enabled, limit_value
   FROM organization_entitlements
   WHERE organization_id = $1
+`;
+
+export const GET_MY_ORGANIZATIONS_SELECT_SUBSCRIPTION_SQL = `
+  SELECT s.status::text AS status,
+         s.current_period_end,
+         s.trial_ends_at,
+         s.grace_ends_at,
+         p.code AS plan_code,
+         p.name AS plan_name
+  FROM subscriptions s
+  JOIN plans p ON p.id = s.plan_id
+  WHERE s.organization_id = $1
+  ORDER BY s.created_at DESC
+  LIMIT 1
 `;
 
 export const GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIP_ROLES_2_SQL = `
@@ -260,4 +327,40 @@ export const PASSKEY_TOUCH_USED_SQL = `
   SET counter = GREATEST(counter + 1, COALESCE($2::bigint, counter + 1)),
       last_used_at = NOW()
   WHERE id = $1
+`;
+
+export const DEVICE_TOKEN_LIST_BY_USER_SQL = `
+  SELECT id, platform, provider, push_token, device_name, app_version,
+         is_active, last_seen_at, created_at, updated_at
+  FROM user_device_tokens
+  WHERE user_id = $1 AND is_active = true
+  ORDER BY last_seen_at DESC
+  LIMIT 25
+`;
+
+export const DEVICE_TOKEN_UPSERT_SQL = `
+  INSERT INTO user_device_tokens (
+    id, user_id, platform, provider, push_token, device_name, app_version,
+    is_active, last_seen_at, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4, $5, $6,
+    true, NOW(), NOW(), NOW()
+  )
+  ON CONFLICT (user_id, push_token) DO UPDATE SET
+    platform = EXCLUDED.platform,
+    provider = EXCLUDED.provider,
+    device_name = COALESCE(EXCLUDED.device_name, user_device_tokens.device_name),
+    app_version = COALESCE(EXCLUDED.app_version, user_device_tokens.app_version),
+    is_active = true,
+    last_seen_at = NOW(),
+    updated_at = NOW()
+  RETURNING id, platform, provider, push_token, device_name, app_version,
+            is_active, last_seen_at, created_at, updated_at
+`;
+
+export const DEVICE_TOKEN_DELETE_BY_ID_SQL = `
+  DELETE FROM user_device_tokens
+  WHERE id = $1 AND user_id = $2
+  RETURNING id
 `;
