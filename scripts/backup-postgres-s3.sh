@@ -24,10 +24,25 @@ if [ ! -f "${ENV_FILE}" ]; then
   exit 1
 fi
 
-set -a
-# shellcheck disable=SC1090
-source "${ENV_FILE}"
-set +a
+read_env_val() {
+  local key="$1"
+  local line val
+  line="$(grep -E "^[[:space:]]*${key}=" "${ENV_FILE}" | tail -n 1 || true)"
+  [ -z "$line" ] && return 0
+  val="${line#*=}"
+  val="${val%$'\r'}"
+  if [[ "$val" == \"*\" ]]; then
+    val="${val#\"}"
+    val="${val%\"}"
+  elif [[ "$val" == \'*\' ]]; then
+    val="${val#\'}"
+    val="${val%\'}"
+  fi
+  printf '%s' "$val"
+}
+
+BACKUP_RETENTION_DAYS="$(read_env_val BACKUP_RETENTION_DAYS)"
+STORAGE_BUCKET="$(read_env_val STORAGE_BUCKET)"
 
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%S)"

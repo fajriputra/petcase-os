@@ -61,13 +61,28 @@ case "$MODE" in
     ;;
   whatsapp)
     echo "==> Menyiapkan schema & peran least-privilege PostgreSQL evolution_api lalu menyalakan Evolution API v2..."
-    set -a
-    # shellcheck disable=SC1090
-    source "$ENV_FILE"
-    set +a
-    EVO_USER="${EVOLUTION_DB_USER:-evolution_api_user}"
-    EVO_PASS="${EVOLUTION_DB_PASSWORD:-${POSTGRES_OWNER_PASSWORD}}"
-    if [ -z "${EVOLUTION_DB_PASSWORD:-}" ]; then
+    read_env_val() {
+      local key="$1"
+      local line val
+      line="$(grep -E "^[[:space:]]*${key}=" "$ENV_FILE" | tail -n 1 || true)"
+      [ -z "$line" ] && return 0
+      val="${line#*=}"
+      val="${val%$'\r'}"
+      if [[ "$val" == \"*\" ]]; then
+        val="${val#\"}"
+        val="${val%\"}"
+      elif [[ "$val" == \'*\' ]]; then
+        val="${val#\'}"
+        val="${val%\'}"
+      fi
+      printf '%s' "$val"
+    }
+    EVO_USER="$(read_env_val EVOLUTION_DB_USER)"
+    EVO_USER="${EVO_USER:-evolution_api_user}"
+    EVO_PASS_EXPLICIT="$(read_env_val EVOLUTION_DB_PASSWORD)"
+    PG_OWNER_PASS="$(read_env_val POSTGRES_OWNER_PASSWORD)"
+    EVO_PASS="${EVO_PASS_EXPLICIT:-${PG_OWNER_PASS}}"
+    if [ -z "${EVO_PASS_EXPLICIT}" ]; then
       echo "PERINGATAN: EVOLUTION_DB_PASSWORD belum disetel di .env.prod; sangat disarankan memakai password acak terpisah untuk peran ${EVO_USER}."
     fi
     dc exec -T postgres psql -v ON_ERROR_STOP=1 -U petcare_owner -d petcare_os \
