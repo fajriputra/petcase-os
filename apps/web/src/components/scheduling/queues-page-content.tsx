@@ -54,14 +54,14 @@ export function QueuesPageContent({
             type="date"
             value={queueDate}
             onChange={(e) => setQueueDate(e.target.value)}
-            className="w-44"
+            className="w-full sm:w-44"
             aria-label="Tanggal antrean"
           />
           <Select
             placeholder="Semua loket layanan"
             value={serviceType}
             onChange={(e) => setServiceType(e.target.value)}
-            className="w-48"
+            className="w-full sm:w-48"
             aria-label="Filter jenis layanan antrean"
           >
             <option value="">Semua loket layanan</option>

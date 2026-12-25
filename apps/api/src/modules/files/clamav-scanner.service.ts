@@ -45,13 +45,13 @@ export class ClamavScannerService {
       if (response.includes('OK')) {
         return { clean: true, engine: 'CLAMAV', signature: null };
       }
-      this.logger.warn(`Respon ClamAV tak terduga: ${response}`);
-      return { clean: true, engine: 'CLAMAV', signature: null };
+      this.logger.warn(`Respon ClamAV tak terduga (fail-closed): ${response}`);
+      return { clean: false, engine: 'CLAMAV', signature: 'CLAMAV_UNEXPECTED_RESPONSE' };
     } catch (err) {
-      this.logger.warn(
-        `ClamAV (${host}:${port}) tidak terjangkau, memakai fallback signature: ${err instanceof Error ? err.message : 'unknown'}`,
+      this.logger.error(
+        `ClamAV (${host}:${port}) tidak terjangkau — berkas ditahan (fail-closed): ${err instanceof Error ? err.message : 'unknown'}`,
       );
-      return { clean: true, engine: 'FALLBACK_SIGNATURE', signature: null };
+      return { clean: false, engine: 'CLAMAV', signature: 'CLAMAV_UNAVAILABLE' };
     }
   }
 

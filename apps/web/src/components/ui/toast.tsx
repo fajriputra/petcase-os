@@ -1,9 +1,9 @@
 'use client';
 
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { cn } from '@/lib/cn';
 import { type ToastTone, useToastStore } from '@/stores/toast.store';
 import { TOAST_BOX_STYLES } from './toast.constants';
-import { cn } from '@/lib/cn';
 
 function renderToastIcon(tone: ToastTone) {
   if (tone === 'ok') return <CheckCircle2 className="h-4 w-4 text-ok-600" aria-hidden="true" />;
@@ -13,7 +13,10 @@ function renderToastIcon(tone: ToastTone) {
   return <Info className="h-4 w-4 text-forest-700" aria-hidden="true" />;
 }
 
-/** Notifikasi ringan di kanan bawah; hilang otomatis dan dapat ditutup manual. */
+/**
+ * Notifikasi toast mengambang yang otomatis naik di atas Bottom Navbar pada layar seluler
+ * dan menetap di pojok kanan bawah pada desktop.
+ */
 export function ToastViewport() {
   const items = useToastStore((s) => s.items);
   const dismiss = useToastStore((s) => s.dismiss);
@@ -21,14 +24,14 @@ export function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-[60] flex flex-col items-center gap-2 p-4 sm:items-end"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-[120] flex flex-col items-center gap-2 px-4 py-2 lg:bottom-0 lg:items-end lg:p-4"
     >
       {items.map((t) => (
         <div
           key={t.id}
           role={t.tone === 'danger' ? 'alert' : 'status'}
           className={cn(
-            'pointer-events-auto flex w-full max-w-sm animate-fade-up items-start gap-3 rounded-lg border bg-white px-4 py-3 text-sm text-ink shadow-lg',
+            'pointer-events-auto flex w-full max-w-sm animate-scale-in items-start gap-3 rounded-xl border bg-white/95 px-4 py-3 text-sm text-ink shadow-lg backdrop-blur-sm',
             TOAST_BOX_STYLES[t.tone],
           )}
         >
@@ -38,7 +41,7 @@ export function ToastViewport() {
             type="button"
             onClick={() => dismiss(t.id)}
             aria-label="Tutup notifikasi"
-            className="shrink-0 rounded p-0.5 text-ink-mute hover:bg-paper-deep hover:text-ink"
+            className="touch-press shrink-0 rounded p-0.5 text-ink-mute hover:bg-paper-deep hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>

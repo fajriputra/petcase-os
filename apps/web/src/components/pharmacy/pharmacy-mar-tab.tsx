@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Syringe } from 'lucide-react';
 import { useState } from 'react';
 import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
@@ -8,41 +8,17 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
 import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
+import { MAR_ROUTE_OPTIONS } from './pharmacy.constants';
+import type { MedAdminItem, PharmacyMarTabProps } from './pharmacy.types';
 
-interface MedAdminItem {
-  id: string;
-  pet_name: string;
-  variant_name: string;
-  dose_quantity: string;
-  dose_unit: string;
-  route: string;
-  administered_by_name: string;
-  administered_at: string;
-  notes: string | null;
-}
-
-const ROUTE_OPTIONS = [
-  { value: 'ORAL', label: 'Oral (Diminum)' },
-  { value: 'INTRAVENOUS', label: 'Intravena (IV)' },
-  { value: 'SUBCUTANEOUS', label: 'Subkutan (SC)' },
-  { value: 'INTRAMUSCULAR', label: 'Intramuskular (IM)' },
-  { value: 'TOPICAL', label: 'Topikal (Oles)' },
-  { value: 'OPHTHALMIC', label: 'Tetes Mata' },
-  { value: 'OTIC', label: 'Tetes Telinga' },
-] as const;
-
-export function PharmacyMarTab({
-  orgId,
-  branchId,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-}) {
+export function PharmacyMarTab({ orgId, branchId }: PharmacyMarTabProps) {
   const qc = useQueryClient();
   const [petId, setPetId] = useState('');
   const [variantId, setVariantId] = useState('');
@@ -52,17 +28,26 @@ export function PharmacyMarTab({
   const [route, setRoute] = useState('ORAL');
   const [notes, setNotes] = useState('');
 
+  const marPagination = useServerPagination(10);
+
   const marQuery = useQuery({
-    queryKey: ['pharmacy', orgId, branchId, 'mar'],
+    queryKey: ['pharmacy', orgId, branchId, 'mar', marPagination.page, marPagination.pageSize],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: MedAdminItem[] }>('/medication-administrations', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data.items,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(marPagination.page),
+        page_size: String(marPagination.pageSize),
+      });
+      return apiRequest<{ items: MedAdminItem[] }>(`/medication-administrations?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
+
+  const marItems = marQuery.data?.data.items ?? [];
+  const marMeta = marPagination.resolveMeta(marQuery.data?.meta, marItems.length);
 
   const petCombo = usePetCombobox(orgId);
 
@@ -138,7 +123,7 @@ export function PharmacyMarTab({
             <Select
               id="mar-route"
               value={route}
-              options={ROUTE_OPTIONS}
+              options={MAR_ROUTE_OPTIONS}
               placeholder="Pilih rute…"
               onChange={(e) => setRoute(e.target.value)}
             />
@@ -196,8 +181,8 @@ export function PharmacyMarTab({
         </div>
       </Panel>
 
-      <Panel title={`Riwayat Pemberian Obat MAR (${(marQuery.data ?? []).length})`}>
-        {(marQuery.data ?? []).length === 0 ? (
+      <Panel title={`Riwayat Pemberian Obat MAR (${marMeta.totalItems})`}>
+        {marItems.length === 0 ? (
           <EmptyState
             compact
             icon={<Syringe className="h-5 w-5" aria-hidden="true" />}
@@ -205,33 +190,43 @@ export function PharmacyMarTab({
             description="Rekaman pemberian obat kepada pasien di cabang ini akan muncul di sini."
           />
         ) : (
-          <div className="space-y-2.5">
-            {(marQuery.data ?? []).map((m) => (
-              <div
-                key={m.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3.5 text-sm"
-              >
-                <div>
-                  <p className="font-semibold text-ink">
-                    {m.pet_name} — {m.variant_name}
-                  </p>
-                  <p className="text-xs text-ink-soft">
-                    Dosis:{' '}
-                    <strong>
-                      {Number(m.dose_quantity)} {m.dose_unit}
-                    </strong>{' '}
-                    · Petugas: {m.administered_by_name}
-                    {m.notes ? ` · ${m.notes}` : ''}
-                  </p>
+          <div className="space-y-3">
+            <div className="space-y-2.5">
+              {marItems.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3.5 text-sm"
+                >
+                  <div>
+                    <p className="font-semibold text-ink">
+                      {m.pet_name} — {m.variant_name}
+                    </p>
+                    <p className="text-xs text-ink-soft">
+                      Dosis:{' '}
+                      <strong>
+                        {Number(m.dose_quantity)} {m.dose_unit}
+                      </strong>{' '}
+                      · Petugas: {m.administered_by_name}
+                      {m.notes ? ` · ${m.notes}` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <Badge tone="forest">{m.route}</Badge>
+                    <p className="mt-1 text-[11px] text-ink-mute">
+                      {formatDateTime(m.administered_at)}
+                    </p>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <Badge tone="forest">{m.route}</Badge>
-                  <p className="mt-1 text-[11px] text-ink-mute">
-                    {formatDateTime(m.administered_at)}
-                  </p>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...marMeta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={marPagination.setPage}
+                onPageSizeChange={marPagination.setPageSize}
+              />
+            </div>
           </div>
         )}
       </Panel>

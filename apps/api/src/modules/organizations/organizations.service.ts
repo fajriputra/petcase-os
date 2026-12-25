@@ -57,6 +57,7 @@ import {
   OVERVIEW_OPEN_INVOICES_BY_BRANCH_SQL,
   OVERVIEW_REVENUE_30D_BY_BRANCH_SQL,
   REPLACE_OPERATING_HOURS_INSERT_BRANCH_OPERATING_HOURS_SQL,
+  SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL,
   SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL,
   UPDATE_BRANCH_SELECT_BRANCHES_SQL,
   UPDATE_BRANCH_STATIC_QRIS_UPDATE_BRANCHES_SQL,
@@ -547,6 +548,10 @@ export class OrganizationsService {
         dto.village_code?.trim() ?? null,
         dto.postal_code?.trim() ?? null,
         dto.biteship_area_id?.trim() ?? null,
+        dto.latitude ?? null,
+        dto.longitude ?? null,
+        dto.is_24_hours ?? null,
+        dto.is_emergency_ready ?? null,
       ]);
 
       if (dto.is_primary === true) {
@@ -644,6 +649,13 @@ export class OrganizationsService {
         GET_OPERATING_HOURS_SELECT_BRANCH_OPERATING_HOURS_SQL,
         [organizationId, branchId],
       );
+
+      await client.query(SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL, [
+        organizationId,
+        branchId,
+        JSON.stringify(res.rows),
+      ]);
+
       return res.rows;
     });
   }
@@ -702,6 +714,13 @@ export class OrganizationsService {
         GET_OPERATING_HOURS_SELECT_BRANCH_OPERATING_HOURS_SQL,
         [organizationId, branchId],
       );
+
+      await client.query(SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL, [
+        organizationId,
+        branchId,
+        JSON.stringify(res.rows),
+      ]);
+
       return res.rows;
     });
   }

@@ -20,9 +20,20 @@ export class AuditController {
     @CurrentAuth() auth: AuthContext,
     @Query('action') action?: string,
     @Query('outcome') outcome?: string,
+    @Query('q') q?: string,
     @Query('limit') limitRaw?: string,
     @Query('cursor') cursor?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.auditService.listAuditLogsEnvelope(auth, { action, outcome, limitRaw, cursor });
+    return this.auditService.listAuditLogsEnvelope(auth, {
+      action,
+      outcome,
+      q,
+      limitRaw,
+      cursor,
+      page,
+      pageSize,
+    });
   }
 }

@@ -10,6 +10,7 @@ import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { PRODUCT_CREATE_INITIAL, PRODUCT_KIND_OPTIONS } from './inventory.constants';
 import { createProductSchema, type CreateProductValues } from './inventory.schemas';
+import { ProductImageField } from './product-image-field';
 
 export function ProductCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
   const router = useRouter();
@@ -26,6 +27,7 @@ export function ProductCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: 
           sku: v.sku.trim().toUpperCase(),
           name: v.name.trim(),
           kind: v.kind,
+          image_url: v.image_url?.trim() || undefined,
           track_batch: v.track_batch,
           track_expiry: v.track_expiry,
           variants: [
@@ -88,6 +90,14 @@ export function ProductCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: 
             onChange={(e) => form.setValue('name', e.target.value)}
           />
         </Field>
+
+        <ProductImageField
+          orgId={orgId}
+          value={form.values.image_url ?? ''}
+          productName={form.values.name}
+          error={form.errors.image_url}
+          onChange={(nextUrl) => form.setValue('image_url', nextUrl)}
+        />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Satuan dasar" htmlFor="p-unit" required error={form.errors.base_unit}>

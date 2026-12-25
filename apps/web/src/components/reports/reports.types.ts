@@ -43,3 +43,24 @@ export interface InventoryValuationItem {
 }
 
 export type ReportExportDataset = 'revenue' | 'inventory' | 'lab' | 'ecommerce';
+
+export interface FifoWacValuationItem {
+  product_variant_id: string;
+  sku: string;
+  product_name: string;
+  warehouse_name: string;
+  remaining_qty: string;
+  fifo_total_value: string;
+  weighted_average_unit_cost: string;
+  active_layers_count: number;
+}
+
+export interface FifoWacValuationSummary {
+  total_fifo_value?: string;
+  total_wac_value?: string;
+  items?: FifoWacValuationItem[];
+}
+
+export interface FifoWacValuationPanelProps {
+  orgId: string;
+}

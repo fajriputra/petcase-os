@@ -31,6 +31,16 @@ export const INVOICE_STATUS_LABELS: Record<string, string> = {
   REFUNDED: 'Dikembalikan',
 };
 
+export const INVOICE_STATUS_FILTER_OPTIONS = [
+  { value: '', label: 'Semua status faktur' },
+  { value: 'DRAFT', label: 'Draf' },
+  { value: 'ISSUED', label: 'Diterbitkan' },
+  { value: 'PARTIALLY_PAID', label: 'Dibayar sebagian' },
+  { value: 'PAID', label: 'Lunas' },
+  { value: 'VOIDED', label: 'Dibatalkan (Void)' },
+  { value: 'REFUNDED', label: 'Dikembalikan' },
+] as const;
+
 export const EXPENSE_CREATE_INITIAL: CreateExpenseValues = {
   category: '',
   description: '',

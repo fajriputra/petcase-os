@@ -9,6 +9,7 @@ import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
+import { formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
 const SIGNER_ROLE_OPTIONS = [
@@ -132,7 +133,9 @@ export function ConsentSignCanvasInner({
       <Panel
         title={query.data?.title ?? 'Lembar Persetujuan Tindakan Medis'}
         actions={
-          <Badge tone={query.data?.status === 'SIGNED' ? 'ok' : 'warn'}>{query.data?.status}</Badge>
+          <Badge tone={query.data?.status === 'SIGNED' ? 'ok' : 'warn'}>
+            {formatEnumLabel(query.data?.status)}
+          </Badge>
         }
       >
         <div className="whitespace-pre-wrap rounded-xl border border-line bg-paper/40 p-4 text-sm leading-relaxed text-ink">
@@ -209,7 +212,7 @@ export function ConsentSignCanvasInner({
                 >
                   <CheckCircle2 className="h-4 w-4 text-forest-700" aria-hidden="true" />
                   <span className="font-semibold">{sig.signer_name}</span>
-                  <span className="text-ink-mute">({sig.signer_role})</span>
+                  <span className="text-ink-mute">({formatEnumLabel(sig.signer_role)})</span>
                 </div>
               ))}
             </div>

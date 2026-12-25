@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Copy, MapPin, Tag } from 'lucide-react';
 import Link from 'next/link';
+import { formatApproxDistanceKm } from '@/components/public/branch-interactive-map.utils';
 import type { PublicPromoVoucher } from '@/components/public/public.types';
 import { apiRequest } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
@@ -81,7 +82,7 @@ export function HomePromosSection({ coords }: { coords: { lat: number; lng: numb
                     <span>{promo.city ?? promo.province ?? 'Indonesia'}</span>
                     {promo.distance_km !== null && (
                       <strong className="font-mono text-forest-700">
-                        · {promo.distance_km.toFixed(1)} km
+                        · {formatApproxDistanceKm(promo.distance_km)}
                       </strong>
                     )}
                   </p>

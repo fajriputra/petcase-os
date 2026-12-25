@@ -5,6 +5,45 @@ export const SELECT_PUBLIC_BRANCHES_SQL = `
   ORDER BY is_emergency_ready DESC, is_24_hours DESC, average_rating DESC, branch_name ASC
 `;
 
+/**
+ * Query spasial berbasis indeks B-Tree (latitude, longitude) untuk pencarian area peta (viewport bounds)
+ * maupun filter radius GPS cepat dengan perhitungan Haversine langsung di PostgreSQL.
+ */
+export const SELECT_PUBLIC_BRANCHES_GEO_BOUNDED_SQL = `
+  SELECT
+    p.*,
+    CASE
+      WHEN $5::double precision IS NOT NULL AND $6::double precision IS NOT NULL THEN
+        ROUND(
+          (
+            6371.0 * 2.0 * ASIN(
+              SQRT(
+                GREATEST(
+                  0.0,
+                  LEAST(
+                    1.0,
+                    POWER(SIN(RADIANS((p.latitude::double precision - $5::double precision) / 2.0)), 2) +
+                    COS(RADIANS($5::double precision)) *
+                    COS(RADIANS(p.latitude::double precision)) *
+                    POWER(SIN(RADIANS((p.longitude::double precision - $6::double precision) / 2.0)), 2)
+                  )
+                )
+              )
+            )
+          )::numeric,
+          2
+        )::double precision
+      ELSE NULL
+    END AS distance_km
+  FROM branch_public_profiles p
+  WHERE p.is_listed = true
+    AND p.latitude IS NOT NULL
+    AND p.longitude IS NOT NULL
+    AND p.latitude BETWEEN $1::numeric AND $2::numeric
+    AND p.longitude BETWEEN $3::numeric AND $4::numeric
+  ORDER BY distance_km ASC NULLS LAST, p.average_rating DESC, p.branch_name ASC
+`;
+
 export const SELECT_PUBLIC_BRANCH_BY_SLUG_CODE_SQL = `
   SELECT *
   FROM branch_public_profiles
@@ -118,6 +157,7 @@ export const SELECT_PUBLIC_PRODUCTS_SQL = `
     p.name AS product_name,
     pv.name AS variant_name,
     p.kind::text AS kind,
+    p.image_url,
     pv.base_unit,
     pv.sell_price::text AS sell_price,
     COALESCE((
@@ -132,10 +172,103 @@ export const SELECT_PUBLIC_PRODUCTS_SQL = `
   JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
   WHERE pv.organization_id = $1
     AND pv.is_active = true
+    AND pv.deleted_at IS NULL
     AND p.is_active = true
+    AND p.deleted_at IS NULL
     AND p.kind = 'RETAIL'
-  ORDER BY p.name ASC, pv.name ASC
-  LIMIT 80
+  ORDER BY
+    (COALESCE((
+      SELECT SUM(sb.quantity_on_hand)
+      FROM stock_balances sb
+      JOIN warehouses w ON w.id = sb.warehouse_id AND w.organization_id = sb.organization_id
+      WHERE sb.organization_id = pv.organization_id
+        AND sb.product_variant_id = pv.id
+        AND (w.branch_id = $2 OR w.branch_id IS NULL)
+    ), 0) > 0) DESC,
+    p.name ASC,
+    pv.name ASC
+  LIMIT 200
+`;
+
+export const COUNT_PUBLIC_BRANCH_PRODUCTS_SQL = `
+  SELECT COUNT(*)::int AS total
+  FROM product_variants pv
+  JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+  WHERE pv.organization_id = $1
+    AND pv.is_active = true
+    AND pv.deleted_at IS NULL
+    AND p.is_active = true
+    AND p.deleted_at IS NULL
+    AND p.kind = 'RETAIL'
+    AND (
+      $3::text IS NULL
+      OR p.name ILIKE '%' || $3::text || '%'
+      OR pv.name ILIKE '%' || $3::text || '%'
+      OR pv.sku ILIKE '%' || $3::text || '%'
+    )
+    AND (
+      $4::boolean = false
+      OR COALESCE((
+        SELECT SUM(sb.quantity_on_hand)
+        FROM stock_balances sb
+        JOIN warehouses w ON w.id = sb.warehouse_id AND w.organization_id = sb.organization_id
+        WHERE sb.organization_id = pv.organization_id
+          AND sb.product_variant_id = pv.id
+          AND (w.branch_id = $2 OR w.branch_id IS NULL)
+      ), 0) > 0
+    )
+`;
+
+export const SELECT_PUBLIC_BRANCH_PRODUCTS_PAGED_SQL = `
+  WITH catalog AS (
+    SELECT
+      pv.id AS variant_id,
+      p.id AS product_id,
+      pv.sku,
+      p.name AS product_name,
+      pv.name AS variant_name,
+      p.kind::text AS kind,
+      p.image_url,
+      pv.base_unit,
+      pv.sell_price::text AS sell_price,
+      COALESCE((
+        SELECT SUM(sb.quantity_on_hand)
+        FROM stock_balances sb
+        JOIN warehouses w ON w.id = sb.warehouse_id AND w.organization_id = sb.organization_id
+        WHERE sb.organization_id = pv.organization_id
+          AND sb.product_variant_id = pv.id
+          AND (w.branch_id = $2 OR w.branch_id IS NULL)
+      ), 0) AS available_stock_num
+    FROM product_variants pv
+    JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+    WHERE pv.organization_id = $1
+      AND pv.is_active = true
+      AND pv.deleted_at IS NULL
+      AND p.is_active = true
+      AND p.deleted_at IS NULL
+      AND p.kind = 'RETAIL'
+      AND (
+        $3::text IS NULL
+        OR p.name ILIKE '%' || $3::text || '%'
+        OR pv.name ILIKE '%' || $3::text || '%'
+        OR pv.sku ILIKE '%' || $3::text || '%'
+      )
+  )
+  SELECT
+    variant_id,
+    product_id,
+    sku,
+    product_name,
+    variant_name,
+    kind,
+    image_url,
+    base_unit,
+    sell_price,
+    available_stock_num::text AS available_stock
+  FROM catalog
+  WHERE ($4::boolean = false OR available_stock_num > 0)
+  ORDER BY (available_stock_num > 0) DESC, product_name ASC, variant_name ASC
+  LIMIT $5 OFFSET $6
 `;
 
 export const SELECT_BRANCH_REVIEWS_SQL = `
@@ -146,6 +279,33 @@ export const SELECT_BRANCH_REVIEWS_SQL = `
     AND ($3::boolean = false OR is_published = true)
   ORDER BY created_at DESC
   LIMIT 50
+`;
+
+export const COUNT_BRANCH_REVIEWS_SQL = `
+  SELECT COUNT(*)::int AS total
+  FROM branch_reviews
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::boolean = false OR is_published = true)
+    AND (
+      $4::text IS NULL
+      OR customer_name ILIKE '%' || $4::text || '%'
+      OR COALESCE(comment, '') ILIKE '%' || $4::text || '%'
+    )
+`;
+
+export const SELECT_BRANCH_REVIEWS_PAGED_SQL = `
+  SELECT id, branch_id, customer_name, rating, comment, verified_source_type,
+         is_published, reply_text, replied_at, created_at
+  FROM branch_reviews
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::boolean = false OR is_published = true)
+    AND (
+      $4::text IS NULL
+      OR customer_name ILIKE '%' || $4::text || '%'
+      OR COALESCE(comment, '') ILIKE '%' || $4::text || '%'
+    )
+  ORDER BY created_at DESC
+  LIMIT $5 OFFSET $6
 `;
 
 export const INSERT_BRANCH_REVIEW_SQL = `
@@ -210,6 +370,66 @@ export const LIST_BRANCH_ONLINE_BOOKINGS_SQL = `
   WHERE organization_id = $1 AND branch_id = $2
   ORDER BY created_at DESC
   LIMIT 100
+`;
+
+export const COUNT_BRANCH_ONLINE_BOOKINGS_SQL = `
+  SELECT COUNT(*)::int AS total
+  FROM public_booking_requests
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::text IS NULL OR status::text = $3::text)
+    AND (
+      $4::text IS NULL
+      OR booking_code ILIKE '%' || $4::text || '%'
+      OR customer_name ILIKE '%' || $4::text || '%'
+      OR pet_name ILIKE '%' || $4::text || '%'
+      OR service_name_snapshot ILIKE '%' || $4::text || '%'
+    )
+`;
+
+export const LIST_BRANCH_ONLINE_BOOKINGS_PAGED_SQL = `
+  SELECT *
+  FROM public_booking_requests
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::text IS NULL OR status::text = $3::text)
+    AND (
+      $4::text IS NULL
+      OR booking_code ILIKE '%' || $4::text || '%'
+      OR customer_name ILIKE '%' || $4::text || '%'
+      OR pet_name ILIKE '%' || $4::text || '%'
+      OR service_name_snapshot ILIKE '%' || $4::text || '%'
+    )
+  ORDER BY created_at DESC
+  LIMIT $5 OFFSET $6
+`;
+
+export const COUNT_STOREFRONT_ORDERS_SQL = `
+  SELECT COUNT(*)::int AS total
+  FROM storefront_orders
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::text IS NULL OR status::text = $3::text)
+    AND (
+      $4::text IS NULL
+      OR order_number ILIKE '%' || $4::text || '%'
+      OR customer_name ILIKE '%' || $4::text || '%'
+      OR customer_phone ILIKE '%' || $4::text || '%'
+      OR COALESCE(tracking_number, '') ILIKE '%' || $4::text || '%'
+    )
+`;
+
+export const LIST_STOREFRONT_ORDERS_PAGED_SQL = `
+  SELECT *
+  FROM storefront_orders
+  WHERE organization_id = $1 AND branch_id = $2
+    AND ($3::text IS NULL OR status::text = $3::text)
+    AND (
+      $4::text IS NULL
+      OR order_number ILIKE '%' || $4::text || '%'
+      OR customer_name ILIKE '%' || $4::text || '%'
+      OR customer_phone ILIKE '%' || $4::text || '%'
+      OR COALESCE(tracking_number, '') ILIKE '%' || $4::text || '%'
+    )
+  ORDER BY created_at DESC
+  LIMIT $5 OFFSET $6
 `;
 
 export const UPDATE_ONLINE_BOOKING_STATUS_SQL = `
@@ -345,6 +565,68 @@ export const SELECT_STOREFRONT_ORDER_BY_ID_SQL = `
   SELECT * FROM storefront_orders WHERE organization_id = $1 AND id = $2 LIMIT 1
 `;
 
+export const SELECT_STOREFRONT_ORDER_BY_ID_FOR_UPDATE_SQL = `
+  SELECT * FROM storefront_orders WHERE organization_id = $1 AND id = $2 FOR UPDATE
+`;
+
+export const VERIFY_PUBLIC_BOOKING_SERVICE_SQL = `
+  SELECT id
+  FROM services
+  WHERE organization_id = $1
+    AND id = $2
+    AND is_active = true
+    AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const LOCK_PRODUCT_VARIANTS_FOR_UPDATE_SQL = `
+  SELECT id
+  FROM product_variants
+  WHERE organization_id = $1
+    AND id = ANY($2::uuid[])
+  ORDER BY id ASC
+  FOR UPDATE
+`;
+
+export const SELECT_STOREFRONT_VARIANT_AVAILABLE_STOCK_SQL = `
+  SELECT
+    COALESCE((
+      SELECT SUM(sb.quantity_on_hand)
+      FROM stock_balances sb
+      JOIN warehouses w ON w.id = sb.warehouse_id AND w.organization_id = sb.organization_id
+      WHERE sb.organization_id = $1
+        AND sb.product_variant_id = $2
+        AND (w.branch_id = $3 OR w.branch_id IS NULL)
+    ), 0)::numeric(20,4) AS on_hand,
+    COALESCE((
+      SELECT SUM(sr.quantity)
+      FROM stock_reservations sr
+      WHERE sr.organization_id = $1
+        AND sr.branch_id = $3
+        AND sr.product_variant_id = $2
+        AND sr.status = 'ACTIVE'::"StockReservationStatus"
+        AND (sr.expires_at IS NULL OR sr.expires_at > NOW())
+    ), 0)::numeric(20,4) AS reserved
+`;
+
+export const VERIFY_PORTAL_USER_CLINIC_VISIT_SQL = `
+  SELECT e.id
+  FROM encounters e
+  JOIN pet_owners po
+    ON po.pet_id = e.pet_id
+   AND po.organization_id = e.organization_id
+   AND po.valid_until IS NULL
+  JOIN customers c
+    ON c.id = po.customer_id
+   AND c.organization_id = e.organization_id
+   AND c.deleted_at IS NULL
+  WHERE e.organization_id = $1
+    AND e.branch_id = $2
+    AND c.portal_user_id = $3
+    AND e.status IN ('FINALIZED'::"EncounterStatus", 'AMENDED'::"EncounterStatus")
+  LIMIT 1
+`;
+
 export const LIST_STOREFRONT_ORDERS_SQL = `
   SELECT * FROM storefront_orders
   WHERE organization_id = $1 AND branch_id = $2
@@ -370,7 +652,13 @@ export const SELECT_SHIPMENT_EVENTS_SQL = `
 export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_PRODUCT_VARIANTS_SQL = `SELECT pv.id, pv.sku, pv.name AS variant_name, p.name AS product_name, pv.sell_price::text AS sell_price
          FROM product_variants pv
          JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
-         WHERE pv.organization_id = $1 AND pv.id = ANY($2::uuid[]) AND pv.is_active = true AND p.is_active = true`;
+         WHERE pv.organization_id = $1
+           AND pv.id = ANY($2::uuid[])
+           AND pv.is_active = true
+           AND pv.deleted_at IS NULL
+           AND p.is_active = true
+           AND p.deleted_at IS NULL
+           AND p.kind = 'RETAIL'::"ProductKind"`;
 
 export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_SQL = `SELECT ($1::numeric(20,4) * $2::numeric(20,4))::numeric(20,4)::text AS line_total,
                   ($3::numeric(20,4) + ($1::numeric(20,4) * $2::numeric(20,4)))::numeric(20,4)::text AS running_subtotal`;
@@ -487,7 +775,8 @@ export const FIND_STOREFRONT_ORDER_BY_TRACKING_SQL = `
   FROM storefront_orders
   WHERE organization_id = $1
     AND (tracking_number = $2 OR order_number = $2)
-  LIMIT 1`;
+  LIMIT 1
+  FOR UPDATE`;
 
 export const FIND_BRANCH_SHOWCASE_SQL = `
   SELECT entity_id AS branch_id, metadata

@@ -89,7 +89,7 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
             loading={requestMutation.isPending}
             iconLeft={<Mail className="h-4 w-4" />}
           >
-            Kirim Kode OTP ke Email
+            Kirim Kode OTP
           </Button>
         </form>
       ) : (

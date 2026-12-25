@@ -1,25 +1,19 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EyeOff, Package, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
-import type { StockCountItem, WarehouseItem } from './inventory.types';
-
-interface StockCountTabProps {
-  orgId: string;
-  branchId: string | undefined;
-  warehouses: WarehouseItem[];
-  canExecute: boolean;
-  canApprove: boolean;
-}
+import type { StockCountItem, StockCountTabProps } from './inventory.types';
 
 export function StockCountTab({
   orgId,
@@ -43,12 +37,24 @@ export function StockCountTab({
     }
   }, [branchWarehouses, selectedWh]);
 
+  const pagination = useServerPagination(10);
+
   const query = useQuery({
-    queryKey: ['inventory', orgId, 'stock-counts'],
-    queryFn: async () =>
-      (await apiRequest<{ items: StockCountItem[] }>('/stock-counts', { organizationId: orgId }))
-        .data.items,
+    queryKey: ['inventory', orgId, 'stock-counts', pagination.page, pagination.pageSize],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      return apiRequest<{ items: StockCountItem[] }>(`/stock-counts?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+    },
   });
+
+  const stockCounts = query.data?.data.items ?? [];
+  const meta = pagination.resolveMeta(query.data?.meta, stockCounts.length);
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -106,7 +112,7 @@ export function StockCountTab({
               placeholder="Pilih gudang opname…"
               value={selectedWh || branchWarehouses[0]?.id || ''}
               onChange={(e) => setSelectedWh(e.target.value)}
-              className="w-64"
+              className="w-full sm:w-64"
               aria-label="Pilih gudang opname"
             >
               {branchWarehouses.map((w) => (
@@ -132,10 +138,10 @@ export function StockCountTab({
         </Panel>
       )}
 
-      <Panel title="Riwayat dokumen stock opname">
-        {query.isLoading ? (
+      <Panel title={`Riwayat dokumen stock opname (${meta.totalItems})`}>
+        {query.isLoading && stockCounts.length === 0 ? (
           <p className="text-sm text-ink-soft">Memuat stock opname...</p>
-        ) : !query.data || query.data.length === 0 ? (
+        ) : stockCounts.length === 0 ? (
           <EmptyState
             compact
             icon={<Package className="h-5 w-5" aria-hidden="true" />}
@@ -143,53 +149,64 @@ export function StockCountTab({
             description="Mulai sesi perhitungan stok fisik berkala untuk menjaga keakuratan inventaris."
           />
         ) : (
-          <ul className="divide-y divide-line">
-            {query.data.map((sc) => (
-              <li
-                key={sc.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-semibold text-ink">{sc.count_number}</span>
-                    <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>
-                      {formatEnumLabel(sc.status)}
-                    </Badge>
-                    {sc.is_blind_count && (
-                      <Badge tone="neutral">
-                        <EyeOff className="mr-1 h-3 w-3" />
-                        Blind
+          <div className="space-y-3">
+            <ul className="divide-y divide-line">
+              {stockCounts.map((sc) => (
+                <li
+                  key={sc.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-semibold text-ink">{sc.count_number}</span>
+                      <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>
+                        {formatEnumLabel(sc.status)}
                       </Badge>
+                      {sc.is_blind_count && (
+                        <Badge tone="neutral">
+                          <EyeOff className="mr-1 h-3 w-3" />
+                          Blind
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-ink-mute">
+                      {sc.warehouse_name} · {sc.lines.length} baris ·{' '}
+                      {formatDateTime(sc.created_at)}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    {canExecute && sc.status === 'IN_PROGRESS' && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => submitMutation.mutate({ id: sc.id, version: sc.version })}
+                        loading={submitMutation.isPending}
+                      >
+                        Ajukan
+                      </Button>
+                    )}
+                    {canApprove && sc.status === 'SUBMITTED' && (
+                      <Button
+                        size="sm"
+                        onClick={() => approveMutation.mutate({ id: sc.id, version: sc.version })}
+                        loading={approveMutation.isPending}
+                      >
+                        Setujui & posting
+                      </Button>
                     )}
                   </div>
-                  <p className="mt-0.5 text-xs text-ink-mute">
-                    {sc.warehouse_name} · {sc.lines.length} baris · {formatDateTime(sc.created_at)}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {canExecute && sc.status === 'IN_PROGRESS' && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => submitMutation.mutate({ id: sc.id, version: sc.version })}
-                      loading={submitMutation.isPending}
-                    >
-                      Ajukan
-                    </Button>
-                  )}
-                  {canApprove && sc.status === 'SUBMITTED' && (
-                    <Button
-                      size="sm"
-                      onClick={() => approveMutation.mutate({ id: sc.id, version: sc.version })}
-                      loading={approveMutation.isPending}
-                    >
-                      Setujui & posting
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...meta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+              />
+            </div>
+          </div>
         )}
       </Panel>
     </div>

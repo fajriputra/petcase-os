@@ -16,13 +16,19 @@ export function CatalogsPageContent({
   orgSlug,
   branchId,
   can,
+  hasEntitlement,
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
   can: (permission: string) => boolean;
+  hasEntitlement?: (featureCode: string | undefined) => boolean;
 }) {
-  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(CATALOG_TABS, can);
+  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(
+    CATALOG_TABS,
+    can,
+    hasEntitlement,
+  );
 
   if (!activeTab) return <TabAccessDenied />;
 

@@ -2,6 +2,12 @@ import crypto from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -23,6 +29,7 @@ import {
   CHAT_GET_STAFF_THREAD_BY_ID_SQL,
   CHAT_INSERT_MESSAGE_SQL,
   CHAT_INSERT_THREAD_SQL,
+  CHAT_LIST_MESSAGES_BY_THREAD_DESC_SQL,
   CHAT_LIST_MESSAGES_BY_THREAD_SQL,
   CHAT_LIST_PORTAL_THREADS_SQL,
   CHAT_LIST_STAFF_THREADS_SQL,
@@ -34,6 +41,7 @@ import {
   CHAT_TOUCH_THREAD_ON_CUSTOMER_MESSAGE_SQL,
   CHAT_TOUCH_THREAD_ON_STAFF_MESSAGE_SQL,
   CHAT_UPDATE_THREAD_STATUS_SQL,
+  CHAT_VERIFY_PORTAL_PET_OWNERSHIP_SQL,
 } from './chat.queries';
 import type {
   ChatMessageView,
@@ -51,6 +59,8 @@ import type {
 
 @Injectable()
 export class ChatService {
+  private static readonly CHAT_MEDIA_TTL_SECONDS = 24 * 60 * 60;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -59,20 +69,26 @@ export class ChatService {
     private readonly config: AppConfigService,
   ) {}
 
-  async listPortalThreads(auth: AuthContext): Promise<ChatThreadView[]> {
+  async listPortalThreads(
+    auth: AuthContext,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<ChatThreadView[] | EnvelopedPayload<ChatThreadView[]>> {
     const user = await this.loadUserContact(auth.userId);
-    const rows = await this.prisma.withPortalUserTransaction(
+    const { rows, meta } = await this.prisma.withPortalUserTransaction(
       { userId: user.id, email: user.email, phone: user.phone },
-      async (client) => {
-        const res = await client.query<Record<string, unknown>>(CHAT_LIST_PORTAL_THREADS_SQL, [
-          user.id,
-        ]);
-        return res.rows;
-      },
+      async (client) =>
+        queryPaginatedRows<Record<string, unknown>>(
+          client,
+          CHAT_LIST_PORTAL_THREADS_SQL,
+          [user.id],
+          pagination?.page,
+          pagination?.page_size,
+          { defaultPageSize: 10, maxPageSize: 50, legacyLimit: 100 },
+        ),
     );
 
     const branchMap = await this.loadBranchLookup(rows);
-    return rows.map((row) => {
+    const items = rows.map((row) => {
       const branch = branchMap.get(String(row.branch_id));
       return this.mapThreadRow({
         ...row,
@@ -80,6 +96,7 @@ export class ChatService {
         branch_name: branch?.name ?? null,
       });
     });
+    return wrapOptionalPagination(items, meta);
   }
 
   async createPortalThread(
@@ -104,15 +121,50 @@ export class ChatService {
     }
 
     const threadType: ChatThreadType = dto.thread_type ?? 'GENERAL';
-    const { threadRow, messageRow } = await this.prisma.withPortalUserTransaction(
+    const linkedCustomers = await this.prisma.withPortalUserTransaction(
       { userId: user.id, email: user.email, phone: user.phone },
       async (client) => {
         const custRes = await client.query<CreatePortalThreadQueryRow2>(
           CHAT_FIND_PORTAL_CUSTOMER_IN_ORG_SQL,
           [target.organization_id],
         );
-        const customer = custRes.rows[0] ?? null;
+        return custRes.rows;
+      },
+    );
+    const customer = linkedCustomers[0] ?? null;
 
+    if (dto.pet_id) {
+      const customerIds = linkedCustomers.map((c) => c.id);
+      if (customerIds.length === 0) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Data hewan tidak ditemukan atau bukan milik akun Anda di cabang ini.',
+        });
+      }
+      const isOwned = await this.prisma.withTenantTransaction(
+        target.organization_id,
+        async (client) => {
+          const petRes = await client.query<{ id: string }>(CHAT_VERIFY_PORTAL_PET_OWNERSHIP_SQL, [
+            target.organization_id,
+            dto.pet_id,
+            customerIds,
+          ]);
+          return petRes.rows.length > 0;
+        },
+      );
+      if (!isOwned) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Data hewan tidak ditemukan atau bukan milik akun Anda di cabang ini.',
+        });
+      }
+    }
+
+    const { threadRow, messageRow } = await this.prisma.withPortalUserTransaction(
+      { userId: user.id, email: user.email, phone: user.phone },
+      async (client) => {
         const insertedThread = await client.query<Record<string, unknown>>(CHAT_INSERT_THREAD_SQL, [
           target.organization_id,
           target.branch_id,
@@ -179,9 +231,14 @@ export class ChatService {
   async getPortalThreadMessages(
     auth: AuthContext,
     threadId: string,
-  ): Promise<ChatThreadDetailView> {
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<ChatThreadDetailView | EnvelopedPayload<ChatThreadDetailView>> {
     const user = await this.loadUserContact(auth.userId);
-    const { threadRow, messageRows } = await this.prisma.withPortalUserTransaction(
+    const pag = parsePaginationQuery(pagination?.page, pagination?.page_size, {
+      defaultPageSize: 20,
+      maxPageSize: 100,
+    });
+    const { threadRow, messageRows, meta } = await this.prisma.withPortalUserTransaction(
       { userId: user.id, email: user.email, phone: user.phone },
       async (client) => {
         const threadRes = await client.query<Record<string, unknown>>(
@@ -198,11 +255,26 @@ export class ChatService {
         }
 
         await client.query(CHAT_MARK_STAFF_MESSAGES_READ_BY_PORTAL_SQL, [threadId]);
+        if (pag.requested) {
+          const paged = await queryPaginatedRows<Record<string, unknown>>(
+            client,
+            CHAT_LIST_MESSAGES_BY_THREAD_DESC_SQL,
+            [threadId],
+            pagination?.page,
+            pagination?.page_size,
+            { defaultPageSize: 20, maxPageSize: 100 },
+          );
+          return {
+            threadRow: tRow,
+            messageRows: [...paged.rows].reverse(),
+            meta: paged.meta,
+          };
+        }
         const msgRes = await client.query<Record<string, unknown>>(
           CHAT_LIST_MESSAGES_BY_THREAD_SQL,
           [threadId],
         );
-        return { threadRow: tRow, messageRows: msgRes.rows };
+        return { threadRow: tRow, messageRows: msgRes.rows, meta: null };
       },
     );
 
@@ -210,7 +282,7 @@ export class ChatService {
     const branch = branchMap.get(String(threadRow.branch_id));
     const lastMsg = messageRows[messageRows.length - 1];
 
-    return {
+    const detail: ChatThreadDetailView = {
       thread: this.mapThreadRow({
         ...threadRow,
         branch_code: branch?.code ?? null,
@@ -220,6 +292,7 @@ export class ChatService {
       }),
       messages: messageRows.map((m) => this.mapMessageRow(m)),
     };
+    return wrapOptionalPagination(detail, meta);
   }
 
   async sendPortalMessage(
@@ -228,7 +301,7 @@ export class ChatService {
     dto: SendPortalChatMessageDto,
   ): Promise<ChatMessageView> {
     const user = await this.loadUserContact(auth.userId);
-    return this.prisma.withPortalUserTransaction(
+    const { messageView, organizationId, branchId } = await this.prisma.withPortalUserTransaction(
       { userId: user.id, email: user.email, phone: user.phone },
       async (client) => {
         const threadRes = await client.query<Record<string, unknown>>(
@@ -266,38 +339,56 @@ export class ChatService {
         if (!row) {
           throw new Error('Gagal mengirim pesan.');
         }
-        const messageView = this.mapMessageRow(row);
-        this.realtime.publishBranchEvent({
+        return {
+          messageView: this.mapMessageRow(row),
           organizationId: String(thread.organization_id),
           branchId: String(thread.branch_id),
-          eventType: 'chat.message.received',
-          title: 'Pesan Chat Baru',
-          message: `${user.full_name}: ${dto.body.trim().slice(0, 80)}`,
-          invalidateKeys: ['chat-threads', 'chat-messages'],
-        });
-        return messageView;
+        };
       },
     );
+
+    this.realtime.publishBranchEvent({
+      organizationId,
+      branchId,
+      eventType: 'chat.message.received',
+      title: 'Pesan Chat Baru',
+      message: `${user.full_name}: ${dto.body.trim().slice(0, 80)}`,
+      invalidateKeys: ['chat-threads', 'chat-messages'],
+    });
+    return messageView;
   }
 
   async listStaffThreads(
     auth: AuthContext,
-    filters: { status?: string; thread_type?: string },
-  ): Promise<ChatThreadView[]> {
+    filters: { status?: string; thread_type?: string; page?: string; page_size?: string },
+  ): Promise<ChatThreadView[] | EnvelopedPayload<ChatThreadView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(CHAT_LIST_STAFF_THREADS_SQL, [
-        orgId,
-        branchId,
-        filters.status?.trim() || null,
-        filters.thread_type?.trim() || null,
-      ]);
-      return res.rows.map((r) => this.mapThreadRow(r));
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
+        CHAT_LIST_STAFF_THREADS_SQL,
+        [orgId, branchId, filters.status?.trim() || null, filters.thread_type?.trim() || null],
+        filters.page,
+        filters.page_size,
+        { defaultPageSize: 10, maxPageSize: 50, legacyLimit: 100 },
+      );
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapThreadRow(r)),
+        meta,
+      );
     });
   }
 
-  async getStaffThreadMessages(auth: AuthContext, threadId: string): Promise<ChatThreadDetailView> {
+  async getStaffThreadMessages(
+    auth: AuthContext,
+    threadId: string,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<ChatThreadDetailView | EnvelopedPayload<ChatThreadDetailView>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const pag = parsePaginationQuery(pagination?.page, pagination?.page_size, {
+      defaultPageSize: 20,
+      maxPageSize: 100,
+    });
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const threadRes = await client.query<Record<string, unknown>>(
         CHAT_GET_STAFF_THREAD_BY_ID_SQL,
@@ -312,22 +403,40 @@ export class ChatService {
         });
       }
 
-      const msgRes = await client.query<Record<string, unknown>>(CHAT_LIST_MESSAGES_BY_THREAD_SQL, [
-        threadId,
-      ]);
-      const lastMsg = msgRes.rows[msgRes.rows.length - 1];
-      const unreadCount = msgRes.rows.filter(
+      let messageRows: Record<string, unknown>[];
+      let meta: Awaited<ReturnType<typeof queryPaginatedRows>>['meta'] = null;
+      if (pag.requested) {
+        const paged = await queryPaginatedRows<Record<string, unknown>>(
+          client,
+          CHAT_LIST_MESSAGES_BY_THREAD_DESC_SQL,
+          [threadId],
+          pagination?.page,
+          pagination?.page_size,
+          { defaultPageSize: 20, maxPageSize: 100 },
+        );
+        messageRows = [...paged.rows].reverse();
+        meta = paged.meta;
+      } else {
+        const msgRes = await client.query<Record<string, unknown>>(
+          CHAT_LIST_MESSAGES_BY_THREAD_SQL,
+          [threadId],
+        );
+        messageRows = msgRes.rows;
+      }
+      const lastMsg = messageRows[messageRows.length - 1];
+      const unreadCount = messageRows.filter(
         (m) => String(m.sender_role) === 'CUSTOMER' && m.read_at == null,
       ).length;
 
-      return {
+      const detail: ChatThreadDetailView = {
         thread: this.mapThreadRow({
           ...threadRow,
           last_message_preview: lastMsg?.body ? String(lastMsg.body) : null,
           unread_count: unreadCount,
         }),
-        messages: msgRes.rows.map((m) => this.mapMessageRow(m)),
+        messages: messageRows.map((m) => this.mapMessageRow(m)),
       };
+      return wrapOptionalPagination(detail, meta);
     });
   }
 
@@ -338,76 +447,96 @@ export class ChatService {
     correlationId?: string,
   ): Promise<ChatMessageView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
-    const defaultRole: ChatSenderRole = auth.effectivePermissions.includes(
-      'clinical.encounter.finalize',
-    )
-      ? 'VETERINARIAN'
-      : 'STAFF';
-    const senderRole: ChatSenderRole = dto.sender_role ?? defaultRole;
+    const canActAsVet =
+      auth.effectivePermissions.includes('clinical.encounter.draft') ||
+      auth.effectivePermissions.includes('clinical.encounter.finalize');
+    const senderRole: ChatSenderRole =
+      dto.sender_role === 'STAFF'
+        ? 'STAFF'
+        : dto.sender_role === 'VETERINARIAN'
+          ? canActAsVet
+            ? 'VETERINARIAN'
+            : 'STAFF'
+          : canActAsVet
+            ? 'VETERINARIAN'
+            : 'STAFF';
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const threadRes = await client.query<Record<string, unknown>>(
-        CHAT_GET_STAFF_THREAD_BY_ID_SQL,
-        [orgId, branchId, threadId],
-      );
-      const threadRow = threadRes.rows[0];
-      if (!threadRow) {
-        throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Percakapan tidak ditemukan pada cabang ini.',
+    const { messageView, portalUserId } = await this.prisma.withTenantTransaction(
+      orgId,
+      async (client) => {
+        const threadRes = await client.query<Record<string, unknown>>(
+          CHAT_GET_STAFF_THREAD_BY_ID_SQL,
+          [orgId, branchId, threadId],
+        );
+        const threadRow = threadRes.rows[0];
+        if (!threadRow) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Percakapan tidak ditemukan pada cabang ini.',
+          });
+        }
+        if (String(threadRow.status) === 'ARCHIVED') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Percakapan yang sudah diarsipkan tidak dapat menerima pesan baru.',
+          });
+        }
+
+        const msgRes = await client.query<Record<string, unknown>>(CHAT_INSERT_MESSAGE_SQL, [
+          orgId,
+          threadId,
+          auth.userId,
+          senderRole,
+          auth.fullName,
+          dto.body.trim(),
+          dto.attachment_url?.trim() ?? null,
+        ]);
+        await client.query(CHAT_TOUCH_THREAD_ON_STAFF_MESSAGE_SQL, [orgId, threadId]);
+        await client.query(CHAT_MARK_CUSTOMER_MESSAGES_READ_BY_STAFF_SQL, [orgId, threadId]);
+
+        const row = msgRes.rows[0];
+        if (!row) {
+          throw new Error('Gagal mengirim balasan chat.');
+        }
+
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'CHAT_MESSAGE_SENT',
+          resourceType: 'ChatThread',
+          resourceId: threadId,
+          outcome: 'SUCCESS',
+          correlationId,
+          metadata: { sender_role: senderRole, message_id: String(row.id) },
         });
-      }
 
-      const msgRes = await client.query<Record<string, unknown>>(CHAT_INSERT_MESSAGE_SQL, [
-        orgId,
-        threadId,
-        auth.userId,
-        senderRole,
-        auth.fullName,
-        dto.body.trim(),
-        dto.attachment_url?.trim() ?? null,
-      ]);
-      await client.query(CHAT_TOUCH_THREAD_ON_STAFF_MESSAGE_SQL, [orgId, threadId]);
-      await client.query(CHAT_MARK_CUSTOMER_MESSAGES_READ_BY_STAFF_SQL, [orgId, threadId]);
+        return {
+          messageView: this.mapMessageRow(row),
+          portalUserId: threadRow.portal_user_id ? String(threadRow.portal_user_id) : null,
+        };
+      },
+    );
 
-      const row = msgRes.rows[0];
-      if (!row) {
-        throw new Error('Gagal mengirim balasan chat.');
-      }
-
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        branchId,
-        actorType: 'USER',
-        actorUserId: auth.userId,
-        action: 'CHAT_MESSAGE_SENT',
-        resourceType: 'ChatThread',
-        resourceId: threadId,
-        outcome: 'SUCCESS',
-        correlationId,
-        metadata: { sender_role: senderRole, message_id: String(row.id) },
+    if (portalUserId) {
+      this.realtime.publishPortalEvent({
+        userId: portalUserId,
+        eventType: 'chat.reply.received',
+        title: 'Balasan Baru dari Cabang',
+        message: `${auth.fullName}: ${dto.body.trim().slice(0, 80)}`,
+        invalidateKeys: ['portal-chat-threads', 'portal-chat-messages', 'portal-dashboard'],
       });
-
-      const messageView = this.mapMessageRow(row);
-      const portalUserId = threadRow.portal_user_id ? String(threadRow.portal_user_id) : null;
-      if (portalUserId) {
-        this.realtime.publishPortalEvent({
-          userId: portalUserId,
-          eventType: 'chat.reply.received',
-          title: 'Balasan Baru dari Cabang',
-          message: `${auth.fullName}: ${dto.body.trim().slice(0, 80)}`,
-          invalidateKeys: ['portal-chat-threads', 'portal-chat-messages', 'portal-dashboard'],
-        });
-      }
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'chat.message.received',
-        invalidateKeys: ['chat-threads', 'chat-messages'],
-      });
-      return messageView;
+    }
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'chat.message.received',
+      invalidateKeys: ['chat-threads', 'chat-messages'],
     });
+    return messageView;
   }
 
   async markStaffThreadRead(
@@ -531,33 +660,7 @@ export class ChatService {
   }
 
   async readSignedChatMedia(token: string): Promise<{ buffer: Buffer; mimeType: string }> {
-    const parts = token.split('.');
-    if (parts.length !== 2) {
-      throw new DomainException({
-        status: HttpStatus.NOT_FOUND,
-        code: 'RESOURCE_NOT_FOUND',
-        message: 'Lampiran foto tidak valid.',
-      });
-    }
-    const [payloadB64, sig] = parts;
-    const expectedSig = crypto
-      .createHmac('sha256', this.config.get('JWT_ACCESS_SECRET'))
-      .update(payloadB64!)
-      .digest('base64url');
-    if (
-      sig!.length !== expectedSig.length ||
-      !crypto.timingSafeEqual(Buffer.from(sig!), Buffer.from(expectedSig))
-    ) {
-      throw new DomainException({
-        status: HttpStatus.FORBIDDEN,
-        code: 'FORBIDDEN',
-        message: 'Tanda tangan media tidak valid.',
-      });
-    }
-    const parsed = JSON.parse(Buffer.from(payloadB64!, 'base64url').toString('utf8')) as {
-      k: string;
-      m: string;
-    };
+    const parsed = this.verifyChatMediaToken(token);
     const buffer = await this.storage.readFullObjectBytes(parsed.k);
     if (!buffer) {
       throw new DomainException({
@@ -567,6 +670,102 @@ export class ChatService {
       });
     }
     return { buffer, mimeType: parsed.m };
+  }
+
+  private signChatMediaToken(
+    objectKey: string,
+    mimeType: string,
+    ttlSeconds = ChatService.CHAT_MEDIA_TTL_SECONDS,
+  ): string {
+    const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const payloadB64 = Buffer.from(
+      JSON.stringify({ k: objectKey, m: mimeType, exp }),
+      'utf8',
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', this.config.get('JWT_ACCESS_SECRET'))
+      .update(payloadB64)
+      .digest('base64url');
+    return `${payloadB64}.${sig}`;
+  }
+
+  private verifyChatMediaToken(
+    token: string,
+    options: { ignoreExpiry?: boolean } = {},
+  ): { k: string; m: string; exp?: number } {
+    const parts = token.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Lampiran foto tidak valid.',
+      });
+    }
+    const [payloadB64, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', this.config.get('JWT_ACCESS_SECRET'))
+      .update(payloadB64)
+      .digest('base64url');
+    if (
+      sig.length !== expectedSig.length ||
+      !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))
+    ) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Tanda tangan media tidak valid.',
+      });
+    }
+    let parsed: { k?: unknown; m?: unknown; exp?: unknown };
+    try {
+      parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+        k?: unknown;
+        m?: unknown;
+        exp?: unknown;
+      };
+    } catch {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Lampiran foto tidak valid.',
+      });
+    }
+    if (typeof parsed.k !== 'string' || typeof parsed.m !== 'string') {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Lampiran foto tidak valid.',
+      });
+    }
+    if (!options.ignoreExpiry) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (typeof parsed.exp !== 'number' || !Number.isFinite(parsed.exp) || parsed.exp <= nowSec) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message:
+            'Tautan lampiran foto telah kedaluwarsa. Muat ulang percakapan untuk mendapatkan tautan baru.',
+        });
+      }
+    }
+    return {
+      k: parsed.k,
+      m: parsed.m,
+      exp: typeof parsed.exp === 'number' ? parsed.exp : undefined,
+    };
+  }
+
+  private refreshAttachmentUrl(rawUrl: string | null): string | null {
+    if (!rawUrl) return null;
+    const prefix = '/api/v1/chat/media/';
+    if (!rawUrl.startsWith(prefix)) return rawUrl;
+    const token = rawUrl.slice(prefix.length);
+    try {
+      const parsed = this.verifyChatMediaToken(token, { ignoreExpiry: true });
+      return `${prefix}${this.signChatMediaToken(parsed.k, parsed.m)}`;
+    } catch {
+      return rawUrl;
+    }
   }
 
   private async storeSanitizedChatPhoto(
@@ -621,17 +820,10 @@ export class ChatService {
       contentType: detectedMime,
     });
 
-    const payloadB64 = Buffer.from(
-      JSON.stringify({ k: objectKey, m: detectedMime }),
-      'utf8',
-    ).toString('base64url');
-    const sig = crypto
-      .createHmac('sha256', this.config.get('JWT_ACCESS_SECRET'))
-      .update(payloadB64)
-      .digest('base64url');
+    const signedToken = this.signChatMediaToken(objectKey, detectedMime);
 
     return {
-      attachment_url: `/api/v1/chat/media/${payloadB64}.${sig}`,
+      attachment_url: `/api/v1/chat/media/${signedToken}`,
       mime_type: detectedMime,
       size_bytes: sanitized.buffer.length,
     };
@@ -718,7 +910,9 @@ export class ChatService {
       sender_role: String(row.sender_role) as ChatSenderRole,
       sender_name: String(row.sender_name),
       body: String(row.body),
-      attachment_url: row.attachment_url ? String(row.attachment_url) : null,
+      attachment_url: this.refreshAttachmentUrl(
+        row.attachment_url ? String(row.attachment_url) : null,
+      ),
       read_at: row.read_at ? new Date(String(row.read_at)).toISOString() : null,
       created_at: new Date(String(row.created_at)).toISOString(),
     };

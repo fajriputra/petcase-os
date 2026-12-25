@@ -1,6 +1,7 @@
 import {
   IsArray,
   IsBoolean,
+  IsDefined,
   IsInt,
   IsOptional,
   IsString,
@@ -189,6 +190,7 @@ export class UpdateCmsArticleDto {
 }
 
 export class UpdatePlatformSiteSettingDto {
+  @IsDefined({ message: 'Nilai pengaturan wajib diisi.' })
   value!: Record<string, unknown> | unknown[];
 }
 

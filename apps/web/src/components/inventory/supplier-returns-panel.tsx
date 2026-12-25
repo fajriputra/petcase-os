@@ -1,45 +1,31 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, RotateCcw, Truck } from 'lucide-react';
 import { useState } from 'react';
-import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
+import type {
+  ProductItem,
+  SupplierReturnItem,
+  SupplierReturnsPanelProps,
+  WarehouseItem,
+} from '@/components/inventory/inventory.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
-
-interface SupplierRef {
-  id: string;
-  name: string;
-}
-
-interface SupplierReturnItem {
-  id: string;
-  return_number: string;
-  warehouse_name: string;
-  supplier_name: string;
-  status: string;
-  reason: string;
-  created_at: string;
-  lines: Array<{ id: string; variant_name: string; quantity: string }>;
-}
 
 export function SupplierReturnsPanel({
   orgId,
   branchId,
   suppliers,
   canReceive,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-  suppliers: SupplierRef[];
-  canReceive: boolean;
-}) {
+}: SupplierReturnsPanelProps) {
   const qc = useQueryClient();
   const [warehouseId, setWarehouseId] = useState('');
   const [supplierId, setSupplierId] = useState('');
@@ -48,17 +34,33 @@ export function SupplierReturnsPanel({
   const [unitCost, setUnitCost] = useState('10000');
   const [reason, setReason] = useState('');
 
+  const pagination = useServerPagination(10);
+
   const returnsQuery = useQuery({
-    queryKey: ['procurement', orgId, branchId, 'supplier-returns'],
+    queryKey: [
+      'procurement',
+      orgId,
+      branchId,
+      'supplier-returns',
+      pagination.page,
+      pagination.pageSize,
+    ],
     enabled: Boolean(branchId && canReceive),
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: SupplierReturnItem[] }>('/supplier-returns', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data.items,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      return apiRequest<{ items: SupplierReturnItem[] }>(`/supplier-returns?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
+
+  const returnItems = returnsQuery.data?.data.items ?? [];
+  const meta = pagination.resolveMeta(returnsQuery.data?.meta, returnItems.length);
 
   const warehousesQuery = useQuery({
     queryKey: ['inventory', orgId, 'warehouses'],
@@ -192,7 +194,7 @@ export function SupplierReturnsPanel({
         </div>
       </div>
 
-      {(returnsQuery.data ?? []).length === 0 ? (
+      {returnItems.length === 0 ? (
         <EmptyState
           compact
           icon={<RotateCcw className="h-5 w-5" aria-hidden="true" />}
@@ -200,34 +202,46 @@ export function SupplierReturnsPanel({
           description="Dokumen retur barang ke pemasok akan tampil di sini."
         />
       ) : (
-        <div className="space-y-2.5">
-          {(returnsQuery.data ?? []).map((rtv) => (
-            <div
-              key={rtv.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3.5 text-sm"
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono font-semibold text-ink">{rtv.return_number}</span>
-                  <Badge tone={rtv.status === 'SHIPPED' ? 'forest' : 'ochre'}>{rtv.status}</Badge>
+        <div className="space-y-3">
+          <div className="space-y-2.5">
+            {returnItems.map((rtv) => (
+              <div
+                key={rtv.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3.5 text-sm"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-semibold text-ink">{rtv.return_number}</span>
+                    <Badge tone={rtv.status === 'SHIPPED' ? 'forest' : 'ochre'}>
+                      {formatEnumLabel(rtv.status)}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-ink-soft">
+                    {rtv.supplier_name} · {rtv.warehouse_name} · {rtv.reason}
+                  </p>
+                  <p className="text-[11px] text-ink-mute">{formatDateTime(rtv.created_at)}</p>
                 </div>
-                <p className="text-xs text-ink-soft">
-                  {rtv.supplier_name} · {rtv.warehouse_name} · {rtv.reason}
-                </p>
-                <p className="text-[11px] text-ink-mute">{formatDateTime(rtv.created_at)}</p>
+                {rtv.status === 'DRAFT' && (
+                  <Button
+                    size="sm"
+                    loading={shipMut.isPending}
+                    iconLeft={<Truck className="h-3.5 w-3.5" />}
+                    onClick={() => shipMut.mutate(rtv.id)}
+                  >
+                    Kirim Retur
+                  </Button>
+                )}
               </div>
-              {rtv.status === 'DRAFT' && (
-                <Button
-                  size="sm"
-                  loading={shipMut.isPending}
-                  iconLeft={<Truck className="h-3.5 w-3.5" />}
-                  onClick={() => shipMut.mutate(rtv.id)}
-                >
-                  Kirim Retur
-                </Button>
-              )}
-            </div>
-          ))}
+            ))}
+          </div>
+          <div className="overflow-hidden rounded-xl border border-line bg-white">
+            <TablePagination
+              {...meta}
+              pageSizeOptions={[10, 25, 50]}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
+          </div>
         </div>
       )}
     </Panel>

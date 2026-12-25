@@ -78,7 +78,6 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
     section: 'Operasional',
     label: 'Keuangan & Promo',
     description: 'Atur akses terpisah per tab: Faktur, Biaya Operasional, serta Promo & Loyalitas.',
-    entitlement: 'module.finance',
     tabs: [
       {
         id: 'invoices',
@@ -114,7 +113,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
     section: 'Operasional',
     label: 'Buku Besar & e-Faktur',
     description: 'Bagan akun, jurnal akuntansi, neraca saldo, dan ekspor e-Faktur DJP.',
-    entitlement: 'module.finance',
+    entitlement: 'module.hospital',
     actions: [
       { code: 'accounting.read', label: 'Lihat buku besar, neraca & e-Faktur' },
       { code: 'accounting.manage', label: 'Kelola akun, jurnal & periode tutup buku' },
@@ -169,6 +168,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
       {
         id: 'procurement',
         label: 'Tab: Pengadaan & Pemasok',
+        entitlement: 'module.procurement',
         actions: [
           { code: 'procurement.supplier.manage', label: 'Kelola data pemasok' },
           { code: 'procurement.po.manage', label: 'Buat & kelola Purchase Order (PO)' },
@@ -427,7 +427,6 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
     section: 'Bisnis & Pengaturan',
     label: 'Integrasi & Koneksi',
     description: 'Atur akses terpisah per tab: Kunci Integrasi, WhatsApp Bisnis, dan Webhook.',
-    entitlement: 'module.integrations',
     tabs: [
       {
         id: 'credentials',
@@ -437,6 +436,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
       {
         id: 'whatsapp',
         label: 'Tab: WhatsApp Bisnis & Re-Engagement',
+        entitlement: 'module.whatsapp',
         actions: [
           { code: 'integration.whatsapp.manage', label: 'Kelola gateway WA & kampanye pengingat' },
         ],
@@ -444,6 +444,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
       {
         id: 'webhooks',
         label: 'Tab: Notifikasi Sistem (Webhook)',
+        entitlement: 'module.webhooks',
         actions: [{ code: 'integration.webhook.manage', label: 'Kelola endpoint webhook sistem' }],
       },
     ],
@@ -486,7 +487,6 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
     section: 'Tata Kelola & Lainnya',
     label: 'Tata Kelola & SOP',
     description: 'Atur akses terpisah per tab: Persetujuan, SOP, Insiden, dan Akses Medis.',
-    entitlement: 'module.governance',
     tabs: [
       {
         id: 'approvals',
@@ -500,6 +500,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
       {
         id: 'protocols',
         label: 'Tab: Protokol & SOP',
+        entitlement: 'module.clinical',
         actions: [{ code: 'clinical.protocol.manage', label: 'Kelola pustaka SOP & protokol' }],
       },
       {
@@ -510,6 +511,7 @@ export const ROLE_PERMISSION_MENU_MATRIX: readonly RoleMenuPermissionGroup[] = [
       {
         id: 'medical-access',
         label: 'Tab: Riwayat Akses Medis',
+        entitlement: 'module.clinical',
         actions: [{ code: 'governance.medical_audit.read', label: 'Lihat log akses rekam medis' }],
       },
     ],

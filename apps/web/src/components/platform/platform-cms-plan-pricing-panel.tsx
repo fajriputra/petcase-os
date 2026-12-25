@@ -27,8 +27,10 @@ export function PlatformCmsPlanPricingPanel({
               key={plan.code}
               className="space-y-3 rounded-xl border border-line bg-paper/35 p-4"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs font-semibold text-forest-800">{plan.code}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="break-all font-mono text-xs font-semibold text-forest-800">
+                  {plan.code}
+                </span>
                 <Button
                   size="sm"
                   iconLeft={<Save className="h-3.5 w-3.5" />}

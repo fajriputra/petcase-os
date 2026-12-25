@@ -1026,3 +1026,213 @@ export const DEMO_PAWRENTS: readonly DemoPawrentSeed[] = [
     ],
   },
 ];
+
+export interface DemoBranchGalleryPhoto {
+  id: string;
+  url: string;
+  caption: string;
+  category: 'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'CLINIC' | 'HOTEL' | 'PRODUCTS' | 'TEAM';
+  is_cover: boolean;
+  created_at: string;
+}
+
+export interface DemoBranchShowcaseSeed {
+  photos: DemoBranchGalleryPhoto[];
+  video_url: string;
+  instagram_handle: string;
+  tiktok_handle: string;
+  is_featured: boolean;
+  featured_tagline: string | null;
+  featured_until: string | null;
+}
+
+const DEMO_GALLERY_MEDIA = {
+  clinicPrimary:
+    'https://images.unsplash.com/photo-1628009368231-7bb7cfcb0def?auto=format&fit=crop&w=1200&q=80',
+  dogCare:
+    'https://images.unsplash.com/photo-1548199973-03cce0bbc87b?auto=format&fit=crop&w=1200&q=80',
+  groomingSpa:
+    'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=1200&q=80',
+  dogPortrait:
+    'https://images.unsplash.com/photo-1583511655857-d19b40a7a54e?auto=format&fit=crop&w=1200&q=80',
+  catSuite:
+    'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=1200&q=80',
+  petLobby:
+    'https://images.unsplash.com/photo-1601758228041-f3b2795255f1?auto=format&fit=crop&w=1200&q=80',
+  vetCheck:
+    'https://images.unsplash.com/photo-1576201836106-db1758fd1c97?auto=format&fit=crop&w=1200&q=80',
+  happyPet:
+    'https://images.unsplash.com/photo-1587300003388-59208cc962cb?auto=format&fit=crop&w=1200&q=80',
+} as const;
+
+const DEMO_TOUR_VIDEO_URL = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+
+export function resolveDemoProductImageUrl(prod: {
+  sku: string;
+  name: string;
+  kind: 'RETAIL' | 'DRUG' | 'CONSUMABLE';
+}): string {
+  const lower = `${prod.sku} ${prod.name}`.toLowerCase();
+  if (prod.kind === 'DRUG' || lower.includes('vaksin') || lower.includes('antibiotik')) {
+    return DEMO_GALLERY_MEDIA.vetCheck;
+  }
+  if (lower.includes('shampoo') || lower.includes('groom') || lower.includes('sabun')) {
+    return DEMO_GALLERY_MEDIA.groomingSpa;
+  }
+  if (lower.includes('kucing') || lower.includes('cat') || lower.includes('pasir')) {
+    return DEMO_GALLERY_MEDIA.catSuite;
+  }
+  if (lower.includes('anjing') || lower.includes('dog')) {
+    return DEMO_GALLERY_MEDIA.dogPortrait;
+  }
+  return DEMO_GALLERY_MEDIA.petLobby;
+}
+
+export function buildDemoBranchShowcase(
+  orgSlug: string,
+  businessType: DemoBusinessSeed['businessType'],
+  branch: DemoBranchSeed,
+): DemoBranchShowcaseSeed {
+  const slugKey = `${orgSlug}-${branch.code}`.toLowerCase();
+  const handleBase = orgSlug.replace(/-/g, '');
+  const ts = '2026-12-01T08:00:00.000Z';
+
+  if (businessType === 'PETSHOP') {
+    return {
+      photos: [
+        {
+          id: `${slugKey}-1`,
+          url: DEMO_GALLERY_MEDIA.petLobby,
+          caption: `Area lobi & rak pakan premium ${branch.name}`,
+          category: 'PRODUCTS',
+          is_cover: true,
+          created_at: ts,
+        },
+        {
+          id: `${slugKey}-2`,
+          url: DEMO_GALLERY_MEDIA.groomingSpa,
+          caption: `Ruang salon grooming & spa higienis ${branch.name}`,
+          category: 'GROOMING',
+          is_cover: false,
+          created_at: ts,
+        },
+        {
+          id: `${slugKey}-3`,
+          url: DEMO_GALLERY_MEDIA.catSuite,
+          caption: `Kitten Nursery & kamar hotel kucing ber-AC`,
+          category: 'HOTEL',
+          is_cover: false,
+          created_at: ts,
+        },
+        {
+          id: `${slugKey}-4`,
+          url: DEMO_GALLERY_MEDIA.happyPet,
+          caption: `Area bermain & sambutan anabul di ${branch.name}`,
+          category: 'EXTERIOR',
+          is_cover: false,
+          created_at: ts,
+        },
+      ],
+      video_url: DEMO_TOUR_VIDEO_URL,
+      instagram_handle: `${handleBase}.official`,
+      tiktok_handle: `${handleBase}.id`,
+      is_featured: Boolean(branch.isFeatured),
+      featured_tagline: branch.isFeatured
+        ? (branch.featuredTagline ?? 'Mitra Unggulan Pawsnora')
+        : null,
+      featured_until: null,
+    };
+  }
+
+  if (businessType === 'MIXED') {
+    return {
+      photos: [
+        {
+          id: `${slugKey}-1`,
+          url: DEMO_GALLERY_MEDIA.catSuite,
+          caption: `Cat Villa & suite penitipan eksklusif ${branch.name}`,
+          category: 'HOTEL',
+          is_cover: true,
+          created_at: ts,
+        },
+        {
+          id: `${slugKey}-2`,
+          url: DEMO_GALLERY_MEDIA.groomingSpa,
+          caption: `Stasiun grooming anti-stres & aromaterapi`,
+          category: 'GROOMING',
+          is_cover: false,
+          created_at: ts,
+        },
+        {
+          id: `${slugKey}-3`,
+          url: DEMO_GALLERY_MEDIA.dogCare,
+          caption: `Taman bermain outdoor & area interaksi harian`,
+          category: 'EXTERIOR',
+          is_cover: false,
+          created_at: ts,
+        },
+        {
+          id: `${slugKey}-4`,
+          url: DEMO_GALLERY_MEDIA.dogPortrait,
+          caption: `Ruang tunggu pemilik anabul & etalase camilan sehat`,
+          category: 'INTERIOR',
+          is_cover: false,
+          created_at: ts,
+        },
+      ],
+      video_url: DEMO_TOUR_VIDEO_URL,
+      instagram_handle: `${handleBase}.official`,
+      tiktok_handle: `${handleBase}.id`,
+      is_featured: Boolean(branch.isFeatured),
+      featured_tagline: branch.isFeatured
+        ? (branch.featuredTagline ?? 'Mitra Unggulan Pawsnora')
+        : null,
+      featured_until: null,
+    };
+  }
+
+  return {
+    photos: [
+      {
+        id: `${slugKey}-1`,
+        url: DEMO_GALLERY_MEDIA.clinicPrimary,
+        caption: `Ruang pemeriksaan dokter hewan & diagnosa ${branch.name}`,
+        category: 'CLINIC',
+        is_cover: true,
+        created_at: ts,
+      },
+      {
+        id: `${slugKey}-2`,
+        url: DEMO_GALLERY_MEDIA.vetCheck,
+        caption: `Tim medis & penanganan vaksinasi ramah anabul`,
+        category: 'TEAM',
+        is_cover: false,
+        created_at: ts,
+      },
+      {
+        id: `${slugKey}-3`,
+        url: DEMO_GALLERY_MEDIA.petLobby,
+        caption: `Area resepsionis, ruang tunggu nyaman & apotek hewan`,
+        category: 'INTERIOR',
+        is_cover: false,
+        created_at: ts,
+      },
+      {
+        id: `${slugKey}-4`,
+        url: DEMO_GALLERY_MEDIA.groomingSpa,
+        caption: `Fasilitas perawatan grooming medis & pemulihan`,
+        category: 'GROOMING',
+        is_cover: false,
+        created_at: ts,
+      },
+    ],
+    video_url: DEMO_TOUR_VIDEO_URL,
+    instagram_handle: `${handleBase}.official`,
+    tiktok_handle: `${handleBase}.id`,
+    is_featured: Boolean(branch.isFeatured),
+    featured_tagline: branch.isFeatured
+      ? (branch.featuredTagline ?? 'Mitra Unggulan Pawsnora')
+      : null,
+    featured_until: null,
+  };
+}

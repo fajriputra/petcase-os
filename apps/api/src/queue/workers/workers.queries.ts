@@ -35,29 +35,44 @@ export const ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL = `
 `;
 
 export const LIST_PENDING_WEBHOOK_DELIVERIES_SQL = `
+  WITH claimed AS (
+    SELECT d.id
+    FROM webhook_deliveries d
+    JOIN webhook_endpoints w
+      ON w.id = d.webhook_endpoint_id AND w.organization_id = d.organization_id
+    WHERE d.organization_id = $1
+      AND d.status = 'PENDING'::"DeliveryStatus"
+      AND d.attempted_at <= NOW()
+      AND w.is_active = true
+      AND w.disabled_at IS NULL
+    ORDER BY d.attempted_at ASC
+    LIMIT $2
+    FOR UPDATE OF d SKIP LOCKED
+  ),
+  leased AS (
+    UPDATE webhook_deliveries wd
+    SET attempted_at = NOW() + INTERVAL '2 minutes'
+    FROM claimed
+    WHERE wd.id = claimed.id AND wd.organization_id = $1
+    RETURNING wd.id, wd.organization_id, wd.webhook_endpoint_id, wd.outbox_event_id,
+              wd.event_type, wd.attempt_number
+  )
   SELECT
-    d.id AS delivery_id,
-    d.organization_id,
-    d.webhook_endpoint_id,
-    d.outbox_event_id,
-    d.event_type,
-    d.attempt_number,
+    l.id AS delivery_id,
+    l.organization_id,
+    l.webhook_endpoint_id,
+    l.outbox_event_id,
+    l.event_type,
+    l.attempt_number,
     w.url AS endpoint_url,
     w.encrypted_signing_key,
     w.consecutive_failures,
     e.payload AS event_payload
-  FROM webhook_deliveries d
+  FROM leased l
   JOIN webhook_endpoints w
-    ON w.id = d.webhook_endpoint_id AND w.organization_id = d.organization_id
+    ON w.id = l.webhook_endpoint_id AND w.organization_id = l.organization_id
   LEFT JOIN outbox_events e
-    ON e.id = d.outbox_event_id AND e.organization_id = d.organization_id
-  WHERE d.organization_id = $1
-    AND d.status = 'PENDING'::"DeliveryStatus"
-    AND w.is_active = true
-    AND w.disabled_at IS NULL
-  ORDER BY d.attempted_at ASC
-  LIMIT $2
-  FOR UPDATE OF d SKIP LOCKED
+    ON e.id = l.outbox_event_id AND e.organization_id = l.organization_id
 `;
 
 export const UPDATE_WEBHOOK_DELIVERY_RESULT_SQL = `
@@ -116,14 +131,42 @@ export const FIND_ACTIVE_WHATSAPP_CHANNEL_SQL = `
 `;
 
 export const LIST_PENDING_WHATSAPP_DELIVERIES_SQL = `
-  SELECT id, organization_id, destination, subject, rendered_body
-  FROM notification_deliveries
+  WITH claimed AS (
+    SELECT id
+    FROM notification_deliveries
+    WHERE organization_id = $1
+      AND channel = 'WHATSAPP'::"NotificationChannel"
+      AND status = 'PENDING'::"DeliveryStatus"
+      AND updated_at <= NOW()
+    ORDER BY created_at ASC
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+  )
+  UPDATE notification_deliveries nd
+  SET updated_at = NOW() + INTERVAL '2 minutes'
+  FROM claimed
+  WHERE nd.id = claimed.id AND nd.organization_id = $1
+  RETURNING nd.id, nd.organization_id, nd.destination, nd.subject, nd.rendered_body
+`;
+
+export const FIND_WHATSAPP_ANTI_BLOCK_CONFIG_SQL = `
+  SELECT metadata
+  FROM external_references
   WHERE organization_id = $1
-    AND channel = 'WHATSAPP'::"NotificationChannel"
-    AND status = 'PENDING'::"DeliveryStatus"
-  ORDER BY created_at ASC
-  LIMIT $2
-  FOR UPDATE SKIP LOCKED
+    AND provider = 'INTERNAL_INTEGRATIONS'
+    AND entity_type = 'WHATSAPP_ANTI_BLOCK_CONFIG'
+    AND external_id = $2
+  LIMIT 1
+`;
+
+export const UPDATE_REENGAGEMENT_SCHEDULE_LAST_RUN_SQL = `
+  UPDATE external_references
+  SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{last_run_at}', to_jsonb(NOW()::text), true),
+      updated_at = NOW()
+  WHERE organization_id = $1
+    AND provider = 'INTERNAL_INTEGRATIONS'
+    AND entity_type = 'REENGAGEMENT_AUTO_SCHEDULE'
+    AND external_id = $2
 `;
 
 export const MARK_WHATSAPP_DELIVERY_SENT_SQL = `

@@ -1,5 +1,6 @@
 'use client';
 
+import { RevealOnScroll } from '@/components/motion/reveal-on-scroll';
 import { PublicNavbar } from '@/components/public/public-navbar';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { HomeAdvantageGridSection } from './home-advantage-grid-section';
@@ -21,7 +22,16 @@ import { HomeTrustSection } from './home-trust-section';
  * 12 Kapabilitas -> Arsitektur & Keamanan -> Paket Modular -> Panduan -> FAQ -> CTA & Footer.
  */
 export function HomePageContent() {
-  const { coords, locating, requestLocation } = useAutoGpsLocation();
+  const {
+    coords,
+    locationLabel,
+    locationSource,
+    locationAccuracyM,
+    locating,
+    requestLocation,
+    setManualLocation,
+    clearGps,
+  } = useAutoGpsLocation();
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
@@ -39,24 +49,49 @@ export function HomePageContent() {
             })
           }
         />
-        <HomeFeaturedDirectory
-          coords={coords}
-          locating={locating}
-          onRequestGps={() =>
-            requestLocation({
-              successMessage: 'Daftar mitra diurutkan berdasarkan jarak terdekat.',
-            })
-          }
-        />
-        <HomePromosSection coords={coords} />
-        <HomeModuleShowcaseSection />
-        <HomePetParentSection />
-        <HomeAdvantageGridSection />
-        <HomeTrustSection />
-        <HomePricingSection />
-        <HomeGuidesPreviewSection />
-        <HomeFaqSection />
-        <HomeBottomCtaSection />
+        <RevealOnScroll>
+          <HomeFeaturedDirectory
+            coords={coords}
+            locationLabel={locationLabel}
+            locationSource={locationSource}
+            locationAccuracyM={locationAccuracyM}
+            locating={locating}
+            onRequestGps={() =>
+              requestLocation({
+                successMessage: 'Daftar mitra diurutkan berdasarkan jarak terdekat.',
+              })
+            }
+            onSelectManual={setManualLocation}
+            onClearGps={clearGps}
+          />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomePromosSection coords={coords} />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomeModuleShowcaseSection />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomePetParentSection />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomeAdvantageGridSection />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomeTrustSection />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomePricingSection />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomeGuidesPreviewSection />
+        </RevealOnScroll>
+        <RevealOnScroll>
+          <HomeFaqSection />
+        </RevealOnScroll>
+        <RevealOnScroll variant="scale">
+          <HomeBottomCtaSection />
+        </RevealOnScroll>
       </main>
       <HomeFooter />
     </div>

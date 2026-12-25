@@ -61,3 +61,13 @@ export interface CustomerListPayload {
   next_cursor: string | null;
   has_more: boolean;
 }
+
+export interface CustomerDetailDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  orgId: string;
+  orgSlug: string;
+  customerId: string | null;
+  canManage: boolean;
+  canPseudonymize: boolean;
+}

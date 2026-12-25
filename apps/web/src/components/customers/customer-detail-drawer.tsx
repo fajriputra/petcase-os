@@ -14,17 +14,7 @@ import { useZodForm } from '@/lib/forms/use-zod-form';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import { pseudonymizeCustomerSchema } from './customers.schemas';
-import type { CustomerItem, CustomerPetItem } from './customers.types';
-
-interface CustomerDetailDrawerProps {
-  open: boolean;
-  onClose: () => void;
-  orgId: string;
-  orgSlug: string;
-  customerId: string | null;
-  canManage: boolean;
-  canPseudonymize: boolean;
-}
+import type { CustomerDetailDrawerProps, CustomerItem, CustomerPetItem } from './customers.types';
 
 export function CustomerDetailDrawer({
   open,
@@ -116,21 +106,23 @@ export function CustomerDetailDrawer({
           </div>
 
           {!customer.is_pseudonymized && (
-            <div className="flex items-center justify-between gap-4 rounded-xl border border-forest-200 bg-forest-50/45 p-3.5">
-              <div className="space-y-1 text-xs">
+            <div className="flex flex-col gap-3 rounded-xl border border-forest-200 bg-forest-50/45 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0 flex-1 space-y-1 text-xs">
                 <p className="font-semibold text-forest-900">Kartu Member QR Pelanggan</p>
-                <p className="font-mono text-sm font-bold text-ink">
+                <p className="break-all font-mono text-sm font-bold text-ink">
                   PCO-MBR-{customer.id.slice(0, 8).toUpperCase()}
                 </p>
                 <p className="text-ink-soft">
-                  Pindai di kasir POS untuk poin & diskon level otomatis.
+                  Pindai di kasir POS untuk poin &amp; diskon level otomatis.
                 </p>
               </div>
-              <QrCodeImage
-                value={`PCO-MBR-${customer.id.slice(0, 8).toUpperCase()}`}
-                size={84}
-                alt={`QR Member ${customer.full_name}`}
-              />
+              <div className="shrink-0 self-center sm:self-auto">
+                <QrCodeImage
+                  value={`PCO-MBR-${customer.id.slice(0, 8).toUpperCase()}`}
+                  size={84}
+                  alt={`QR Member ${customer.full_name}`}
+                />
+              </div>
             </div>
           )}
 

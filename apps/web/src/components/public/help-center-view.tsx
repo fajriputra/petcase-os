@@ -102,9 +102,9 @@ export function HelpCenterView() {
           </div>
           <Link
             href="/account-deletion"
-            className="inline-flex h-9 items-center rounded-lg bg-forest-700 px-4 text-xs font-medium text-white hover:bg-forest-800"
+            className="touch-press inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg bg-forest-700 px-4 text-xs font-medium text-white hover:bg-forest-800"
           >
-            Buka Halaman Penghapusan Akun
+            Hapus Akun &amp; Data
           </Link>
         </div>
       </main>

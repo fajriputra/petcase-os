@@ -1,6 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { formatDateOnly, toIso, toIsoOrNull } from '../../common/utils/format.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -174,8 +179,8 @@ export class GovernanceService {
 
   async listApprovalRequests(
     auth: AuthContext,
-    query: { status?: string },
-  ): Promise<ApprovalRequestView[]> {
+    query: { status?: string; page?: string; page_size?: string },
+  ): Promise<ApprovalRequestView[] | EnvelopedPayload<ApprovalRequestView[]>> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['ar.organization_id = $1'];
@@ -185,12 +190,16 @@ export class GovernanceService {
         clauses.push(`ar.status = $${params.length}::"ApprovalStatus"`);
       }
 
-      const reqRes = await client.query<ListApprovalRequestsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListApprovalRequestsQueryRow>(
+        client,
         buildListApprovalRequestsSELECTApprovalRequestsSql(clauses.join(' AND ')),
         params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      const reqIds = reqRes.rows.map((r) => r.id);
+      const reqIds = rows.map((r) => r.id);
       const actionsByReq = new Map<string, ApprovalActionView[]>();
       if (reqIds.length > 0) {
         const actRes = await client.query<ListApprovalRequestsQueryRow2>(
@@ -204,12 +213,13 @@ export class GovernanceService {
         }
       }
 
-      return reqRes.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         requested_at: toIso(r.requested_at),
         resolved_at: toIsoOrNull(r.resolved_at),
         actions: actionsByReq.get(r.id) ?? [],
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -476,16 +486,23 @@ export class GovernanceService {
   // CLINICAL INCIDENTS & CORRECTIVE ACTIONS
   // ===========================================================================
 
-  async listClinicalIncidents(auth: AuthContext): Promise<ClinicalIncidentView[]> {
+  async listClinicalIncidents(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<ClinicalIncidentView[] | EnvelopedPayload<ClinicalIncidentView[]>> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const incRes = await client.query<ListClinicalIncidentsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListClinicalIncidentsQueryRow>(
+        client,
         LIST_CLINICAL_INCIDENTS_SELECT_CLINICAL_INCIDENTS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      if (incRes.rows.length === 0) return [];
+      if (rows.length === 0) return wrapOptionalPagination([], meta);
 
-      const ids = incRes.rows.map((i) => i.id);
+      const ids = rows.map((i) => i.id);
       const actRes = await client.query<ListClinicalIncidentsQueryRow2>(
         LIST_CLINICAL_INCIDENTS_SELECT_CORRECTIVE_ACTIONS_SQL,
         [orgId, ids],
@@ -503,12 +520,13 @@ export class GovernanceService {
         actsByInc.set(a.clinical_incident_id, list);
       }
 
-      return incRes.rows.map((i) => ({
+      const items = rows.map((i) => ({
         ...i,
         occurred_at: toIso(i.occurred_at),
         created_at: toIso(i.created_at),
         corrective_actions: actsByInc.get(i.id) ?? [],
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 

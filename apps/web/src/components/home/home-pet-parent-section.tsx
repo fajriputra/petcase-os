@@ -6,9 +6,9 @@ export function HomePetParentSection() {
   return (
     <section id="pet-parent" className="scroll-mt-20 border-t border-line bg-paper">
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
-        <div className="grid gap-8 rounded-2xl border border-forest-700/20 bg-forest-50/55 p-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-center sm:p-8">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-forest-800 ring-1 ring-forest-700/15">
+        <div className="grid grid-cols-1 gap-6 rounded-2xl border border-forest-700/20 bg-forest-50/55 p-4 sm:gap-8 sm:p-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-center">
+          <div className="min-w-0">
+            <div className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-semibold text-forest-800 ring-1 ring-forest-700/15">
               <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Aplikasi & Portal Pemilik Anabul · Gratis 100%</span>
             </div>
@@ -32,38 +32,38 @@ export function HomePetParentSection() {
               ))}
             </ul>
 
-            <div className="mt-6 flex flex-wrap items-center gap-2.5">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
               <Link
                 href="/discover"
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-white hover:bg-forest-800"
+                className="touch-press inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-white hover:bg-forest-800"
               >
                 <span>Booking Petshop</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link
                 href="/discover/products"
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-paper-deep"
+                className="touch-press inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-paper-deep"
               >
                 <ShoppingBag className="h-4 w-4 text-forest-700" aria-hidden="true" />
                 <span>Belanja Produk</span>
               </Link>
               <Link
                 href="/emergency"
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-danger-500/40 bg-danger-50 px-4 text-sm font-medium text-danger-600 hover:bg-danger-100"
+                className="touch-press inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-danger-500/40 bg-danger-50 px-4 text-sm font-medium text-danger-600 hover:bg-danger-100"
               >
                 <Siren className="h-4 w-4" aria-hidden="true" />
                 <span>Klinik Darurat 24 Jam</span>
               </Link>
               <Link
                 href="/app"
-                className="inline-flex h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-forest-800 underline-offset-4 hover:underline"
+                className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-forest-800 underline-offset-4 hover:underline"
               >
-                Lihat Semua Fitur Pawrents
+                Lihat Fitur Pawrents
               </Link>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="min-w-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
             <p className="font-mono text-xs uppercase tracking-[0.1em] text-forest-700">
               Portal Anabul Web & HP
             </p>
@@ -77,16 +77,16 @@ export function HomePetParentSection() {
             <div className="mt-5 grid gap-2.5">
               <Link
                 href="/auth/register?type=pet_parent"
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-forest-700 px-4 text-sm font-medium text-white hover:bg-forest-800"
+                className="touch-press inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-white hover:bg-forest-800"
               >
-                <span>Buat Akun Pemilik Hewan Gratis</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <span>Daftar Pemilik Hewan</span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </Link>
               <Link
                 href="/portal"
-                className="inline-flex h-10 items-center justify-center rounded-lg border border-line-strong bg-paper/50 px-4 text-sm font-medium text-ink hover:bg-paper-deep"
+                className="touch-press inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg border border-line-strong bg-paper/50 px-3.5 text-sm font-medium text-ink hover:bg-paper-deep"
               >
-                Buka Portal Pelanggan & Lacak Pesanan
+                Buka Portal &amp; Lacak
               </Link>
             </div>
           </div>

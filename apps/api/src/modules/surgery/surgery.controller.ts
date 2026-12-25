@@ -33,8 +33,15 @@ export class SurgeryController {
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
     @Query('pet_id') petId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.surgery.listSurgeries(auth, { status, pet_id: petId });
+    return this.surgery.listSurgeries(auth, {
+      status,
+      pet_id: petId,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('surgeries')

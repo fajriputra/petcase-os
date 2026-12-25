@@ -26,6 +26,7 @@ export function IndonesiaRegionFields({
 }: IndonesiaRegionFieldsProps) {
   const [areaQuery, setAreaQuery] = useState('');
   const debouncedAreaQuery = useDebouncedValue(areaQuery, 300);
+  const debouncedDistrict = useDebouncedValue(value.district, 300);
 
   const areaSearchQuery = useQuery({
     queryKey: ['public', 'regions', 'indonesia', 'areas', debouncedAreaQuery],
@@ -71,13 +72,13 @@ export function IndonesiaRegionFields({
   });
 
   const subdistrictsQuery = useQuery({
-    queryKey: ['public', 'regions', 'indonesia', 'subdistricts', value.city, value.district],
-    enabled: Boolean(value.city && value.district),
+    queryKey: ['public', 'regions', 'indonesia', 'subdistricts', value.city, debouncedDistrict],
+    enabled: Boolean(value.city && debouncedDistrict.trim()),
     staleTime: 15 * 60_000,
     queryFn: async () =>
       (
         await apiRequest<{ items: Array<{ name: string; postal_code: string }> }>(
-          `/public/regions/indonesia?level=subdistricts&city=${encodeURIComponent(value.city)}&district=${encodeURIComponent(value.district)}`,
+          `/public/regions/indonesia?level=subdistricts&city=${encodeURIComponent(value.city)}&district=${encodeURIComponent(debouncedDistrict.trim())}`,
         )
       ).data.items,
   });

@@ -2,12 +2,12 @@
 
 import { ArrowLeftRight, KeyRound, LogOut, X } from 'lucide-react';
 import Link from 'next/link';
+import { cn } from '@/lib/cn';
 import { businessTypeLabel, initials } from '@/lib/format';
 import { Wordmark } from '../ui/logo';
-import { matchesPermissionRule } from '../ui/tab-bar.utils';
 import { WORKSPACE_NAV_GROUPS } from '../workspace-shell.constants';
-import type { CurrentUser, MyOrganizationSummary } from '../workspace-shell.types';
-import { cn } from '@/lib/cn';
+import type { WorkspaceSidebarProps } from '../workspace-shell.types';
+import { filterWorkspaceNavGroups, findLongestMatchingNavItem } from '../workspace-shell.utils';
 
 export function WorkspaceSidebar({
   orgSlug,
@@ -23,37 +23,19 @@ export function WorkspaceSidebar({
   onSwitchOrgClick,
   onCloseMobile,
   onLogout,
-}: {
-  orgSlug: string;
-  activeOrg: MyOrganizationSummary;
-  user: CurrentUser | undefined;
-  entityLabel: string;
-  branchSuffix: string;
-  pathname: string;
-  canSwitchOrg: boolean;
-  can: (code: string) => boolean;
-  hasEntitlement: (featureCode: string | undefined) => boolean;
-  isLoggingOut: boolean;
-  onSwitchOrgClick: () => void;
-  onCloseMobile: () => void;
-  onLogout: () => void;
-}) {
-  const visibleGroups = WORKSPACE_NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) => matchesPermissionRule(item.permission, can) && hasEntitlement(item.entitlement),
-    ),
-  })).filter((group) => group.items.length > 0);
+}: WorkspaceSidebarProps) {
+  const visibleGroups = filterWorkspaceNavGroups(WORKSPACE_NAV_GROUPS, can, hasEntitlement);
+  const activeNavPath = findLongestMatchingNavItem(pathname, orgSlug, visibleGroups)?.path;
 
   return (
-    <div className="flex h-full flex-col bg-paper-deep/90">
-      <div className="flex h-16 shrink-0 items-center justify-between px-5">
+    <div className="flex h-full flex-col bg-paper-deep/95 backdrop-blur-sm">
+      <div className="flex h-14 shrink-0 items-center justify-between px-5 pt-[env(safe-area-inset-top)] lg:h-16">
         <Wordmark />
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Tutup menu"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-soft hover:bg-white/70 lg:hidden"
+          className="touch-press inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-soft hover:bg-white/70 lg:hidden"
         >
           <X className="h-5 w-5" />
         </button>
@@ -89,7 +71,7 @@ export function WorkspaceSidebar({
               <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   const href = `/org/${orgSlug}/${item.path}`;
-                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                  const active = activeNavPath === item.path;
                   const Icon = item.icon;
                   return (
                     <li key={item.path}>
@@ -97,7 +79,7 @@ export function WorkspaceSidebar({
                         href={`${href}${branchSuffix}`}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                          'group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-all',
+                          'touch-press group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-all duration-150',
                           active
                             ? 'bg-forest-700 font-medium text-white shadow-xs'
                             : 'text-ink-soft hover:bg-white/75 hover:text-ink',
@@ -105,7 +87,7 @@ export function WorkspaceSidebar({
                       >
                         <Icon
                           className={cn(
-                            'h-4 w-4 shrink-0',
+                            'h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105',
                             active ? 'text-white' : 'text-ink-mute group-hover:text-forest-700',
                           )}
                           aria-hidden="true"
@@ -121,7 +103,7 @@ export function WorkspaceSidebar({
         })}
       </nav>
 
-      <div className="shrink-0 border-t border-line/80 bg-white/60 p-3">
+      <div className="shrink-0 border-t border-line/80 bg-white/70 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center gap-3 rounded-lg px-2 py-1.5">
           <span
             aria-hidden="true"
@@ -139,7 +121,7 @@ export function WorkspaceSidebar({
               className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-forest-700 hover:underline"
             >
               <KeyRound className="h-3 w-3" aria-hidden="true" />
-              <span>Keamanan & MFA</span>
+              <span>Keamanan &amp; MFA</span>
             </Link>
           </div>
           <button
@@ -148,7 +130,7 @@ export function WorkspaceSidebar({
             disabled={isLoggingOut}
             aria-label="Keluar"
             title="Keluar"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-mute transition-colors hover:bg-paper-deep hover:text-ink disabled:opacity-50"
+            className="touch-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-mute transition-colors hover:bg-paper-deep hover:text-ink disabled:opacity-50"
           >
             <LogOut className="h-4 w-4" />
           </button>

@@ -4,6 +4,8 @@ export interface BranchRow {
   name: string;
   address?: string | null;
   phone: string | null;
+  latitude?: string | null;
+  longitude?: string | null;
   province_code?: string | null;
   city_code?: string | null;
   district_code?: string | null;

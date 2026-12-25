@@ -27,33 +27,33 @@ export function PetParentAppLandingView() {
                 kurir, pantau buku vaksin digital, foto harian pet hotel, hingga chat langsung
                 dengan cabang.
               </p>
-              <div className="mt-7 flex flex-wrap gap-2.5">
+              <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                 <Link
                   href="/auth/register?type=pet_parent"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-forest-500 px-5 text-sm font-semibold text-white hover:bg-forest-600"
+                  className="touch-press inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-500 px-5 text-sm font-semibold text-white hover:bg-forest-600"
                 >
-                  <span>Daftar Akun Pemilik Hewan Gratis</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <span>Daftar Akun Gratis</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                 </Link>
                 <Link
                   href="/discover"
-                  className="inline-flex h-11 items-center rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
+                  className="touch-press inline-flex h-11 items-center justify-center whitespace-nowrap rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
                 >
-                  Cari Petshop & Klinik
+                  Cari Petshop &amp; Klinik
                 </Link>
                 <Link
                   href="/discover/products"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
+                  className="touch-press inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
                 >
-                  <ShoppingBag className="h-4 w-4" aria-hidden="true" />
+                  <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Belanja Produk</span>
                 </Link>
                 <Link
                   href="/emergency"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-danger-500/60 bg-danger-600/25 px-4 text-sm font-semibold text-paper hover:bg-danger-600/40"
+                  className="touch-press inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-danger-500/60 bg-danger-600/25 px-4 text-sm font-semibold text-paper hover:bg-danger-600/40"
                 >
-                  <Siren className="h-4 w-4" aria-hidden="true" />
-                  <span>Klinik Darurat 24 Jam</span>
+                  <Siren className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>IGD Hewan 24 Jam</span>
                 </Link>
               </div>
             </div>

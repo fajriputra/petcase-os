@@ -40,8 +40,13 @@ export class GovernanceController {
   @Get('approvals')
   @RouteScope('ORG_WIDE')
   @RequirePermission('governance.approval.read')
-  listApprovals(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {
-    return this.governance.listApprovalRequests(auth, { status });
+  listApprovals(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.governance.listApprovalRequests(auth, { status, page, page_size: pageSize });
   }
 
   @Post('approvals')
@@ -112,8 +117,12 @@ export class GovernanceController {
   @Get('clinical-incidents')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('governance.incident.manage')
-  listIncidents(@CurrentAuth() auth: AuthContext) {
-    return this.governance.listClinicalIncidents(auth);
+  listIncidents(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.governance.listClinicalIncidents(auth, { page, page_size: pageSize });
   }
 
   @Post('clinical-incidents')

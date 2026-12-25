@@ -271,7 +271,25 @@ export const LIST_VACCINATIONS_SELECT_VACCINATION_RECORDS_SQL = `
 
 export const ASSERT_PET_EXISTS_IN_TX_SELECT_PETS_SQL = `SELECT id FROM pets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
 
-export function buildListSELECTPetAllergiesSql(whereClause: string, limitParamIdx: number): string {
+export function buildCountPetsSql(whereClause: string): string {
+  return `SELECT COUNT(*)::int AS total
+         FROM pets p
+         LEFT JOIN pet_owners po_prim
+           ON po_prim.organization_id = p.organization_id
+          AND po_prim.pet_id = p.id
+          AND po_prim.is_primary = true
+          AND po_prim.valid_until IS NULL
+         LEFT JOIN customers c_prim
+           ON c_prim.id = po_prim.customer_id AND c_prim.organization_id = p.organization_id
+         WHERE ${whereClause}`;
+}
+
+export function buildListSELECTPetAllergiesSql(
+  whereClause: string,
+  limitParamIdx: number,
+  offsetParamIdx?: number,
+): string {
+  const offsetSql = offsetParamIdx ? ` OFFSET $${offsetParamIdx}` : '';
   return `SELECT p.id, p.organization_id, p.species_id, s.code AS species_code, s.name AS species_name,
                 p.breed_id, b.name AS breed_name, p.name, p.gender, p.is_neutered,
                 p.birth_date, p.microchip_no, p.color, p.deceased_at, p.created_at, p.updated_at,
@@ -297,7 +315,7 @@ export function buildListSELECTPetAllergiesSql(whereClause: string, limitParamId
            ON c_prim.id = po_prim.customer_id AND c_prim.organization_id = p.organization_id
          WHERE ${whereClause}
          ORDER BY p.created_at DESC, p.id DESC
-         LIMIT $${limitParamIdx}`;
+         LIMIT $${limitParamIdx}${offsetSql}`;
 }
 
 export function buildUpdateUPDATEPetsSql(setClause: string): string {

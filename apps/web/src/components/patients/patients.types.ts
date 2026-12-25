@@ -118,3 +118,9 @@ export interface PetTimelineEntry {
   status: string;
   summary: string | null;
 }
+
+export interface PetTimelinePanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  petId: string;
+}

@@ -1,13 +1,15 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Home, LogOut, Plus, Scissors } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatEnumLabel, formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -43,29 +45,52 @@ export function BoardingPanel({
         .data,
   });
 
+  const resPagination = useServerPagination(6);
+  const stayPagination = useServerPagination(6);
+
   const reservationsQuery = useQuery({
-    queryKey: ['boarding-reservations', orgId, branchId],
+    queryKey: [
+      'boarding-reservations',
+      orgId,
+      branchId,
+      resPagination.page,
+      resPagination.pageSize,
+    ],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (
-        await apiRequest<BoardingReservationItem[]>('/boarding-reservations', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(resPagination.page),
+        page_size: String(resPagination.pageSize),
+      });
+      return apiRequest<BoardingReservationItem[]>(`/boarding-reservations?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
 
   const staysQuery = useQuery({
-    queryKey: ['boarding-stays', orgId, branchId],
+    queryKey: ['boarding-stays', orgId, branchId, stayPagination.page, stayPagination.pageSize],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (
-        await apiRequest<BoardingStayItem[]>('/boarding-stays?active_only=true', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        active_only: 'true',
+        page: String(stayPagination.page),
+        page_size: String(stayPagination.pageSize),
+      });
+      return apiRequest<BoardingStayItem[]>(`/boarding-stays?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
+
+  const reservations = reservationsQuery.data?.data ?? [];
+  const resMeta = resPagination.resolveMeta(reservationsQuery.data?.meta, reservations.length);
+  const stays = staysQuery.data?.data ?? [];
+  const stayMeta = stayPagination.resolveMeta(staysQuery.data?.meta, stays.length);
 
   const invalidateAll = async () => {
     await Promise.all([
@@ -106,7 +131,11 @@ export function BoardingPanel({
         branchId,
       });
     },
-    onSuccess: invalidateAll,
+    onSuccess: async () => {
+      toast.success('Check-out penitipan hewan berhasil dicatat.');
+      await invalidateAll();
+    },
+    onError: (err) => toast.error(describeApiError(err, 'Gagal melakukan check-out penitipan.')),
   });
 
   return (
@@ -164,7 +193,7 @@ export function BoardingPanel({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Panel
-          title="Reservasi Penitipan"
+          title={`Reservasi Penitipan (${resMeta.totalItems})`}
           actions={
             canManage ? (
               <Link
@@ -177,7 +206,7 @@ export function BoardingPanel({
             ) : undefined
           }
         >
-          {(reservationsQuery.data ?? []).length === 0 ? (
+          {reservations.length === 0 ? (
             <EmptyState
               compact
               icon={<Scissors className="h-5 w-5" aria-hidden="true" />}
@@ -185,62 +214,73 @@ export function BoardingPanel({
               description="Reservasi penitipan yang dibuat akan muncul di daftar ini."
             />
           ) : (
-            <div className="space-y-2.5">
-              {(reservationsQuery.data ?? []).map((res) => {
-                const meta = BOARDING_STATUS_META[res.status] ?? {
-                  label: res.status,
-                  tone: 'neutral' as const,
-                };
-                return (
-                  <div
-                    key={res.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3.5"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink">{res.pet_name}</span>
-                        <Badge tone={meta.tone}>{meta.label}</Badge>
-                        {res.deposit?.require_deposit && (
-                          <Badge tone={res.deposit.deposit_status === 'PAID' ? 'ok' : 'warn'}>
-                            {res.deposit.deposit_status === 'PAID'
-                              ? `DP Lunas (${formatMoney(res.deposit.deposit_paid_amount)})`
-                              : `Menunggu DP ${formatMoney(res.deposit.deposit_amount)}`}
-                          </Badge>
-                        )}
+            <div className="space-y-3">
+              <div className="space-y-2.5">
+                {reservations.map((res) => {
+                  const meta = BOARDING_STATUS_META[res.status] ?? {
+                    label: formatEnumLabel(res.status),
+                    tone: 'neutral' as const,
+                  };
+                  return (
+                    <div
+                      key={res.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-ink">{res.pet_name}</span>
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                          {res.deposit?.require_deposit && (
+                            <Badge tone={res.deposit.deposit_status === 'PAID' ? 'ok' : 'warn'}>
+                              {res.deposit.deposit_status === 'PAID'
+                                ? `DP Lunas (${formatMoney(res.deposit.deposit_paid_amount)})`
+                                : `Menunggu DP ${formatMoney(res.deposit.deposit_amount)}`}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-ink-soft">
+                          {res.customer_name} ·{' '}
+                          {new Date(res.planned_check_in).toLocaleDateString('id-ID')} –{' '}
+                          {new Date(res.planned_check_out).toLocaleDateString('id-ID')}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-xs text-ink-soft">
-                        {res.customer_name} ·{' '}
-                        {new Date(res.planned_check_in).toLocaleDateString('id-ID')} –{' '}
-                        {new Date(res.planned_check_out).toLocaleDateString('id-ID')}
-                      </p>
-                    </div>
-                    {canManage && ['BOOKED', 'CONFIRMED'].includes(res.status) && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {res.deposit?.require_deposit && res.deposit.deposit_status !== 'PAID' && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            iconLeft={<CheckCircle2 className="h-3.5 w-3.5" />}
-                            loading={confirmDepositMut.isPending}
-                            onClick={() => confirmDepositMut.mutate(res)}
-                          >
-                            Konfirmasi DP
+                      {canManage && ['BOOKED', 'CONFIRMED'].includes(res.status) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {res.deposit?.require_deposit &&
+                            res.deposit.deposit_status !== 'PAID' && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                iconLeft={<CheckCircle2 className="h-3.5 w-3.5" />}
+                                loading={confirmDepositMut.isPending}
+                                onClick={() => confirmDepositMut.mutate(res)}
+                              >
+                                Konfirmasi DP
+                              </Button>
+                            )}
+                          <Button size="sm" onClick={() => setCheckInTarget(res)}>
+                            Check-In
                           </Button>
-                        )}
-                        <Button size="sm" onClick={() => setCheckInTarget(res)}>
-                          Check-In
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="overflow-hidden rounded-xl border border-line bg-white">
+                <TablePagination
+                  {...resMeta}
+                  pageSizeOptions={[6, 12, 24]}
+                  onPageChange={resPagination.setPage}
+                  onPageSizeChange={resPagination.setPageSize}
+                />
+              </div>
             </div>
           )}
         </Panel>
 
-        <Panel title="Hewan Sedang Menginap">
-          {(staysQuery.data ?? []).length === 0 ? (
+        <Panel title={`Hewan Sedang Menginap (${stayMeta.totalItems})`}>
+          {stays.length === 0 ? (
             <EmptyState
               compact
               icon={<Scissors className="h-5 w-5" aria-hidden="true" />}
@@ -248,39 +288,55 @@ export function BoardingPanel({
               description="Hewan yang sudah check-in akan tampil di sini bersama laporan hariannya."
             />
           ) : (
-            <div className="space-y-2.5">
-              {(staysQuery.data ?? []).map((stay) => (
-                <div key={stay.id} className="rounded-xl border border-line p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-ink">
-                        {stay.pet_name}{' '}
-                        <span className="font-mono text-xs text-ink-soft">({stay.room_code})</span>
-                      </p>
-                      <p className="text-xs text-ink-soft">
-                        Masuk: {new Date(stay.checked_in_at).toLocaleString('id-ID')} ·{' '}
-                        {stay.daily_logs?.length ?? 0} laporan harian
-                      </p>
-                    </div>
-                    {canManage && (
-                      <div className="flex flex-wrap gap-1.5">
-                        <Button size="sm" variant="secondary" onClick={() => setLogStayId(stay.id)}>
-                          Catat Laporan
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          iconLeft={<LogOut className="h-3.5 w-3.5" />}
-                          disabled={checkOutMut.isPending}
-                          onClick={() => checkOutMut.mutate(stay.id)}
-                        >
-                          Check-Out
-                        </Button>
+            <div className="space-y-3">
+              <div className="space-y-2.5">
+                {stays.map((stay) => (
+                  <div key={stay.id} className="rounded-xl border border-line p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-ink">
+                          {stay.pet_name}{' '}
+                          <span className="font-mono text-xs text-ink-soft">
+                            ({stay.room_code})
+                          </span>
+                        </p>
+                        <p className="text-xs text-ink-soft">
+                          Masuk: {new Date(stay.checked_in_at).toLocaleString('id-ID')} ·{' '}
+                          {stay.daily_logs?.length ?? 0} laporan harian
+                        </p>
                       </div>
-                    )}
+                      {canManage && (
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setLogStayId(stay.id)}
+                          >
+                            Catat Laporan
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            iconLeft={<LogOut className="h-3.5 w-3.5" />}
+                            disabled={checkOutMut.isPending}
+                            onClick={() => checkOutMut.mutate(stay.id)}
+                          >
+                            Check-Out
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              <div className="overflow-hidden rounded-xl border border-line bg-white">
+                <TablePagination
+                  {...stayMeta}
+                  pageSizeOptions={[6, 12, 24]}
+                  onPageChange={stayPagination.setPage}
+                  onPageSizeChange={stayPagination.setPageSize}
+                />
+              </div>
             </div>
           )}
         </Panel>

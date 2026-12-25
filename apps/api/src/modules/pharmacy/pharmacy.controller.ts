@@ -74,8 +74,10 @@ export class PharmacyController {
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
     @Query('pet_id') petId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.pharmacy.listPrescriptions(auth, status, petId);
+    return this.pharmacy.listPrescriptions(auth, status, petId, { page, page_size: pageSize });
   }
 
   @Post('prescriptions')
@@ -164,8 +166,13 @@ export class PharmacyController {
   @Get('medication-administrations')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('clinical.medication.administer')
-  listMedAdmins(@CurrentAuth() auth: AuthContext, @Query('pet_id') petId?: string) {
-    return this.pharmacy.listMedicationAdministrations(auth, petId);
+  listMedAdmins(
+    @CurrentAuth() auth: AuthContext,
+    @Query('pet_id') petId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listMedicationAdministrations(auth, petId, { page, page_size: pageSize });
   }
 
   @Post('medication-administrations')
@@ -192,22 +199,39 @@ export class PharmacyController {
     @CurrentAuth() auth: AuthContext,
     @Query('warehouse_id') warehouseId?: string,
     @Query('product_variant_id') productVariantId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.pharmacy.listFefoBatches(auth, warehouseId, productVariantId);
+    return this.pharmacy.listFefoBatches(auth, warehouseId, productVariantId, {
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('pharmacy/expiry-report')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('pharmacy.dispensing.create')
-  expiryReport(@CurrentAuth() auth: AuthContext, @Query('warehouse_id') warehouseId?: string) {
-    return this.pharmacy.listFefoBatches(auth, warehouseId);
+  expiryReport(
+    @CurrentAuth() auth: AuthContext,
+    @Query('warehouse_id') warehouseId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listFefoBatches(auth, warehouseId, undefined, {
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('pharmacy/controlled-logs')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('pharmacy.controlled.read')
-  listControlledLogs(@CurrentAuth() auth: AuthContext) {
-    return this.pharmacy.listControlledLogs(auth);
+  listControlledLogs(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listControlledLogs(auth, { page, page_size: pageSize });
   }
 
   @Get('pharmacy/recalls')
@@ -255,8 +279,13 @@ export class PharmacyController {
     @CurrentAuth() auth: AuthContext,
     @Query('formula_id') formulaId?: string,
     @Query('pet_id') petId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.pharmacy.listCompoundingRecords(auth, formulaId, petId);
+    return this.pharmacy.listCompoundingRecords(auth, formulaId, petId, {
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('pharmacy/compounding/records')

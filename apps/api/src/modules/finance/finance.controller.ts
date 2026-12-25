@@ -52,8 +52,12 @@ export class FinanceController {
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.pos', { allowReadOnlyOnLapse: true })
   @RequirePermission('pos.session.manage')
-  listCashSessions(@CurrentAuth() auth: AuthContext) {
-    return this.finance.listCashSessions(auth);
+  listCashSessions(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.finance.listCashSessions(auth, { page, page_size: pageSize });
   }
 
   @Post('cash-sessions/open')
@@ -121,8 +125,14 @@ export class FinanceController {
   @Get('invoices')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('finance.invoice.read')
-  listInvoices(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {
-    return this.finance.listInvoices(auth, status);
+  listInvoices(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.finance.listInvoices(auth, { status, q, page, page_size: pageSize });
   }
 
   @Post('invoices')
@@ -264,8 +274,14 @@ export class FinanceController {
   @Get('expenses')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('finance.payment.record')
-  listExpenses(@CurrentAuth() auth: AuthContext) {
-    return this.finance.listExpenses(auth);
+  listExpenses(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('category') category?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.finance.listExpenses(auth, { q, category, page, page_size: pageSize });
   }
 
   @Post('expenses')

@@ -88,6 +88,11 @@ export class CreateProductDto {
   description?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  image_url?: string | null;
+
+  @IsOptional()
   @IsBoolean()
   track_batch?: boolean;
 
@@ -115,8 +120,20 @@ export class UpdateProductDto {
   description?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  image_url?: string | null;
+
+  @IsOptional()
   @IsBoolean()
   is_active?: boolean;
+}
+
+export class UploadProductImageDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(7_500_000)
+  data_url!: string;
 }
 
 export class UpdateProductVariantDto {

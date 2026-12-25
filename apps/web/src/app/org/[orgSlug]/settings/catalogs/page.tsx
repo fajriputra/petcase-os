@@ -14,12 +14,13 @@ export default function OrgCatalogsSettingsPage() {
         `Kelola layanan, kategori, satuan, tarif pajak, sumber daya, dan referensi klinis ${label.toLowerCase()}.`
       }
     >
-      {({ org, activeBranchId, can }) => (
+      {({ org, activeBranchId, can, hasEntitlement }) => (
         <CatalogsPageContent
           orgId={org.organization_id}
           orgSlug={params.orgSlug}
           branchId={activeBranchId}
           can={can}
+          hasEntitlement={hasEntitlement}
         />
       )}
     </WorkspaceShell>

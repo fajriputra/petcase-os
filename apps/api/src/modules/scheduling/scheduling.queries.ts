@@ -107,7 +107,7 @@ export const TRANSITION_SIMPLE_UPDATE_APPOINTMENTS_SQL = `
 `;
 
 export const LOCK_APPOINTMENT_FOR_BRANCH_IN_TX_SELECT_APPOINTMENTS_SQL = `
-  SELECT id, branch_id, pet_id, status, starts_at, ends_at, version
+  SELECT id, branch_id, pet_id, status, deposit_status::text AS deposit_status, starts_at, ends_at, version
   FROM appointments
   WHERE id = $1 AND organization_id = $2
   FOR UPDATE
@@ -201,12 +201,31 @@ export const LOAD_APPOINTMENT_IN_TX_SELECT_QUEUE_TICKETS_SQL = `
   ORDER BY created_at DESC LIMIT 1
 `;
 
-export function buildListAppointmentsSELECTAppointmentsSql(whereClause: string): string {
+export function buildCountAppointmentsSql(whereClause: string): string {
+  return `SELECT COUNT(*)::int AS total
+         FROM appointments a
+         JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id
+         LEFT JOIN pet_owners po
+           ON po.organization_id = p.organization_id AND po.pet_id = p.id
+          AND po.is_primary = true AND po.valid_until IS NULL
+         LEFT JOIN customers c ON c.id = po.customer_id AND c.organization_id = p.organization_id
+         WHERE ${whereClause}`;
+}
+
+export function buildListAppointmentsSELECTAppointmentsSql(
+  whereClause: string,
+  limitClause = 'LIMIT 200',
+): string {
   return `SELECT a.id
          FROM appointments a
+         JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id
+         LEFT JOIN pet_owners po
+           ON po.organization_id = p.organization_id AND po.pet_id = p.id
+          AND po.is_primary = true AND po.valid_until IS NULL
+         LEFT JOIN customers c ON c.id = po.customer_id AND c.organization_id = p.organization_id
          WHERE ${whereClause}
          ORDER BY a.starts_at ASC
-         LIMIT 200`;
+         ${limitClause}`;
 }
 
 export function buildListQueuesSELECTQueueTicketsSql(whereClause: string): string {

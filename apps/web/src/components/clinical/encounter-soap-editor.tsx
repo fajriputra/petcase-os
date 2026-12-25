@@ -17,15 +17,7 @@ import {
   type FinalizeEncounterValues,
   type SoapDraftValues,
 } from './clinical.schemas';
-import type { EncounterDetailPayload } from './clinical.types';
-
-interface EncounterSoapEditorProps {
-  orgId: string;
-  branchId: string | undefined;
-  encounter: EncounterDetailPayload;
-  canDraft: boolean;
-  canFinalize: boolean;
-}
+import type { EncounterDetailPayload, EncounterSoapEditorProps } from './clinical.types';
 
 export function EncounterSoapEditor({
   orgId,
@@ -209,7 +201,7 @@ export function EncounterSoapEditor({
               Batal
             </Button>
             <Button type="submit" size="sm" loading={finalizeMutation.isPending}>
-              Kunci & finalisasi sekarang
+              Kunci &amp; Finalisasi
             </Button>
           </div>
         </form>

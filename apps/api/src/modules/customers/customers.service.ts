@@ -2,6 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  parsePaginationQuery,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -42,6 +47,7 @@ import {
   REPLACE_CONTACTS_IN_TX_INSERT_CUSTOMER_CONTACTS_SQL,
   SOFT_DELETE_UPDATE_CUSTOMERS_SQL,
   UPDATE_SELECT_CUSTOMERS_SQL,
+  buildCountCustomersSql,
   buildListSELECTPetOwnersSql,
   buildUpdateUPDATECustomersSql,
 } from './customers.queries';
@@ -54,15 +60,22 @@ export class CustomersService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(auth: AuthContext, query: ListCustomersQueryDto): Promise<CustomerListResponse> {
+  async list(
+    auth: AuthContext,
+    query: ListCustomersQueryDto,
+  ): Promise<CustomerListResponse | EnvelopedPayload<CustomerListResponse>> {
     const orgId = auth.organizationId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
     const rawLimit = Number(query.limit ?? 25);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 25;
     const sortBy = query.sort === 'full_name' ? 'full_name' : 'created_at';
 
     let cursorVal: string | null = null;
     let cursorId: string | null = null;
-    if (query.cursor) {
+    if (query.cursor && !pag.requested) {
       try {
         const parsed = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8')) as {
           v?: string;
@@ -96,6 +109,33 @@ export class CustomersService {
         idx++;
       }
 
+      const orderClause =
+        sortBy === 'full_name' ? 'c.full_name ASC, c.id ASC' : 'c.created_at DESC, c.id DESC';
+
+      if (pag.requested) {
+        const whereClause = conditions.join(' AND ');
+        const countRes = await client.query<{ total: number }>(
+          buildCountCustomersSql(whereClause),
+          params,
+        );
+        const total = Number(countRes.rows[0]?.total ?? 0);
+        const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+        const safePage = Math.min(pag.page, totalPages);
+        const safeOffset = (safePage - 1) * pag.pageSize;
+
+        const res = await client.query<CustomerDbRow>(
+          buildListSELECTPetOwnersSql(whereClause, orderClause, idx, idx + 1),
+          [...params, pag.pageSize, safeOffset],
+        );
+        const items = res.rows.map(mapCustomerRow);
+        return envelopedPaginated(
+          { items, next_cursor: null, has_more: safePage < totalPages },
+          safePage,
+          pag.pageSize,
+          total,
+        );
+      }
+
       if (cursorVal && cursorId) {
         if (sortBy === 'full_name') {
           conditions.push(`(c.full_name, c.id) > ($${idx++}, $${idx++}::uuid)`);
@@ -105,9 +145,6 @@ export class CustomersService {
           params.push(cursorVal, cursorId);
         }
       }
-
-      const orderClause =
-        sortBy === 'full_name' ? 'c.full_name ASC, c.id ASC' : 'c.created_at DESC, c.id DESC';
 
       params.push(limit + 1);
       const res = await client.query<CustomerDbRow>(

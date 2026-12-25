@@ -2,6 +2,12 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { parseSafeLimit, toIso, toIsoOrNull } from '../../common/utils/format.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -18,6 +24,7 @@ import {
   FIND_NOTIFICATION_BY_IDEMPOTENCY_KEY_SQL,
   INSERT_IN_APP_NOTIFICATION_SQL,
   INSERT_USER_NOTIFICATION_PREFERENCE_SQL,
+  LIST_IN_APP_NOTIFICATIONS_BASE_SQL,
   LIST_IN_APP_NOTIFICATIONS_SQL,
   LIST_USER_NOTIFICATION_PREFERENCES_SQL,
   LOCK_USER_NOTIFICATION_PREFERENCE_SQL,
@@ -99,12 +106,40 @@ export class NotificationsService {
   async listInAppNotifications(
     auth: AuthContext,
     query: ListNotificationsQueryDto = {},
-  ): Promise<ListNotificationsResponse> {
+  ): Promise<ListNotificationsResponse | EnvelopedPayload<ListNotificationsResponse>> {
     const orgId = this.requireOrg(auth);
     const limit = parseSafeLimit(query.limit, 50, 100);
     const unreadOnly = query.unread_only === 'true' || query.unread_only === '1';
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 50,
+    });
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      if (pag.requested) {
+        const [{ rows, meta }, countRes] = await Promise.all([
+          queryPaginatedRows<NotificationDeliveryRow>(
+            client,
+            LIST_IN_APP_NOTIFICATIONS_BASE_SQL,
+            [orgId, auth.userId, unreadOnly],
+            query.page,
+            query.page_size,
+            { defaultPageSize: 10, maxPageSize: 50 },
+          ),
+          client.query<ListInAppNotificationsQueryRow>(COUNT_UNREAD_IN_APP_NOTIFICATIONS_SQL, [
+            orgId,
+            auth.userId,
+          ]),
+        ]);
+        return wrapOptionalPagination(
+          {
+            items: rows.map((r) => this.mapDeliveryRow(r)),
+            unread_count: Number(countRes.rows[0]?.count ?? 0),
+          },
+          meta,
+        );
+      }
+
       const [listRes, countRes] = await Promise.all([
         client.query<NotificationDeliveryRow>(LIST_IN_APP_NOTIFICATIONS_SQL, [
           orgId,

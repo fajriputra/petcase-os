@@ -2,6 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  parsePaginationQuery,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { formatDateOnly } from '../../common/utils/format.util';
@@ -68,6 +73,7 @@ import {
   TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_2_SQL,
   TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_SQL,
   TRANSITION_SIMPLE_UPDATE_APPOINTMENTS_SQL,
+  buildCountAppointmentsSql,
   buildListAppointmentsSELECTAppointmentsSql,
   buildListQueuesSELECTQueueTicketsSql,
   buildTransitionQueueTicketUPDATEQueueTicketsSql,
@@ -87,9 +93,13 @@ export class SchedulingService {
   async listAppointments(
     auth: AuthContext,
     query: ListAppointmentsQueryDto,
-  ): Promise<{ items: AppointmentView[] }> {
+  ): Promise<{ items: AppointmentView[] } | EnvelopedPayload<{ items: AppointmentView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conditions: string[] = ['a.organization_id = $1', 'a.branch_id = $2'];
@@ -128,9 +138,43 @@ export class SchedulingService {
         );
         params.push(query.resource_id);
       }
+      if (query.q?.trim()) {
+        conditions.push(
+          `(p.name ILIKE $${idx} OR COALESCE(c.full_name, '') ILIKE $${idx} OR COALESCE(a.reason, '') ILIKE $${idx})`,
+        );
+        params.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+
+      const whereClause = conditions.join(' AND ');
+      if (pag.requested) {
+        const countRes = await client.query<{ total: number }>(
+          buildCountAppointmentsSql(whereClause),
+          params,
+        );
+        const total = Number(countRes.rows[0]?.total ?? 0);
+        const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+        const safePage = Math.min(pag.page, totalPages);
+        const safeOffset = (safePage - 1) * pag.pageSize;
+
+        const res = await client.query<ListAppointmentsQueryRow>(
+          buildListAppointmentsSELECTAppointmentsSql(
+            whereClause,
+            `LIMIT $${idx} OFFSET $${idx + 1}`,
+          ),
+          [...params, pag.pageSize, safeOffset],
+        );
+
+        const items: AppointmentView[] = [];
+        for (const row of res.rows) {
+          const view = await this.loadAppointmentInTx(client, orgId, row.id, false);
+          if (view) items.push(view);
+        }
+        return envelopedPaginated({ items }, safePage, pag.pageSize, total);
+      }
 
       const res = await client.query<ListAppointmentsQueryRow>(
-        buildListAppointmentsSELECTAppointmentsSql(conditions.join(' AND ')),
+        buildListAppointmentsSELECTAppointmentsSql(whereClause),
         params,
       );
 
@@ -400,6 +444,15 @@ export class SchedulingService {
           code: 'BUSINESS_RULE_VIOLATION',
           subCode: 'INVALID_STATE_TRANSITION',
           message: `Janji temu berstatus ${app.status} tidak dapat melakukan check-in.`,
+        });
+      }
+
+      if (app.deposit_status === 'PENDING' || app.deposit_status === 'REQUIRED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Pembayaran uang muka (deposit) janji temu wajib diselesaikan terlebih dahulu sebelum check-in.',
         });
       }
 
@@ -876,7 +929,7 @@ export class SchedulingService {
       CANCELLED: ['WAITING', 'CALLED', 'SKIPPED'],
     };
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const curRes = await client.query<TransitionQueueTicketQueryRow>(
         TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_SQL,
         [ticketId, orgId],
@@ -947,7 +1000,7 @@ export class SchedulingService {
         });
       }
 
-      const result = {
+      return {
         id: r.id,
         organization_id: r.organization_id,
         branch_id: r.branch_id,
@@ -964,16 +1017,17 @@ export class SchedulingService {
         completed_at: r.completed_at ? r.completed_at.toISOString() : null,
         created_at: r.created_at.toISOString(),
       };
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'queue.updated',
-        title: `Antrean ${result.ticket_number}`,
-        message: `Status antrean ${result.ticket_number} berubah menjadi ${result.status}.`,
-        invalidateKeys: ['queues', 'dashboard'],
-      });
-      return result;
     });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'queue.updated',
+      title: `Antrean ${result.ticket_number}`,
+      message: `Status antrean ${result.ticket_number} telah diperbarui.`,
+      invalidateKeys: ['queues', 'dashboard'],
+    });
+    return result;
   }
 
   private async transitionSimple(
@@ -1054,6 +1108,7 @@ export class SchedulingService {
     branch_id: string;
     pet_id: string;
     status: string;
+    deposit_status: string;
     starts_at: Date;
     ends_at: Date;
     version: number;

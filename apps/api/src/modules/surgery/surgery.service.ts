@@ -2,6 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { toIso, toIsoOrNull } from '../../common/utils/format.util';
@@ -36,10 +41,13 @@ import type {
   LockMutableSurgeryQueryRow,
   RecoveryRecordView,
   SetTeamQueryRow,
+  SurgeryBatchSafetyRow,
   SurgeryChecklistView,
   SurgeryMaterialUsageView,
   SurgeryTeamMemberView,
+  SurgeryVariantPolicyRow,
   SurgeryView,
+  SurgeryWarehouseCheckRow,
   SurgicalNoteView,
 } from './surgery.types';
 import {
@@ -68,7 +76,11 @@ import {
   GET_SURGERY_IN_TX_SELECT_SURGERY_TEAM_MEMBERS_SQL,
   GET_SURGERY_IN_TX_SELECT_SURGICAL_NOTES_SQL,
   LOCK_MUTABLE_SURGERY_SELECT_SURGERIES_SQL,
+  RECORD_MATERIAL_USAGE_INSERT_CONTROLLED_LOG_SQL,
   RECORD_MATERIAL_USAGE_INSERT_SURGERY_MATERIAL_USAGES_SQL,
+  RECORD_MATERIAL_USAGE_SELECT_BATCH_SAFETY_SQL,
+  RECORD_MATERIAL_USAGE_SELECT_VARIANT_POLICY_SQL,
+  RECORD_MATERIAL_USAGE_SELECT_WAREHOUSE_SQL,
   SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL,
   SET_TEAM_INSERT_SURGERY_TEAM_MEMBERS_SQL,
   START_SURGERY_SELECT_SURGERY_CHECKLISTS_SQL,
@@ -110,8 +122,8 @@ export class SurgeryService {
 
   async listSurgeries(
     auth: AuthContext,
-    query: { status?: string; pet_id?: string },
-  ): Promise<SurgeryView[]> {
+    query: { status?: string; pet_id?: string; page?: string; page_size?: string },
+  ): Promise<SurgeryView[] | EnvelopedPayload<SurgeryView[]>> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['s.organization_id = $1', 's.branch_id = $2'];
@@ -125,12 +137,16 @@ export class SurgeryService {
         clauses.push(`s.pet_id = $${params.length}`);
       }
 
-      const res = await client.query<ListSurgeriesQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListSurgeriesQueryRow>(
+        client,
         buildListSurgeriesSELECTSurgeriesSql(clauses.join(' AND ')),
         params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         scheduled_at: toIsoOrNull(r.scheduled_at),
         started_at: toIsoOrNull(r.started_at),
@@ -138,6 +154,7 @@ export class SurgeryService {
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -540,12 +557,17 @@ export class SurgeryService {
           message: 'Rekam anestesi tidak ditemukan.',
         });
       }
-      if (rec.finalized_at) {
+      if (
+        rec.finalized_at ||
+        rec.surgery_status === 'COMPLETED' ||
+        rec.surgery_status === 'CANCELLED'
+      ) {
         throw new DomainException({
           status: HttpStatus.UNPROCESSABLE_ENTITY,
           code: 'BUSINESS_RULE_VIOLATION',
           subCode: 'INVALID_STATE_TRANSITION',
-          message: 'Rekam anestesi telah dibekukan setelah pembedahan selesai.',
+          message:
+            'Rekam anestesi telah dibekukan karena pembedahan sudah selesai atau dibatalkan.',
         });
       }
 
@@ -621,6 +643,82 @@ export class SurgeryService {
         handler: async () => {
           await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
 
+          // Validasi gudang milik cabang aktif & aktif
+          const whRes = await client.query<SurgeryWarehouseCheckRow>(
+            RECORD_MATERIAL_USAGE_SELECT_WAREHOUSE_SQL,
+            [dto.warehouse_id, orgId],
+          );
+          const wh = whRes.rows[0];
+          if (!wh) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Gudang material bedah tidak ditemukan atau tidak aktif.',
+            });
+          }
+          if (wh.branch_id !== branchId) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              subCode: 'WAREHOUSE_BRANCH_MISMATCH',
+              message: 'Gudang material bedah harus milik cabang aktif.',
+            });
+          }
+
+          // Cek kebijakan pelacakan batch/kedaluwarsa & status obat terkontrol
+          const variantRes = await client.query<SurgeryVariantPolicyRow>(
+            RECORD_MATERIAL_USAGE_SELECT_VARIANT_POLICY_SQL,
+            [dto.product_variant_id, orgId],
+          );
+          const variant = variantRes.rows[0];
+          if (!variant) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Varian produk/obat bedah tidak ditemukan.',
+            });
+          }
+          if ((variant.track_batch || variant.track_expiry) && !dto.product_batch_id) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message:
+                'Produk/obat bedah ini mewajibkan pemilihan batch untuk validasi kedaluwarsa dan penarikan.',
+            });
+          }
+
+          if (dto.product_batch_id) {
+            const batchRes = await client.query<SurgeryBatchSafetyRow>(
+              RECORD_MATERIAL_USAGE_SELECT_BATCH_SAFETY_SQL,
+              [dto.product_batch_id, orgId, dto.warehouse_id, dto.product_variant_id],
+            );
+            const batch = batchRes.rows[0];
+            if (!batch) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Batch material bedah tidak ditemukan pada gudang yang dipilih.',
+              });
+            }
+            if (batch.is_recalled) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'BATCH_RECALLED',
+                message:
+                  'Batch material/obat ini sedang dalam status penarikan (recall) dan dilarang digunakan.',
+              });
+            }
+            if (batch.is_expired) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'BATCH_EXPIRED',
+                message: 'Batch material/obat ini telah kedaluwarsa dan dilarang digunakan.',
+              });
+            }
+          }
+
           const ins = await client.query<GetSurgeryInTxQueryRow6>(
             RECORD_MATERIAL_USAGE_INSERT_SURGERY_MATERIAL_USAGES_SQL,
             [
@@ -635,13 +733,14 @@ export class SurgeryService {
           const usage = ins.rows[0]!;
 
           // Pengurangan stok wajib melalui facade InventoryService (ADR-0004)
-          await this.inventory.postMovementsInTx(client, {
+          const posted = await this.inventory.postMovementsInTx(client, {
             organizationId: orgId,
             actorUserId: auth.userId,
             correlationId,
             lines: [
               {
                 warehouseId: dto.warehouse_id,
+                branchId,
                 productVariantId: dto.product_variant_id,
                 batchId: dto.product_batch_id ?? null,
                 movementType: 'CONSUMPTION',
@@ -652,6 +751,20 @@ export class SurgeryService {
               },
             ],
           });
+
+          if (variant.is_controlled) {
+            await client.query(RECORD_MATERIAL_USAGE_INSERT_CONTROLLED_LOG_SQL, [
+              orgId,
+              branchId,
+              dto.warehouse_id,
+              dto.product_variant_id,
+              dto.product_batch_id ?? null,
+              `-${dto.quantity}`,
+              posted[0]?.balance_after ?? '0',
+              surgeryId,
+              auth.userId,
+            ]);
+          }
 
           await this.audit.recordInTx(client, {
             organizationId: orgId,

@@ -29,6 +29,14 @@ export class ListNotificationsQueryDto {
   @IsOptional()
   @IsString()
   unread_only?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
 }
 
 export class SendInAppNotificationDto {

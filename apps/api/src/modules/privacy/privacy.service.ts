@@ -85,11 +85,11 @@ export class PrivacyAccountService {
       html: `<p>Halo <strong>${user.full_name}</strong>,</p><p>Gunakan kode OTP berikut untuk masuk ke Pawsnora:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px;">${code}</p><p>Kode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.</p>`,
     });
 
-    const isDevOrTest = this.config.get('NODE_ENV') !== 'production';
+    const isTestOnly = this.config.get('NODE_ENV') === 'test';
     return {
       sent: true,
       expires_in_seconds: OTP_TTL_MINUTES * 60,
-      ...(isDevOrTest ? { dev_otp_code: code } : {}),
+      ...(isTestOnly ? { dev_otp_code: code } : {}),
     };
   }
 
@@ -141,6 +141,21 @@ export class PrivacyAccountService {
         code: 'UNAUTHENTICATED',
         subCode: 'INVALID_CREDENTIALS',
         message: 'Akun tidak aktif.',
+      });
+    }
+
+    // Tolak bypass MFA via Email OTP apabila akun mengaktifkan MFA TOTP atau merupakan PLATFORM_ADMIN
+    const mfaCheck = await this.prisma.queryGlobal<{ id: string }>(
+      `SELECT id FROM mfa_factors WHERE user_id = $1 AND is_verified = true LIMIT 1`,
+      [user.id],
+    );
+    if (mfaCheck.rows[0] || user.principal_type === 'PLATFORM_ADMIN') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'MFA_REQUIRED',
+        message:
+          'Akun ini dilindungi MFA TOTP. Silakan masuk menggunakan kata sandi dan kode autentikator.',
       });
     }
 

@@ -4,9 +4,9 @@ import Link from 'next/link';
 export function HomeBottomCtaSection() {
   return (
     <section className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 sm:pb-12">
-      <div className="bg-ruled rounded-2xl bg-forest-950 p-7 text-paper sm:p-10">
+      <div className="bg-ruled overflow-hidden rounded-2xl bg-forest-950 p-5 text-paper sm:p-10">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl">
+          <div className="min-w-0 max-w-2xl">
             <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-50">
               Mulai Bersama Pawsnora
             </p>
@@ -18,24 +18,24 @@ export function HomeBottomCtaSection() {
               direktori mitra & Portal Anabul secara gratis.
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-2.5">
+          <div className="flex w-full shrink-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap">
             <Link
               href="/auth/register?type=business"
-              className="inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-lg bg-forest-500 px-5 text-sm font-semibold text-white transition-colors hover:bg-forest-600"
+              className="touch-press inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-500 px-5 text-sm font-semibold text-white transition-colors hover:bg-forest-600"
             >
-              <span>Daftar Bisnis Pet Care Gratis</span>
+              <span>Daftar Bisnis Gratis</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <Link
               href="/discover"
-              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
+              className="touch-press inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/20 bg-paper/10 px-4 text-sm font-medium text-paper hover:bg-paper/15"
             >
               <Compass className="h-4 w-4" aria-hidden="true" />
               <span>Cari Petshop Terdekat</span>
             </Link>
             <Link
               href="/auth/register?type=pet_parent"
-              className="inline-flex h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/15 px-4 text-sm font-medium text-forest-200 hover:border-paper/35 hover:text-white"
+              className="touch-press inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-paper/15 px-4 text-sm font-medium text-forest-200 hover:border-paper/35 hover:text-white"
             >
               <HeartHandshake className="h-4 w-4" aria-hidden="true" />
               <span>Portal Anabul</span>

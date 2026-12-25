@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -63,7 +64,7 @@ export class IntegrationsController {
   @RequirePermission('integration.credential.manage')
   updateCredential(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateIntegrationCredentialDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -75,7 +76,7 @@ export class IntegrationsController {
   @RequirePermission('integration.credential.manage')
   deleteCredential(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.integrations.deleteCredential(auth, id, meta.correlationId);
@@ -107,7 +108,7 @@ export class IntegrationsController {
   @RequirePermission('integration.whatsapp.manage')
   updateWhatsapp(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWhatsappChannelDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -120,7 +121,7 @@ export class IntegrationsController {
   @RequirePermission('integration.whatsapp.manage')
   testWhatsapp(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: TestWhatsappSendDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -131,7 +132,7 @@ export class IntegrationsController {
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.whatsapp')
   @RequirePermission('integration.whatsapp.manage')
-  getWhatsappQrPairing(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+  getWhatsappQrPairing(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.integrations.getWhatsappQrPairing(auth, id);
   }
 
@@ -140,7 +141,10 @@ export class IntegrationsController {
   @RequireEntitlement('module.whatsapp')
   @RequirePermission('integration.whatsapp.manage')
   @HttpCode(HttpStatus.OK)
-  confirmWhatsappQrConnected(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+  confirmWhatsappQrConnected(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.integrations.confirmWhatsappQrConnected(auth, id);
   }
 
@@ -148,7 +152,7 @@ export class IntegrationsController {
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.whatsapp', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.whatsapp.manage')
-  getWhatsappAntiBlock(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+  getWhatsappAntiBlock(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.integrations.getWhatsappAntiBlockConfig(auth, id);
   }
 
@@ -158,7 +162,7 @@ export class IntegrationsController {
   @RequirePermission('integration.whatsapp.manage')
   upsertWhatsappAntiBlock(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpsertWhatsappAntiBlockDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -188,7 +192,7 @@ export class IntegrationsController {
   @RequirePermission('org.settings.update')
   updateTemplate(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateNotificationTemplateDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -229,7 +233,7 @@ export class IntegrationsController {
   @RequirePermission('integration.webhook.manage')
   updateWebhook(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWebhookEndpointDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -240,12 +244,18 @@ export class IntegrationsController {
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.webhooks', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.webhook.manage')
-  listDeliveries(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
-    return this.integrations.listWebhookDeliveries(auth, id);
+  listDeliveries(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listWebhookDeliveries(auth, id, { page, page_size: pageSize });
   }
 
   @Get('integrations/reengagement/candidates')
   @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.whatsapp.manage')
   listReengagementCandidates(
     @CurrentAuth() auth: AuthContext,
@@ -257,13 +267,19 @@ export class IntegrationsController {
 
   @Get('integrations/reengagement/campaigns')
   @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.whatsapp.manage')
-  listReengagementCampaigns(@CurrentAuth() auth: AuthContext) {
-    return this.integrations.listReengagementCampaigns(auth);
+  listReengagementCampaigns(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listReengagementCampaigns(auth, { page, page_size: pageSize });
   }
 
   @Post('integrations/reengagement/send')
   @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp')
   @RequirePermission('integration.whatsapp.manage')
   @HttpCode(HttpStatus.CREATED)
   sendReengagementCampaign(
@@ -276,6 +292,7 @@ export class IntegrationsController {
 
   @Get('integrations/reengagement/auto-schedule')
   @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.whatsapp.manage')
   getReengagementAutoSchedule(@CurrentAuth() auth: AuthContext) {
     return this.integrations.getReengagementAutoSchedule(auth);
@@ -283,6 +300,7 @@ export class IntegrationsController {
 
   @Put('integrations/reengagement/auto-schedule')
   @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp')
   @RequirePermission('integration.whatsapp.manage')
   upsertReengagementAutoSchedule(
     @CurrentAuth() auth: AuthContext,

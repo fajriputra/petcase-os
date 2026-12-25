@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
 import type { StockReservationRow } from './inventory.types';
@@ -93,9 +93,9 @@ export function StockReservationsTab({
                             : 'neutral'
                       }
                     >
-                      {item.status}
+                      {formatEnumLabel(item.status)}
                     </Badge>
-                    <Badge tone="neutral">{item.source_type}</Badge>
+                    <Badge tone="neutral">{formatEnumLabel(item.source_type)}</Badge>
                   </div>
                   <p className="mt-1 text-xs text-ink-soft">
                     Gudang: {item.warehouse_name} · SKU:{' '}

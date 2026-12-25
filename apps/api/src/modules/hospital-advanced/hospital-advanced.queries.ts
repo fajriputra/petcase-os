@@ -7,7 +7,7 @@ export const CREATE_BLOOD_UNIT_INSERT_BLOOD_BANK_UNITS_SQL = `INSERT INTO blood_
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, 'AVAILABLE', $10, NOW(), NOW())
          RETURNING *`;
 
-export const RECORD_TRANSFUSION_SELECT_BLOOD_BANK_UNITS_SQL = `SELECT * FROM blood_bank_units WHERE organization_id = $1 AND id = $2 FOR UPDATE`;
+export const RECORD_TRANSFUSION_SELECT_BLOOD_BANK_UNITS_SQL = `SELECT *, (expires_at <= NOW()) AS is_expired FROM blood_bank_units WHERE organization_id = $1 AND id = $2 FOR UPDATE`;
 
 export const RECORD_TRANSFUSION_UPDATE_BLOOD_BANK_UNITS_SQL = `UPDATE blood_bank_units SET status = 'TRANSFUSED', updated_at = NOW() WHERE organization_id = $1 AND id = $2`;
 
@@ -24,6 +24,8 @@ export const LIST_ICU_LOGS_SELECT_ICU_VENTILATOR_LOGS_SQL = `SELECT * FROM icu_v
          WHERE organization_id = $1 AND branch_id = $2
            AND ($3::uuid IS NULL OR admission_id = $3)
          ORDER BY recorded_at DESC LIMIT 100`;
+
+export const CREATE_ICU_LOG_SELECT_ADMISSION_SQL = `SELECT id, status::text AS status FROM admissions WHERE organization_id = $1 AND id = $2 AND branch_id = $3 LIMIT 1`;
 
 export const CREATE_ICU_LOG_INSERT_ICU_VENTILATOR_LOGS_SQL = `INSERT INTO icu_ventilator_logs (
            id, organization_id, branch_id, admission_id, ventilation_mode,
@@ -67,14 +69,19 @@ export const CREATE_IMAGING_STUDY_INSERT_IMAGING_STUDIES_SQL = `INSERT INTO imag
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::"ImagingModality", $6, $7, $8, NOW(), NOW())
          RETURNING *`;
 
+export const REPORT_IMAGING_STUDY_SELECT_FOR_UPDATE_SQL = `SELECT id, reported_at
+         FROM imaging_studies
+         WHERE organization_id = $1 AND id = $2 AND branch_id = $3
+         FOR UPDATE`;
+
 export const REPORT_IMAGING_STUDY_UPDATE_IMAGING_STUDIES_SQL = `UPDATE imaging_studies
          SET findings = $3, impression = $4, reported_by_user_id = $5, reported_at = NOW()
-         WHERE organization_id = $1 AND id = $2 AND branch_id = $6
+         WHERE organization_id = $1 AND id = $2 AND branch_id = $6 AND reported_at IS NULL
          RETURNING *`;
 
 export const LIST_LAB_DEVICE_MESSAGES_SELECT_LAB_DEVICE_MESSAGES_SQL = `SELECT * FROM lab_device_messages WHERE organization_id = $1 AND branch_id = $2 ORDER BY received_at DESC LIMIT 50`;
 
-export const INGEST_LAB_DEVICE_MESSAGE_SELECT_LAB_ORDERS_SQL = `SELECT status::text AS status FROM lab_orders WHERE organization_id = $1 AND id = $2 LIMIT 1`;
+export const INGEST_LAB_DEVICE_MESSAGE_SELECT_LAB_ORDERS_SQL = `SELECT id, status::text AS status FROM lab_orders WHERE organization_id = $1 AND id = $2 AND branch_id = $3 FOR UPDATE`;
 
 export const INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_RESULTS_SQL = `INSERT INTO lab_results (
                  id, organization_id, lab_order_id, parameter_code, parameter_name,
@@ -82,7 +89,7 @@ export const INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_RESULTS_SQL = `INSERT INTO lab
                )
                VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8::"LabResultFlag", $9, NOW())`;
 
-export const INGEST_LAB_DEVICE_MESSAGE_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'RESULT_READY', updated_at = NOW() WHERE organization_id = $1 AND id = $2`;
+export const INGEST_LAB_DEVICE_MESSAGE_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'RESULT_READY', updated_at = NOW() WHERE organization_id = $1 AND id = $2 AND branch_id = $3 AND status NOT IN ('VERIFIED'::"LabOrderStatus", 'CANCELLED'::"LabOrderStatus")`;
 
 export const INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_DEVICE_MESSAGES_SQL = `INSERT INTO lab_device_messages (
            id, organization_id, branch_id, lab_order_id, device_name, protocol,

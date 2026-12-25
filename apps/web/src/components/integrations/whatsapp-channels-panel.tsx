@@ -12,31 +12,14 @@ import { Panel } from '@/components/ui/panel';
 import { QrCodeImage } from '@/components/ui/qr-code-image';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
-import type { WhatsappChannelItem } from './integrations.types';
+import type {
+  WhatsappAntiBlockConfig,
+  WhatsappChannelItem,
+  WhatsappChannelsPanelProps,
+  WhatsappQrPairing,
+} from './integrations.types';
 
-interface WhatsappQrPairing {
-  channel_id: string;
-  session_name: string;
-  mode: 'LIVE' | 'SANDBOX';
-  connection_status: string;
-  qr_code_text: string | null;
-  qr_image_data_url: string | null;
-  expires_at: string;
-  instructions: string[];
-}
-
-interface WhatsappAntiBlockConfig {
-  channel_id: string;
-  max_messages_per_minute: number;
-  random_delay_min_ms: number;
-  random_delay_max_ms: number;
-  daily_cap_per_number: number;
-  quiet_hours_enabled: boolean;
-  quiet_hours_start: number;
-  quiet_hours_end: number;
-}
-
-export function WhatsappChannelsPanel({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
+export function WhatsappChannelsPanel({ orgId, orgSlug }: WhatsappChannelsPanelProps) {
   const qc = useQueryClient();
   const [qrChannelId, setQrChannelId] = useState<string | null>(null);
   const [guardChannelId, setGuardChannelId] = useState<string | null>(null);
@@ -208,12 +191,12 @@ export function WhatsappChannelsPanel({ orgId, orgSlug }: { orgId: string; orgSl
             </Button>
           }
         >
-          <div className="flex flex-wrap items-start gap-6">
+          <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start sm:gap-6">
             {qrQuery.data.qr_image_data_url ? (
               <img
                 src={qrQuery.data.qr_image_data_url}
                 alt="QR Tautkan WhatsApp"
-                className="h-48 w-48 rounded-xl border border-line bg-white p-2"
+                className="h-48 w-48 max-w-full shrink-0 rounded-xl border border-line bg-white p-2"
               />
             ) : (
               <QrCodeImage
@@ -222,7 +205,7 @@ export function WhatsappChannelsPanel({ orgId, orgSlug }: { orgId: string; orgSl
                 alt="QR Tautkan WhatsApp"
               />
             )}
-            <div className="min-w-[240px] flex-1 space-y-3 text-sm">
+            <div className="w-full min-w-0 flex-1 space-y-3 text-sm">
               <ol className="list-decimal space-y-1.5 pl-4 text-xs text-ink-soft">
                 {qrQuery.data.instructions.map((step) => (
                   <li key={step}>{step}</li>
@@ -339,7 +322,7 @@ export function WhatsappChannelsPanel({ orgId, orgSlug }: { orgId: string; orgSl
               loading={saveGuardMut.isPending}
               onClick={() => saveGuardMut.mutate()}
             >
-              Simpan Proteksi Anti-Blokir
+              Simpan Anti-Blokir
             </Button>
           </div>
         </Panel>

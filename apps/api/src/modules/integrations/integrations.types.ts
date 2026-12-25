@@ -137,8 +137,11 @@ export interface ListWhatsappChannelsQueryRow {
 
 export interface TestWhatsappChannelQueryRow {
   id: string;
+  adapter_type: string;
+  sender_identifier: string;
   connection_status: string;
   is_active: boolean;
+  encrypted_config: string | null;
 }
 
 export interface ListNotificationTemplatesQueryRow {

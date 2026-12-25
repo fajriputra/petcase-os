@@ -1,54 +1,81 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { LocateFixed, LocateOff, Siren } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Siren } from 'lucide-react';
+import { useState } from 'react';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
-import { Input } from '@/components/ui/field';
+import { CheckboxField, Input } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
-import type { SelectOption } from '@/components/ui/select.types';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest } from '@/lib/api-client';
+import { EMERGENCY_PAGE_SIZE_OPTIONS } from './public.constants';
 import type { PublicDirectoryBranch } from './public.types';
 import { PublicBranchCard } from './public-branch-card';
+import { PublicLocationPill } from './public-location-pill';
 import { PublicNavbar } from './public-navbar';
 
-const EMERGENCY_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
-  { value: '4', label: '4 / halaman' },
-  { value: '8', label: '8 / halaman' },
-  { value: '12', label: '12 / halaman' },
-];
-
 export function EmergencyDirectoryView() {
-  const { coords, locating, requestLocation, clearGps } = useAutoGpsLocation();
+  const isMobile = useIsMobile();
+  const {
+    coords,
+    locationLabel,
+    locationSource,
+    locationAccuracyM,
+    locating,
+    requestLocation,
+    setManualLocation,
+    clearGps,
+  } = useAutoGpsLocation();
   const [city, setCity] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(4);
+  const [openNowOnly, setOpenNowOnly] = useState(false);
   const debouncedCity = useDebouncedValue(city, 350);
 
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedCity, coords]);
+  const filterKey = `${debouncedCity.trim()}|${openNowOnly ? '1' : '0'}|${coords ? `${coords.lat.toFixed(3)},${coords.lng.toFixed(3)}` : ''}`;
+  const pagination = useServerPagination(4, filterKey);
 
   const query = useQuery({
-    queryKey: ['public', 'emergency', { city: debouncedCity, coords }],
+    queryKey: [
+      'public',
+      'emergency',
+      {
+        city: debouncedCity.trim(),
+        openNowOnly,
+        coords,
+        page: pagination.page,
+        pageSize: pagination.pageSize,
+      },
+    ],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const qs = new URLSearchParams();
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+        sort_by: 'open_nearest',
+      });
       if (debouncedCity.trim()) qs.set('city', debouncedCity.trim());
+      if (openNowOnly) qs.set('open_now', 'true');
       if (coords) {
         qs.set('lat', String(coords.lat));
         qs.set('lng', String(coords.lng));
       }
-      return (await apiRequest<PublicDirectoryBranch[]>(`/public/emergency?${qs.toString()}`)).data;
+      const res = await apiRequest<PublicDirectoryBranch[]>(`/public/emergency?${qs.toString()}`);
+      return { items: res.data, pagination: res.meta };
     },
   });
 
-  const allBranches = query.data ?? [];
-  const totalPages = Math.max(1, Math.ceil(allBranches.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pagedBranches = allBranches.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const rawBranches = query.data?.items ?? [];
+  const displayedBranches = useMobileAccumulatedRows(rawBranches, {
+    page: pagination.page,
+    filterKey,
+    isMobile,
+    isPlaceholderData: query.isPlaceholderData,
+    getKey: (b) => b.id,
+  });
+  const meta = pagination.resolveMeta(query.data?.pagination, rawBranches.length);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -62,45 +89,44 @@ export function EmergencyDirectoryView() {
                 <span>Layanan Darurat Veteriner</span>
               </div>
               <h1 className="mt-2 font-display text-3xl tracking-tight text-ink">
-                Pencari Klinik Hewan Darurat & IGD 24 Jam
+                Pencari Klinik Hewan Darurat &amp; IGD 24 Jam
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm text-ink-soft">
-                Daftar fasilitas klinik dan rumah sakit hewan yang menandai kesiapan IGD. Hubungi
-                cabang terlebih dahulu sebelum berangkat agar tim jaga bersiap.
+                Daftar fasilitas klinik dan rumah sakit hewan siaga IGD, otomatis memprioritaskan
+                yang sedang buka dan paling dekat dengan lokasi Anda.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="danger"
-                loading={locating}
-                iconLeft={<LocateFixed className="h-4 w-4" />}
-                onClick={() =>
-                  requestLocation({
-                    successMessage: 'Lokasi terdeteksi. Klinik IGD diurutkan dari jarak terdekat.',
-                  })
-                }
-              >
-                {coords ? 'GPS Aktif · Perbarui' : 'Cari IGD terdekat'}
-              </Button>
-              {coords && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  iconLeft={<LocateOff className="h-4 w-4" />}
-                  onClick={clearGps}
-                >
-                  Matikan GPS
-                </Button>
-              )}
-            </div>
+            <PublicLocationPill
+              tone="emergency"
+              coords={coords}
+              locationLabel={locationLabel}
+              locationSource={locationSource}
+              locationAccuracyM={locationAccuracyM}
+              locating={locating}
+              onRequestGps={() =>
+                requestLocation({
+                  successMessage:
+                    'Lokasi terdeteksi. Klinik IGD yang sedang buka & terdekat diprioritaskan.',
+                })
+              }
+              onSelectManual={setManualLocation}
+              onClear={clearGps}
+            />
           </div>
 
-          <div className="mt-5 max-w-md">
-            <Input
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="Ketik nama kota untuk menyaring klinik IGD…"
+          <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="w-full max-w-md">
+              <Input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="Ketik nama kota untuk menyaring klinik IGD…"
+              />
+            </div>
+            <CheckboxField
+              name="emergency-open-now"
+              label="Hanya tampilkan yang sedang buka saat ini"
+              checked={openNowOnly}
+              onChange={(e) => setOpenNowOnly(e.target.checked)}
             />
           </div>
         </section>
@@ -110,37 +136,40 @@ export function EmergencyDirectoryView() {
           hubungi nomor telepon cabang IGD terdekat sambil menuju lokasi.
         </Alert>
 
-        {query.isLoading ? (
+        {query.isLoading && displayedBranches.length === 0 ? (
           <div className="grid gap-4 md:grid-cols-2">
             <Skeleton className="h-56 w-full" />
             <Skeleton className="h-56 w-full" />
           </div>
         ) : query.isError ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : allBranches.length === 0 ? (
+        ) : displayedBranches.length === 0 ? (
           <EmptyState
             icon={<Siren className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada klinik IGD terdaftar di wilayah ini"
-            description="Kosongkan filter kota untuk melihat seluruh klinik IGD yang tersedia."
+            description="Kosongkan filter kota atau matikan filter sedang buka untuk melihat seluruh klinik IGD."
           />
         ) : (
           <div className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
-              {pagedBranches.map((branch) => (
+              {displayedBranches.map((branch) => (
                 <PublicBranchCard key={branch.id} branch={branch} highlightEmergency />
               ))}
             </div>
             <div className="overflow-hidden rounded-2xl border border-line bg-white">
               <TablePagination
-                currentPage={safePage}
-                totalPages={totalPages}
-                totalItems={allBranches.length}
-                pageSize={pageSize}
+                currentPage={meta.currentPage}
+                totalPages={meta.totalPages}
+                totalItems={meta.totalItems}
+                pageSize={meta.pageSize}
                 pageSizeOptions={EMERGENCY_PAGE_SIZE_OPTIONS}
-                onPageChange={(nextPage) => setPage(nextPage)}
-                onPageSizeChange={(nextSize) => {
-                  setPageSize(nextSize);
-                  setPage(1);
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+                mobileInfinite={{
+                  enabled: true,
+                  loadedCount: displayedBranches.length,
+                  isLoadingMore: query.isFetching && pagination.page > 1,
+                  onLoadMore: () => pagination.setPage(pagination.page + 1),
                 }}
               />
             </div>

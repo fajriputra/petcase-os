@@ -24,7 +24,7 @@ export function TabBar<T extends string>({ tabs, activeTab, onChange }: TabBarPr
             aria-selected={active}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition-all',
+              'touch-press shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-medium transition-all duration-200',
               active
                 ? 'bg-white text-forest-800 shadow-xs ring-1 ring-line/80'
                 : 'text-ink-soft hover:bg-white/60 hover:text-ink',

@@ -163,6 +163,21 @@ export interface ListGroomingBookingsQueryRow {
 export interface BoardingStayPetRefRow {
   id: string;
   pet_id: string;
+  checked_out_at: Date | null;
+}
+
+export interface BoardingPhotoFileCheckRow {
+  id: string;
+  upload_status: string;
+  is_locked_by_finalized_record: boolean;
+  owner_resource_type: string | null;
+  owner_resource_id: string | null;
+}
+
+export interface GroomingOverlapCheckRow {
+  id: string;
+  station_conflict: boolean;
+  groomer_conflict: boolean;
 }
 
 export interface CreateGroomingBookingQueryRow {

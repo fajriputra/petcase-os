@@ -16,7 +16,7 @@ import { Wordmark } from '@/components/ui/logo';
 import { Badge, PageHeader, Panel } from '@/components/ui/panel';
 import type { CurrentUser } from '@/components/workspace-shell.types';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
 export default function PlatformDiagnosticsPage() {
@@ -78,7 +78,7 @@ export default function PlatformDiagnosticsPage() {
       {
         accessorKey: 'scope',
         header: 'Cakupan',
-        cell: ({ getValue }) => <Badge tone="forest">{String(getValue())}</Badge>,
+        cell: ({ getValue }) => <Badge tone="forest">{formatEnumLabel(String(getValue()))}</Badge>,
       },
       {
         accessorKey: 'reason',

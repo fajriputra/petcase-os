@@ -5,6 +5,11 @@ import { isEmailVerified } from '../../common/auth/account-policy';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { MailService } from '../../common/mail/mail.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
@@ -1294,24 +1299,36 @@ export class SubscriptionsService {
     return 'PENDING';
   }
 
-  async listInvoices(organizationId: string): Promise<SubscriptionInvoiceHistoryItem[]> {
+  async listInvoices(
+    organizationId: string,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<
+    SubscriptionInvoiceHistoryItem[] | EnvelopedPayload<SubscriptionInvoiceHistoryItem[]>
+  > {
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
-      const res = await client.query<SubscriptionInvoiceHistoryRow>(
+      const { rows, meta } = await queryPaginatedRows<SubscriptionInvoiceHistoryRow>(
+        client,
         LIST_SUBSCRIPTION_INVOICES_SQL,
         [organizationId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
       );
-      return res.rows.map((row) => {
-        const meta = row.metadata ?? {};
-        const orderId = typeof meta['order_id'] === 'string' ? meta['order_id'] : row.external_id;
-        const planCode = typeof meta['plan_code'] === 'string' ? meta['plan_code'] : 'UNKNOWN';
-        const planName = typeof meta['plan_name'] === 'string' ? meta['plan_name'] : planCode;
+      const items: SubscriptionInvoiceHistoryItem[] = rows.map((row) => {
+        const metaObj = row.metadata ?? {};
+        const orderId =
+          typeof metaObj['order_id'] === 'string' ? metaObj['order_id'] : row.external_id;
+        const planCode =
+          typeof metaObj['plan_code'] === 'string' ? metaObj['plan_code'] : 'UNKNOWN';
+        const planName = typeof metaObj['plan_name'] === 'string' ? metaObj['plan_name'] : planCode;
         const billingInterval: CheckoutBillingInterval =
-          meta['billing_interval'] === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
-        const amount = typeof meta['amount'] === 'string' ? meta['amount'] : '0.0000';
-        const baseAmount = typeof meta['base_amount'] === 'string' ? meta['base_amount'] : amount;
+          metaObj['billing_interval'] === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+        const amount = typeof metaObj['amount'] === 'string' ? metaObj['amount'] : '0.0000';
+        const baseAmount =
+          typeof metaObj['base_amount'] === 'string' ? metaObj['base_amount'] : amount;
         const prorationCredit =
-          typeof meta['proration_credit'] === 'string' ? meta['proration_credit'] : '0.0000';
-        const status = this.normalizeStoredSettlementStatus(meta);
+          typeof metaObj['proration_credit'] === 'string' ? metaObj['proration_credit'] : '0.0000';
+        const status = this.normalizeStoredSettlementStatus(metaObj);
 
         return {
           id: row.id,
@@ -1323,20 +1340,22 @@ export class SubscriptionsService {
           plan_name: planName,
           billing_interval: billingInterval,
           payment_method:
-            typeof meta['payment_method'] === 'string' ? meta['payment_method'] : 'QRIS',
-          currency_code: typeof meta['currency_code'] === 'string' ? meta['currency_code'] : 'IDR',
+            typeof metaObj['payment_method'] === 'string' ? metaObj['payment_method'] : 'QRIS',
+          currency_code:
+            typeof metaObj['currency_code'] === 'string' ? metaObj['currency_code'] : 'IDR',
           base_amount: baseAmount,
           proration_credit: prorationCredit,
           amount,
           status,
-          mode: meta['mode'] === 'LIVE' ? 'LIVE' : 'SANDBOX',
+          mode: metaObj['mode'] === 'LIVE' ? 'LIVE' : 'SANDBOX',
           issued_at: row.created_at.toISOString(),
-          settled_at: typeof meta['settled_at'] === 'string' ? meta['settled_at'] : null,
-          expires_at: typeof meta['expires_at'] === 'string' ? meta['expires_at'] : null,
+          settled_at: typeof metaObj['settled_at'] === 'string' ? metaObj['settled_at'] : null,
+          expires_at: typeof metaObj['expires_at'] === 'string' ? metaObj['expires_at'] : null,
           organization_name: row.organization_name,
           tax_registration_no: row.tax_registration_no,
         };
       });
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -1484,7 +1503,12 @@ export class SubscriptionsService {
       ext.subscription_id,
     ]);
 
-    await this.syncEntitlementsFromPlanInTx(client, params.organizationId, targetPlan.id);
+    const { maxBranches } = await this.syncEntitlementsFromPlanInTx(
+      client,
+      params.organizationId,
+      targetPlan.id,
+    );
+    await this.enforceBranchQuotaForPlanInTx(client, params.organizationId, maxBranches);
 
     await client.query(MARK_SUBSCRIPTION_CHECKOUT_SETTLED_SQL, [
       ext.id,

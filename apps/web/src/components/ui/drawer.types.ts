@@ -7,5 +7,5 @@ export interface DrawerProps {
   onClose: () => void;
   footer?: ReactNode;
   children: ReactNode;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
 }

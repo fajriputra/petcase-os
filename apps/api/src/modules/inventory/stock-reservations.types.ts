@@ -19,10 +19,16 @@ export interface StockReservationView {
   created_at: string;
 }
 
+export interface WarehouseBranchCheckRow {
+  id: string;
+  branch_id: string | null;
+}
+
 export interface CreateQueryRow {
   on_hand: string;
   reserved: string;
   net_available: string;
+  is_insufficient: boolean;
 }
 
 export interface CreateQueryRow2 {

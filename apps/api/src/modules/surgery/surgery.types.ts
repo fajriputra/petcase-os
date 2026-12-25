@@ -213,4 +213,23 @@ export interface SetTeamQueryRow {
 export interface AddAnesthesiaObservationQueryRow {
   id: string;
   finalized_at: Date | null;
+  surgery_status: string;
+}
+
+export interface SurgeryWarehouseCheckRow {
+  id: string;
+  branch_id: string | null;
+}
+
+export interface SurgeryVariantPolicyRow {
+  id: string;
+  track_batch: boolean;
+  track_expiry: boolean;
+  is_controlled: boolean;
+}
+
+export interface SurgeryBatchSafetyRow {
+  id: string;
+  is_recalled: boolean;
+  is_expired: boolean;
 }

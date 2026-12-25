@@ -11,6 +11,7 @@ export default function NewClinicalProtocolPage() {
       orgSlug={params.orgSlug}
       title="Tambah protokol & SOP"
       permission="clinical.protocol.manage"
+      entitlement="module.clinical"
       description="Buat standar operasional internal untuk tim klinik dan cabang."
     >
       {({ org }) => <ProtocolCreateForm orgId={org.organization_id} orgSlug={params.orgSlug} />}

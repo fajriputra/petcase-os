@@ -1,11 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
+import { buildPaginationMeta, parsePaginationQuery } from '../../common/http/pagination.util';
 import { requireOrgContext } from '../../common/utils/context.util';
 import { parseSafeLimit } from '../../common/utils/format.util';
 import { PrismaService } from '../../database/prisma.service';
 import { decodeTimeCursor, encodeTimeCursor, sanitizeAuditMetadata } from './audit.helpers';
 import {
+  buildCountAuditLogsSql,
   buildListAuditLogsSql,
   buildListMedicalAccessLogsSql,
   INSERT_AUDIT_LOG_SQL,
@@ -69,11 +71,76 @@ export class AuditService {
 
   async listAuditLogsEnvelope(auth: AuthContext, query: ListAuditLogsQueryInput) {
     const organizationId = requireOrgContext(auth);
+    const pag = parsePaginationQuery(query.page, query.pageSize, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
+    if (pag.requested) {
+      return this.prisma.withTenantTransaction(organizationId, async (client) => {
+        const conditions: string[] = ['organization_id = $1'];
+        const values: unknown[] = [organizationId];
+        let idx = 2;
+
+        if (query.action) {
+          conditions.push(`action = $${idx++}`);
+          values.push(query.action);
+        }
+        if (query.outcome && query.outcome !== 'ALL') {
+          conditions.push(`outcome = $${idx++}::"AuditOutcome"`);
+          values.push(query.outcome);
+        }
+        if (query.q?.trim()) {
+          conditions.push(
+            `(action ILIKE $${idx} OR resource_type ILIKE $${idx} OR COALESCE(reason, '') ILIKE $${idx})`,
+          );
+          values.push(`%${query.q.trim()}%`);
+          idx++;
+        }
+
+        const countRes = await client.query<{ total: number }>(
+          buildCountAuditLogsSql(conditions),
+          values,
+        );
+        const total = Number(countRes.rows[0]?.total ?? 0);
+        const pagination = buildPaginationMeta(pag.page, pag.pageSize, total);
+        const safeOffset = (pagination.page - 1) * pagination.page_size;
+
+        const res = await client.query<AuditLogRow>(
+          buildListAuditLogsSql(conditions, idx, idx + 1),
+          [...values, pagination.page_size, safeOffset],
+        );
+
+        const items = res.rows.map((r) => ({
+          id: r.id,
+          organization_id: r.organization_id,
+          branch_id: r.branch_id,
+          actor_type: r.actor_type,
+          actor_user_id: r.actor_user_id,
+          action: r.action,
+          resource_type: r.resource_type,
+          resource_id: r.resource_id,
+          outcome: r.outcome,
+          reason: r.reason,
+          correlation_id: r.correlation_id,
+          ip_address: r.ip_address,
+          metadata: r.metadata,
+          created_at: r.created_at.toISOString(),
+        }));
+
+        return {
+          data: items,
+          meta: {
+            ...pagination,
+          },
+        };
+      });
+    }
+
     const limit = parseSafeLimit(query.limitRaw, 25, 100);
     const result = await this.listForOrganization({
       organizationId,
       action: query.action,
-      outcome: query.outcome,
+      outcome: query.outcome === 'ALL' ? undefined : query.outcome,
       limit,
       cursor: query.cursor,
     });

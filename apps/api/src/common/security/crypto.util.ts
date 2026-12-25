@@ -248,7 +248,11 @@ export function parseCookieHeader(header: string | undefined): Record<string, st
     const key = part.slice(0, eqIdx).trim();
     const val = part.slice(eqIdx + 1).trim();
     if (key) {
-      cookies[key] = decodeURIComponent(val);
+      try {
+        cookies[key] = decodeURIComponent(val);
+      } catch {
+        cookies[key] = val;
+      }
     }
   }
   return cookies;

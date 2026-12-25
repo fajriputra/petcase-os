@@ -14,10 +14,12 @@ export default function OrgReportsPage() {
       permission="reports.read"
       description="Analitik performa lintas cabang, valuasi inventaris dengan reservasi stok, dan ekspor berkas Excel/CSV."
     >
-      {({ org, can }) => (
+      {({ org, can, hasEntitlement }) => (
         <div className="space-y-6">
           <ReportsPageContent orgId={org.organization_id} canExport={can('reports.export')} />
-          <FifoWacValuationPanel orgId={org.organization_id} />
+          {can('inventory.stock.read') && hasEntitlement('module.inventory') && (
+            <FifoWacValuationPanel orgId={org.organization_id} />
+          )}
         </div>
       )}
     </WorkspaceShell>

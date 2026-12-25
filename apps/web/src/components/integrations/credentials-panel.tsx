@@ -10,6 +10,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/feedback';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import type { IntegrationCredentialItem } from './integrations.types';
 
@@ -77,7 +78,7 @@ export function CredentialsPanel({ orgId, orgSlug }: { orgId: string; orgSlug: s
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-ink">{cred.label}</span>
-                    <Badge tone="forest">{cred.provider}</Badge>
+                    <Badge tone="forest">{formatEnumLabel(cred.provider)}</Badge>
                     <Badge tone="ok">Tersimpan Aman</Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-ink-soft">
@@ -110,7 +111,7 @@ export function CredentialsPanel({ orgId, orgSlug }: { orgId: string; orgSlug: s
         title="Hapus kunci integrasi?"
         description={
           pendingDelete
-            ? `Kunci "${pendingDelete.label}" (${pendingDelete.provider}) akan dihapus permanen. Layanan terkait tidak lagi terhubung hingga kunci baru ditambahkan.`
+            ? `Kunci "${pendingDelete.label}" (${formatEnumLabel(pendingDelete.provider)}) akan dihapus permanen. Layanan terkait tidak lagi terhubung hingga kunci baru ditambahkan.`
             : null
         }
         confirmLabel="Ya, hapus kunci"

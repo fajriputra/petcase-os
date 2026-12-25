@@ -43,6 +43,14 @@ export const PUBLIC_RADIUS_OPTIONS: readonly SelectOption[] = [
   { value: '50', label: 'Dalam 50 km' },
 ];
 
+export const PUBLIC_DISCOVER_SORT_OPTIONS: readonly SelectOption[] = [
+  { value: '', label: 'Urutan Otomatis' },
+  { value: 'open_nearest', label: 'Sedang Buka & Terdekat' },
+  { value: 'nearest', label: 'Jarak Terdekat' },
+  { value: 'rating', label: 'Rating Tertinggi' },
+  { value: 'featured', label: 'Mitra Unggulan' },
+];
+
 export const COURIER_LABELS: Readonly<Record<string, string>> = {
   SELF_PICKUP: 'Ambil di Toko',
   BRANCH_DRIVER: 'Kurir Cabang',
@@ -93,6 +101,11 @@ export const STOREFRONT_TABS = [
   { id: 'booking', label: 'Booking Online 24/7' },
   { id: 'reviews', label: 'Ulasan Pelanggan' },
 ] as const;
+
+export const STOREFRONT_TRUST_BADGE_LABELS: Readonly<Record<string, string>> = {
+  RATING_TERBAIK: 'Rating Terbaik',
+  BOOKING_24_7: 'Booking 24/7',
+};
 
 export type StorefrontTabId = (typeof STOREFRONT_TABS)[number]['id'];
 
@@ -160,6 +173,19 @@ export const DISCOVER_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
   { value: '8', label: '8 / halaman' },
   { value: '12', label: '12 / halaman' },
   { value: '20', label: '20 / halaman' },
+];
+
+export const EMERGENCY_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
+  { value: '4', label: '4 / halaman' },
+  { value: '8', label: '8 / halaman' },
+  { value: '12', label: '12 / halaman' },
+];
+
+export const PRODUCT_PAGE_SIZE_OPTIONS: readonly SelectOption[] = [
+  { value: '6', label: '6 / halaman' },
+  { value: '9', label: '9 / halaman' },
+  { value: '12', label: '12 / halaman' },
+  { value: '24', label: '24 / halaman' },
 ];
 
 export const DEFAULT_PUBLIC_SPECIES_OPTIONS: readonly SelectOption[] = [

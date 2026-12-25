@@ -24,12 +24,14 @@ import {
 } from './ecommerce.dto';
 import { EcommerceService } from './ecommerce.service';
 import type { BiteshipWebhookPayload } from './ecommerce.types';
+import { GeocodingService } from './geocoding.service';
 
 @Controller('public')
 export class PublicDirectoryController {
   constructor(
     private readonly ecommerce: EcommerceService,
     private readonly showcase: BranchShowcaseService,
+    private readonly geocoding: GeocodingService,
   ) {}
 
   @Get('discover')
@@ -43,10 +45,18 @@ export class PublicDirectoryController {
     @Query('business_type') businessType?: string,
     @Query('emergency_only') emergencyOnly?: string,
     @Query('open_24h') open24h?: string,
+    @Query('open_now') openNow?: string,
     @Query('ecommerce_only') ecommerceOnly?: string,
+    @Query('sort_by') sortBy?: string,
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
     @Query('radius_km') radiusKm?: string,
+    @Query('min_lat') minLat?: string,
+    @Query('max_lat') maxLat?: string,
+    @Query('min_lng') minLng?: string,
+    @Query('max_lng') maxLng?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
     return this.ecommerce.discoverPublicBranches({
       q,
@@ -57,11 +67,48 @@ export class PublicDirectoryController {
       business_type: businessType,
       emergency_only: emergencyOnly,
       open_24h: open24h,
+      open_now: openNow,
       ecommerce_only: ecommerceOnly,
+      sort_by: sortBy,
       lat,
       lng,
       radius_km: radiusKm,
+      min_lat: minLat,
+      max_lat: maxLat,
+      min_lng: minLng,
+      max_lng: maxLng,
+      page,
+      page_size: pageSize,
     });
+  }
+
+  @Get('geo/reverse')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'geo-reverse', limit: 40, windowSeconds: 60 })
+  reverseGeocode(@Query('lat') latRaw?: string, @Query('lng') lngRaw?: string) {
+    const lat = Number(latRaw);
+    const lng = Number(lngRaw);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return {
+        lat: -6.2088,
+        lng: 106.8456,
+        label: 'Lokasi tidak valid',
+        district: null,
+        city: null,
+        province: null,
+        postal_code: null,
+        full_address: null,
+      };
+    }
+    return this.geocoding.reverseGeocode(lat, lng);
+  }
+
+  @Get('geo/search')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'geo-search', limit: 40, windowSeconds: 60 })
+  searchGeo(@Query('q') q?: string, @Query('limit') limitRaw?: string) {
+    const limit = limitRaw ? Number(limitRaw) : 6;
+    return this.geocoding.searchLocations(q ?? '', Number.isFinite(limit) ? limit : 6);
   }
 
   @Get('products')
@@ -72,6 +119,9 @@ export class PublicDirectoryController {
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
     @Query('radius_km') radiusKm?: string,
+    @Query('in_stock_only') inStockOnly?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
     return this.ecommerce.discoverPublicProducts({
       q,
@@ -79,6 +129,9 @@ export class PublicDirectoryController {
       lat,
       lng,
       radius_km: radiusKm,
+      in_stock_only: inStockOnly,
+      page,
+      page_size: pageSize,
     });
   }
 
@@ -94,6 +147,7 @@ export class PublicDirectoryController {
 
   @Get('regions/indonesia')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-regions-id', limit: 60, windowSeconds: 60 })
   listIndonesiaRegions(
     @Query('level') level?: string,
     @Query('province') province?: string,
@@ -112,6 +166,7 @@ export class PublicDirectoryController {
 
   @Get('promos')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-promos', limit: 60, windowSeconds: 60 })
   listPublicPromos(
     @Query('city') city?: string,
     @Query('lat') lat?: string,
@@ -153,17 +208,25 @@ export class PublicDirectoryController {
   discoverEmergency(
     @Query('q') q?: string,
     @Query('city') city?: string,
+    @Query('open_now') openNow?: string,
+    @Query('sort_by') sortBy?: string,
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
     @Query('radius_km') radiusKm?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
     return this.ecommerce.discoverPublicBranches({
       q,
       city,
       emergency_only: 'true',
+      open_now: openNow,
+      sort_by: sortBy ?? 'open_nearest',
       lat,
       lng,
       radius_km: radiusKm,
+      page,
+      page_size: pageSize,
     });
   }
 
@@ -171,6 +234,40 @@ export class PublicDirectoryController {
   @PublicEndpoint()
   branchDetail(@Param('orgSlug') orgSlug: string, @Param('branchCode') branchCode: string) {
     return this.ecommerce.getPublicBranchDetail(orgSlug, branchCode);
+  }
+
+  @Get('branches/:orgSlug/:branchCode/products')
+  @PublicEndpoint()
+  listBranchProducts(
+    @Param('orgSlug') orgSlug: string,
+    @Param('branchCode') branchCode: string,
+    @Query('q') q?: string,
+    @Query('in_stock_only') inStockOnly?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.ecommerce.listPublicBranchProducts(orgSlug, branchCode, {
+      q,
+      in_stock_only: inStockOnly,
+      page,
+      page_size: pageSize,
+    });
+  }
+
+  @Get('branches/:orgSlug/:branchCode/reviews')
+  @PublicEndpoint()
+  listBranchReviews(
+    @Param('orgSlug') orgSlug: string,
+    @Param('branchCode') branchCode: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.ecommerce.listPublicBranchReviews(orgSlug, branchCode, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('bookings')
@@ -182,6 +279,7 @@ export class PublicDirectoryController {
 
   @Get('bookings/:bookingCode')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-booking-lookup', limit: 30, windowSeconds: 60 })
   lookupBooking(@Param('bookingCode') bookingCode: string) {
     return this.ecommerce.lookupPublicBooking(bookingCode);
   }
@@ -195,12 +293,14 @@ export class PublicDirectoryController {
 
   @Get('storefront/orders/:orderNumber')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-order-lookup', limit: 30, windowSeconds: 60 })
   lookupOrder(@Param('orderNumber') orderNumber: string) {
     return this.ecommerce.lookupPublicOrder(orderNumber);
   }
 
   @Get('storefront/orders/:orderNumber/payment-status')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-order-paystatus', limit: 60, windowSeconds: 60 })
   getStorefrontOrderPaymentStatus(@Param('orderNumber') orderNumber: string) {
     return this.ecommerce.getPublicOrderPaymentStatus(orderNumber);
   }

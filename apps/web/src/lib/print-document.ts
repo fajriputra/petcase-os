@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { formatEnumLabel } from './format';
 
 export type PrintFormatPreset = 'thermal-58' | 'thermal-80' | 'label-drug' | 'a4' | 'a5';
 
@@ -130,7 +131,7 @@ export function printInvoiceDocument(inv: {
             <p>No. ${escapeHtml(inv.invoice_number)}</p>
           </div>
           <div class="right">
-            <span class="badge">${escapeHtml(inv.status)}</span>
+            <span class="badge">${escapeHtml(formatEnumLabel(inv.status))}</span>
             <p class="muted">${escapeHtml(new Date(inv.created_at).toLocaleString('id-ID'))}</p>
           </div>
         </div>
@@ -359,8 +360,8 @@ export function printSubscriptionReceiptDocument(inv: {
     CANCELLED: 'DIBATALKAN',
     DENY: 'DITOLAK',
   };
-  const statusLabel = statusMap[inv.status] ?? inv.status.replace(/_/g, ' ');
-  const methodLabel = inv.payment_method.replace(/_/g, ' ');
+  const statusLabel = statusMap[inv.status] ?? formatEnumLabel(inv.status);
+  const methodLabel = formatEnumLabel(inv.payment_method);
   const baseNum = Math.round(Number(inv.base_amount || inv.amount));
   const prorationNum = Math.round(Number(inv.proration_credit || 0));
   const netNum = Math.round(Number(inv.amount || 0));

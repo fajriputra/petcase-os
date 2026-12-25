@@ -103,15 +103,33 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
       for (const org of orgsRes.rows) {
         if (remaining <= 0) break;
 
-        await this.prisma.withTenantTransaction(org.id, async (client) => {
-          const res = await client.query<OutboxEventRow>(RELAY_PENDING_BATCH_SELECT_SKIP_SQL, [
-            org.id,
-            remaining,
-          ]);
+        try {
+          // Fase 1: klaim baris PENDING dengan lease 60 detik lalu segera lepas transaksi DB sebelum I/O Redis/BullMQ
+          const claimedRows = await this.prisma.withTenantTransaction(org.id, async (client) => {
+            const res = await client.query<OutboxEventRow>(RELAY_PENDING_BATCH_SELECT_SKIP_SQL, [
+              org.id,
+              remaining,
+            ]);
+            return res.rows;
+          });
 
-          remaining -= res.rows.length;
+          if (claimedRows.length === 0) continue;
+          remaining -= claimedRows.length;
 
-          for (const row of res.rows) {
+          // Fase 2: kirim ke BullMQ di luar transaksi DB (tidak menahan koneksi Postgres selama I/O jaringan)
+          const results: Array<
+            | { id: string; ok: true }
+            | {
+                id: string;
+                ok: false;
+                nextAttempts: number;
+                terminal: boolean;
+                backoffSec: number;
+                errorMsg: string;
+              }
+          > = [];
+
+          for (const row of claimedRows) {
             const queueName = resolveOutboxQueue(row.event_type);
             const queue = this.pickQueue(queueName);
             try {
@@ -136,24 +154,47 @@ export class OutboxService implements OnModuleInit, OnModuleDestroy {
                   removeOnFail: 1000,
                 },
               );
-              await client.query(RELAY_PENDING_BATCH_UPDATE_OUTBOX_EVENTS_SQL, [row.id, org.id]);
+              results.push({ id: row.id, ok: true });
               published += 1;
             } catch (err) {
               const nextAttempts = row.attempts + 1;
               const terminal = nextAttempts >= OUTBOX_MAX_ATTEMPTS;
               const backoffSec = Math.min(300, Math.pow(2, nextAttempts) * 5);
-              await client.query(RELAY_PENDING_BATCH_UPDATE_OUTBOX_EVENTS_2_SQL, [
-                row.id,
+              results.push({
+                id: row.id,
+                ok: false,
                 nextAttempts,
                 terminal,
-                String(backoffSec),
-                err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500),
-                org.id,
-              ]);
+                backoffSec,
+                errorMsg: err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500),
+              });
               failed += 1;
             }
           }
-        });
+
+          // Fase 3: catat status hasil relay dalam transaksi singkat
+          await this.prisma.withTenantTransaction(org.id, async (client) => {
+            for (const r of results) {
+              if (r.ok) {
+                await client.query(RELAY_PENDING_BATCH_UPDATE_OUTBOX_EVENTS_SQL, [r.id, org.id]);
+              } else {
+                await client.query(RELAY_PENDING_BATCH_UPDATE_OUTBOX_EVENTS_2_SQL, [
+                  r.id,
+                  r.nextAttempts,
+                  r.terminal,
+                  String(r.backoffSec),
+                  r.errorMsg,
+                  org.id,
+                ]);
+              }
+            }
+          });
+        } catch (err) {
+          this.logger.error(
+            { orgId: org.id, err: err instanceof Error ? err.message : String(err) },
+            'Outbox relay gagal untuk organisasi; melanjutkan ke organisasi berikutnya',
+          );
+        }
       }
     } finally {
       this.isRelaying = false;

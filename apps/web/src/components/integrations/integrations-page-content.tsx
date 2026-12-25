@@ -12,12 +12,18 @@ export function IntegrationsPageContent({
   orgId,
   orgSlug,
   can,
+  hasEntitlement,
 }: {
   orgId: string;
   orgSlug: string;
   can: (p: string) => boolean;
+  hasEntitlement?: (featureCode: string | undefined) => boolean;
 }) {
-  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(INTEGRATIONS_TABS, can);
+  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(
+    INTEGRATIONS_TABS,
+    can,
+    hasEntitlement,
+  );
 
   if (!activeTab) return <TabAccessDenied />;
 

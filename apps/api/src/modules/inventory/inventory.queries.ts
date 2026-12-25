@@ -41,6 +41,73 @@ export const POST_MOVEMENTS_IN_TX_INSERT_STOCK_MOVEMENTS_SQL = `
   RETURNING id
 `;
 
+export const POST_MOVEMENTS_BATCH_SAFETY_CHECK_SQL = `
+  SELECT id, is_recalled,
+         (expires_at IS NOT NULL AND expires_at < CURRENT_DATE) AS is_expired
+  FROM product_batches
+  WHERE id = $1
+    AND organization_id = $2
+    AND warehouse_id = $3
+    AND product_variant_id = $4
+  LIMIT 1
+`;
+
+export const COMPUTE_WEIGHTED_AVG_UNIT_COST_SQL = `
+  SELECT ROUND(
+    SUM(q::numeric(20,4) * c::numeric(20,4)) / NULLIF(SUM(q::numeric(20,4)), 0),
+    4
+  )::numeric(20,4)::text AS avg_cost
+  FROM unnest($1::text[], $2::text[]) AS t(q, c)
+`;
+
+export const SELECT_TRANSFER_CARRY_FORWARD_UNIT_COST_SQL = `
+  SELECT COALESCE(
+    (
+      SELECT sm.unit_cost
+      FROM stock_movements sm
+      WHERE sm.organization_id = $1
+        AND sm.reference_type = 'TRANSFER'
+        AND sm.reference_id = $2
+        AND sm.movement_type = 'TRANSFER_OUT'::"StockMovementType"
+        AND sm.product_variant_id = $3
+        AND sm.batch_id IS NOT DISTINCT FROM $4
+        AND sm.unit_cost IS NOT NULL
+      ORDER BY sm.occurred_at DESC
+      LIMIT 1
+    ),
+    (
+      SELECT CASE
+               WHEN COALESCE(SUM(remaining_qty), 0) > 0
+                 THEN ROUND(SUM(remaining_qty * unit_cost) / SUM(remaining_qty), 4)
+               ELSE NULL
+             END
+      FROM inventory_cost_layers
+      WHERE organization_id = $1
+        AND warehouse_id = $5
+        AND product_variant_id = $3
+        AND remaining_qty > 0
+    ),
+    (
+      SELECT unit_cost
+      FROM inventory_cost_layers
+      WHERE organization_id = $1
+        AND product_variant_id = $3
+        AND unit_cost > 0
+      ORDER BY received_at DESC
+      LIMIT 1
+    ),
+    (
+      SELECT unit_cost
+      FROM purchase_order_lines
+      WHERE organization_id = $1
+        AND product_variant_id = $3
+        AND unit_cost > 0
+      ORDER BY created_at DESC
+      LIMIT 1
+    )
+  )::numeric(20,4)::text AS unit_cost
+`;
+
 export const POST_MOVEMENTS_IN_TX_UPDATE_STOCK_BALANCES_SQL = `
   UPDATE stock_balances
   SET quantity_on_hand = $2::numeric(20,6), updated_at = NOW()
@@ -55,13 +122,28 @@ export const LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_SQL = `
   ORDER BY created_at ASC
 `;
 
+export const LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_WITH_STOCK_SQL = `
+  SELECT pv.id, pv.product_id, pv.unit_of_measure_id, pv.sku, pv.barcode, pv.name, pv.base_unit,
+         pv.sell_price::text, pv.currency_code, pv.tax_rate_id, pv.reorder_level::text, pv.is_active,
+         COALESCE((
+           SELECT SUM(sb.quantity_on_hand)
+           FROM stock_balances sb
+           WHERE sb.organization_id = pv.organization_id
+             AND sb.product_variant_id = pv.id
+             AND sb.warehouse_id = $3::uuid
+         ), 0)::text AS available_stock
+  FROM product_variants pv
+  WHERE pv.organization_id = $1 AND pv.product_id = $2 AND pv.deleted_at IS NULL
+  ORDER BY pv.created_at ASC
+`;
+
 export const CREATE_PRODUCT_INSERT_PRODUCTS_SQL = `
   INSERT INTO products (
-    id, organization_id, category_id, sku, name, kind, description,
+    id, organization_id, category_id, sku, name, kind, description, image_url,
     track_batch, track_expiry, is_active, created_at, updated_at
   )
-  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::"ProductKind", $6, $7, $8, true, NOW(), NOW())
-  RETURNING id, organization_id, category_id, sku, name, kind, description,
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::"ProductKind", $6, $7, $8, $9, true, NOW(), NOW())
+  RETURNING id, organization_id, category_id, sku, name, kind, description, image_url,
             track_batch, track_expiry, is_active, created_at
 `;
 
@@ -196,7 +278,7 @@ export const SHIP_STOCK_TRANSFER_UPDATE_STOCK_TRANSFERS_SQL = `
 `;
 
 export const RECEIVE_STOCK_TRANSFER_SELECT_STOCK_TRANSFERS_SQL = `
-  SELECT id, transfer_number, destination_warehouse_id, status, version
+  SELECT id, transfer_number, source_warehouse_id, destination_warehouse_id, status, version
   FROM stock_transfers WHERE id = $1 AND organization_id = $2 FOR UPDATE
 `;
 
@@ -206,7 +288,7 @@ export const RECEIVE_STOCK_TRANSFER_SELECT_STOCK_TRANSFER_LINES_SQL = `
 `;
 
 export const RECEIVE_STOCK_TRANSFER_SELECT_PRODUCT_BATCHES_SQL = `
-  SELECT batch_number, manufactured_at, expires_at
+  SELECT batch_number, manufactured_at, expires_at, is_recalled
   FROM product_batches WHERE id = $1 AND organization_id = $2 LIMIT 1
 `;
 
@@ -215,9 +297,11 @@ export const RECEIVE_STOCK_TRANSFER_INSERT_PRODUCT_BATCHES_SQL = `
     id, organization_id, product_variant_id, warehouse_id, batch_number,
     manufactured_at, expires_at, is_recalled, created_at, updated_at
   )
-  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, false, NOW(), NOW())
+  VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
   ON CONFLICT (organization_id, warehouse_id, product_variant_id, batch_number)
-  DO UPDATE SET updated_at = NOW()
+  DO UPDATE SET
+    is_recalled = (product_batches.is_recalled OR EXCLUDED.is_recalled),
+    updated_at = NOW()
   RETURNING id
 `;
 
@@ -337,12 +421,14 @@ export const CONSUME_COST_LAYER_FIFO_SQL = `
   SET remaining_qty = (icl.remaining_qty - LEAST(icl.remaining_qty, $3::numeric(20,4)))::numeric(20,4),
       updated_at = NOW()
   FROM (
-    SELECT id, remaining_qty AS prev_remaining_qty
+    SELECT id, remaining_qty AS prev_remaining_qty, unit_cost
     FROM inventory_cost_layers
     WHERE id = $1 AND organization_id = $2
   ) AS prev
   WHERE icl.id = prev.id AND icl.organization_id = $2
   RETURNING
+    LEAST(prev.prev_remaining_qty, $3::numeric(20,4))::numeric(20,4)::text AS consumed_qty,
+    prev.unit_cost::numeric(20,4)::text AS unit_cost,
     GREATEST($3::numeric(20,4) - prev.prev_remaining_qty, 0)::numeric(20,4)::text AS next_need,
     (GREATEST($3::numeric(20,4) - prev.prev_remaining_qty, 0) <= 0) AS is_done
 `;
@@ -518,16 +604,23 @@ export function buildGetValuationFifoWacWITHStockBalancesSql2(whereClause: strin
          FROM computed`;
 }
 
-export function buildListProductsSELECTProductsSql(whereClause: string): string {
-  return `SELECT id, organization_id, category_id, sku, name, kind, description,
-                track_batch, track_expiry, is_active, created_at
-         FROM products
+export function buildCountProductsSELECTSql(whereClause: string): string {
+  return `SELECT COUNT(*)::int AS total FROM products p WHERE ${whereClause}`;
+}
+
+export function buildListProductsSELECTProductsSql(
+  whereClause: string,
+  limitClause = 'LIMIT 100',
+): string {
+  return `SELECT p.id, p.organization_id, p.category_id, p.sku, p.name, p.kind, p.description,
+                p.image_url, p.track_batch, p.track_expiry, p.is_active, p.created_at
+         FROM products p
          WHERE ${whereClause}
-         ORDER BY created_at DESC LIMIT 100`;
+         ORDER BY p.created_at DESC ${limitClause}`;
 }
 
 export function buildUpdateProductUPDATEProductsSql(setClause: string): string {
-  return `UPDATE products SET ${setClause} WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING id, sku, name, is_active`;
+  return `UPDATE products SET ${setClause} WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING id, sku, name, image_url, is_active`;
 }
 
 export function buildUpdateProductVariantUPDATEProductVariantsSql(setClause: string): string {

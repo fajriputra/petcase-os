@@ -40,6 +40,14 @@ export class ListPetsQueryDto {
   @IsOptional()
   @IsString()
   cursor?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
 }
 
 export class CreatePetDto {
@@ -350,4 +358,12 @@ export class PetTimelineQueryDto {
   @IsOptional()
   @IsString()
   types?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
 }

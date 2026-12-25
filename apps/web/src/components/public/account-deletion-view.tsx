@@ -128,7 +128,7 @@ export function AccountDeletionView() {
                 loading={cancelMutation.isPending}
                 onClick={() => cancelMutation.mutate()}
               >
-                Batalkan Permintaan Penghapusan
+                Batalkan Penghapusan
               </Button>
             </div>
           </Panel>
@@ -161,7 +161,7 @@ export function AccountDeletionView() {
                 />
               </Field>
               <Button type="submit" variant="danger" iconLeft={<Trash2 className="h-4 w-4" />}>
-                Ajukan Penghapusan Akun
+                Ajukan Hapus Akun
               </Button>
             </form>
           </Panel>

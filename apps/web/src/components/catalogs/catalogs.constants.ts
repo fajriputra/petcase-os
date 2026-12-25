@@ -4,6 +4,7 @@ export interface CatalogTabMeta {
   readonly id: CatalogTabId;
   readonly label: string;
   readonly permission: string;
+  readonly entitlement?: string;
 }
 
 export const CATALOG_TABS: readonly CatalogTabMeta[] = [
@@ -11,7 +12,12 @@ export const CATALOG_TABS: readonly CatalogTabMeta[] = [
   { id: 'inventory', label: 'Kategori & satuan', permission: 'inventory.catalog.read' },
   { id: 'tax-rates', label: 'Tarif pajak', permission: 'finance.tax.read' },
   { id: 'resources', label: 'Sumber daya cabang', permission: 'scheduling.resource.read' },
-  { id: 'clinical', label: 'Diagnosis & prosedur', permission: 'clinical.catalog.read' },
+  {
+    id: 'clinical',
+    label: 'Diagnosis & prosedur',
+    permission: 'clinical.catalog.read',
+    entitlement: 'module.clinical',
+  },
   { id: 'species', label: 'Spesies & ras', permission: 'org.branch.read' },
 ];
 

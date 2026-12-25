@@ -1,7 +1,9 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, CheckCheck, Send } from 'lucide-react';
+import { useMemo } from 'react';
+import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField } from '@/components/ui/field';
@@ -14,28 +16,41 @@ import { NOTIFICATION_PREFERENCE_MATRIX } from './notifications.constants';
 import type {
   NotificationChannelType,
   NotificationPreferenceItem,
+  NotificationsInnerProps,
   NotificationsListResponse,
 } from './notifications.types';
 
 export function NotificationsInner({
   orgId,
   branchId,
+  canSendTest = false,
   onRefresh,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-  onRefresh: () => void;
-}) {
-  const listQuery = useQuery({
+}: NotificationsInnerProps) {
+  const listQuery = useInfiniteQuery({
     queryKey: ['notifications', orgId, 'list'],
-    queryFn: async () =>
-      (
-        await apiRequest<NotificationsListResponse>('/notifications', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const res = await apiRequest<NotificationsListResponse>(
+        `/notifications?page=${Number(pageParam)}&page_size=10`,
+        { organizationId: orgId, branchId },
+      );
+      return { data: res.data, meta: res.meta };
+    },
+    getNextPageParam: (lastPage) => {
+      const meta = lastPage.meta;
+      if (typeof meta?.page === 'number' && typeof meta?.total_pages === 'number') {
+        return meta.page < meta.total_pages ? meta.page + 1 : undefined;
+      }
+      return undefined;
+    },
   });
+
+  const items = useMemo(
+    () => (listQuery.data?.pages ?? []).flatMap((p) => p.data.items ?? []),
+    [listQuery.data?.pages],
+  );
+  const unreadCount = listQuery.data?.pages[0]?.data.unread_count ?? 0;
+  const totalItems = listQuery.data?.pages[0]?.meta?.total ?? items.length;
 
   const prefsQuery = useQuery({
     queryKey: ['notifications', orgId, 'prefs'],
@@ -109,19 +124,21 @@ export function NotificationsInner({
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.85fr)]">
       <Panel
-        title={`Kotak Masuk (${listQuery.data?.unread_count ?? 0} belum dibaca)`}
+        title={`Kotak Masuk (${unreadCount} belum dibaca)`}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={sendTestMutation.isPending}
-              iconLeft={<Send className="h-3.5 w-3.5" />}
-              onClick={() => sendTestMutation.mutate()}
-            >
-              Kirim Uji Coba
-            </Button>
+            {canSendTest && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={sendTestMutation.isPending}
+                iconLeft={<Send className="h-3.5 w-3.5" />}
+                onClick={() => sendTestMutation.mutate()}
+              >
+                Kirim Uji Coba
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -138,15 +155,15 @@ export function NotificationsInner({
           <Skeleton className="h-40 w-full" />
         ) : listQuery.isError ? (
           <ErrorState error={listQuery.error} onRetry={() => void listQuery.refetch()} />
-        ) : (listQuery.data?.items ?? []).length === 0 ? (
+        ) : items.length === 0 ? (
           <EmptyState
             icon={<Bell className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada notifikasi masuk"
             description="Pembaruan janji temu, pesanan toko online, dan peringatan stok akan muncul di sini."
           />
         ) : (
-          <div className="space-y-2.5">
-            {(listQuery.data?.items ?? []).map((item) => (
+          <div className="max-h-[36rem] space-y-2.5 overflow-y-auto pr-1">
+            {items.map((item) => (
               <div
                 key={item.id}
                 className={cn(
@@ -180,6 +197,18 @@ export function NotificationsInner({
                 </div>
               </div>
             ))}
+            <InfiniteScrollSentinel
+              hasNextPage={Boolean(listQuery.hasNextPage)}
+              isFetchingNextPage={listQuery.isFetchingNextPage}
+              onLoadMore={() => {
+                if (listQuery.hasNextPage && !listQuery.isFetchingNextPage) {
+                  void listQuery.fetchNextPage();
+                }
+              }}
+              totalLoaded={items.length}
+              totalItems={totalItems}
+              endLabel="Seluruh notifikasi ditampilkan"
+            />
           </div>
         )}
       </Panel>

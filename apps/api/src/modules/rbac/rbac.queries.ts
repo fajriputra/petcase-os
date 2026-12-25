@@ -130,7 +130,28 @@ export const INVITE_MEMBER_INSERT_MEMBERSHIP_BRANCHES_SQL = `
 
 export const INVITE_MEMBER_SELECT_ORGANIZATIONS_SQL = `SELECT name FROM organizations WHERE id = $1 LIMIT 1`;
 
-export const UPDATE_MEMBERSHIP_SELECT_MEMBERSHIPS_SQL = `SELECT id, user_id, status FROM memberships WHERE id = $1 AND organization_id = $2 LIMIT 1`;
+export const UPDATE_MEMBERSHIP_SELECT_MEMBERSHIPS_SQL = `SELECT id, user_id, status FROM memberships WHERE id = $1 AND organization_id = $2 FOR UPDATE`;
+
+export const CHECK_MEMBERSHIP_IS_ORG_OWNER_SQL = `
+  SELECT 1 AS is_owner
+  FROM membership_roles mr
+  JOIN roles r ON r.id = mr.role_id AND r.organization_id = mr.organization_id
+  WHERE mr.organization_id = $1
+    AND mr.membership_id = $2
+    AND r.code = 'ORG_OWNER'
+  LIMIT 1
+`;
+
+export const COUNT_OTHER_ACTIVE_ORG_OWNERS_SQL = `
+  SELECT COUNT(DISTINCT m.id)::int AS count
+  FROM memberships m
+  JOIN membership_roles mr ON mr.membership_id = m.id AND mr.organization_id = m.organization_id
+  JOIN roles r ON r.id = mr.role_id AND r.organization_id = mr.organization_id
+  WHERE m.organization_id = $1
+    AND m.status = 'ACTIVE'::"MembershipStatus"
+    AND m.id <> $2
+    AND r.code = 'ORG_OWNER'
+`;
 
 export const UPDATE_MEMBERSHIP_UPDATE_MEMBERSHIPS_SQL = `
   UPDATE memberships

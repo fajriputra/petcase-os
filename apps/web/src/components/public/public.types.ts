@@ -93,6 +93,9 @@ export interface PublicDirectoryBranch {
   distance_km: number | null;
   is_24_hours: boolean;
   is_emergency_ready: boolean;
+  is_open_now?: boolean;
+  open_status_label?: string;
+  today_hours_label?: string | null;
   is_listed: boolean;
   headline: string | null;
   description: string | null;
@@ -135,6 +138,7 @@ export interface PublicProductItem {
   product_name: string;
   variant_name: string;
   kind: string;
+  image_url?: string | null;
   base_unit: string;
   sell_price: string;
   available_stock: string;

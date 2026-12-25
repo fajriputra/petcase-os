@@ -10,7 +10,8 @@ export default function NewWebhookEndpointPage() {
     <WorkspaceShell
       orgSlug={params.orgSlug}
       title="Tambah tujuan notifikasi"
-      permission="integration.credential.manage"
+      permission="integration.webhook.manage"
+      entitlement="module.webhooks"
       description="Daftarkan alamat sistem eksternal untuk menerima pembaruan status otomatis."
     >
       {({ org }) => (

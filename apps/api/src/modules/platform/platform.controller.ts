@@ -48,6 +48,8 @@ export class PlatformController {
     @Query('outcome') outcome?: string,
     @Query('q') q?: string,
     @Query('limit') limitRaw?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
     return this.platformCms.listGlobalAuditLogs({
       organization_id: organizationId,
@@ -55,12 +57,18 @@ export class PlatformController {
       outcome,
       q,
       limit: limitRaw ? Number(limitRaw) : undefined,
+      page,
+      page_size: pageSize,
     });
   }
 
   @Get('tenants')
-  listPlatformTenants() {
-    return this.platformCms.listPlatformTenants();
+  listPlatformTenants(
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.platformCms.listPlatformTenants({ q, page, page_size: pageSize });
   }
 
   @Patch('tenants/:orgId/branches/:branchId/featured')
@@ -81,8 +89,13 @@ export class PlatformController {
   }
 
   @Get('cms/articles')
-  listCmsArticles(@Query('category') category?: string, @Query('q') q?: string) {
-    return this.platformCms.listAllArticlesAdmin({ category, q });
+  listCmsArticles(
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.platformCms.listAllArticlesAdmin({ category, q, page, page_size: pageSize });
   }
 
   @Post('cms/articles')

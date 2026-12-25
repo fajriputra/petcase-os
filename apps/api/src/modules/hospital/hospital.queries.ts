@@ -55,6 +55,22 @@ export const CREATE_BED_INSERT_BEDS_SQL = `
   RETURNING id, room_id, code, daily_rate::text AS daily_rate, is_active
 `;
 
+export const LOCK_BED_FOR_UPDATE_IN_BRANCH_SQL = `
+  SELECT b.id,
+         EXISTS (
+           SELECT 1
+           FROM bed_assignments ba
+           WHERE ba.organization_id = b.organization_id
+             AND ba.bed_id = b.id
+             AND ba.released_at IS NULL
+         ) AS has_active_assignment
+  FROM beds b
+  JOIN rooms r ON r.id = b.room_id AND r.organization_id = b.organization_id
+  JOIN wards w ON w.id = r.ward_id AND w.organization_id = r.organization_id
+  WHERE b.id = $1 AND b.organization_id = $2 AND w.branch_id = $3 AND b.deleted_at IS NULL
+  FOR UPDATE OF b
+`;
+
 export const UPDATE_BED_UPDATE_BEDS_SQL = `
   UPDATE beds b
   SET daily_rate = COALESCE($1::numeric(20,4), b.daily_rate),
@@ -79,6 +95,17 @@ export const VALIDATE_ACTIVE_BED_IN_BRANCH_SELECT_BEDS_SQL = `
 `;
 
 export const CREATE_ADMISSION_SELECT_PETS_SQL = `SELECT id FROM pets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`;
+
+export const CREATE_ADMISSION_ADVISORY_LOCK_PET_SQL = `SELECT pg_advisory_xact_lock(hashtext('pet-admission:' || $1 || ':' || $2))`;
+
+export const CREATE_ADMISSION_FIND_ACTIVE_FOR_PET_SQL = `
+  SELECT id
+  FROM admissions
+  WHERE organization_id = $1
+    AND pet_id = $2
+    AND status NOT IN ('DISCHARGED'::"AdmissionStatus", 'DECEASED'::"AdmissionStatus", 'TRANSFERRED'::"AdmissionStatus")
+  LIMIT 1
+`;
 
 export const CREATE_ADMISSION_INSERT_ADMISSIONS_SQL = `
   INSERT INTO admissions (

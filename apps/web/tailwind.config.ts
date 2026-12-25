@@ -1,9 +1,9 @@
 import type { Config } from 'tailwindcss';
 
 /**
- * Token desain Pawsnora.
- * Palet hangat-klinis: kertas tulang (paper), tinta hijau gelap (ink/forest), dan satu warna aksen tanah liat (clay).
- * Sengaja tanpa gradien ungu/biru, tanpa kaca (glassmorphism), dan tanpa bayangan tebal — pemisahan memakai garis tipis.
+ * Token desain & sistem animasi Pawsnora.
+ * Palet hangat-klinis: kertas tulang (paper), tinta hijau gelap (ink/forest), dan aksen tanah liat (clay).
+ * Animasi menggunakan kurva spring halus (cubic-bezier(0.22, 1, 0.36, 1)) untuk nuansa mobile app yang responsif.
  */
 const config: Config = {
   content: ['./src/**/*.{ts,tsx}'],
@@ -76,27 +76,64 @@ const config: Config = {
       },
       keyframes: {
         'fade-up': {
-          '0%': { opacity: '0', transform: 'translateY(6px)' },
+          '0%': { opacity: '0', transform: 'translateY(10px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
         'fade-in': {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
         },
+        'scale-in': {
+          '0%': { opacity: '0', transform: 'scale(0.96) translateY(4px)' },
+          '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
+        },
         'slide-up': {
-          '0%': { opacity: '0.6', transform: 'translateY(100%)' },
+          '0%': { opacity: '0.5', transform: 'translateY(100%)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        'sheet-up': {
+          '0%': { opacity: '0.4', transform: 'translateY(28px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
         'slide-in-right': {
-          '0%': { opacity: '0.6', transform: 'translateX(28px)' },
+          '0%': { opacity: '0.5', transform: 'translateX(36px)' },
           '100%': { opacity: '1', transform: 'translateX(0)' },
+        },
+        'slide-in-left': {
+          '0%': { opacity: '0.5', transform: 'translateX(-24px)' },
+          '100%': { opacity: '1', transform: 'translateX(0)' },
+        },
+        'page-enter': {
+          '0%': { opacity: '0', transform: 'translateY(8px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        'nav-pop': {
+          '0%': { transform: 'scale(0.84)' },
+          '60%': { transform: 'scale(1.1)' },
+          '100%': { transform: 'scale(1)' },
+        },
+        shimmer: {
+          '0%': { backgroundPosition: '-200% 0' },
+          '100%': { backgroundPosition: '200% 0' },
+        },
+        'progress-bar': {
+          '0%': { transform: 'translateX(-100%) scaleX(0.35)' },
+          '50%': { transform: 'translateX(0%) scaleX(0.75)' },
+          '100%': { transform: 'translateX(100%) scaleX(0.35)' },
         },
       },
       animation: {
-        'fade-up': 'fade-up 240ms ease-out both',
-        'fade-in': 'fade-in 180ms ease-out both',
-        'slide-up': 'slide-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both',
-        'slide-in-right': 'slide-in-right 240ms cubic-bezier(0.16, 1, 0.3, 1) both',
+        'fade-up': 'fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'fade-in': 'fade-in 200ms ease-out both',
+        'scale-in': 'scale-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'slide-up': 'slide-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'sheet-up': 'sheet-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'slide-in-right': 'slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'slide-in-left': 'slide-in-left 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'page-enter': 'page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        'nav-pop': 'nav-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both',
+        shimmer: 'shimmer 1.6s linear infinite',
+        'progress-bar': 'progress-bar 1.1s cubic-bezier(0.22, 1, 0.36, 1) infinite',
       },
     },
   },

@@ -14,13 +14,19 @@ export function GovernancePageContent({
   orgSlug,
   branchId,
   can,
+  hasEntitlement,
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
   can: (p: string) => boolean;
+  hasEntitlement?: (featureCode: string | undefined) => boolean;
 }) {
-  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(GOVERNANCE_TABS, can);
+  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(
+    GOVERNANCE_TABS,
+    can,
+    hasEntitlement,
+  );
 
   if (!activeTab) return <TabAccessDenied />;
 

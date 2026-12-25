@@ -107,11 +107,17 @@ export const REPLACE_ADDRESSES_IN_TX_INSERT_CUSTOMER_ADDRESSES_SQL = `
   RETURNING id, label, line1, line2, city, province, district, subdistrict, postal_code, biteship_area_id, country_code, is_primary
 `;
 
+export function buildCountCustomersSql(whereClause: string): string {
+  return `SELECT COUNT(*)::int AS total FROM customers c WHERE ${whereClause}`;
+}
+
 export function buildListSELECTPetOwnersSql(
   whereClause: string,
   orderClause: string,
   limitParamIdx: number,
+  offsetParamIdx?: number,
 ): string {
+  const offsetSql = offsetParamIdx ? ` OFFSET $${offsetParamIdx}` : '';
   return `SELECT c.id, c.organization_id, c.code, c.full_name, c.email, c.phone, c.notes,
                 c.is_active, c.is_pseudonymized, c.pseudonymized_at,
                 c.loyalty_points_balance, c.loyalty_tier, c.created_at, c.updated_at,
@@ -124,7 +130,7 @@ export function buildListSELECTPetOwnersSql(
          FROM customers c
          WHERE ${whereClause}
          ORDER BY ${orderClause}
-         LIMIT $${limitParamIdx}`;
+         LIMIT $${limitParamIdx}${offsetSql}`;
 }
 
 export function buildUpdateUPDATECustomersSql(setClause: string): string {

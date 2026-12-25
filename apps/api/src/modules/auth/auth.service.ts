@@ -302,14 +302,12 @@ export class AuthService {
 
     const validPassword = verifyPasswordArgon2id(dto.password, user.password_hash);
     if (!validPassword) {
-      const nextAttempts = user.failed_login_attempts + 1;
+      const failRes = await this.prisma.queryGlobal<{ failed_login_attempts: number }>(
+        LOGIN_UPDATE_USERS_SQL,
+        [user.id, MAX_FAILED_LOGIN_ATTEMPTS, String(LOCKOUT_MINUTES)],
+      );
+      const nextAttempts = Number(failRes.rows[0]?.failed_login_attempts ?? user.failed_login_attempts + 1);
       const shouldLock = nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS;
-      await this.prisma.queryGlobal(LOGIN_UPDATE_USERS_SQL, [
-        user.id,
-        nextAttempts,
-        shouldLock,
-        String(LOCKOUT_MINUTES),
-      ]);
 
       await this.audit.recordBestEffort({
         actorUserId: user.id,
@@ -395,6 +393,16 @@ export class AuthService {
       });
     }
 
+    const attempts = Number(challenge.attempts ?? 0);
+    if (attempts >= 5) {
+      await this.cache.deleteKey(challengeKey);
+      throw new DomainException({
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        code: 'RATE_LIMITED',
+        message: 'Terlalu banyak percobaan MFA gagal. Silakan masuk ulang.',
+      });
+    }
+
     const factorRes = await this.prisma.queryGlobal<VerifyMfaLoginQueryRow>(
       VERIFY_MFA_LOGIN_SELECT_MFA_FACTORS_SQL,
       [challenge.userId],
@@ -413,12 +421,17 @@ export class AuthService {
       this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64'),
     );
 
-    let matched = verifyTotpCode(secret, dto.code);
+    const normalizedCode = dto.code.trim();
+    const totpReplayKey = `auth:mfa:used:${challenge.userId}:${sha256Hex(normalizedCode)}`;
+    const alreadyReplayed = await this.cache.getJson<{ used: boolean }>(totpReplayKey);
+    let matched = !alreadyReplayed && verifyTotpCode(secret, normalizedCode);
+    let usedTotpCode = matched;
     if (!matched && Array.isArray(factor.recovery_code_hashes)) {
-      const candidateHash = sha256Hex(dto.code.trim().toUpperCase());
+      const candidateHash = sha256Hex(normalizedCode.toUpperCase());
       const idx = factor.recovery_code_hashes.indexOf(candidateHash);
       if (idx !== -1) {
         matched = true;
+        usedTotpCode = false;
         const remaining = factor.recovery_code_hashes.filter((_, i) => i !== idx);
         await this.prisma.queryGlobal(VERIFY_MFA_LOGIN_UPDATE_MFA_FACTORS_SQL, [
           factor.id,
@@ -428,11 +441,22 @@ export class AuthService {
     }
 
     if (!matched) {
+      if (attempts + 1 >= 5) {
+        await this.cache.deleteKey(challengeKey);
+      } else {
+        await this.cache.setJson(challengeKey, { ...challenge, attempts: attempts + 1 }, 300);
+      }
       throw new DomainException({
         status: HttpStatus.UNAUTHORIZED,
         code: 'UNAUTHENTICATED',
         message: 'Kode TOTP atau kode pemulihan tidak valid.',
       });
+    }
+
+    // Konsumsi challenge MFA sekali pakai & cegah replay kode TOTP selama 90 detik
+    await this.cache.deleteKey(challengeKey);
+    if (usedTotpCode) {
+      await this.cache.setJson(totpReplayKey, { used: true }, 90);
     }
 
     await this.prisma.queryGlobal(VERIFY_MFA_LOGIN_UPDATE_MFA_FACTORS_2_SQL, [factor.id]);
@@ -538,14 +562,30 @@ export class AuthService {
       });
     }
 
-    // Rotasi refresh token secara atomik
-    await this.prisma.queryGlobal(REFRESH_UPDATE_USER_SESSIONS_2_SQL, [existing.id]);
+    // Rotasi refresh token secara atomik (hanya 1 permintaan paralel yang boleh menang)
+    const rotated = await this.prisma.queryGlobal<RegisterQueryRow>(
+      REFRESH_UPDATE_USER_SESSIONS_2_SQL,
+      [existing.id],
+    );
+    if (!rotated.rows[0]) {
+      const familySessions = await this.prisma.queryGlobal<RegisterQueryRow>(
+        REFRESH_UPDATE_USER_SESSIONS_SQL,
+        [existing.token_family_id],
+      );
+      for (const s of familySessions.rows) {
+        await this.cache.markSessionRevoked(s.id);
+      }
+      throw new DomainException({
+        status: HttpStatus.UNAUTHORIZED,
+        code: 'UNAUTHENTICATED',
+        subCode: 'SESSION_REVOKED',
+        message:
+          'Terdeteksi penggunaan ulang refresh token secara bersamaan. Seluruh sesi telah dicabut.',
+      });
+    }
     await this.cache.markSessionRevoked(existing.id);
 
-    const mfaRes = await this.prisma.queryGlobal<RegisterQueryRow>(LOGIN_SELECT_MFA_FACTORS_SQL, [
-      existing.user_id,
-    ]);
-
+    // Pertahankan status mfa_verified asli dari sesi sebelumnya (cegah eskalasi mfa:false -> mfa:true)
     return this.issueSession({
       user: {
         id: existing.user_id,
@@ -554,7 +594,7 @@ export class AuthService {
         phone: existing.phone,
         principal_type: existing.principal_type,
       },
-      mfaVerified: Boolean(mfaRes.rows[0]),
+      mfaVerified: Boolean(existing.mfa_verified),
       tokenFamilyId: existing.token_family_id,
       ip: meta.ip,
       userAgent: meta.userAgent,
@@ -616,8 +656,18 @@ export class AuthService {
 
     const newHash = hashPasswordArgon2id(dto.new_password);
     const revokedSessions = await this.prisma.withGlobalTransaction(async (client) => {
+      const consumed = await client.query<ResetPasswordQueryRow>(
+        RESET_PASSWORD_UPDATE_PASSWORD_RESET_TOKENS_SQL,
+        [row.id],
+      );
+      if (!consumed.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.BAD_REQUEST,
+          code: 'VALIDATION_ERROR',
+          message: 'Token reset kata sandi sudah pernah digunakan.',
+        });
+      }
       await client.query(RESET_PASSWORD_UPDATE_USERS_SQL, [row.user_id, newHash]);
-      await client.query(RESET_PASSWORD_UPDATE_PASSWORD_RESET_TOKENS_SQL, [row.id]);
       const sessions = await client.query<ResetPasswordQueryRow>(
         RESET_PASSWORD_UPDATE_USER_SESSIONS_SQL,
         [row.user_id],
@@ -904,6 +954,7 @@ export class AuthService {
         params.userAgent ?? null,
         params.ip ?? null,
         String(REFRESH_TOKEN_TTL_DAYS),
+        params.mfaVerified,
       ],
     );
     const sessionId = sessRes.rows[0]?.id;
@@ -1002,10 +1053,12 @@ export class AuthService {
     auth_mode: 'GOOGLE' | 'SANDBOX';
   }> {
     let accountType: AccountTypeOption = dto.account_type ?? 'business';
+    let stateValid = false;
     if (dto.state) {
       const stateKey = `auth:oauth:google:state:${dto.state}`;
       const storedState = await this.getEphemeralJson<OAuthStatePayload>(stateKey);
       if (storedState) {
+        stateValid = true;
         if (!dto.account_type) {
           accountType = storedState.accountType;
         }
@@ -1020,7 +1073,8 @@ export class AuthService {
     const redirectUri =
       process.env.GOOGLE_REDIRECT_URI?.trim() ||
       `${appOrigin.replace(/\/$/, '')}/auth/google/callback`;
-    const isNonProd = this.config.get('NODE_ENV') !== 'production';
+    const isTestEnv = this.config.get('NODE_ENV') === 'test';
+    const allowSandboxOauth = isTestEnv || process.env['ALLOW_DEV_OAUTH_SANDBOX'] === 'true';
 
     let googleSub = '';
     let email = '';
@@ -1028,6 +1082,13 @@ export class AuthService {
     let authMode: 'GOOGLE' | 'SANDBOX' = 'GOOGLE';
 
     if (clientId && clientSecret && dto.code) {
+      if (!stateValid) {
+        throw new DomainException({
+          status: HttpStatus.UNAUTHORIZED,
+          code: 'UNAUTHENTICATED',
+          message: 'Parameter state Google OAuth tidak valid atau telah kedaluwarsa. Ulangi login Google.',
+        });
+      }
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -1070,13 +1131,18 @@ export class AuthService {
       const profile = (await profileRes.json()) as {
         sub?: string;
         email?: string;
+        email_verified?: boolean | string;
         name?: string;
       };
-      if (!profile.sub || !profile.email) {
+      if (
+        !profile.sub ||
+        !profile.email ||
+        (profile.email_verified !== true && profile.email_verified !== 'true')
+      ) {
         throw new DomainException({
           status: HttpStatus.UNAUTHORIZED,
           code: 'UNAUTHENTICATED',
-          message: 'Profil akun Google tidak menyertakan email yang valid.',
+          message: 'Akun Google tidak memiliki email terverifikasi yang valid.',
         });
       }
       googleSub = profile.sub;
@@ -1095,21 +1161,33 @@ export class AuthService {
       }
       const info = (await verifyRes.json()) as {
         aud?: string;
+        iss?: string;
         sub?: string;
         email?: string;
+        email_verified?: boolean | string;
         name?: string;
       };
-      if (info.aud !== clientId || !info.sub || !info.email) {
+      const validIssuer =
+        !info.iss ||
+        info.iss === 'https://accounts.google.com' ||
+        info.iss === 'accounts.google.com';
+      if (
+        info.aud !== clientId ||
+        !validIssuer ||
+        !info.sub ||
+        !info.email ||
+        (info.email_verified !== true && info.email_verified !== 'true')
+      ) {
         throw new DomainException({
           status: HttpStatus.UNAUTHORIZED,
           code: 'UNAUTHENTICATED',
-          message: 'Verifikasi audience atau identitas Google ID token gagal.',
+          message: 'Verifikasi audience, issuer, atau status email Google ID token gagal.',
         });
       }
       googleSub = info.sub;
       email = info.email.trim().toLowerCase();
       fullName = info.name?.trim() || email.split('@')[0] || 'Pengguna Google';
-    } else if (isNonProd && dto.email) {
+    } else if (allowSandboxOauth && !clientId && dto.email) {
       authMode = 'SANDBOX';
       email = dto.email.trim().toLowerCase();
       fullName = dto.full_name?.trim() || email.split('@')[0] || 'Pengguna Pawsnora';
@@ -1139,7 +1217,15 @@ export class AuthService {
           OAUTH_SELECT_USER_BY_EMAIL_SQL,
           [email],
         );
-        existingUser = byEmail.rows[0] ?? null;
+        const emailMatch = byEmail.rows[0] ?? null;
+        if (emailMatch && emailMatch.principal_type === 'PLATFORM_ADMIN') {
+          throw new DomainException({
+            status: HttpStatus.FORBIDDEN,
+            code: 'FORBIDDEN',
+            message: 'Akun Pemilik SaaS wajib masuk menggunakan kata sandi dan MFA TOTP.',
+          });
+        }
+        existingUser = emailMatch;
       }
 
       if (!existingUser) {
@@ -1459,7 +1545,6 @@ export class AuthService {
     dto: PasskeyLoginVerifyDto,
     meta: AuthActionMeta,
   ): Promise<SessionTokensResult> {
-    const isProd = this.config.get('NODE_ENV') === 'production';
     const assertion = dto.assertion_response as unknown as AuthenticationResponseJSON | undefined;
     const credentialId = (assertion?.id ?? dto.credential_id ?? '').trim();
 
@@ -1486,6 +1571,7 @@ export class AuthService {
     }
 
     let nextCounter: number | null = null;
+    let passkeyUserVerified = false;
     if (assertion) {
       const challengeFromClient =
         dto.challenge?.trim() ||
@@ -1527,14 +1613,16 @@ export class AuthService {
         });
       }
       nextCounter = verification.authenticationInfo.newCounter;
+      passkeyUserVerified = Boolean(verification.authenticationInfo.userVerified);
     } else {
-      if (isProd) {
+      if (this.config.get('NODE_ENV') !== 'test') {
         throw new DomainException({
           status: HttpStatus.UNAUTHORIZED,
           code: 'UNAUTHENTICATED',
-          message: 'Assertion WebAuthn wajib disertakan pada lingkungan produksi.',
+          message: 'Assertion WebAuthn wajib disertakan untuk masuk dengan Passkey.',
         });
       }
+      passkeyUserVerified = true;
       if (dto.client_data_json) {
         const parsedChallenge = this.tryExtractChallengeFromClientData(dto.client_data_json);
         if (parsedChallenge) {
@@ -1560,7 +1648,7 @@ export class AuthService {
         phone: row.phone,
         principal_type: row.principal_type,
       },
-      mfaVerified: true,
+      mfaVerified: passkeyUserVerified,
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
@@ -1645,6 +1733,16 @@ export class AuthService {
   }
 
   private async setEphemeralJson<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    if (this.memoryEphemeralStore.size >= 1000) {
+      const now = Date.now();
+      for (const [k, entry] of this.memoryEphemeralStore.entries()) {
+        if (entry.expiresAt <= now) this.memoryEphemeralStore.delete(k);
+      }
+      if (this.memoryEphemeralStore.size >= 1000) {
+        const oldest = this.memoryEphemeralStore.keys().next().value;
+        if (oldest) this.memoryEphemeralStore.delete(oldest);
+      }
+    }
     this.memoryEphemeralStore.set(key, {
       value,
       expiresAt: Date.now() + ttlSeconds * 1000,

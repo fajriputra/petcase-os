@@ -273,7 +273,8 @@ export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
       is_active = COALESCE($13, is_active),
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2
-  RETURNING id, code, name, address, phone, province_code, city_code, district_code, village_code,
+  RETURNING id, code, name, address, phone, latitude::text, longitude::text,
+            province_code, city_code, district_code, village_code,
             postal_code, biteship_area_id, is_24_hours, is_emergency_ready,
             emergency_phone, is_public_listed, is_active
 `;
@@ -289,6 +290,17 @@ export const SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL = `
       subdistrict = COALESCE($9, subdistrict),
       postal_code = COALESCE($10, postal_code),
       biteship_area_id = COALESCE($11, biteship_area_id),
+      latitude = COALESCE($12::numeric, latitude),
+      longitude = COALESCE($13::numeric, longitude),
+      is_24_hours = COALESCE($14, is_24_hours),
+      is_emergency_ready = COALESCE($15, is_emergency_ready),
+      updated_at = NOW()
+  WHERE organization_id = $1::uuid AND branch_id = $2::uuid
+`;
+
+export const SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL = `
+  UPDATE branch_public_profiles
+  SET operating_hours_json = $3::jsonb,
       updated_at = NOW()
   WHERE organization_id = $1::uuid AND branch_id = $2::uuid
 `;

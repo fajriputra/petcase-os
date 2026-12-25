@@ -1,11 +1,13 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, BedDouble, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/feedback';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest } from '@/lib/api-client';
 import { ACUITY_META } from './hospital.constants';
 import type { EmergencyCaseItem } from './hospital.types';
@@ -21,21 +23,30 @@ export function EmergencyTriagePanel({
   branchId: string | undefined;
   canManage: boolean;
 }) {
+  const pagination = useServerPagination(10);
+
   const casesQuery = useQuery({
-    queryKey: ['emergency-cases', orgId, branchId],
+    queryKey: ['emergency-cases', orgId, branchId, pagination.page, pagination.pageSize],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (
-        await apiRequest<EmergencyCaseItem[]>('/emergency-cases', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      return apiRequest<EmergencyCaseItem[]>(`/emergency-cases?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
+
+  const cases = casesQuery.data?.data ?? [];
+  const meta = pagination.resolveMeta(casesQuery.data?.meta, cases.length);
 
   return (
     <Panel
-      title="Kasus Gawat Darurat & Triase"
+      title={`Kasus Gawat Darurat & Triase (${meta.totalItems})`}
       description="Pencatatan cepat pasien darurat dan riwayat penilaian prioritas."
       actions={
         canManage ? (
@@ -49,7 +60,7 @@ export function EmergencyTriagePanel({
         ) : undefined
       }
     >
-      {!casesQuery.isLoading && (casesQuery.data ?? []).length === 0 ? (
+      {!casesQuery.isLoading && cases.length === 0 ? (
         <EmptyState
           compact
           icon={<BedDouble className="h-5 w-5" aria-hidden="true" />}
@@ -58,7 +69,7 @@ export function EmergencyTriagePanel({
         />
       ) : (
         <div className="space-y-3">
-          {(casesQuery.data ?? []).map((ec) => {
+          {cases.map((ec) => {
             const ac = ACUITY_META[ec.acuity_level] ?? {
               label: ec.acuity_level,
               tone: 'neutral' as const,
@@ -79,6 +90,14 @@ export function EmergencyTriagePanel({
               </div>
             );
           })}
+          <div className="overflow-hidden rounded-xl border border-line bg-white">
+            <TablePagination
+              {...meta}
+              pageSizeOptions={[10, 25, 50]}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
+          </div>
         </div>
       )}
     </Panel>

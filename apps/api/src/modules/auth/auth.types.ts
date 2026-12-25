@@ -20,6 +20,7 @@ export interface SessionTokensResult {
 export interface MfaChallengePayload {
   userId: string;
   transport: AuthTransport;
+  attempts?: number;
 }
 
 export interface AuthActionMeta {
@@ -205,6 +206,7 @@ export interface RefreshQueryRow {
   id: string;
   user_id: string;
   token_family_id: string;
+  mfa_verified: boolean;
   revoked_at: Date | null;
   expires_at: Date;
   email: string;

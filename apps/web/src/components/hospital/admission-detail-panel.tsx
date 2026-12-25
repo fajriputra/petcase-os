@@ -16,7 +16,7 @@ import {
   DISCHARGE_OUTCOME_OPTIONS,
 } from './hospital.constants';
 import { createMonitoringSchema } from './hospital.schemas';
-import type { AdmissionDetailItem } from './hospital.types';
+import type { AdmissionDetailItem, AdmissionDetailPanelProps } from './hospital.types';
 
 export function AdmissionDetailPanel({
   orgId,
@@ -24,13 +24,7 @@ export function AdmissionDetailPanel({
   admissionId,
   canRecordCare,
   canManageAdmission,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-  admissionId: string;
-  canRecordCare: boolean;
-  canManageAdmission: boolean;
-}) {
+}: AdmissionDetailPanelProps) {
   const qc = useQueryClient();
   const [outcome, setOutcome] = useState<'DISCHARGED' | 'TRANSFERRED' | 'DECEASED'>('DISCHARGED');
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -126,7 +120,7 @@ export function AdmissionDetailPanel({
           </div>
           {canManageAdmission && !isTerminal && (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-[220px]">
+              <div className="w-full sm:w-auto sm:min-w-[220px]">
                 <Select
                   placeholder="Pilih opsi…"
                   value={outcome}
@@ -194,7 +188,7 @@ export function AdmissionDetailPanel({
               description="Catat tanda vital pasien secara berkala selama perawatan."
             />
           ) : (
-            <div className="space-y-2">
+            <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
               {adm.monitorings.map((m) => (
                 <div
                   key={m.id}
@@ -221,7 +215,7 @@ export function AdmissionDetailPanel({
               description="Riwayat penempatan dan pemindahan tempat tidur akan tampil di sini."
             />
           ) : (
-            <div className="space-y-2">
+            <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
               {adm.bed_assignments.map((ba) => (
                 <div key={ba.id} className="rounded-lg border border-line px-3.5 py-2.5 text-xs">
                   <div className="flex items-center justify-between">

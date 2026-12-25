@@ -234,6 +234,19 @@ export class BranchShowcaseService {
     const photoId = crypto.randomUUID();
     const objectKey = this.storage.buildTenantObjectKey(orgId, 'branch-gallery', photoId, ext);
 
+    // Pra-cek batas kuota galeri sebelum mengunggah objek ke penyimpanan S3 agar tidak meninggalkan orphan
+    const preCount = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const current = await this.getShowcaseInTx(client, orgId, branchId);
+      return current.photos.length;
+    });
+    if (preCount >= MAX_GALLERY_PHOTOS) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: `Maksimal ${MAX_GALLERY_PHOTOS} foto profil per cabang. Hapus salah satu foto lama terlebih dahulu.`,
+      });
+    }
+
     await this.storage.putObjectBuffer({
       objectKey,
       body: sanitized.buffer,
@@ -250,41 +263,47 @@ export class BranchShowcaseService {
       created_at: new Date().toISOString(),
     };
 
-    const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
-      const current = await this.getShowcaseInTx(client, orgId, branchId);
-      if (current.photos.length >= MAX_GALLERY_PHOTOS) {
-        throw new DomainException({
-          status: HttpStatus.UNPROCESSABLE_ENTITY,
-          code: 'VALIDATION_ERROR',
-          message: `Maksimal ${MAX_GALLERY_PHOTOS} foto profil per cabang. Hapus salah satu foto lama terlebih dahulu.`,
+    let updated: BranchShowcaseMeta;
+    try {
+      updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
+        const current = await this.getShowcaseInTx(client, orgId, branchId);
+        if (current.photos.length >= MAX_GALLERY_PHOTOS) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: `Maksimal ${MAX_GALLERY_PHOTOS} foto profil per cabang. Hapus salah satu foto lama terlebih dahulu.`,
+          });
+        }
+        const makeCover = newPhoto.is_cover || current.photos.length === 0;
+        const nextPhotos = [
+          ...current.photos.map((p) => (makeCover ? { ...p, is_cover: false } : p)),
+          { ...newPhoto, is_cover: makeCover },
+        ];
+        const saved = await this.upsertShowcaseMetaInTx(client, orgId, branchId, {
+          photos: nextPhotos,
         });
-      }
-      const makeCover = newPhoto.is_cover || current.photos.length === 0;
-      const nextPhotos = [
-        ...current.photos.map((p) => (makeCover ? { ...p, is_cover: false } : p)),
-        { ...newPhoto, is_cover: makeCover },
-      ];
-      const saved = await this.upsertShowcaseMetaInTx(client, orgId, branchId, {
-        photos: nextPhotos,
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'BRANCH_GALLERY_PHOTO_ADDED',
+          resourceType: 'BranchPublicProfile',
+          resourceId: branchId,
+          outcome: 'SUCCESS',
+          correlationId,
+          metadata: {
+            photo_id: photoId,
+            category: newPhoto.category,
+            exif_stripped: sanitized.stripped,
+          },
+        });
+        return saved;
       });
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        branchId,
-        actorType: 'USER',
-        actorUserId: auth.userId,
-        action: 'BRANCH_GALLERY_PHOTO_ADDED',
-        resourceType: 'BranchPublicProfile',
-        resourceId: branchId,
-        outcome: 'SUCCESS',
-        correlationId,
-        metadata: {
-          photo_id: photoId,
-          category: newPhoto.category,
-          exif_stripped: sanitized.stripped,
-        },
-      });
-      return saved;
-    });
+    } catch (error) {
+      await this.storage.deleteObject(objectKey);
+      throw error;
+    }
 
     return { photo: newPhoto, gallery_photos: updated.photos };
   }
@@ -295,8 +314,11 @@ export class BranchShowcaseService {
     correlationId: string,
   ): Promise<{ gallery_photos: BranchGalleryPhotoView[] }> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    let removedUrl: string | null = null;
     const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const current = await this.getShowcaseInTx(client, orgId, branchId);
+      const removed = current.photos.find((p) => p.id === photoId) ?? null;
+      removedUrl = removed?.url ?? null;
       const filtered = current.photos.filter((p) => p.id !== photoId);
       if (filtered.length > 0 && !filtered.some((p) => p.is_cover)) {
         filtered[0] = { ...filtered[0]!, is_cover: true };
@@ -318,6 +340,14 @@ export class BranchShowcaseService {
       });
       return saved;
     });
+
+    if (removedUrl) {
+      const objectKey = this.tryExtractObjectKeyFromSignedMediaUrl(removedUrl);
+      if (objectKey && objectKey.startsWith(`org/${orgId}/`)) {
+        await this.storage.deleteObject(objectKey);
+      }
+    }
+
     return { gallery_photos: updated.photos };
   }
 
@@ -544,6 +574,22 @@ export class BranchShowcaseService {
       .update(`pubmedia:${payloadB64}`)
       .digest('base64url');
     return `${payloadB64}.${sig}`;
+  }
+
+  private tryExtractObjectKeyFromSignedMediaUrl(url: string): string | null {
+    const prefix = '/api/v1/public/media/';
+    if (!url.startsWith(prefix)) return null;
+    const token = url.slice(prefix.length);
+    const dotIdx = token.lastIndexOf('.');
+    if (dotIdx <= 0) return null;
+    try {
+      const decoded = JSON.parse(
+        Buffer.from(token.slice(0, dotIdx), 'base64url').toString('utf8'),
+      ) as { k?: string };
+      return typeof decoded.k === 'string' && decoded.k.length > 0 ? decoded.k : null;
+    } catch {
+      return null;
+    }
   }
 
   private normalizeCategory(value: unknown): BranchGalleryCategory {

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { evaluateBranchOpenStatus } from './ecommerce-geo.helpers';
 import type { PublicDirectoryBranchView } from './ecommerce.types';
 
 /**
@@ -33,14 +34,23 @@ export function mapDirectoryRow(
 ): PublicDirectoryBranchView {
   const latStr = row.latitude != null ? String(row.latitude) : null;
   const lngStr = row.longitude != null ? String(row.longitude) : null;
+  const lngNum = lngStr !== null && Number.isFinite(Number(lngStr)) ? Number(lngStr) : null;
   let distanceKm: number | null = null;
-  if (origin && latStr !== null && lngStr !== null) {
+  if (row.distance_km != null && Number.isFinite(Number(row.distance_km))) {
+    distanceKm = Math.round(Number(row.distance_km) * 100) / 100;
+  } else if (origin && latStr !== null && lngStr !== null) {
     const lat = Number(latStr);
     const lng = Number(lngStr);
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
       distanceKm = haversineDistanceKm(origin.lat, origin.lng, lat, lng);
     }
   }
+  const openStatus = evaluateBranchOpenStatus({
+    is24Hours: Boolean(row.is_24_hours),
+    operatingHoursJson: row.operating_hours_json,
+    longitude: lngNum,
+    province: row.province ? String(row.province) : null,
+  });
   const rawCouriers = row.supported_couriers_json;
   const supportedCouriers = Array.isArray(rawCouriers)
     ? rawCouriers.map((item) => String(item))
@@ -68,6 +78,9 @@ export function mapDirectoryRow(
     distance_km: distanceKm,
     is_24_hours: Boolean(row.is_24_hours),
     is_emergency_ready: Boolean(row.is_emergency_ready),
+    is_open_now: openStatus.is_open_now,
+    open_status_label: openStatus.open_status_label,
+    today_hours_label: openStatus.today_hours_label,
     is_listed: Boolean(row.is_listed),
     headline: row.headline ? String(row.headline) : null,
     description: row.description ? String(row.description) : null,

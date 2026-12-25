@@ -2,14 +2,16 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { getSiteUrl, SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from '@/lib/seo';
 import { AppProviders } from '@/providers/app-providers';
+import 'leaflet/dist/leaflet.css';
 import './globals.css';
 
 const siteUrl = getSiteUrl();
 
 export const viewport: Viewport = {
-  themeColor: '#1b4332',
+  themeColor: '#0F5C4B',
   width: 'device-width',
   initialScale: 1,
+  viewportFit: 'cover',
 };
 
 export const metadata: Metadata = {

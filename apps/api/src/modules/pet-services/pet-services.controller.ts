@@ -35,8 +35,15 @@ export class PetServicesController {
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
     @Query('pet_id') petId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.petServices.listGroomingBookings(auth, { status, pet_id: petId });
+    return this.petServices.listGroomingBookings(auth, {
+      status,
+      pet_id: petId,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('grooming-bookings')
@@ -154,8 +161,17 @@ export class PetServicesController {
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.boarding', { allowReadOnlyOnLapse: true })
   @RequirePermission('boarding.manage')
-  listBoardingReservations(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {
-    return this.petServices.listBoardingReservations(auth, { status });
+  listBoardingReservations(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.petServices.listBoardingReservations(auth, {
+      status,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('boarding-reservations')
@@ -213,8 +229,17 @@ export class PetServicesController {
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.boarding', { allowReadOnlyOnLapse: true })
   @RequirePermission('boarding.manage')
-  listBoardingStays(@CurrentAuth() auth: AuthContext, @Query('active_only') activeOnly?: string) {
-    return this.petServices.listBoardingStays(auth, { active_only: activeOnly });
+  listBoardingStays(
+    @CurrentAuth() auth: AuthContext,
+    @Query('active_only') activeOnly?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.petServices.listBoardingStays(auth, {
+      active_only: activeOnly,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('boarding-stays/:id/daily-logs')

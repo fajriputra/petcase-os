@@ -35,6 +35,26 @@ export interface ApiRequestOptions {
   idempotencyKey?: string;
 }
 
+/**
+ * Konteks cabang aktif workspace agar panggilan endpoint ORG_WIDE oleh staf dengan peran
+ * bercakupan cabang (`branch_id != NULL`) tetap menyertakan `X-Branch-Id` secara konsisten.
+ */
+let activeWorkspaceContext: { organizationId: string; branchId: string | undefined } | null = null;
+
+export function setActiveWorkspaceContext(
+  organizationId: string | null,
+  branchId?: string | null,
+): void {
+  if (!organizationId) {
+    activeWorkspaceContext = null;
+    return;
+  }
+  activeWorkspaceContext = {
+    organizationId,
+    branchId: branchId || undefined,
+  };
+}
+
 function readBrowserCookie(name: string): string | null {
   if (typeof document === 'undefined') {
     return null;
@@ -71,8 +91,13 @@ function buildRequest(path: string, options: ApiRequestOptions): [string, Reques
   if (options.organizationId) {
     headers['X-Organization-Id'] = options.organizationId;
   }
-  if (options.branchId) {
-    headers['X-Branch-Id'] = options.branchId;
+  const resolvedBranchId =
+    options.branchId ??
+    (options.organizationId && activeWorkspaceContext?.organizationId === options.organizationId
+      ? activeWorkspaceContext.branchId
+      : undefined);
+  if (resolvedBranchId) {
+    headers['X-Branch-Id'] = resolvedBranchId;
   }
   if (options.idempotencyKey) {
     headers['Idempotency-Key'] = options.idempotencyKey;
@@ -127,6 +152,28 @@ function refreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
+const PUBLIC_AUTH_EXACT_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/verify-email',
+  '/auth/mfa/verify',
+]);
+
+const PUBLIC_AUTH_PREFIXES = ['/auth/oauth/', '/auth/passkeys/login/', '/auth/email-otp/'] as const;
+
+function isPublicAuthEndpoint(path: string): boolean {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const pathname = normalized.split('?')[0] ?? normalized;
+  if (PUBLIC_AUTH_EXACT_PATHS.has(pathname)) {
+    return true;
+  }
+  return PUBLIC_AUTH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 /**
  * Klien HTTP kanonis Pawsnora (wire `snake_case`, cookie HttpOnly + double-submit CSRF,
  * header X-Organization-Id & X-Branch-Id eksplisit dari konteks URL — AR-36).
@@ -135,7 +182,7 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<ApiSuccessEnvelope<T>> {
-  const isAuthEndpoint = path.startsWith('/auth/');
+  const isAuthEndpoint = isPublicAuthEndpoint(path);
   let [url, init] = buildRequest(path, options);
   let response = await fetch(url, init);
 

@@ -255,6 +255,8 @@ export interface VoidInvoiceQueryRow {
   branch_id: string;
   status: string;
   has_payments: boolean;
+  has_credits: boolean;
+  has_pending_payments: boolean;
   version: number;
 }
 
@@ -270,11 +272,14 @@ export interface CreatePaymentQueryRow2 {
 
 export interface HandleInboundPaymentWebhookQueryRow {
   id: string;
+  branch_id: string;
+  amount: string;
   status: string;
 }
 
 export interface IssueCreditNoteQueryRow {
   branch_id: string;
+  status: string;
   customer_id: string | null;
   currency_code: string;
   exceeds: boolean;
@@ -341,6 +346,8 @@ export interface ApplyAllocationsToInvoicesInTxQueryRow {
 }
 
 export interface ApplyAllocationsToInvoicesInTxQueryRow2 {
+  branch_id: string;
+  status: string;
   over: boolean;
   fully_paid: boolean;
 }
@@ -462,6 +469,7 @@ export interface InboundPaymentWebhookPayload {
   order_id?: string;
   transaction_id?: string;
   transaction_status?: string;
+  fraud_status?: string;
   status_code?: string;
   gross_amount?: string;
   signature_key?: string;

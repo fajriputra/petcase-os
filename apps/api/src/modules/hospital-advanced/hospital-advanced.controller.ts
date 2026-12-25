@@ -28,8 +28,12 @@ export class HospitalAdvancedController {
   @Get('blood-bank')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.read')
-  listBloodUnits(@CurrentAuth() auth: AuthContext) {
-    return this.service.listBloodUnits(auth);
+  listBloodUnits(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listBloodUnits(auth, { page, page_size: pageSize });
   }
 
   @Post('blood-bank')
@@ -58,15 +62,24 @@ export class HospitalAdvancedController {
   @Get('blood-transfusions')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.read')
-  listTransfusions(@CurrentAuth() auth: AuthContext) {
-    return this.service.listTransfusions(auth);
+  listTransfusions(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listTransfusions(auth, { page, page_size: pageSize });
   }
 
   @Get('icu-logs')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.read')
-  listIcuLogs(@CurrentAuth() auth: AuthContext, @Query('admission_id') admissionId?: string) {
-    return this.service.listIcuLogs(auth, admissionId);
+  listIcuLogs(
+    @CurrentAuth() auth: AuthContext,
+    @Query('admission_id') admissionId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listIcuLogs(auth, admissionId, { page, page_size: pageSize });
   }
 
   @Post('icu-logs')
@@ -83,8 +96,12 @@ export class HospitalAdvancedController {
   @Get('equipments')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.read')
-  listEquipments(@CurrentAuth() auth: AuthContext) {
-    return this.service.listEquipments(auth);
+  listEquipments(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listEquipments(auth, { page, page_size: pageSize });
   }
 
   @Post('equipments')
@@ -113,8 +130,12 @@ export class HospitalAdvancedController {
   @Get('imaging-studies')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.read')
-  listImagingStudies(@CurrentAuth() auth: AuthContext) {
-    return this.service.listImagingStudies(auth);
+  listImagingStudies(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listImagingStudies(auth, { page, page_size: pageSize });
   }
 
   @Post('imaging-studies')
@@ -143,8 +164,12 @@ export class HospitalAdvancedController {
   @Get('lab-device/messages')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.read')
-  listLabDeviceMessages(@CurrentAuth() auth: AuthContext) {
-    return this.service.listLabDeviceMessages(auth);
+  listLabDeviceMessages(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listLabDeviceMessages(auth, { page, page_size: pageSize });
   }
 
   @Post('lab-device/ingest')

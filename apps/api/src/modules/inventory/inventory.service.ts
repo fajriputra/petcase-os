@@ -1,14 +1,27 @@
+import crypto from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { formatDateOnly } from '../../common/utils/format.util';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { StorageService } from '../../storage/storage.service';
 import { AuditService } from '../audit/audit.service';
+import { ClamavScannerService } from '../files/clamav-scanner.service';
+import { detectMimeFromMagicBytes } from '../files/files.constants';
+import { stripImageMetadata } from '../files/image-sanitizer.util';
 import { STOCK_COUNT_DOC_TYPE, STOCK_TRANSFER_DOC_TYPE } from './inventory.constants';
 import type {
   CreateProductDto,
@@ -22,6 +35,7 @@ import type {
   UpdateProductDto,
   UpdateProductVariantDto,
   UpdateStockCountLinesDto,
+  UploadProductImageDto,
 } from './inventory.dto';
 import type {
   ApproveStockCountQueryRow,
@@ -39,6 +53,7 @@ import type {
   LoadStockCountInTxQueryRow,
   LoadStockCountInTxQueryRow2,
   LoadStockTransferInTxQueryRow,
+  PostMovementsBatchCheckRow,
   PostMovementsInTxQueryRow,
   PostMovementsInTxQueryRow2,
   PostMovementsInTxQueryRow3,
@@ -61,10 +76,12 @@ import type {
   StockTransferLineView,
   StockTransferView,
   SubmitStockCountQueryRow,
+  TransferUnitCostRow,
   UpdateStockCountLinesQueryRow,
   WarehouseLocationRow,
   WarehouseLocationView,
   WarehouseView,
+  WeightedAvgCostRow,
 } from './inventory.types';
 import {
   ADD_PRODUCT_VARIANT_SELECT_PRODUCTS_SQL,
@@ -72,6 +89,7 @@ import {
   APPROVE_STOCK_COUNT_SELECT_STOCK_COUNT_LINES_SQL,
   APPROVE_STOCK_COUNT_UPDATE_STOCK_COUNTS_SQL,
   ASSERT_WAREHOUSE_ACCESSIBLE_IN_TX_SELECT_WAREHOUSES_SQL,
+  COMPUTE_WEIGHTED_AVG_UNIT_COST_SQL,
   CONSUME_COST_LAYER_FIFO_SQL,
   CREATE_PRODUCT_INSERT_PRODUCTS_SQL,
   CREATE_STOCK_COUNT_INSERT_STOCK_COUNTS_SQL,
@@ -86,6 +104,7 @@ import {
   INSERT_COST_LAYER_FIFO_SQL,
   INSERT_VARIANT_IN_TX_INSERT_PRODUCT_VARIANTS_SQL,
   LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_SQL,
+  LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_WITH_STOCK_SQL,
   LIST_STOCK_COUNTS_SELECT_STOCK_COUNTS_SQL,
   LIST_STOCK_TRANSFERS_SELECT_STOCK_TRANSFERS_SQL,
   LIST_WAREHOUSES_SELECT_WAREHOUSES_SQL,
@@ -94,6 +113,7 @@ import {
   LOAD_STOCK_TRANSFER_IN_TX_SELECT_STOCK_TRANSFERS_SQL,
   LOAD_STOCK_TRANSFER_IN_TX_SELECT_STOCK_TRANSFER_LINES_SQL,
   LOCK_OPEN_COST_LAYERS_FIFO_SQL,
+  POST_MOVEMENTS_BATCH_SAFETY_CHECK_SQL,
   POST_MOVEMENTS_IN_TX_INSERT_STOCK_BALANCES_SQL,
   POST_MOVEMENTS_IN_TX_INSERT_STOCK_MOVEMENTS_SQL,
   POST_MOVEMENTS_IN_TX_SELECT_RECORDS_SQL,
@@ -107,6 +127,7 @@ import {
   RECEIVE_STOCK_TRANSFER_UPDATE_STOCK_TRANSFERS_SQL,
   RECEIVE_STOCK_TRANSFER_UPDATE_STOCK_TRANSFER_LINES_SQL,
   SELECT_FALLBACK_UNIT_COST_SQL,
+  SELECT_TRANSFER_CARRY_FORWARD_UNIT_COST_SQL,
   SHIP_STOCK_TRANSFER_SELECT_STOCK_TRANSFERS_SQL,
   SHIP_STOCK_TRANSFER_SELECT_STOCK_TRANSFER_LINES_SQL,
   SHIP_STOCK_TRANSFER_UPDATE_STOCK_TRANSFERS_SQL,
@@ -115,6 +136,7 @@ import {
   SUBMIT_STOCK_COUNT_UPDATE_STOCK_COUNTS_SQL,
   UPDATE_STOCK_COUNT_LINES_SELECT_STOCK_COUNTS_SQL,
   UPDATE_STOCK_COUNT_LINES_UPDATE_STOCK_COUNT_LINES_SQL,
+  buildCountProductsSELECTSql,
   buildGetValuationFifoWacWITHStockBalancesSql,
   buildGetValuationFifoWacWITHStockBalancesSql2,
   buildListBalancesSELECTStockBalancesSql,
@@ -124,6 +146,9 @@ import {
   buildUpdateProductVariantUPDATEProductVariantsSql,
 } from './inventory.queries';
 
+const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
+const OUTBOUND_WRITEOFF_MOVEMENT_TYPES = new Set<string>(['RETURN', 'WASTAGE', 'ADJUSTMENT']);
+
 @Injectable()
 export class InventoryService {
   constructor(
@@ -132,7 +157,99 @@ export class InventoryService {
     private readonly idempotency: IdempotencyService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly storage: StorageService,
+    private readonly config: AppConfigService,
+    private readonly clamav: ClamavScannerService,
   ) {}
+
+  private sanitizeProductImageUrl(raw: string | null | undefined): string | null {
+    if (!raw || !raw.trim()) return null;
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('/api/v1/public/media/')) {
+      return trimmed;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+    } catch {
+      // Abaikan URL tidak valid
+    }
+    throw new DomainException({
+      status: HttpStatus.BAD_REQUEST,
+      code: 'VALIDATION_ERROR',
+      message: 'URL gambar produk tidak valid. Gunakan gambar yang diunggah atau tautan HTTPS.',
+    });
+  }
+
+  private signPublicMediaToken(objectKey: string, mimeType: string): string {
+    const payloadB64 = Buffer.from(JSON.stringify({ k: objectKey, m: mimeType }), 'utf8').toString(
+      'base64url',
+    );
+    const sig = crypto
+      .createHmac('sha256', this.config.get('JWT_ACCESS_SECRET'))
+      .update(`pubmedia:${payloadB64}`)
+      .digest('base64url');
+    return `${payloadB64}.${sig}`;
+  }
+
+  async uploadProductImage(
+    auth: AuthContext,
+    dto: UploadProductImageDto,
+  ): Promise<{ image_url: string }> {
+    const orgId = auth.organizationId as string;
+    const match = /^data:([^;]+);base64,(.+)$/.exec(dto.data_url.trim());
+    const rawBase64 = match ? match[2]! : dto.data_url.trim();
+    const buffer = Buffer.from(rawBase64, 'base64');
+
+    if (buffer.length === 0 || buffer.length > MAX_PRODUCT_IMAGE_BYTES) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Ukuran foto produk tidak valid (maksimal 5 MB).',
+      });
+    }
+
+    const detected = detectMimeFromMagicBytes(buffer.subarray(0, 64));
+    if (!detected || !['image/jpeg', 'image/png', 'image/webp'].includes(detected)) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Format foto produk harus JPG, PNG, atau WebP yang valid.',
+      });
+    }
+
+    const scanRes = await this.clamav.scanBuffer(buffer);
+    if (!scanRes.clean) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Foto produk ditolak karena terdeteksi potensi ancaman oleh pemindai keamanan.',
+      });
+    }
+
+    const sanitized =
+      detected === 'image/jpeg' || detected === 'image/png'
+        ? stripImageMetadata(buffer, detected)
+        : { buffer, stripped: false };
+
+    const ext = detected === 'image/png' ? 'png' : detected === 'image/webp' ? 'webp' : 'jpg';
+    const imageId = crypto.randomUUID();
+    const objectKey = this.storage.buildTenantObjectKey(orgId, 'product-images', imageId, ext);
+
+    await this.storage.putObjectBuffer({
+      objectKey,
+      body: sanitized.buffer,
+      contentType: detected,
+    });
+
+    return {
+      image_url: `/api/v1/public/media/${this.signPublicMediaToken(objectKey, detected)}`,
+    };
+  }
 
   /**
    * SATU-SATUNYA facade mutasi stok kanonis di seluruh Modular Monolith (ADR-0001 & ADR-0004).
@@ -171,6 +288,43 @@ export class InventoryService {
         });
       }
 
+      // Blokir pengeluaran batch yang sedang di-recall atau sudah kedaluwarsa untuk penjualan/pemakaian/transfer
+      if (
+        deltaMeta.is_negative &&
+        line.batchId &&
+        !OUTBOUND_WRITEOFF_MOVEMENT_TYPES.has(line.movementType)
+      ) {
+        const batchRes = await client.query<PostMovementsBatchCheckRow>(
+          POST_MOVEMENTS_BATCH_SAFETY_CHECK_SQL,
+          [line.batchId, params.organizationId, line.warehouseId, line.productVariantId],
+        );
+        const batch = batchRes.rows[0];
+        if (!batch) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Batch produk tidak ditemukan pada gudang yang dipilih.',
+          });
+        }
+        if (batch.is_recalled) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'BATCH_RECALLED',
+            message:
+              'Batch produk ini sedang dalam status penarikan (recall) dan tidak dapat dikeluarkan.',
+          });
+        }
+        if (batch.is_expired) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'BATCH_EXPIRED',
+            message: 'Batch produk ini telah kedaluwarsa dan tidak dapat dikeluarkan.',
+          });
+        }
+      }
+
       // Pastikan baris stock_balances ada (null-safe unique constraint uq_stock_balances_nullsafe)
       await client.query(POST_MOVEMENTS_IN_TX_INSERT_STOCK_BALANCES_SQL, [
         params.organizationId,
@@ -200,6 +354,45 @@ export class InventoryService {
         });
       }
 
+      // Konsumsi lapisan biaya FIFO terlebih dahulu untuk mutasi keluar agar unit_cost historis terekam akurat di ledger append-only
+      let resolvedUnitCost: string | null =
+        line.unitCost !== undefined && line.unitCost !== null && line.unitCost !== ''
+          ? line.unitCost
+          : null;
+
+      if (deltaMeta.has_layer_qty && deltaMeta.is_negative) {
+        const openLayers = await client.query<PostMovementsInTxQueryRow3>(
+          LOCK_OPEN_COST_LAYERS_FIFO_SQL,
+          [params.organizationId, line.warehouseId, line.productVariantId],
+        );
+        let needQty = deltaMeta.abs_qty_4;
+        const consumedQtys: string[] = [];
+        const consumedCosts: string[] = [];
+        for (const layer of openLayers.rows) {
+          const consumed = await client.query<PostMovementsInTxQueryRow6>(
+            CONSUME_COST_LAYER_FIFO_SQL,
+            [layer.id, params.organizationId, needQty],
+          );
+          const row = consumed.rows[0];
+          if (!row) {
+            break;
+          }
+          consumedQtys.push(row.consumed_qty);
+          consumedCosts.push(row.unit_cost);
+          if (row.is_done) {
+            break;
+          }
+          needQty = row.next_need;
+        }
+        if (resolvedUnitCost === null && consumedQtys.length > 0) {
+          const avgRes = await client.query<WeightedAvgCostRow>(
+            COMPUTE_WEIGHTED_AVG_UNIT_COST_SQL,
+            [consumedQtys, consumedCosts],
+          );
+          resolvedUnitCost = avgRes.rows[0]?.avg_cost ?? null;
+        }
+      }
+
       const movRes = await client.query<PostMovementsInTxQueryRow3>(
         POST_MOVEMENTS_IN_TX_INSERT_STOCK_MOVEMENTS_SQL,
         [
@@ -210,7 +403,7 @@ export class InventoryService {
           line.batchId ?? null,
           line.movementType,
           line.quantityDelta,
-          line.unitCost ?? null,
+          resolvedUnitCost,
           line.referenceType ?? null,
           line.referenceId ?? null,
           line.reason ?? null,
@@ -227,52 +420,31 @@ export class InventoryService {
 
       const movementId = movRes.rows[0]!.id;
 
-      // Lapisan biaya FIFO/WAC (ADR-0016): catat layer saat masuk, konsumsi tertua saat keluar
-      if (deltaMeta.has_layer_qty) {
-        if (deltaMeta.is_positive) {
-          let effectiveUnitCost =
-            line.unitCost !== undefined && line.unitCost !== null && line.unitCost !== ''
-              ? line.unitCost
-              : null;
-          if (effectiveUnitCost === null) {
-            const fbRes = await client.query<PostMovementsInTxQueryRow4>(
-              SELECT_FALLBACK_UNIT_COST_SQL,
-              [params.organizationId, line.productVariantId],
-            );
-            effectiveUnitCost = fbRes.rows[0]?.fallback_cost ?? null;
-          }
-          if (effectiveUnitCost !== null) {
-            const nonNegCost = await client.query<PostMovementsInTxQueryRow5>(
-              POST_MOVEMENTS_IN_TX_SELECT_RECORDS_SQL,
-              [effectiveUnitCost],
-            );
-            if (nonNegCost.rows[0]?.ok) {
-              await client.query(INSERT_COST_LAYER_FIFO_SQL, [
-                params.organizationId,
-                line.warehouseId,
-                line.productVariantId,
-                movementId,
-                effectiveUnitCost,
-                deltaMeta.abs_qty_4,
-              ]);
-            }
-          }
-        } else if (deltaMeta.is_negative) {
-          const openLayers = await client.query<PostMovementsInTxQueryRow3>(
-            LOCK_OPEN_COST_LAYERS_FIFO_SQL,
-            [params.organizationId, line.warehouseId, line.productVariantId],
+      // Lapisan biaya FIFO/WAC (ADR-0016): catat layer saat masuk
+      if (deltaMeta.has_layer_qty && deltaMeta.is_positive) {
+        let effectiveUnitCost = resolvedUnitCost;
+        // Untuk TRANSFER_IN jangan fallback ke harga jual ritel (sell_price); pakai biaya carry-forward dari gudang asal
+        if (effectiveUnitCost === null && line.movementType !== 'TRANSFER_IN') {
+          const fbRes = await client.query<PostMovementsInTxQueryRow4>(
+            SELECT_FALLBACK_UNIT_COST_SQL,
+            [params.organizationId, line.productVariantId],
           );
-          let needQty = deltaMeta.abs_qty_4;
-          for (const layer of openLayers.rows) {
-            const consumed = await client.query<PostMovementsInTxQueryRow6>(
-              CONSUME_COST_LAYER_FIFO_SQL,
-              [layer.id, params.organizationId, needQty],
-            );
-            const row = consumed.rows[0];
-            if (!row || row.is_done) {
-              break;
-            }
-            needQty = row.next_need;
+          effectiveUnitCost = fbRes.rows[0]?.fallback_cost ?? null;
+        }
+        if (effectiveUnitCost !== null) {
+          const nonNegCost = await client.query<PostMovementsInTxQueryRow5>(
+            POST_MOVEMENTS_IN_TX_SELECT_RECORDS_SQL,
+            [effectiveUnitCost],
+          );
+          if (nonNegCost.rows[0]?.ok) {
+            await client.query(INSERT_COST_LAYER_FIFO_SQL, [
+              params.organizationId,
+              line.warehouseId,
+              line.productVariantId,
+              movementId,
+              effectiveUnitCost,
+              deltaMeta.abs_qty_4,
+            ]);
           }
         }
       }
@@ -335,45 +507,81 @@ export class InventoryService {
     auth: AuthContext,
     search?: string,
     kind?: string,
-  ): Promise<{ items: ProductView[] }> {
+    pageRaw?: string,
+    pageSizeRaw?: string,
+    warehouseId?: string,
+  ): Promise<EnvelopedPayload<{ items: ProductView[] }>> {
     const orgId = auth.organizationId as string;
+    const pag = parsePaginationQuery(pageRaw, pageSizeRaw, {
+      defaultPageSize: 100,
+      maxPageSize: 100,
+    });
+    const cleanWarehouseId =
+      warehouseId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(warehouseId.trim())
+        ? warehouseId.trim()
+        : null;
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const conds = ['organization_id = $1', 'deleted_at IS NULL'];
+      const conds = ['p.organization_id = $1', 'p.deleted_at IS NULL'];
       const vals: unknown[] = [orgId];
       let idx = 2;
       if (search?.trim()) {
-        conds.push(`(name ILIKE $${idx} OR sku ILIKE $${idx})`);
+        conds.push(
+          `(p.name ILIKE $${idx} OR p.sku ILIKE $${idx} OR EXISTS (SELECT 1 FROM product_variants pv WHERE pv.organization_id = p.organization_id AND pv.product_id = p.id AND pv.deleted_at IS NULL AND (pv.sku ILIKE $${idx} OR pv.name ILIKE $${idx})))`,
+        );
         vals.push(`%${search.trim()}%`);
         idx++;
       }
       if (kind) {
-        conds.push(`kind = $${idx++}::"ProductKind"`);
+        conds.push(`p.kind = $${idx++}::"ProductKind"`);
         vals.push(kind);
       }
 
-      const prodRes = await client.query<ListProductsQueryRow>(
-        buildListProductsSELECTProductsSql(conds.join(' AND ')),
+      const whereClause = conds.join(' AND ');
+      const countRes = await client.query<{ total: number }>(
+        buildCountProductsSELECTSql(whereClause),
         vals,
+      );
+      const total = Number(countRes.rows[0]?.total ?? 0);
+
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const limitVals = [...vals, pag.pageSize, safeOffset];
+      const prodRes = await client.query<ListProductsQueryRow>(
+        buildListProductsSELECTProductsSql(
+          whereClause,
+          `LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}`,
+        ),
+        limitVals,
       );
 
       const items: ProductView[] = [];
       for (const p of prodRes.rows) {
-        const varRes = await client.query<ProductVariantView>(
-          LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_SQL,
-          [orgId, p.id],
-        );
+        const varRes = cleanWarehouseId
+          ? await client.query<ProductVariantView>(
+              LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_WITH_STOCK_SQL,
+              [orgId, p.id, cleanWarehouseId],
+            )
+          : await client.query<ProductVariantView>(LIST_PRODUCTS_SELECT_PRODUCT_VARIANTS_SQL, [
+              orgId,
+              p.id,
+            ]);
         items.push({
           ...p,
           variants: varRes.rows,
           created_at: p.created_at.toISOString(),
         });
       }
-      return { items };
+      return envelopedPaginated({ items }, safePage, pag.pageSize, total);
     });
   }
 
   async createProduct(auth: AuthContext, dto: CreateProductDto): Promise<ProductView> {
     const orgId = auth.organizationId as string;
+    const imageUrl = this.sanitizeProductImageUrl(dto.image_url);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       try {
         const pRes = await client.query<ListProductsQueryRow>(CREATE_PRODUCT_INSERT_PRODUCTS_SQL, [
@@ -383,6 +591,7 @@ export class InventoryService {
           dto.name.trim(),
           dto.kind,
           dto.description?.trim() ?? null,
+          imageUrl,
           dto.track_batch ?? dto.kind === 'DRUG',
           dto.track_expiry ?? dto.kind === 'DRUG',
         ]);
@@ -431,6 +640,10 @@ export class InventoryService {
       if (dto.description !== undefined) {
         sets.push(`description = $${idx++}`);
         vals.push(dto.description);
+      }
+      if (dto.image_url !== undefined) {
+        sets.push(`image_url = $${idx++}`);
+        vals.push(this.sanitizeProductImageUrl(dto.image_url));
       }
       if (dto.is_active !== undefined) {
         sets.push(`is_active = $${idx++}`);
@@ -571,7 +784,8 @@ export class InventoryService {
     auth: AuthContext,
     warehouseId?: string,
     productVariantId?: string,
-  ): Promise<{ items: StockBalanceView[] }> {
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<{ items: StockBalanceView[] } | EnvelopedPayload<{ items: StockBalanceView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['sb.organization_id = $1'];
@@ -585,19 +799,29 @@ export class InventoryService {
         conds.push(`sb.product_variant_id = $${idx++}`);
         vals.push(productVariantId);
       }
+      if (query.q?.trim()) {
+        conds.push(
+          `(p.name ILIKE $${idx} OR pv.sku ILIKE $${idx} OR pv.name ILIKE $${idx} OR w.name ILIKE $${idx} OR COALESCE(pb.batch_number, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
 
-      const res = await client.query<ListBalancesQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListBalancesQueryRow>(
+        client,
         buildListBalancesSELECTStockBalancesSql(conds.join(' AND ')),
         vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          expires_at: formatDateOnly(r.expires_at),
-          updated_at: r.updated_at.toISOString(),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        expires_at: formatDateOnly(r.expires_at),
+        updated_at: r.updated_at.toISOString(),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -605,7 +829,8 @@ export class InventoryService {
     auth: AuthContext,
     warehouseId?: string,
     productVariantId?: string,
-  ): Promise<{ items: StockMovementView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: StockMovementView[] } | EnvelopedPayload<{ items: StockMovementView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['sm.organization_id = $1'];
@@ -620,14 +845,17 @@ export class InventoryService {
         vals.push(productVariantId);
       }
 
-      const res = await client.query<ListMovementsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListMovementsQueryRow>(
+        client,
         buildListMovementsSELECTStockMovementsSql(conds.join(' AND ')),
         vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return {
-        items: res.rows.map((r) => ({ ...r, occurred_at: r.occurred_at.toISOString() })),
-      };
+      const items = rows.map((r) => ({ ...r, occurred_at: r.occurred_at.toISOString() }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -691,19 +919,26 @@ export class InventoryService {
     return exec.body;
   }
 
-  async listStockCounts(auth: AuthContext): Promise<{ items: StockCountView[] }> {
+  async listStockCounts(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: StockCountView[] } | EnvelopedPayload<{ items: StockCountView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<PostMovementsInTxQueryRow3>(
+      const { rows, meta } = await queryPaginatedRows<PostMovementsInTxQueryRow3>(
+        client,
         LIST_STOCK_COUNTS_SELECT_STOCK_COUNTS_SQL,
         [orgId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
       );
       const items: StockCountView[] = [];
-      for (const r of res.rows) {
+      for (const r of rows) {
         const view = await this.loadStockCountInTx(client, orgId, r.id);
         if (view) items.push(view);
       }
-      return { items };
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -967,19 +1202,26 @@ export class InventoryService {
     return exec.body;
   }
 
-  async listStockTransfers(auth: AuthContext): Promise<{ items: StockTransferView[] }> {
+  async listStockTransfers(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: StockTransferView[] } | EnvelopedPayload<{ items: StockTransferView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<PostMovementsInTxQueryRow3>(
+      const { rows, meta } = await queryPaginatedRows<PostMovementsInTxQueryRow3>(
+        client,
         LIST_STOCK_TRANSFERS_SELECT_STOCK_TRANSFERS_SQL,
         [orgId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
       );
       const items: StockTransferView[] = [];
-      for (const r of res.rows) {
+      for (const r of rows) {
         const view = await this.loadStockTransferInTx(client, orgId, r.id);
         if (view) items.push(view);
       }
-      return { items };
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -1080,10 +1322,47 @@ export class InventoryService {
             });
           }
 
+          await this.assertWarehouseAccessibleInTx(client, orgId, tr.source_warehouse_id, auth);
+
           const linesRes = await client.query<ShipStockTransferQueryRow2>(
             SHIP_STOCK_TRANSFER_SELECT_STOCK_TRANSFER_LINES_SQL,
             [orgId, transferId],
           );
+
+          // Blokir pengiriman batch yang sedang ditarik (recall) atau kedaluwarsa sebelum mutasi stok
+          for (const l of linesRes.rows) {
+            if (l.source_batch_id) {
+              const batchRes = await client.query<PostMovementsBatchCheckRow>(
+                POST_MOVEMENTS_BATCH_SAFETY_CHECK_SQL,
+                [l.source_batch_id, orgId, tr.source_warehouse_id, l.product_variant_id],
+              );
+              const batch = batchRes.rows[0];
+              if (!batch) {
+                throw new DomainException({
+                  status: HttpStatus.NOT_FOUND,
+                  code: 'RESOURCE_NOT_FOUND',
+                  message: 'Batch asal transfer tidak ditemukan pada gudang pengirim.',
+                });
+              }
+              if (batch.is_recalled) {
+                throw new DomainException({
+                  status: HttpStatus.UNPROCESSABLE_ENTITY,
+                  code: 'BUSINESS_RULE_VIOLATION',
+                  subCode: 'BATCH_RECALLED',
+                  message:
+                    'Batch yang sedang dalam status penarikan (recall) tidak boleh dikirim antar-gudang.',
+                });
+              }
+              if (batch.is_expired) {
+                throw new DomainException({
+                  status: HttpStatus.UNPROCESSABLE_ENTITY,
+                  code: 'BUSINESS_RULE_VIOLATION',
+                  subCode: 'BATCH_EXPIRED',
+                  message: 'Batch yang sudah kedaluwarsa tidak boleh dikirim antar-gudang.',
+                });
+              }
+            }
+          }
 
           await this.postMovementsInTx(client, {
             organizationId: orgId,
@@ -1163,6 +1442,8 @@ export class InventoryService {
             });
           }
 
+          await this.assertWarehouseAccessibleInTx(client, orgId, tr.destination_warehouse_id, auth);
+
           const linesRes = await client.query<ReceiveStockTransferQueryRow2>(
             RECEIVE_STOCK_TRANSFER_SELECT_STOCK_TRANSFER_LINES_SQL,
             [orgId, transferId],
@@ -1187,17 +1468,33 @@ export class InventoryService {
                     sb.batch_number,
                     sb.manufactured_at,
                     sb.expires_at,
+                    sb.is_recalled,
                   ],
                 );
                 destBatchId = upsertBatch.rows[0]!.id;
               }
             }
+
+            // Bawa biaya perolehan FIFO/WAC dari mutasi TRANSFER_OUT asal (hindari fallback ke harga jual ritel)
+            const costRes = await client.query<TransferUnitCostRow>(
+              SELECT_TRANSFER_CARRY_FORWARD_UNIT_COST_SQL,
+              [
+                orgId,
+                tr.id,
+                l.product_variant_id,
+                l.source_batch_id,
+                tr.source_warehouse_id,
+              ],
+            );
+            const carriedUnitCost = costRes.rows[0]?.unit_cost ?? null;
+
             inLines.push({
               warehouseId: tr.destination_warehouse_id,
               productVariantId: l.product_variant_id,
               batchId: destBatchId,
               movementType: 'TRANSFER_IN',
               quantityDelta: l.quantity_shipped,
+              unitCost: carriedUnitCost,
               referenceType: 'TRANSFER',
               referenceId: tr.id,
               reason: `Penerimaan transfer ${tr.transfer_number}`,
@@ -1286,6 +1583,18 @@ export class InventoryService {
         code: 'BUSINESS_RULE_VIOLATION',
         subCode: 'INACTIVE_FACILITY_RESOURCE',
         message: 'Gudang sedang tidak aktif.',
+      });
+    }
+    if (
+      wh.branch_id &&
+      auth.branchScopeMode === 'EXPLICIT' &&
+      !auth.allowedBranchIds.includes(wh.branch_id)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'BRANCH_SCOPE_MISMATCH',
+        message: 'Anda tidak memiliki izin akses pada gudang milik cabang tersebut.',
       });
     }
     if (wh.branch_id && auth.activeBranchId && wh.branch_id !== auth.activeBranchId) {

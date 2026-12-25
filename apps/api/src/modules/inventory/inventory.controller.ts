@@ -32,6 +32,7 @@ import {
   UpdateProductDto,
   UpdateProductVariantDto,
   UpdateStockCountLinesDto,
+  UploadProductImageDto,
 } from './inventory.dto';
 import { InventoryService } from './inventory.service';
 
@@ -46,9 +47,21 @@ export class InventoryController {
   listProducts(
     @CurrentAuth() auth: AuthContext,
     @Query('search') search?: string,
+    @Query('q') q?: string,
     @Query('kind') kind?: string,
+    @Query('warehouse_id') warehouseId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.inventory.listProducts(auth, search, kind);
+    return this.inventory.listProducts(auth, q ?? search, kind, page, pageSize, warehouseId);
+  }
+
+  @Post('products/upload-image')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('inventory.catalog.manage')
+  @HttpCode(HttpStatus.CREATED)
+  uploadProductImage(@CurrentAuth() auth: AuthContext, @Body() dto: UploadProductImageDto) {
+    return this.inventory.uploadProductImage(auth, dto);
   }
 
   @Post('products')
@@ -134,8 +147,15 @@ export class InventoryController {
     @CurrentAuth() auth: AuthContext,
     @Query('warehouse_id') warehouseId?: string,
     @Query('product_variant_id') productVariantId?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.inventory.listBalances(auth, warehouseId, productVariantId);
+    return this.inventory.listBalances(auth, warehouseId, productVariantId, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('inventory/movements')
@@ -145,8 +165,13 @@ export class InventoryController {
     @CurrentAuth() auth: AuthContext,
     @Query('warehouse_id') warehouseId?: string,
     @Query('product_variant_id') productVariantId?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.inventory.listMovements(auth, warehouseId, productVariantId);
+    return this.inventory.listMovements(auth, warehouseId, productVariantId, {
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('inventory/valuation-fifo-wac')
@@ -180,8 +205,12 @@ export class InventoryController {
   @Get('stock-counts')
   @RouteScope('ORG_WIDE')
   @RequirePermission('inventory.stock.read')
-  listStockCounts(@CurrentAuth() auth: AuthContext) {
-    return this.inventory.listStockCounts(auth);
+  listStockCounts(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.inventory.listStockCounts(auth, { page, page_size: pageSize });
   }
 
   @Post('stock-counts')
@@ -244,8 +273,12 @@ export class InventoryController {
   @Get('stock-transfers')
   @RouteScope('ORG_WIDE')
   @RequirePermission('inventory.stock.read')
-  listStockTransfers(@CurrentAuth() auth: AuthContext) {
-    return this.inventory.listStockTransfers(auth);
+  listStockTransfers(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.inventory.listStockTransfers(auth, { page, page_size: pageSize });
   }
 
   @Post('stock-transfers')

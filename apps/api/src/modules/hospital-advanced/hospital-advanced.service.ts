@@ -1,6 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -17,12 +22,14 @@ import type {
 import type {
   BloodBankUnitView,
   BloodTransfusionView,
+  CheckActiveAdmissionQueryRow,
   EquipmentCalibrationView,
   IcuVentilatorLogView,
   ImagingStudyView,
   IngestLabDeviceMessageQueryRow,
   LabDeviceMessageView,
   LabDeviceProtocol,
+  LockImagingStudyQueryRow,
   MedicalEquipmentView,
   ParsedDeviceResult,
 } from './hospital-advanced.types';
@@ -30,6 +37,7 @@ import {
   CREATE_BLOOD_UNIT_INSERT_BLOOD_BANK_UNITS_SQL,
   CREATE_EQUIPMENT_INSERT_MEDICAL_EQUIPMENTS_SQL,
   CREATE_ICU_LOG_INSERT_ICU_VENTILATOR_LOGS_SQL,
+  CREATE_ICU_LOG_SELECT_ADMISSION_SQL,
   CREATE_IMAGING_STUDY_INSERT_IMAGING_STUDIES_SQL,
   INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_DEVICE_MESSAGES_SQL,
   INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_RESULTS_SQL,
@@ -47,6 +55,7 @@ import {
   RECORD_TRANSFUSION_INSERT_BLOOD_TRANSFUSIONS_SQL,
   RECORD_TRANSFUSION_SELECT_BLOOD_BANK_UNITS_SQL,
   RECORD_TRANSFUSION_UPDATE_BLOOD_BANK_UNITS_SQL,
+  REPORT_IMAGING_STUDY_SELECT_FOR_UPDATE_SQL,
   REPORT_IMAGING_STUDY_UPDATE_IMAGING_STUDIES_SQL,
 } from './hospital-advanced.queries';
 
@@ -108,14 +117,24 @@ export class HospitalAdvancedService {
     private readonly audit: AuditService,
   ) {}
 
-  async listBloodUnits(auth: AuthContext): Promise<BloodBankUnitView[]> {
+  async listBloodUnits(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<BloodBankUnitView[] | EnvelopedPayload<BloodBankUnitView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
         LIST_BLOOD_UNITS_SELECT_BLOOD_BANK_UNITS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      return res.rows.map((r) => this.mapBloodUnit(r));
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapBloodUnit(r)),
+        meta,
+      );
     });
   }
 
@@ -185,6 +204,28 @@ export class HospitalAdvancedService {
           message: 'Kantong darah sudah digunakan atau tidak tersedia lagi.',
         });
       }
+      if (unit.is_expired === true) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: 'Kantong darah telah melewati masa kedaluwarsa dan dilarang ditransfusikan.',
+        });
+      }
+      if (dto.volume_administered_ml > Number(unit.volume_ml)) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: `Volume transfusi (${dto.volume_administered_ml} ml) melebihi kapasitas kantong darah (${Number(unit.volume_ml)} ml).`,
+        });
+      }
+      if (/incompatible|failed/i.test(dto.crossmatch_result)) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Hasil uji silang (crossmatch) tidak kompatibel atau gagal. Transfusi tidak boleh dilakukan.',
+        });
+      }
 
       await client.query(RECORD_TRANSFUSION_UPDATE_BLOOD_BANK_UNITS_SQL, [orgId, unitId]);
 
@@ -219,25 +260,46 @@ export class HospitalAdvancedService {
     });
   }
 
-  async listTransfusions(auth: AuthContext): Promise<BloodTransfusionView[]> {
+  async listTransfusions(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<BloodTransfusionView[] | EnvelopedPayload<BloodTransfusionView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
         LIST_TRANSFUSIONS_SELECT_BLOOD_TRANSFUSIONS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      return res.rows.map((r) => this.mapTransfusion(r));
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapTransfusion(r)),
+        meta,
+      );
     });
   }
 
-  async listIcuLogs(auth: AuthContext, admissionId?: string): Promise<IcuVentilatorLogView[]> {
+  async listIcuLogs(
+    auth: AuthContext,
+    admissionId?: string,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<IcuVentilatorLogView[] | EnvelopedPayload<IcuVentilatorLogView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
         LIST_ICU_LOGS_SELECT_ICU_VENTILATOR_LOGS_SQL,
         [orgId, branchId, admissionId ?? null],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 15, maxPageSize: 100, legacyLimit: 100 },
       );
-      return res.rows.map((r) => this.mapIcuLog(r));
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapIcuLog(r)),
+        meta,
+      );
     });
   }
 
@@ -248,6 +310,28 @@ export class HospitalAdvancedService {
   ): Promise<IcuVentilatorLogView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const admRes = await client.query<CheckActiveAdmissionQueryRow>(
+        CREATE_ICU_LOG_SELECT_ADMISSION_SQL,
+        [orgId, dto.admission_id, branchId],
+      );
+      const adm = admRes.rows[0];
+      if (!adm) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Data rawat inap tidak ditemukan pada cabang ini.',
+        });
+      }
+      if (adm.status === 'DISCHARGED' || adm.status === 'DECEASED' || adm.status === 'TRANSFERRED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Tidak dapat mencatat log ventilator ICU pada pasien yang sudah selesai rawat inap.',
+        });
+      }
+
       const res = await client.query<Record<string, unknown>>(
         CREATE_ICU_LOG_INSERT_ICU_VENTILATOR_LOGS_SQL,
         [
@@ -282,14 +366,24 @@ export class HospitalAdvancedService {
     });
   }
 
-  async listEquipments(auth: AuthContext): Promise<MedicalEquipmentView[]> {
+  async listEquipments(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<MedicalEquipmentView[] | EnvelopedPayload<MedicalEquipmentView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
         LIST_EQUIPMENTS_SELECT_MEDICAL_EQUIPMENTS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      return res.rows.map((r) => this.mapEquipment(r));
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapEquipment(r)),
+        meta,
+      );
     });
   }
 
@@ -406,14 +500,24 @@ export class HospitalAdvancedService {
     });
   }
 
-  async listImagingStudies(auth: AuthContext): Promise<ImagingStudyView[]> {
+  async listImagingStudies(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<ImagingStudyView[] | EnvelopedPayload<ImagingStudyView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
         LIST_IMAGING_STUDIES_SELECT_IMAGING_STUDIES_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      return res.rows.map((r) => this.mapImagingStudy(r));
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapImagingStudy(r)),
+        meta,
+      );
     });
   }
 
@@ -464,6 +568,27 @@ export class HospitalAdvancedService {
   ): Promise<ImagingStudyView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<LockImagingStudyQueryRow>(
+        REPORT_IMAGING_STUDY_SELECT_FOR_UPDATE_SQL,
+        [orgId, studyId, branchId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Studi radiologi tidak ditemukan.',
+        });
+      }
+      if (existing.reported_at !== null) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Laporan studi radiologi sudah diterbitkan dan tidak dapat ditimpa.',
+        });
+      }
+
       const res = await client.query<Record<string, unknown>>(
         REPORT_IMAGING_STUDY_UPDATE_IMAGING_STUDIES_SQL,
         [orgId, studyId, dto.findings.trim(), dto.impression.trim(), auth.userId, branchId],
@@ -471,9 +596,10 @@ export class HospitalAdvancedService {
       const row = res.rows[0];
       if (!row) {
         throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Studi radiologi tidak ditemukan.',
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Laporan studi radiologi sudah diterbitkan dan tidak dapat ditimpa.',
         });
       }
       await this.audit.recordInTx(client, {
@@ -491,14 +617,24 @@ export class HospitalAdvancedService {
     });
   }
 
-  async listLabDeviceMessages(auth: AuthContext): Promise<LabDeviceMessageView[]> {
+  async listLabDeviceMessages(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<LabDeviceMessageView[] | EnvelopedPayload<LabDeviceMessageView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
         LIST_LAB_DEVICE_MESSAGES_SELECT_LAB_DEVICE_MESSAGES_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
       );
-      return res.rows.map((r) => this.mapLabDeviceMessage(r));
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapLabDeviceMessage(r)),
+        meta,
+      );
     });
   }
 
@@ -512,13 +648,29 @@ export class HospitalAdvancedService {
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       let importedCount = 0;
-      if (dto.lab_order_id && parsed.length > 0) {
+      if (dto.lab_order_id) {
         const orderRes = await client.query<IngestLabDeviceMessageQueryRow>(
           INGEST_LAB_DEVICE_MESSAGE_SELECT_LAB_ORDERS_SQL,
-          [orgId, dto.lab_order_id],
+          [orgId, dto.lab_order_id, branchId],
         );
-        const orderStatus = orderRes.rows[0]?.status;
-        if (orderStatus && orderStatus !== 'VERIFIED' && orderStatus !== 'CANCELLED') {
+        const order = orderRes.rows[0];
+        if (!order) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Order laboratorium tidak ditemukan pada cabang ini.',
+          });
+        }
+        if (order.status === 'VERIFIED' || order.status === 'CANCELLED') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message:
+              'Order laboratorium yang sudah terverifikasi atau dibatalkan tidak dapat menerima impor hasil alat.',
+          });
+        }
+        if (parsed.length > 0) {
           for (const item of parsed) {
             await client.query(INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_RESULTS_SQL, [
               orgId,
@@ -536,6 +688,7 @@ export class HospitalAdvancedService {
           await client.query(INGEST_LAB_DEVICE_MESSAGE_UPDATE_LAB_ORDERS_SQL, [
             orgId,
             dto.lab_order_id,
+            branchId,
           ]);
         }
       }

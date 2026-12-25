@@ -10,12 +10,18 @@ export const GOVERNANCE_TABS = [
       'governance.approval.configure',
     ] as const,
   },
-  { id: 'protocols', label: 'Protokol & SOP', permission: 'clinical.protocol.manage' },
+  {
+    id: 'protocols',
+    label: 'Protokol & SOP',
+    permission: 'clinical.protocol.manage',
+    entitlement: 'module.clinical',
+  },
   { id: 'incidents', label: 'Laporan Insiden', permission: 'governance.incident.manage' },
   {
     id: 'medical-access',
     label: 'Riwayat Akses Medis',
     permission: 'governance.medical_audit.read',
+    entitlement: 'module.clinical',
   },
 ] as const;
 

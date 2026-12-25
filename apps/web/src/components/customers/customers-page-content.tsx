@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
 import Link from 'next/link';
@@ -16,8 +16,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -39,20 +43,35 @@ export function CustomersPageContent({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CustomerItem | null>(null);
 
+  const isMobile = useIsMobile();
   const canManage = can('customer.manage');
   const canPseudonymize = can('customer.privacy.pseudonymize');
+  const filterKey = `${debouncedSearch.trim()}|${isActive}|${sort}`;
+  const pagination = useServerPagination(10, filterKey);
 
   const query = useQuery({
-    queryKey: ['customers', orgId, debouncedSearch, isActive, sort],
+    queryKey: [
+      'customers',
+      orgId,
+      debouncedSearch.trim(),
+      isActive,
+      sort,
+      pagination.page,
+      pagination.pageSize,
+    ],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const qs = new URLSearchParams({ sort, limit: '50' });
+      const qs = new URLSearchParams({
+        sort,
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
       if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
       if (isActive !== 'all') qs.set('is_active', isActive);
-      return (
-        await apiRequest<CustomerListPayload>(`/customers?${qs.toString()}`, {
-          organizationId: orgId,
-        })
-      ).data;
+      const res = await apiRequest<CustomerListPayload>(`/customers?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+      return { items: res.data.items, pagination: res.meta };
     },
   });
 
@@ -158,11 +177,21 @@ export function CustomersPageContent({
     [canManage, orgSlug],
   );
 
+  const rawItems = query.data?.items ?? [];
+  const items = useMobileAccumulatedRows(rawItems, {
+    page: pagination.page,
+    filterKey,
+    isMobile,
+    isPlaceholderData: query.isPlaceholderData,
+    getKey: (c) => c.id,
+  });
+  const meta = pagination.resolveMeta(query.data?.pagination, rawItems.length);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[240px] max-w-sm flex-1">
+          <div className="relative w-full max-w-sm flex-1 sm:min-w-[240px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute" />
             <Input
               value={search}
@@ -203,8 +232,9 @@ export function CustomersPageContent({
       <Panel flush>
         <DataTable
           columns={columns}
-          data={query.data?.items ?? []}
-          isLoading={query.isLoading}
+          data={items}
+          isLoading={query.isLoading && items.length === 0}
+          disablePagination
           emptyIcon={<UsersRound className="h-5 w-5" aria-hidden="true" />}
           emptyTitle="Belum ada pelanggan"
           emptyDescription="Tambahkan pemilik hewan pertama untuk mulai menjadwalkan layanan atau transaksi."
@@ -220,6 +250,20 @@ export function CustomersPageContent({
             ) : undefined
           }
         />
+        {items.length > 0 && (
+          <TablePagination
+            {...meta}
+            pageSizeOptions={[10, 25, 50]}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            mobileInfinite={{
+              enabled: true,
+              loadedCount: items.length,
+              isLoadingMore: query.isFetching && pagination.page > 1,
+              onLoadMore: () => pagination.setPage(pagination.page + 1),
+            }}
+          />
+        )}
       </Panel>
 
       <CustomerDetailDrawer

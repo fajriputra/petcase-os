@@ -17,16 +17,16 @@ export function PlatformAccessBlockedCard() {
           </div>
         </div>
       </Alert>
-      <div className="mt-4 flex gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Link
           href="/auth/login"
-          className="inline-flex h-9 items-center rounded-lg bg-forest-700 px-4 text-xs font-medium text-white hover:bg-forest-800"
+          className="touch-press inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg bg-forest-700 px-4 text-xs font-medium text-white hover:bg-forest-800"
         >
-          Masuk dengan Akun Pemilik SaaS
+          Masuk Akun Pemilik
         </Link>
         <Link
           href="/"
-          className="inline-flex h-9 items-center rounded-lg border border-line-strong bg-white px-4 text-xs font-medium text-ink hover:bg-paper-deep"
+          className="touch-press inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-xs font-medium text-ink hover:bg-paper-deep"
         >
           Kembali ke Beranda
         </Link>

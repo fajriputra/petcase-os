@@ -1,8 +1,8 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Plus, Stethoscope } from 'lucide-react';
+import { Plus, Search, Stethoscope } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
@@ -12,8 +12,14 @@ import {
 import type { EncounterSummaryItem } from '@/components/clinical/clinical.types';
 import { DataTable } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
-import { Select } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { TapInfoPopover } from '@/components/ui/tap-info-popover';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 
@@ -28,20 +34,40 @@ export function EncountersPageContent({
   branchId: string | undefined;
   can: (p: string) => boolean;
 }) {
+  const isMobile = useIsMobile();
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [status, setStatus] = useState('');
   const canDraft = can('clinical.encounter.draft');
+  const filterKey = `${debouncedSearch.trim()}|${status}`;
+  const pagination = useServerPagination(10, filterKey);
 
   const query = useQuery({
-    queryKey: ['encounters', orgId, branchId, status],
+    queryKey: [
+      'encounters',
+      orgId,
+      branchId,
+      debouncedSearch.trim(),
+      status,
+      pagination.page,
+      pagination.pageSize,
+    ],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const qs = new URLSearchParams();
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
       if (status) qs.set('status', status);
-      return (
-        await apiRequest<{ items: EncounterSummaryItem[] }>(`/encounters?${qs.toString()}`, {
+      const res = await apiRequest<{ items: EncounterSummaryItem[] }>(
+        `/encounters?${qs.toString()}`,
+        {
           organizationId: orgId,
           branchId,
-        })
-      ).data.items;
+        },
+      );
+      return { items: res.data.items, pagination: res.meta };
     },
   });
 
@@ -74,11 +100,18 @@ export function EncountersPageContent({
       {
         accessorKey: 'chief_complaint',
         header: 'Keluhan utama',
-        cell: ({ row }) => (
-          <span className="line-clamp-1 text-xs text-ink-soft">
-            {row.original.chief_complaint ?? '—'}
-          </span>
-        ),
+        cell: ({ row }) =>
+          row.original.chief_complaint ? (
+            <TapInfoPopover
+              label="Keluhan Utama"
+              text={row.original.chief_complaint}
+              clampLines={1}
+              copyable={false}
+              className="text-xs text-ink-soft"
+            />
+          ) : (
+            <span className="text-xs text-ink-soft">—</span>
+          ),
       },
       {
         accessorKey: 'author_name',
@@ -98,23 +131,47 @@ export function EncountersPageContent({
     [orgSlug],
   );
 
+  const rawItems = query.data?.items ?? [];
+  const items = useMobileAccumulatedRows(rawItems, {
+    page: pagination.page,
+    filterKey,
+    isMobile,
+    isPlaceholderData: query.isPlaceholderData,
+    getKey: (enc) => enc.id,
+  });
+  const meta = pagination.resolveMeta(query.data?.pagination, rawItems.length);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Select
-          placeholder="Semua status rekam medis"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="w-56"
-          aria-label="Filter status kunjungan klinis"
-        >
-          <option value="">Semua status rekam medis</option>
-          {Object.entries(ENCOUNTER_STATUS_LABELS).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </Select>
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="relative w-full max-w-sm flex-1 sm:min-w-[220px]">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+              aria-hidden="true"
+            />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari pasien, pemilik, keluhan, atau dokter…"
+              className="pl-9"
+            />
+          </div>
+          <Select
+            placeholder="Semua status rekam medis"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="w-full sm:w-56"
+            aria-label="Filter status kunjungan klinis"
+          >
+            <option value="">Semua status rekam medis</option>
+            {Object.entries(ENCOUNTER_STATUS_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </div>
 
         {canDraft && branchId && (
           <Link
@@ -130,8 +187,9 @@ export function EncountersPageContent({
       <Panel flush>
         <DataTable
           columns={columns}
-          data={query.data ?? []}
-          isLoading={query.isLoading}
+          data={items}
+          isLoading={query.isLoading && items.length === 0}
+          disablePagination
           emptyIcon={<Stethoscope className="h-5 w-5" aria-hidden="true" />}
           emptyTitle="Belum ada kunjungan klinis"
           emptyDescription="Buka catatan pemeriksaan baru untuk mencatat keluhan, pemeriksaan fisik, diagnosis, dan rencana perawatan."
@@ -147,6 +205,20 @@ export function EncountersPageContent({
             ) : undefined
           }
         />
+        {items.length > 0 && (
+          <TablePagination
+            {...meta}
+            pageSizeOptions={[10, 25, 50]}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+            mobileInfinite={{
+              enabled: true,
+              loadedCount: items.length,
+              isLoadingMore: query.isFetching && pagination.page > 1,
+              onLoadMore: () => pagination.setPage(pagination.page + 1),
+            }}
+          />
+        )}
       </Panel>
     </div>
   );

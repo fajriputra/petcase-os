@@ -11,6 +11,7 @@ export default function NewBoardingReservationPage() {
       orgSlug={params.orgSlug}
       title="Reservasi penitipan baru"
       permission="boarding.manage"
+      entitlement="module.boarding"
       description="Jadwalkan rencana menginap pasien hewan pada cabang aktif."
     >
       {({ org, activeBranchId }) => (

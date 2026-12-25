@@ -3,6 +3,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { requireOrgContext } from '../../common/utils/context.util';
 import { formatDateOnly, toIso, toIsoOrNull } from '../../common/utils/format.util';
@@ -54,8 +59,10 @@ import type {
   TrialBalanceRowView,
 } from './accounting.types';
 import {
+  ASSERT_PERIOD_CLOSED_COVERING_DATE_SQL,
   ASSERT_PERIOD_OPEN_FOR_DATE_IN_TX_SELECT_GL_PERIODS_2_SQL,
   ASSERT_PERIOD_OPEN_FOR_DATE_IN_TX_SELECT_GL_PERIODS_SQL,
+  AUTO_POST_ADVISORY_LOCK_SQL,
   AUTO_POST_INVOICES_INSERT_GL_JOURNAL_ENTRIES_2_SQL,
   AUTO_POST_INVOICES_INSERT_GL_JOURNAL_ENTRIES_SQL,
   AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_2_SQL,
@@ -356,8 +363,15 @@ export class AccountingService {
 
   async listJournals(
     auth: AuthContext,
-    filters?: { status?: string; from?: string; to?: string; source_type?: string },
-  ): Promise<{ items: GlJournalEntryView[] }> {
+    filters?: {
+      status?: string;
+      from?: string;
+      to?: string;
+      source_type?: string;
+      page?: string;
+      page_size?: string;
+    },
+  ): Promise<{ items: GlJournalEntryView[] } | EnvelopedPayload<{ items: GlJournalEntryView[] }>> {
     const orgId = requireOrgContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['organization_id = $1'];
@@ -381,17 +395,21 @@ export class AccountingService {
         vals.push(filters.source_type);
       }
 
-      const res = await client.query<ListJournalsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListJournalsQueryRow>(
+        client,
         buildListJournalsSELECTGlJournalEntriesSql(conds.join(' AND ')),
         vals,
+        filters?.page,
+        filters?.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
 
       const items: GlJournalEntryView[] = [];
-      for (const r of res.rows) {
+      for (const r of rows) {
         const view = await this.loadJournalInTx(client, orgId, r.id);
         if (view) items.push(view);
       }
-      return { items };
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -692,6 +710,9 @@ export class AccountingService {
   ): Promise<AutoPostInvoicesResultView> {
     const orgId = requireOrgContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      // Kunci transaksi per organisasi agar auto-post konkuren tidak pernah memposting jurnal ganda
+      await client.query(AUTO_POST_ADVISORY_LOCK_SQL, [orgId]);
+
       await this.seedDefaultAccountsInTx(client, orgId);
 
       const acctRows = await client.query<AutoPostInvoicesQueryRow>(
@@ -715,8 +736,9 @@ export class AccountingService {
       const journalIds: string[] = [];
       let postedInvoicesCount = 0;
       let postedExpensesCount = 0;
+      let skippedClosedPeriodCount = 0;
 
-      // 1. Auto-post PAID / ISSUED invoices yang belum pernah diposting ke GL
+      // 1. Auto-post PAID / PARTIALLY_PAID / ISSUED invoices yang belum pernah diposting ke GL
       const invRes = await client.query<AutoPostInvoicesQueryRow2>(
         AUTO_POST_INVOICES_SELECT_INVOICES_SQL,
         [orgId],
@@ -724,6 +746,22 @@ export class AccountingService {
 
       for (const inv of invRes.rows) {
         const entryDateStr = formatDateOnly(inv.entry_date);
+        let resolvedPeriodId: string | null = null;
+        try {
+          resolvedPeriodId = await this.assertPeriodOpenForDateInTx(
+            client,
+            orgId,
+            entryDateStr,
+            null,
+          );
+        } catch (err) {
+          if (err instanceof DomainException && err.subCode === 'PERIOD_CLOSED') {
+            skippedClosedPeriodCount++;
+            continue;
+          }
+          throw err;
+        }
+
         const seq = await this.sequences.nextInTx(client, {
           organizationId: orgId,
           branchId: null,
@@ -739,24 +777,37 @@ export class AccountingService {
             inv.branch_id,
             seq.formattedCode,
             entryDateStr,
-            `Auto-post faktur ${inv.invoice_number} (${inv.status})`,
+            `Auto-post faktur ${inv.invoice_number}`,
             inv.id,
             inv.grand_total,
             auth.userId,
+            resolvedPeriodId,
           ],
         );
         const entryId = jIns.rows[0]!.id;
 
-        const debitAccountId = inv.status === 'PAID' ? cashId : arId;
         let lineNo = 1;
-        await client.query(AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_SQL, [
-          orgId,
-          entryId,
-          debitAccountId,
-          lineNo++,
-          `Faktur ${inv.invoice_number}`,
-          inv.grand_total,
-        ]);
+        if (inv.has_cash_debit) {
+          await client.query(AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_SQL, [
+            orgId,
+            entryId,
+            cashId,
+            lineNo++,
+            `Penerimaan kas faktur ${inv.invoice_number}`,
+            inv.cash_debit,
+          ]);
+        }
+
+        if (inv.has_ar_debit) {
+          await client.query(AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_SQL, [
+            orgId,
+            entryId,
+            arId,
+            lineNo++,
+            `Piutang faktur ${inv.invoice_number}`,
+            inv.ar_debit,
+          ]);
+        }
 
         if (inv.has_revenue) {
           await client.query(AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_2_SQL, [
@@ -792,6 +843,22 @@ export class AccountingService {
 
       for (const exp of expRes.rows) {
         const entryDateStr = formatDateOnly(exp.incurred_date);
+        let resolvedPeriodId: string | null = null;
+        try {
+          resolvedPeriodId = await this.assertPeriodOpenForDateInTx(
+            client,
+            orgId,
+            entryDateStr,
+            null,
+          );
+        } catch (err) {
+          if (err instanceof DomainException && err.subCode === 'PERIOD_CLOSED') {
+            skippedClosedPeriodCount++;
+            continue;
+          }
+          throw err;
+        }
+
         const seq = await this.sequences.nextInTx(client, {
           organizationId: orgId,
           branchId: null,
@@ -811,14 +878,16 @@ export class AccountingService {
             exp.id,
             exp.amount,
             auth.userId,
+            resolvedPeriodId,
           ],
         );
         const entryId = jIns.rows[0]!.id;
+        const targetExpenseAccountId = exp.resolved_coa_account_id ?? expenseId;
 
         await client.query(AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_3_SQL, [
           orgId,
           entryId,
-          expenseId,
+          targetExpenseAccountId,
           exp.description,
           exp.amount,
         ]);
@@ -846,6 +915,7 @@ export class AccountingService {
         metadata: {
           posted_invoices_count: postedInvoicesCount,
           posted_expenses_count: postedExpensesCount,
+          skipped_closed_period_count: skippedClosedPeriodCount,
           total_journals_created: journalIds.length,
         },
       });
@@ -853,6 +923,7 @@ export class AccountingService {
       return {
         posted_invoices_count: postedInvoicesCount,
         posted_expenses_count: postedExpensesCount,
+        skipped_closed_period_count: skippedClosedPeriodCount,
         total_journals_created: journalIds.length,
         journal_ids: journalIds,
       };
@@ -1000,20 +1071,26 @@ export class AccountingService {
   async listEfaktur(
     auth: AuthContext,
     taxPeriod?: string,
-  ): Promise<{ items: TaxEfakturExportView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: TaxEfakturExportView[] } | EnvelopedPayload<{ items: TaxEfakturExportView[] }>
+  > {
     const orgId = requireOrgContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListEfakturQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListEfakturQueryRow>(
+        client,
         LIST_EFAKTUR_SELECT_TAX_EFAKTUR_EXPORTS_SQL,
         [orgId, taxPeriod?.trim() || null],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          exported_at: toIsoOrNull(r.exported_at),
-          created_at: toIso(r.created_at),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        exported_at: toIsoOrNull(r.exported_at),
+        created_at: toIso(r.created_at),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -1043,6 +1120,15 @@ export class AccountingService {
             status: HttpStatus.NOT_FOUND,
             code: 'RESOURCE_NOT_FOUND',
             message: 'Faktur rujukan untuk e-Faktur tidak ditemukan.',
+          });
+        }
+        if (!['ISSUED', 'PARTIALLY_PAID', 'PAID'].includes(inv.status)) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message:
+              'e-Faktur hanya dapat diterbitkan untuk faktur yang sudah diterbitkan atau dibayar.',
           });
         }
         branchId = branchId ?? inv.branch_id;
@@ -1151,13 +1237,6 @@ export class AccountingService {
         [orgId, periodFilter],
       );
 
-      if (res.rows.length > 0) {
-        await client.query(EXPORT_EFAKTUR_CSV_UPDATE_TAX_EFAKTUR_EXPORTS_SQL, [
-          orgId,
-          periodFilter,
-        ]);
-      }
-
       const headers = [
         'FK',
         'KD_JENIS_TRANSAKSI',
@@ -1222,6 +1301,37 @@ export class AccountingService {
     });
   }
 
+  async markEfakturExported(
+    auth: AuthContext,
+    taxPeriod?: string,
+    correlationId?: string,
+  ): Promise<{ updated_count: number; tax_period: string | null }> {
+    const orgId = requireOrgContext(auth);
+    const periodFilter = taxPeriod?.trim() || null;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const upd = await client.query(EXPORT_EFAKTUR_CSV_UPDATE_TAX_EFAKTUR_EXPORTS_SQL, [
+        orgId,
+        periodFilter,
+      ]);
+      const updatedCount = upd.rowCount ?? 0;
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? null,
+        actorUserId: auth.userId,
+        action: 'accounting.efaktur.marked_exported',
+        resourceType: 'TAX_EFAKTUR_EXPORT',
+        resourceId: orgId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { tax_period: periodFilter, updated_count: updatedCount },
+      });
+
+      return { updated_count: updatedCount, tax_period: periodFilter };
+    });
+  }
+
   // ===========================================================================
   // PRIVATE HELPERS
   // ===========================================================================
@@ -1267,10 +1377,24 @@ export class AccountingService {
     entryDate: string,
     explicitPeriodId: string | null,
   ): Promise<string | null> {
+    // Pastikan tidak ada periode berstatus tertutup yang mencakup entryDate
+    const closedCoverRes = await client.query<AssertPeriodOpenForDateInTxQueryRow>(
+      ASSERT_PERIOD_CLOSED_COVERING_DATE_SQL,
+      [orgId, entryDate],
+    );
+    if (closedCoverRes.rows[0]) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'PERIOD_CLOSED',
+        message: 'Tanggal jurnal jatuh pada periode akuntansi yang sudah ditutup.',
+      });
+    }
+
     if (explicitPeriodId) {
       const res = await client.query<AssertPeriodOpenForDateInTxQueryRow>(
         ASSERT_PERIOD_OPEN_FOR_DATE_IN_TX_SELECT_GL_PERIODS_SQL,
-        [explicitPeriodId, orgId],
+        [explicitPeriodId, orgId, entryDate],
       );
       const p = res.rows[0];
       if (!p) {
@@ -1285,7 +1409,14 @@ export class AccountingService {
           status: HttpStatus.UNPROCESSABLE_ENTITY,
           code: 'BUSINESS_RULE_VIOLATION',
           subCode: 'PERIOD_CLOSED',
-          message: `Periode akuntansi berstatus ${p.status} tidak menerima jurnal baru.`,
+          message: 'Periode akuntansi yang dipilih sudah ditutup dan tidak menerima jurnal baru.',
+        });
+      }
+      if (!p.date_in_range) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: 'Tanggal jurnal tidak berada dalam rentang periode akuntansi yang dipilih.',
         });
       }
       return p.id;
@@ -1301,7 +1432,7 @@ export class AccountingService {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'BUSINESS_RULE_VIOLATION',
         subCode: 'PERIOD_CLOSED',
-        message: `Tanggal jurnal jatuh pada periode akuntansi yang sudah ${cover.status}.`,
+        message: 'Tanggal jurnal jatuh pada periode akuntansi yang sudah ditutup.',
       });
     }
     return cover?.id ?? null;

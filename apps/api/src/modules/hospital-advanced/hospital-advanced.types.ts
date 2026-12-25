@@ -106,5 +106,16 @@ export interface LabDeviceMessageView {
 }
 
 export interface IngestLabDeviceMessageQueryRow {
+  id: string;
+  status: string;
+}
+
+export interface LockImagingStudyQueryRow {
+  id: string;
+  reported_at: Date | null;
+}
+
+export interface CheckActiveAdmissionQueryRow {
+  id: string;
   status: string;
 }

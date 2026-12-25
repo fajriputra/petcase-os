@@ -10,6 +10,7 @@ import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import {
   DATA_PROVENANCE_LABELS,
@@ -159,9 +160,11 @@ export function PetConditionPanel({ orgId, petId, conditions, canManage }: PetCo
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-ink">{c.name}</span>
                   {c.is_chronic && <Badge tone="ochre">Kronis</Badge>}
-                  <Badge tone={c.status === 'ACTIVE' ? 'forest' : 'neutral'}>{c.status}</Badge>
+                  <Badge tone={c.status === 'ACTIVE' ? 'forest' : 'neutral'}>
+                    {formatEnumLabel(c.status)}
+                  </Badge>
                   <Badge tone="neutral">
-                    {DATA_PROVENANCE_LABELS[c.provenance] ?? c.provenance}
+                    {DATA_PROVENANCE_LABELS[c.provenance] ?? formatEnumLabel(c.provenance)}
                   </Badge>
                 </div>
                 {c.onset_date && (

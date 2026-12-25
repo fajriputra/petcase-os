@@ -25,10 +25,10 @@ export function Panel({
       )}
     >
       {(title || actions) && (
-        <header className="flex flex-col gap-3 border-b border-line/80 bg-paper/25 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <header className="flex flex-col gap-3 border-b border-line/80 bg-paper/25 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4">
           <div className="min-w-0">
             {title && (
-              <h2 className="font-display text-[19px] font-medium leading-tight text-ink">
+              <h2 className="font-display text-[17px] font-medium leading-tight text-ink sm:text-[19px]">
                 {title}
               </h2>
             )}
@@ -39,7 +39,7 @@ export function Panel({
           {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={flush ? '' : 'p-5'}>{children}</div>
+      <div className={flush ? '' : 'p-4 sm:p-5'}>{children}</div>
     </section>
   );
 }

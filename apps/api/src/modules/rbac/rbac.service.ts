@@ -5,6 +5,11 @@ import type { PoolClient } from 'pg';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  paginateArray,
+  parsePaginationQuery,
+} from '../../common/http/pagination.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type {
@@ -17,6 +22,8 @@ import type {
 } from './rbac.dto';
 import { SYSTEM_ROLE_BLUEPRINTS } from './system-role-templates';
 import {
+  CHECK_MEMBERSHIP_IS_ORG_OWNER_SQL,
+  COUNT_OTHER_ACTIVE_ORG_OWNERS_SQL,
   CREATE_ROLE_INSERT_ROLES_SQL,
   CREATE_ROLE_INSERT_ROLE_PERMISSIONS_SQL,
   CREATE_ROLE_SELECT_PERMISSIONS_SQL,
@@ -362,8 +369,18 @@ export class RbacService {
     });
   }
 
-  async listMemberships(organizationId: string) {
-    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+  async listMemberships(
+    organizationId: string,
+    query: { status?: string; q?: string; page?: string; page_size?: string } = {},
+  ) {
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 100,
+      maxPageSize: 200,
+    });
+    const statusFilter = query.status?.trim().toUpperCase();
+    const qLower = query.q?.trim().toLowerCase() ?? '';
+
+    const all = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const memRes = await client.query<ListMembershipsQueryRow>(
         LIST_MEMBERSHIPS_SELECT_MEMBERSHIPS_SQL,
         [organizationId],
@@ -399,6 +416,31 @@ export class RbacService {
         created_at: m.created_at.toISOString(),
       }));
     });
+
+    const filtered = all.filter((m) => {
+      if (statusFilter && statusFilter !== 'ALL' && m.status !== statusFilter) return false;
+      if (qLower) {
+        const matchName = m.full_name.toLowerCase().includes(qLower);
+        const matchEmail = m.email.toLowerCase().includes(qLower);
+        const matchRole = m.role_assignments.some((r) =>
+          r.role_name.toLowerCase().includes(qLower),
+        );
+        if (!matchName && !matchEmail && !matchRole) return false;
+      }
+      return true;
+    });
+
+    if (pag.requested) {
+      const paged = paginateArray(filtered, pag.page, pag.pageSize);
+      return envelopedPaginated(
+        paged.slice,
+        paged.pagination.page,
+        paged.pagination.page_size,
+        paged.pagination.total,
+      );
+    }
+
+    return filtered;
   }
 
   async inviteMember(auth: AuthContext, dto: InviteMemberDto, correlationId?: string) {
@@ -559,6 +601,55 @@ export class RbacService {
           code: 'RESOURCE_NOT_FOUND',
           message: 'Keanggotaan staf tidak ditemukan.',
         });
+      }
+
+      const nextStatus = dto.status ?? member.status;
+      // 1. Jika mengaktifkan kembali staf (DISABLED -> ACTIVE/INVITED), tegakkan kuota limit.max_staff
+      if (
+        member.status === 'DISABLED' &&
+        (nextStatus === 'ACTIVE' || nextStatus === 'INVITED')
+      ) {
+        const limitRes = await client.query<InviteMemberQueryRow>(
+          INVITE_MEMBER_SELECT_ORGANIZATION_ENTITLEMENTS_SQL,
+          [organizationId],
+        );
+        const staffLimit = limitRes.rows[0];
+        if (staffLimit && staffLimit.is_enabled && staffLimit.limit_value !== null) {
+          const countRes = await client.query<InviteMemberQueryRow2>(
+            INVITE_MEMBER_SELECT_MEMBERSHIPS_SQL,
+            [organizationId],
+          );
+          if (Number(countRes.rows[0]?.count ?? 0) >= staffLimit.limit_value) {
+            throw new DomainException({
+              status: HttpStatus.FORBIDDEN,
+              code: 'FORBIDDEN',
+              subCode: 'ENTITLEMENT_REQUIRED',
+              message: `Kuota staf maksimum (${staffLimit.limit_value}) pada paket langganan Anda telah tercapai.`,
+            });
+          }
+        }
+      }
+
+      // 2. Cegah penonaktifan ORG_OWNER aktif terakhir agar organisasi tidak terkunci permanen
+      if (member.status === 'ACTIVE' && nextStatus === 'DISABLED') {
+        const isOwnerRes = await client.query<{ is_owner: number }>(
+          CHECK_MEMBERSHIP_IS_ORG_OWNER_SQL,
+          [organizationId, membershipId],
+        );
+        if (isOwnerRes.rows[0]) {
+          const otherOwnersRes = await client.query<{ count: number }>(
+            COUNT_OTHER_ACTIVE_ORG_OWNERS_SQL,
+            [organizationId, membershipId],
+          );
+          if (Number(otherOwnersRes.rows[0]?.count ?? 0) === 0) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message:
+                'Tidak dapat menonaktifkan Pemilik Bisnis (ORG_OWNER) aktif terakhir pada organisasi ini.',
+            });
+          }
+        }
       }
 
       const res = await client.query<UpdateMembershipQueryRow2>(

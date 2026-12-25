@@ -62,6 +62,7 @@ export interface GlJournalEntryView {
 export interface AutoPostInvoicesResultView {
   posted_invoices_count: number;
   posted_expenses_count: number;
+  skipped_closed_period_count?: number;
   total_journals_created: number;
   journal_ids: string[];
 }
@@ -240,6 +241,10 @@ export interface AutoPostInvoicesQueryRow2 {
   grand_total: string;
   tax_total: string;
   net_revenue: string;
+  cash_debit: string;
+  ar_debit: string;
+  has_cash_debit: boolean;
+  has_ar_debit: boolean;
   has_tax: boolean;
   has_revenue: boolean;
 }
@@ -247,6 +252,8 @@ export interface AutoPostInvoicesQueryRow2 {
 export interface AutoPostInvoicesQueryRow3 {
   id: string;
   branch_id: string;
+  coa_account_id: string | null;
+  resolved_coa_account_id: string | null;
   category: string;
   description: string;
   amount: string;
@@ -294,6 +301,7 @@ export interface ListEfakturQueryRow {
 export interface CreateEfakturQueryRow {
   id: string;
   branch_id: string;
+  status: string;
   customer_name: string | null;
   tax_period: string;
   computed_dpp: string;
@@ -319,6 +327,7 @@ export interface ExportEfakturCsvQueryRow {
 export interface AssertPeriodOpenForDateInTxQueryRow {
   id: string;
   status: string;
+  date_in_range?: boolean;
 }
 
 export interface LoadJournalInTxQueryRow {

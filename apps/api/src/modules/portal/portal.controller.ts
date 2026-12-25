@@ -1,8 +1,19 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { CurrentAuth, PrincipalSurface, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { PublicRateLimit } from '../../common/rate-limit/public-rate-limit.decorator';
 import { CreatePortalReviewDto, LinkPhoneDto } from './portal.dto';
 import { PortalService } from './portal.service';
 
@@ -18,6 +29,7 @@ export class PortalController {
   }
 
   @Post('link-phone')
+  @PublicRateLimit({ keyPrefix: 'portal-link-phone', limit: 5, windowSeconds: 900 })
   @HttpCode(HttpStatus.OK)
   linkPhone(
     @CurrentAuth() auth: AuthContext,
@@ -33,28 +45,47 @@ export class PortalController {
   }
 
   @Get('pets/:petId/health-passport')
-  getPetHealthPassport(@CurrentAuth() auth: AuthContext, @Param('petId') petId: string) {
+  getPetHealthPassport(
+    @CurrentAuth() auth: AuthContext,
+    @Param('petId', ParseUUIDPipe) petId: string,
+  ) {
     return this.portal.getPetHealthPassport(auth, petId);
   }
 
   @Get('grooming-live')
-  listGroomingLive(@CurrentAuth() auth: AuthContext) {
-    return this.portal.listGroomingLive(auth);
+  listGroomingLive(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listGroomingLive(auth, { page, page_size: pageSize });
   }
 
   @Get('boarding-photos')
-  listBoardingPhotos(@CurrentAuth() auth: AuthContext) {
-    return this.portal.listBoardingPhotos(auth);
+  listBoardingPhotos(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listBoardingPhotos(auth, { page, page_size: pageSize });
   }
 
   @Get('orders')
-  listOrders(@CurrentAuth() auth: AuthContext) {
-    return this.portal.listOrders(auth);
+  listOrders(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listOrders(auth, { page, page_size: pageSize });
   }
 
   @Get('bookings')
-  listBookings(@CurrentAuth() auth: AuthContext) {
-    return this.portal.listBookings(auth);
+  listBookings(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listBookings(auth, { page, page_size: pageSize });
   }
 
   @Get('membership-cards')
@@ -63,6 +94,7 @@ export class PortalController {
   }
 
   @Post('reviews')
+  @PublicRateLimit({ keyPrefix: 'portal-reviews', limit: 10, windowSeconds: 900 })
   createVerifiedReview(@CurrentAuth() auth: AuthContext, @Body() dto: CreatePortalReviewDto) {
     return this.portal.createVerifiedReview(auth, dto);
   }

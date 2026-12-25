@@ -60,8 +60,40 @@ case "$MODE" in
     dc up -d api
     ;;
   whatsapp)
-    echo "==> Menyiapkan schema PostgreSQL evolution_api & menyalakan Evolution API v2..."
-    dc exec -T postgres psql -U petcare_owner -d petcare_os -c "CREATE SCHEMA IF NOT EXISTS evolution_api;"
+    echo "==> Menyiapkan schema & peran least-privilege PostgreSQL evolution_api lalu menyalakan Evolution API v2..."
+    set -a
+    # shellcheck disable=SC1090
+    source "$ENV_FILE"
+    set +a
+    EVO_USER="${EVOLUTION_DB_USER:-evolution_api_user}"
+    EVO_PASS="${EVOLUTION_DB_PASSWORD:-${POSTGRES_OWNER_PASSWORD}}"
+    if [ -z "${EVOLUTION_DB_PASSWORD:-}" ]; then
+      echo "PERINGATAN: EVOLUTION_DB_PASSWORD belum disetel di .env.prod; sangat disarankan memakai password acak terpisah untuk peran ${EVO_USER}."
+    fi
+    dc exec -T postgres psql -v ON_ERROR_STOP=1 -U petcare_owner -d petcare_os \
+      -v evo_user="$EVO_USER" \
+      -v evo_pass="$EVO_PASS" <<'EOSQL'
+CREATE SCHEMA IF NOT EXISTS evolution_api;
+
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'evo_user',
+  :'evo_pass'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'evo_user')\gexec
+
+SELECT format(
+  'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'evo_user',
+  :'evo_pass'
+)\gexec
+
+SELECT format('GRANT CONNECT ON DATABASE petcare_os TO %I', :'evo_user')\gexec
+SELECT format('REVOKE ALL ON SCHEMA public FROM %I', :'evo_user')\gexec
+SELECT format('GRANT USAGE, CREATE ON SCHEMA evolution_api TO %I', :'evo_user')\gexec
+SELECT format('ALTER SCHEMA evolution_api OWNER TO %I', :'evo_user')\gexec
+SELECT format('ALTER ROLE %I SET search_path TO evolution_api', :'evo_user')\gexec
+EOSQL
     dc --profile whatsapp up -d evolution-api
     dc up -d --build api
     ;;
@@ -73,14 +105,17 @@ case "$MODE" in
   setup-backup-cron)
     echo "==> Memasang jadwal cron backup harian PostgreSQL -> S3 (02:00 WIB / 19:00 UTC)..."
     chmod +x ./scripts/backup-postgres-s3.sh
-    CRON_CMD="0 19 * * * cd $(pwd) && /usr/bin/env bash ./scripts/backup-postgres-s3.sh >> /var/log/pawsnora-backup.log 2>&1"
+    APP_DIR="$(pwd)"
+    LOG_FILE="${APP_DIR}/pawsnora-backup.log"
+    CRON_CMD="0 19 * * * cd ${APP_DIR} && /usr/bin/env bash ./scripts/backup-postgres-s3.sh >> ${LOG_FILE} 2>&1"
     (crontab -l 2>/dev/null | grep -v "backup-postgres-s3.sh"; echo "${CRON_CMD}") | crontab -
-    echo "    Cron backup aktif! Cek dengan: crontab -l"
+    echo "    Cron backup aktif! Log disimpan di: ${LOG_FILE}"
+    echo "    Cek jadwal dengan: crontab -l"
     exit 0
     ;;
   demo)
     echo "==> Mengisi data demo..."
-    dc --profile tools run --rm --build migrator pnpm --filter @petcare/api prisma:seed:demo
+    dc --profile tools run --rm --build migrator "pnpm --filter @petcare/api prisma:seed:demo"
     exit 0
     ;;
   *)
@@ -96,7 +131,16 @@ docker image prune -f
 echo "==> Status container:"
 dc ps
 
-echo "==> Pengecekan health readiness:"
-sleep 3
-curl -s http://127.0.0.1/api/v1/health/ready || true
-echo ""
+echo "==> Pengecekan health readiness (internal container api):"
+READY_OK=0
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if dc exec -T api node -e "fetch('http://127.0.0.1:3001/api/v1/health/ready').then(async (r) => { const body = await r.text(); console.log(body); process.exit(r.ok ? 0 : 1); }).catch(() => process.exit(1))"; then
+    READY_OK=1
+    break
+  fi
+  sleep 2
+done
+if [ "$READY_OK" -ne 1 ]; then
+  echo "ERROR: Health readiness API gagal setelah 20 detik. Periksa log: docker logs pawsnora-api --tail 100"
+  exit 1
+fi

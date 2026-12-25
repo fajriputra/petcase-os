@@ -9,6 +9,7 @@ export const createProductSchema = z.object({
     .string()
     .trim()
     .regex(/^\d+(\.\d{1,4})?$/, 'Harga jual harus angka desimal valid.'),
+  image_url: z.string().trim().max(2048).optional(),
   track_batch: z.boolean(),
   track_expiry: z.boolean(),
 });

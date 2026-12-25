@@ -6,6 +6,7 @@ export interface RoleDashboardPerspective {
     readonly label: string;
     readonly path: string;
     readonly permission?: string;
+    readonly entitlement?: string;
   }[];
 }
 
@@ -15,9 +16,14 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     label: 'Pemilik Bisnis',
     focus: 'Pantau omzet multi-cabang, utilisasi paket, akuntansi buku besar & tata kelola.',
     actions: [
-      { label: 'Ringkasan Multi-Cabang', path: 'overview', permission: 'org.branch.read' },
+      { label: 'Ringkasan Multi-Cabang', path: 'overview', permission: 'org.settings.read' },
       { label: 'Laporan BI & Excel', path: 'reports', permission: 'reports.read' },
-      { label: 'Buku Besar & e-Faktur', path: 'accounting', permission: 'accounting.read' },
+      {
+        label: 'Buku Besar & e-Faktur',
+        path: 'accounting',
+        permission: 'accounting.read',
+        entitlement: 'module.hospital',
+      },
     ],
   },
   {
@@ -27,7 +33,12 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     actions: [
       { label: 'Toko Online & Booking', path: 'ecommerce', permission: 'ecommerce.read' },
       { label: 'Chat & Tele-Triage', path: 'chat', permission: 'chat.read' },
-      { label: 'AI, Forecasting & EDI', path: 'intelligence', permission: 'intelligence.read' },
+      {
+        label: 'AI, Forecasting & EDI',
+        path: 'intelligence',
+        permission: 'intelligence.read',
+        entitlement: 'module.hospital',
+      },
     ],
   },
   {
@@ -39,12 +50,19 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
         label: 'Kunjungan Klinis',
         path: 'clinical/encounters',
         permission: 'clinical.encounter.read',
+        entitlement: 'module.clinical',
       },
-      { label: 'Laboratorium', path: 'laboratory', permission: 'laboratory.read' },
+      {
+        label: 'Laboratorium',
+        path: 'laboratory',
+        permission: 'laboratory.read',
+        entitlement: 'module.clinical',
+      },
       {
         label: 'RS Lanjutan (ICU/Darah)',
         path: 'hospital-advanced',
         permission: 'hospital.advanced.read',
+        entitlement: 'module.hospital',
       },
     ],
   },
@@ -53,12 +71,23 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     label: 'Perawat Veteriner',
     focus: 'Tanda vital pasien, pemantauan bangsal rawat inap, ventilator ICU & persiapan bedah.',
     actions: [
-      { label: 'Rawat Inap & IGD', path: 'hospital', permission: 'hospital.admission.read' },
-      { label: 'Pembedahan', path: 'surgery', permission: 'surgery.read' },
+      {
+        label: 'Rawat Inap & IGD',
+        path: 'hospital',
+        permission: 'hospital.admission.read',
+        entitlement: 'module.hospital',
+      },
+      {
+        label: 'Pembedahan',
+        path: 'surgery',
+        permission: 'surgery.read',
+        entitlement: 'module.surgery',
+      },
       {
         label: 'Kartu Vaksinasi',
         path: 'clinical/vaccinations',
         permission: 'clinical.vaccination.manage',
+        entitlement: 'module.clinical',
       },
     ],
   },
@@ -67,8 +96,18 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     label: 'Apoteker / Farmasi',
     focus: 'Tinjauan resep, dispensing FEFO, obat racikan (compounding) & obat terkendali.',
     actions: [
-      { label: 'Farmasi & Racikan', path: 'pharmacy', permission: 'pharmacy.prescription.read' },
-      { label: 'Inventaris & PO', path: 'inventory', permission: 'inventory.stock.read' },
+      {
+        label: 'Farmasi & Racikan',
+        path: 'pharmacy',
+        permission: 'pharmacy.prescription.read',
+        entitlement: 'module.pharmacy',
+      },
+      {
+        label: 'Inventaris & PO',
+        path: 'inventory',
+        permission: 'inventory.stock.read',
+        entitlement: 'module.inventory',
+      },
     ],
   },
   {
@@ -77,8 +116,18 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     focus:
       'Sesi kasir shift, transaksi POS (termasuk mode offline), pembayaran QRIS & riwayat nota.',
     actions: [
-      { label: 'Kasir (POS)', path: 'pos', permission: 'pos.sale.execute' },
-      { label: 'Riwayat Penjualan POS', path: 'pos/history', permission: 'pos.sale.execute' },
+      {
+        label: 'Kasir (POS)',
+        path: 'pos',
+        permission: 'pos.sale.execute',
+        entitlement: 'module.pos',
+      },
+      {
+        label: 'Riwayat Penjualan POS',
+        path: 'pos/history',
+        permission: 'pos.sale.execute',
+        entitlement: 'module.pos',
+      },
       { label: 'Keuangan & Promo', path: 'finance', permission: 'finance.invoice.read' },
     ],
   },
@@ -97,7 +146,12 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     label: 'Groomer & Pet Care',
     focus: 'Jadwal salon grooming, checklist penerimaan & log harian kamar pet hotel.',
     actions: [
-      { label: 'Grooming & Boarding', path: 'pet-services', permission: 'grooming.manage' },
+      {
+        label: 'Grooming & Boarding',
+        path: 'pet-services',
+        permission: 'grooming.manage',
+        entitlement: 'module.grooming',
+      },
       { label: 'Chat Cabang', path: 'chat', permission: 'chat.read' },
     ],
   },
@@ -106,8 +160,18 @@ export const ROLE_DASHBOARD_PERSPECTIVES: readonly RoleDashboardPerspective[] = 
     label: 'Manajer Inventaris',
     focus: 'Kontrol stok FEFO, valuasi FIFO/WAC, blind stock opname, PO & demand forecasting.',
     actions: [
-      { label: 'Inventaris & PO', path: 'inventory', permission: 'inventory.stock.read' },
-      { label: 'Forecasting & EDI', path: 'intelligence', permission: 'intelligence.read' },
+      {
+        label: 'Inventaris & PO',
+        path: 'inventory',
+        permission: 'inventory.stock.read',
+        entitlement: 'module.inventory',
+      },
+      {
+        label: 'Forecasting & EDI',
+        path: 'intelligence',
+        permission: 'intelligence.read',
+        entitlement: 'module.hospital',
+      },
       { label: 'Laporan BI & Valuasi', path: 'reports', permission: 'reports.read' },
     ],
   },

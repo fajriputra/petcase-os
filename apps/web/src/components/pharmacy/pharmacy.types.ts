@@ -36,3 +36,56 @@ export interface ControlledLogItem {
   balance_after: string;
   occurred_at: string;
 }
+
+export interface PharmacyPrescriptionsPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  canAuthorize: boolean;
+}
+
+export interface PharmacyExpiryControlledPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  canReadControlled: boolean;
+}
+
+export interface CompoundingFormulaItem {
+  id: string;
+  code: string;
+  name: string;
+  dosage_form: string;
+  strength_label: string;
+  beyond_use_days: number;
+}
+
+export interface CompoundingRecordItem {
+  id: string;
+  batch_code: string;
+  prepared_quantity: string;
+  unit_label: string;
+  beyond_use_date: string;
+  formula_name?: string;
+}
+
+export interface PharmacyCompoundingPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  canManage: boolean;
+}
+
+export interface MedAdminItem {
+  id: string;
+  pet_name: string;
+  variant_name: string;
+  dose_quantity: string;
+  dose_unit: string;
+  route: string;
+  administered_by_name: string;
+  administered_at: string;
+  notes: string | null;
+}
+
+export interface PharmacyMarTabProps {
+  orgId: string;
+  branchId: string | undefined;
+}

@@ -2,6 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
@@ -105,20 +110,27 @@ export class ProcurementService {
     });
   }
 
-  async listPurchaseOrders(auth: AuthContext): Promise<{ items: PurchaseOrderView[] }> {
+  async listPurchaseOrders(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: PurchaseOrderView[] } | EnvelopedPayload<{ items: PurchaseOrderView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListPurchaseOrdersQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListPurchaseOrdersQueryRow>(
+        client,
         LIST_PURCHASE_ORDERS_SELECT_PURCHASE_ORDERS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
       );
       const items: PurchaseOrderView[] = [];
-      for (const r of res.rows) {
+      for (const r of rows) {
         const view = await this.loadPoInTx(client, orgId, r.id);
         if (view) items.push(view);
       }
-      return { items };
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -222,6 +234,14 @@ export class ProcurementService {
           code: 'OPTIMISTIC_LOCK_CONFLICT',
           subCode: 'STALE_VERSION',
           message: 'Versi PO sudah berubah.',
+        });
+      }
+      if (po.status !== 'DRAFT' && po.status !== 'SUBMITTED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Hanya pesanan pembelian berstatus draf atau diajukan yang dapat disetujui.',
         });
       }
       await client.query(APPROVE_PURCHASE_ORDER_UPDATE_PURCHASE_ORDERS_SQL, [poId, orgId]);
@@ -498,16 +518,23 @@ export class ProcurementService {
     };
   }
 
-  async listSupplierReturns(auth: AuthContext): Promise<{ items: SupplierReturnView[] }> {
+  async listSupplierReturns(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: SupplierReturnView[] } | EnvelopedPayload<{ items: SupplierReturnView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<SupplierReturnRow>(LIST_SUPPLIER_RETURNS_SQL, [
-        orgId,
-        branchId,
-      ]);
+      const { rows, meta } = await queryPaginatedRows<SupplierReturnRow>(
+        client,
+        LIST_SUPPLIER_RETURNS_SQL,
+        [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
+      );
       const items: SupplierReturnView[] = [];
-      for (const row of res.rows) {
+      for (const row of rows) {
         const lineRes = await client.query<SupplierReturnLineView>(LIST_SUPPLIER_RETURN_LINES_SQL, [
           orgId,
           row.id,
@@ -518,7 +545,7 @@ export class ProcurementService {
           created_at: row.created_at.toISOString(),
         });
       }
-      return { items };
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -529,6 +556,27 @@ export class ProcurementService {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const whRes = await client.query<ReceivePurchaseOrderQueryRow2>(
+        RECEIVE_PURCHASE_ORDER_SELECT_WAREHOUSES_SQL,
+        [dto.warehouse_id, orgId],
+      );
+      const wh = whRes.rows[0];
+      if (!wh) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Gudang retur pemasok tidak ditemukan atau tidak aktif.',
+        });
+      }
+      if (wh.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'WAREHOUSE_BRANCH_MISMATCH',
+          message: 'Gudang retur pemasok harus milik cabang aktif.',
+        });
+      }
+
       const seq = await this.sequences.nextInTx(client, {
         organizationId: orgId,
         branchId,
@@ -604,7 +652,28 @@ export class ProcurementService {
               status: HttpStatus.UNPROCESSABLE_ENTITY,
               code: 'BUSINESS_RULE_VIOLATION',
               subCode: 'INVALID_STATE_TRANSITION',
-              message: 'Hanya retur berstatus DRAFT yang dapat dikirim.',
+              message: 'Hanya retur berstatus draf yang dapat dikirim.',
+            });
+          }
+
+          const whRes = await client.query<ReceivePurchaseOrderQueryRow2>(
+            RECEIVE_PURCHASE_ORDER_SELECT_WAREHOUSES_SQL,
+            [sr.warehouse_id, orgId],
+          );
+          const wh = whRes.rows[0];
+          if (!wh) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Gudang retur pemasok tidak ditemukan atau tidak aktif.',
+            });
+          }
+          if (wh.branch_id !== branchId) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              subCode: 'WAREHOUSE_BRANCH_MISMATCH',
+              message: 'Gudang retur pemasok harus milik cabang aktif.',
             });
           }
 

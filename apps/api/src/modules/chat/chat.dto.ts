@@ -5,7 +5,7 @@ const CHAT_THREAD_TYPES: readonly ChatThreadType[] = ['GENERAL', 'TELE_TRIAGE', 
 
 const CHAT_THREAD_STATUSES: readonly ChatThreadStatus[] = ['OPEN', 'RESOLVED', 'ARCHIVED'];
 
-const STAFF_SENDER_ROLES: readonly ChatSenderRole[] = ['STAFF', 'VETERINARIAN', 'SYSTEM'];
+const STAFF_SENDER_ROLES: readonly ChatSenderRole[] = ['STAFF', 'VETERINARIAN'];
 
 export class CreatePortalChatThreadDto {
   @IsString()
@@ -60,7 +60,7 @@ export class SendStaffChatMessageDto {
 
   @IsOptional()
   @IsIn(STAFF_SENDER_ROLES)
-  sender_role?: 'STAFF' | 'VETERINARIAN' | 'SYSTEM';
+  sender_role?: 'STAFF' | 'VETERINARIAN';
 }
 
 export class UpdateChatThreadStatusDto {
@@ -78,4 +78,9 @@ export class UploadChatPhotoDto {
   @IsString()
   @MaxLength(160)
   filename?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  mime_type?: string;
 }

@@ -1,12 +1,14 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, CheckCircle2, Download, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { getWebEnv } from '@/lib/env';
@@ -46,9 +48,12 @@ export function AccountingWorkspaceInner({
   const [debitAccId, setDebitAccId] = useState('');
   const [creditAccId, setCreditAccId] = useState('');
   const [jAmount, setJAmount] = useState('');
+  const [journalStatus, setJournalStatus] = useState('');
   const [efSerial, setEfSerial] = useState('');
   const [efBuyer, setEfBuyer] = useState('');
   const [efDpp, setEfDpp] = useState('');
+  const journalPagination = useServerPagination(10, journalStatus);
+  const efakturPagination = useServerPagination(10);
 
   const accountsQuery = useQuery({
     queryKey: ['accounting', orgId, 'accounts'],
@@ -59,12 +64,27 @@ export function AccountingWorkspaceInner({
   });
 
   const journalsQuery = useQuery({
-    queryKey: ['accounting', orgId, 'journals'],
+    queryKey: [
+      'accounting',
+      orgId,
+      'journals',
+      journalStatus,
+      journalPagination.page,
+      journalPagination.pageSize,
+    ],
     enabled: tab === 'journals',
-    queryFn: async () =>
-      extractList<GlJournalItem>(
-        (await apiRequest<unknown>('/accounting/journals', { organizationId: orgId })).data,
-      ),
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(journalPagination.page),
+        page_size: String(journalPagination.pageSize),
+      });
+      if (journalStatus) qs.set('status', journalStatus);
+      const res = await apiRequest<unknown>(`/accounting/journals?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+      return { items: extractList<GlJournalItem>(res.data), meta: res.meta };
+    },
   });
 
   const tbQuery = useQuery({
@@ -101,13 +121,25 @@ export function AccountingWorkspaceInner({
   });
 
   const efakturQuery = useQuery({
-    queryKey: ['accounting', orgId, 'efaktur'],
+    queryKey: ['accounting', orgId, 'efaktur', efakturPagination.page, efakturPagination.pageSize],
     enabled: tab === 'efaktur',
-    queryFn: async () =>
-      extractList<EfakturItem>(
-        (await apiRequest<unknown>('/accounting/efaktur', { organizationId: orgId })).data,
-      ),
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(efakturPagination.page),
+        page_size: String(efakturPagination.pageSize),
+      });
+      const res = await apiRequest<unknown>(`/accounting/efaktur?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+      return { items: extractList<EfakturItem>(res.data), meta: res.meta };
+    },
   });
+
+  const journalItems = journalsQuery.data?.items ?? [];
+  const journalMeta = journalPagination.resolveMeta(journalsQuery.data?.meta, journalItems.length);
+  const efakturItems = efakturQuery.data?.items ?? [];
+  const efakturMeta = efakturPagination.resolveMeta(efakturQuery.data?.meta, efakturItems.length);
 
   const seedCoaMutation = useMutation({
     mutationFn: () =>
@@ -291,7 +323,7 @@ export function AccountingWorkspaceInner({
                 loading={seedCoaMutation.isPending}
                 onClick={() => seedCoaMutation.mutate()}
               >
-                Muat COA Standar Indonesia
+                Muat COA Standar
               </Button>
             )
           }
@@ -366,20 +398,33 @@ export function AccountingWorkspaceInner({
 
       {tab === 'journals' && (
         <Panel
-          title="Jurnal Umum Double-Entry"
+          title={`Jurnal Umum Double-Entry (${journalMeta.totalItems})`}
           actions={
-            canManage && (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                loading={autoPostMutation.isPending}
-                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
-                onClick={() => autoPostMutation.mutate()}
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={journalStatus}
+                onChange={(e) => setJournalStatus(e.target.value)}
+                className="w-40"
+                aria-label="Filter status jurnal"
               >
-                Auto-Post Faktur & Biaya
-              </Button>
-            )
+                <option value="">Semua status</option>
+                <option value="DRAFT">Draf</option>
+                <option value="POSTED">Diposting</option>
+                <option value="REVERSED">Dibalik</option>
+              </Select>
+              {canManage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={autoPostMutation.isPending}
+                  iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+                  onClick={() => autoPostMutation.mutate()}
+                >
+                  Auto-Post Faktur & Biaya
+                </Button>
+              )}
+            </div>
           }
         >
           {canManage && (
@@ -435,14 +480,14 @@ export function AccountingWorkspaceInner({
                   disabled={!debitAccId || !creditAccId || !jAmount || !jDesc.trim()}
                   onClick={() => createJournalMutation.mutate()}
                 >
-                  Simpan Draf Jurnal Seimbang
+                  Simpan Draf Jurnal
                 </Button>
               </div>
             </div>
           )}
 
           <div className="space-y-2">
-            {(journalsQuery.data ?? []).map((j) => (
+            {journalItems.map((j) => (
               <div
                 key={j.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white p-4 text-sm"
@@ -490,6 +535,16 @@ export function AccountingWorkspaceInner({
               </div>
             ))}
           </div>
+          {journalItems.length > 0 && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...journalMeta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={journalPagination.setPage}
+                onPageSizeChange={journalPagination.setPageSize}
+              />
+            </div>
+          )}
         </Panel>
       )}
 
@@ -634,7 +689,7 @@ export function AccountingWorkspaceInner({
           )}
 
           <div className="space-y-2">
-            {(efakturQuery.data ?? []).map((ef) => (
+            {efakturItems.map((ef) => (
               <div
                 key={ef.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
@@ -652,6 +707,16 @@ export function AccountingWorkspaceInner({
               </div>
             ))}
           </div>
+          {efakturItems.length > 0 && (
+            <div className="mt-3 overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...efakturMeta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={efakturPagination.setPage}
+                onPageSizeChange={efakturPagination.setPageSize}
+              />
+            </div>
+          )}
         </Panel>
       )}
     </div>

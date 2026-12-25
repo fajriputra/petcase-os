@@ -14,10 +14,11 @@ export function NotificationsView({ orgSlug }: { orgSlug: string }) {
       description="Pantau pemberitahuan operasional cabang dan atur preferensi kanal notifikasi Anda."
       permission="notifications.read"
     >
-      {({ org, activeBranchId }) => (
+      {({ org, activeBranchId, can }) => (
         <NotificationsInner
           orgId={org.organization_id}
           branchId={activeBranchId}
+          canSendTest={can('org.branch.manage')}
           onRefresh={() => {
             void qc.invalidateQueries({ queryKey: ['notifications', org.organization_id] });
           }}

@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -74,14 +75,34 @@ export class StorageService implements OnModuleDestroy {
     objectKey: string;
     expiresInSeconds: number;
     downloadFileName?: string;
+    contentType?: string;
+    disposition?: 'inline' | 'attachment';
   }): Promise<string> {
     const safeName = params.downloadFileName?.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const disp = params.disposition ?? 'inline';
     const cmd = new GetObjectCommand({
       Bucket: this.bucket,
       Key: params.objectKey,
-      ResponseContentDisposition: safeName ? `inline; filename="${safeName}"` : undefined,
+      ResponseContentType: params.contentType,
+      ResponseContentDisposition: safeName ? `${disp}; filename="${safeName}"` : disp,
     });
     return getSignedUrl(this.client, cmd, { expiresIn: params.expiresInSeconds });
+  }
+
+  async deleteObject(objectKey: string): Promise<void> {
+    try {
+      await this.client.send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: objectKey,
+        }),
+      );
+    } catch (error) {
+      this.logger.warn(
+        { err: error instanceof Error ? error.message : String(error), objectKey },
+        'Gagal menghapus objek penyimpanan lama (best-effort)',
+      );
+    }
   }
 
   async headObject(

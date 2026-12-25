@@ -3,6 +3,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  parsePaginationQuery,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { requireOrgBranchContext, requireOrgContext } from '../../common/utils/context.util';
@@ -12,11 +17,13 @@ import type { AddLabResultDto, AddLabSampleDto, CreateLabOrderDto } from './labo
 import {
   ADD_RESULT_UPDATE_LAB_ORDERS_SQL,
   ADD_SAMPLE_UPDATE_LAB_ORDERS_SQL,
+  COUNT_LAB_ORDERS_SQL,
   CREATE_ORDER_SELECT_PETS_SQL,
   INSERT_LAB_ORDER_SQL,
   INSERT_LAB_RESULT_SQL,
   INSERT_LAB_SAMPLE_SQL,
   LIST_LAB_ORDERS_SQL,
+  SELECT_LAB_ORDER_BY_ID_FOR_UPDATE_SQL,
   SELECT_LAB_ORDER_BY_ID_SQL,
   SELECT_LAB_RESULTS_SQL,
   SELECT_LAB_SAMPLES_SQL,
@@ -44,19 +51,44 @@ export class LaboratoryService {
     private readonly outbox: OutboxService,
   ) {}
 
-  async listOrders(auth: AuthContext, status?: string): Promise<LabOrderView[]> {
+  async listOrders(
+    auth: AuthContext,
+    query?: string | { status?: string; q?: string; page?: string; page_size?: string },
+  ): Promise<EnvelopedPayload<LabOrderView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const opts = typeof query === 'string' ? { status: query } : (query ?? {});
+    const pag = parsePaginationQuery(opts.page, opts.page_size, {
+      defaultPageSize: 100,
+      maxPageSize: 100,
+    });
+    const statusFilter = opts.status?.trim() || null;
+    const searchLike = opts.q?.trim() ? `%${opts.q.trim()}%` : null;
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const countRes = await client.query<{ total: number }>(COUNT_LAB_ORDERS_SQL, [
+        orgId,
+        branchId,
+        statusFilter,
+        searchLike,
+      ]);
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
       const res = await client.query<Record<string, unknown>>(LIST_LAB_ORDERS_SQL, [
         orgId,
         branchId,
-        status?.trim() || null,
+        statusFilter,
+        searchLike,
+        pag.pageSize,
+        safeOffset,
       ]);
       const items: LabOrderView[] = [];
       for (const row of res.rows) {
         items.push(await this.hydrateOrder(client, orgId, row));
       }
-      return items;
+      return envelopedPaginated(items, safePage, pag.pageSize, total);
     });
   }
 
@@ -288,7 +320,7 @@ export class LaboratoryService {
     branchId: string,
     orderId: string,
   ): Promise<Record<string, unknown>> {
-    const res = await client.query<Record<string, unknown>>(SELECT_LAB_ORDER_BY_ID_SQL, [
+    const res = await client.query<Record<string, unknown>>(SELECT_LAB_ORDER_BY_ID_FOR_UPDATE_SQL, [
       orgId,
       orderId,
     ]);

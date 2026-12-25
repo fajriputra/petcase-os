@@ -3,6 +3,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { formatDateOnly } from '../../common/utils/format.util';
@@ -42,7 +47,9 @@ import type {
   CreateDispensingQueryRow2,
   CreateDrugProfileQueryRow,
   CreateDrugProfileQueryRow2,
+  CreatePrescriptionEncounterQueryRow,
   CreateRecallQueryRow,
+  DispensingAggregatedQtyRow,
   DispensingItemView,
   DispensingView,
   DrugBatchFefoView,
@@ -59,8 +66,11 @@ import type {
   LoadPrescriptionInTxQueryRow,
   MedicationAdministrationView,
   MedicationRecallView,
+  PrescriptionItemValidationRow,
   PrescriptionItemView,
   PrescriptionView,
+  ProductBatchValidationRow,
+  ProductVariantPolicyRow,
   RecordMedicationAdministrationQueryRow,
 } from './pharmacy.types';
 import {
@@ -98,6 +108,7 @@ import {
   CREATE_RECALL_UPDATE_PRODUCT_BATCHES_SQL,
   INSERT_COMPOUNDING_FORMULA_SQL,
   INSERT_COMPOUNDING_RECORD_SQL,
+  INSERT_CONTROLLED_MED_ADMIN_LOG_SQL,
   LIST_COMPOUNDING_FORMULAS_SQL,
   LIST_CONTROLLED_LOGS_SELECT_CONTROLLED_MEDICINE_LOGS_SQL,
   LIST_DRUG_PROFILES_SELECT_DRUG_PROFILES_SQL,
@@ -107,7 +118,11 @@ import {
   LOAD_PRESCRIPTION_IN_TX_SELECT_PRESCRIPTIONS_SQL,
   LOAD_PRESCRIPTION_IN_TX_SELECT_PRESCRIPTION_ITEMS_SQL,
   RECORD_MEDICATION_ADMINISTRATION_INSERT_MEDICATION_ADMINISTRATIONS_SQL,
+  SELECT_AGGREGATED_DISPENSING_QTY_SQL,
   SELECT_COMPOUNDING_FORMULA_BY_ID_SQL,
+  SELECT_PRESCRIPTION_ITEMS_FOR_VALIDATION_SQL,
+  SELECT_PRODUCT_BATCH_FOR_CLINICAL_USE_SQL,
+  SELECT_VARIANT_POLICY_SQL,
   buildListCompoundingRecordsSELECTCompoundingRecordsSql,
   buildListFefoBatchesSELECTProductBatchesSql,
   buildListPrescriptionsSELECTPrescriptionsSql,
@@ -186,7 +201,8 @@ export class PharmacyService {
     auth: AuthContext,
     status?: string,
     petId?: string,
-  ): Promise<{ items: PrescriptionView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: PrescriptionView[] } | EnvelopedPayload<{ items: PrescriptionView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['organization_id = $1'];
@@ -200,16 +216,20 @@ export class PharmacyService {
         conds.push(`pet_id = $${idx++}`);
         vals.push(petId);
       }
-      const res = await client.query<ListPrescriptionsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListPrescriptionsQueryRow>(
+        client,
         buildListPrescriptionsSELECTPrescriptionsSql(conds.join(' AND ')),
         vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
       const items: PrescriptionView[] = [];
-      for (const r of res.rows) {
+      for (const r of rows) {
         const view = await this.loadPrescriptionInTx(client, orgId, r.id);
         if (view) items.push(view);
       }
-      return { items };
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -222,15 +242,32 @@ export class PharmacyService {
     const branchId = auth.activeBranchId as string;
 
     const rxId = await this.prisma.withTenantTransaction(orgId, async (client) => {
-      const encRes = await client.query<ListPrescriptionsQueryRow>(
+      const encRes = await client.query<CreatePrescriptionEncounterQueryRow>(
         CREATE_PRESCRIPTION_SELECT_ENCOUNTERS_SQL,
         [dto.encounter_id, orgId, dto.pet_id],
       );
-      if (!encRes.rows[0]) {
+      const enc = encRes.rows[0];
+      if (!enc) {
         throw new DomainException({
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Kunjungan klinis atau pasien tidak ditemukan.',
+        });
+      }
+      if (enc.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Kunjungan klinis milik cabang lain.',
+        });
+      }
+      if (enc.status === 'VOIDED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Tidak dapat menerbitkan resep untuk kunjungan klinis yang sudah dibatalkan.',
         });
       }
 
@@ -526,6 +563,61 @@ export class PharmacyService {
         });
       }
 
+      // Validasi kesesuaian varian dengan item resep serta kewajiban pemilihan batch/kedaluwarsa
+      const rxItemsRes = await client.query<PrescriptionItemValidationRow>(
+        SELECT_PRESCRIPTION_ITEMS_FOR_VALIDATION_SQL,
+        [orgId, rxId],
+      );
+      const rxItemById = new Map(rxItemsRes.rows.map((r) => [r.id, r]));
+
+      const variantIds = [...new Set(dto.items.map((i) => i.product_variant_id))];
+      const variantPoliciesRes = await client.query<ProductVariantPolicyRow>(
+        SELECT_VARIANT_POLICY_SQL,
+        [orgId, variantIds],
+      );
+      const variantPolicyById = new Map(variantPoliciesRes.rows.map((v) => [v.id, v]));
+
+      for (const item of dto.items) {
+        const rxItem = rxItemById.get(item.prescription_item_id);
+        if (!rxItem) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Item resep tidak ditemukan pada resep yang dipilih.',
+          });
+        }
+        const variant = variantPolicyById.get(item.product_variant_id);
+        if (!variant) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Varian produk obat tidak ditemukan.',
+          });
+        }
+        if (variant.product_id !== rxItem.product_id) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Varian obat yang diserahkan tidak sesuai dengan produk pada resep dokter.',
+          });
+        }
+        if (rxItem.product_variant_id && rxItem.product_variant_id !== item.product_variant_id) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Varian obat yang diserahkan harus sesuai dengan varian spesifik pada resep.',
+          });
+        }
+        if ((variant.track_batch || variant.track_expiry) && !item.product_batch_id) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message:
+              'Produk obat ini mewajibkan pemilihan batch untuk validasi kedaluwarsa dan penarikan obat.',
+          });
+        }
+      }
+
       const dRes = await client.query<ListPrescriptionsQueryRow>(
         CREATE_DISPENSING_INSERT_DISPENSINGS_SQL,
         [orgId, branchId, wh.id, rxId, auth.userId],
@@ -634,13 +726,32 @@ export class PharmacyService {
             [orgId, dispensingId],
           );
 
-          const movements: StockMovementLineInput[] = [];
+          // Validasi kesesuaian varian terhadap resep & kebijakan pelacakan batch/kedaluwarsa
+          const rxItemsRes = await client.query<PrescriptionItemValidationRow>(
+            SELECT_PRESCRIPTION_ITEMS_FOR_VALIDATION_SQL,
+            [orgId, disp.prescription_id],
+          );
+          const rxItemById = new Map(rxItemsRes.rows.map((r) => [r.id, r]));
 
-          for (const item of itemsRes.rows) {
-            // 1. Cek over-dispense secara eksak di PostgreSQL NUMERIC
+          const uniqueVariantIds = [...new Set(itemsRes.rows.map((i) => i.product_variant_id))];
+          const variantPolicyRes =
+            uniqueVariantIds.length > 0
+              ? await client.query<ProductVariantPolicyRow>(SELECT_VARIANT_POLICY_SQL, [
+                  orgId,
+                  uniqueVariantIds,
+                ])
+              : { rows: [] as ProductVariantPolicyRow[] };
+          const variantPolicyById = new Map(variantPolicyRes.rows.map((v) => [v.id, v]));
+
+          // 1. Agregasi total kuantitas per prescription_item_id SEBELUM cek over-dispense (aman untuk split-batch)
+          const aggregatedRes = await client.query<DispensingAggregatedQtyRow>(
+            SELECT_AGGREGATED_DISPENSING_QTY_SQL,
+            [orgId, dispensingId],
+          );
+          for (const agg of aggregatedRes.rows) {
             const piRes = await client.query<ConfirmDispensingQueryRow4>(
               CONFIRM_DISPENSING_SELECT_PRESCRIPTION_ITEMS_SQL,
-              [item.prescription_item_id, disp.prescription_id, orgId, item.quantity],
+              [agg.prescription_item_id, disp.prescription_id, orgId, agg.total_quantity],
             );
             if (!piRes.rows[0]) {
               throw new DomainException({
@@ -657,12 +768,53 @@ export class PharmacyService {
                 message: 'Jumlah obat yang diserahkan melebihi jumlah pada resep dokter.',
               });
             }
+          }
+
+          const movements: StockMovementLineInput[] = [];
+
+          for (const item of itemsRes.rows) {
+            const rxItem = rxItemById.get(item.prescription_item_id);
+            const variant = variantPolicyById.get(item.product_variant_id);
+            if (!rxItem || !variant) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Item resep atau varian obat tidak ditemukan.',
+              });
+            }
+            if (variant.product_id !== rxItem.product_id) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message:
+                  'Varian obat yang diserahkan tidak sesuai dengan produk pada resep dokter.',
+              });
+            }
+            if (
+              rxItem.product_variant_id &&
+              rxItem.product_variant_id !== item.product_variant_id
+            ) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message:
+                  'Varian obat yang diserahkan harus sesuai dengan varian spesifik pada resep.',
+              });
+            }
+            if ((variant.track_batch || variant.track_expiry) && !item.product_batch_id) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message:
+                  'Produk obat ini mewajibkan pemilihan batch untuk validasi kedaluwarsa dan penarikan obat.',
+              });
+            }
 
             // 2. Validasi batch: blokir BATCH_RECALLED dan BATCH_EXPIRED (ADR-0004 & keselamatan klinis)
             if (item.product_batch_id) {
               const bRes = await client.query<ConfirmDispensingQueryRow5>(
                 CONFIRM_DISPENSING_SELECT_PRODUCT_BATCHES_SQL,
-                [item.product_batch_id, orgId, disp.warehouse_id],
+                [item.product_batch_id, orgId, disp.warehouse_id, item.product_variant_id],
               );
               const batch = bRes.rows[0];
               if (!batch) {
@@ -713,15 +865,17 @@ export class PharmacyService {
             lines: movements,
           });
 
-          // 4. Perbarui quantity_dispensed & tulis ControlledMedicineLog bila obat terkontrol
-          for (const item of itemsRes.rows) {
+          // 4. Perbarui quantity_dispensed (per item resep teragregasi) & tulis ControlledMedicineLog bila obat terkontrol
+          for (const agg of aggregatedRes.rows) {
             await client.query(CONFIRM_DISPENSING_UPDATE_PRESCRIPTION_ITEMS_SQL, [
-              item.prescription_item_id,
+              agg.prescription_item_id,
               disp.prescription_id,
               orgId,
-              item.quantity,
+              agg.total_quantity,
             ]);
+          }
 
+          for (const item of itemsRes.rows) {
             const ctrlRes = await client.query<ConfirmDispensingQueryRow6>(
               CONFIRM_DISPENSING_SELECT_PRODUCT_VARIANTS_SQL,
               [item.product_variant_id, orgId],
@@ -811,6 +965,101 @@ export class PharmacyService {
         payload: dto,
         statusCode: 201,
         handler: async () => {
+          // 1. Validasi gudang sumber milik cabang aktif & aktif
+          if (dto.source_warehouse_id) {
+            const whRes = await client.query<CreateDispensingQueryRow2>(
+              CREATE_DISPENSING_SELECT_WAREHOUSES_SQL,
+              [dto.source_warehouse_id, orgId],
+            );
+            const wh = whRes.rows[0];
+            if (!wh) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Gudang sumber obat tidak ditemukan atau tidak aktif.',
+              });
+            }
+            if (wh.branch_id !== branchId) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'WAREHOUSE_BRANCH_MISMATCH',
+                message: 'Gudang sumber pemberian obat harus milik cabang aktif.',
+              });
+            }
+          }
+
+          // 2. Cek kebijakan pelacakan batch/kedaluwarsa & status obat terkontrol
+          const variantRes = await client.query<ProductVariantPolicyRow>(
+            SELECT_VARIANT_POLICY_SQL,
+            [orgId, [dto.product_variant_id]],
+          );
+          const variant = variantRes.rows[0];
+          if (!variant) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Varian obat tidak ditemukan.',
+            });
+          }
+          if ((variant.track_batch || variant.track_expiry) && !dto.product_batch_id) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message:
+                'Obat ini mewajibkan pemilihan batch untuk validasi kedaluwarsa dan penarikan obat.',
+            });
+          }
+
+          let batchWarehouseId: string | null = null;
+          if (dto.product_batch_id) {
+            const batchRes = await client.query<ProductBatchValidationRow>(
+              SELECT_PRODUCT_BATCH_FOR_CLINICAL_USE_SQL,
+              [dto.product_batch_id, orgId],
+            );
+            const batch = batchRes.rows[0];
+            if (
+              !batch ||
+              batch.product_variant_id !== dto.product_variant_id ||
+              (dto.source_warehouse_id && batch.warehouse_id !== dto.source_warehouse_id)
+            ) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Batch obat tidak ditemukan pada varian/gudang yang dipilih.',
+              });
+            }
+            if (batch.is_recalled) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'BATCH_RECALLED',
+                message:
+                  'Batch obat ini sedang dalam status penarikan (RECALL) dan dilarang diberikan kepada pasien.',
+              });
+            }
+            if (batch.is_expired) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'BATCH_EXPIRED',
+                message:
+                  'Batch obat ini telah melewati tanggal kedaluwarsa dan dilarang diberikan kepada pasien.',
+              });
+            }
+            batchWarehouseId = batch.warehouse_id;
+          }
+
+          const logWarehouseId = dto.source_warehouse_id ?? batchWarehouseId;
+          if (variant.is_controlled && !logWarehouseId) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message:
+                'Obat terkontrol wajib mencantumkan gudang sumber untuk pencatatan log obat terkontrol.',
+            });
+          }
+
           const ins = await client.query<RecordMedicationAdministrationQueryRow>(
             RECORD_MEDICATION_ADMINISTRATION_INSERT_MEDICATION_ADMINISTRATIONS_SQL,
             [
@@ -832,8 +1081,9 @@ export class PharmacyService {
           );
           const rec = ins.rows[0]!;
 
+          let balanceAfter = '0';
           if (dto.source_warehouse_id) {
-            await this.inventory.postMovementsInTx(client, {
+            const posted = await this.inventory.postMovementsInTx(client, {
               organizationId: orgId,
               actorUserId: auth.userId,
               correlationId,
@@ -851,6 +1101,21 @@ export class PharmacyService {
                 },
               ],
             });
+            balanceAfter = posted[0]?.balance_after ?? '0';
+          }
+
+          if (variant.is_controlled && logWarehouseId) {
+            await client.query(INSERT_CONTROLLED_MED_ADMIN_LOG_SQL, [
+              orgId,
+              branchId,
+              logWarehouseId,
+              dto.product_variant_id,
+              dto.product_batch_id ?? null,
+              `-${dto.dose_quantity}`,
+              balanceAfter,
+              rec.id,
+              auth.userId,
+            ]);
           }
 
           return {
@@ -873,12 +1138,14 @@ export class PharmacyService {
     auth: AuthContext,
     warehouseId?: string,
     productVariantId?: string,
-  ): Promise<{ items: DrugBatchFefoView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: DrugBatchFefoView[] } | EnvelopedPayload<{ items: DrugBatchFefoView[] }>> {
     const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const conds = ['pb.organization_id = $1', 'sb.quantity_on_hand > 0'];
-      const vals: unknown[] = [orgId];
-      let idx = 2;
+      const conds = ['pb.organization_id = $1', 'w.branch_id = $2', 'sb.quantity_on_hand > 0'];
+      const vals: unknown[] = [orgId, branchId];
+      let idx = 3;
       if (warehouseId) {
         conds.push(`pb.warehouse_id = $${idx++}`);
         vals.push(warehouseId);
@@ -887,13 +1154,16 @@ export class PharmacyService {
         conds.push(`pb.product_variant_id = $${idx++}`);
         vals.push(productVariantId);
       }
-      const res = await client.query<ListFefoBatchesQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListFefoBatchesQueryRow>(
+        client,
         buildListFefoBatchesSELECTProductBatchesSql(conds.join(' AND ')),
         vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      return {
-        items: res.rows.map((r) => ({ ...r, expires_at: formatDateOnly(r.expires_at) })),
-      };
+      const items = rows.map((r) => ({ ...r, expires_at: formatDateOnly(r.expires_at) }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -908,34 +1178,50 @@ export class PharmacyService {
   async listMedicationAdministrations(
     auth: AuthContext,
     petId?: string,
-  ): Promise<{ items: MedicationAdministrationView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<
+    | { items: MedicationAdministrationView[] }
+    | EnvelopedPayload<{ items: MedicationAdministrationView[] }>
+  > {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListMedicationAdministrationsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListMedicationAdministrationsQueryRow>(
+        client,
         LIST_MEDICATION_ADMINISTRATIONS_SQL,
         [orgId, branchId, petId?.trim() || null],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          administered_at: r.administered_at.toISOString(),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        administered_at: r.administered_at.toISOString(),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
-  async listControlledLogs(auth: AuthContext): Promise<{ items: ControlledMedicineLogView[] }> {
+  async listControlledLogs(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<
+    | { items: ControlledMedicineLogView[] }
+    | EnvelopedPayload<{ items: ControlledMedicineLogView[] }>
+  > {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListControlledLogsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListControlledLogsQueryRow>(
+        client,
         LIST_CONTROLLED_LOGS_SELECT_CONTROLLED_MEDICINE_LOGS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      return {
-        items: res.rows.map((r) => ({ ...r, occurred_at: r.occurred_at.toISOString() })),
-      };
+      const items = rows.map((r) => ({ ...r, occurred_at: r.occurred_at.toISOString() }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -1109,7 +1395,10 @@ export class PharmacyService {
     auth: AuthContext,
     formulaId?: string,
     petId?: string,
-  ): Promise<{ items: CompoundingRecordView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: CompoundingRecordView[] } | EnvelopedPayload<{ items: CompoundingRecordView[] }>
+  > {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['cr.organization_id = $1'];
@@ -1128,18 +1417,21 @@ export class PharmacyService {
         vals.push(petId);
       }
 
-      const res = await client.query<ListCompoundingRecordsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListCompoundingRecordsQueryRow>(
+        client,
         buildListCompoundingRecordsSELECTCompoundingRecordsSql(conds.join(' AND ')),
         vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          beyond_use_date: formatDateOnly(r.beyond_use_date),
-          created_at: r.created_at.toISOString(),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        beyond_use_date: formatDateOnly(r.beyond_use_date),
+        created_at: r.created_at.toISOString(),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 

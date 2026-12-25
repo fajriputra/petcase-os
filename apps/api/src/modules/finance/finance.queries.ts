@@ -9,7 +9,9 @@ export const LIST_CASH_SESSIONS_SELECT_CASH_SESSIONS_SQL = `
 
 export const OPEN_CASH_SESSION_SELECT_CASH_SESSIONS_SQL = `
   SELECT id FROM cash_sessions
-  WHERE organization_id = $1 AND branch_id = $2 AND status = 'OPEN' LIMIT 1
+  WHERE organization_id = $1 AND branch_id = $2 AND status = 'OPEN'
+  LIMIT 1
+  FOR SHARE
 `;
 
 export const OPEN_CASH_SESSION_INSERT_CASH_SESSIONS_SQL = `
@@ -127,7 +129,20 @@ export const ISSUE_INVOICE_UPDATE_INVOICES_SQL = `
 `;
 
 export const VOID_INVOICE_SELECT_INVOICES_SQL = `
-  SELECT branch_id, status, (amount_paid > 0) AS has_payments, version
+  SELECT branch_id,
+         status,
+         (amount_paid > 0) AS has_payments,
+         (amount_credited > 0) AS has_credits,
+         EXISTS (
+           SELECT 1
+           FROM payment_allocations pa
+           JOIN payments p
+             ON p.id = pa.payment_id AND p.organization_id = pa.organization_id
+           WHERE pa.organization_id = invoices.organization_id
+             AND pa.invoice_id = invoices.id
+             AND p.status IN ('PENDING', 'SUCCEEDED')
+         ) AS has_pending_payments,
+         version
   FROM invoices WHERE id = $1 AND organization_id = $2 FOR UPDATE
 `;
 
@@ -191,8 +206,19 @@ export const HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENT_WEBHOOK_EVENTS_SQL = 
 `;
 
 export const HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENTS_SQL = `
-  SELECT id, status FROM payments
+  SELECT id, branch_id, amount::text, status FROM payments
   WHERE organization_id = $1 AND provider_ref = $2 FOR UPDATE
+`;
+
+export const HANDLE_INBOUND_PAYMENT_WEBHOOK_MARK_PAYMENT_FAILED_SQL = `
+  UPDATE payments SET status = 'FAILED', updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2 AND status = 'PENDING'
+`;
+
+export const VERIFY_WAREHOUSE_FOR_POS_BRANCH_SQL = `
+  SELECT id FROM warehouses
+  WHERE id = $1 AND organization_id = $2 AND branch_id = $3 AND is_active = true
+  LIMIT 1
 `;
 
 export const HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL = `
@@ -213,7 +239,7 @@ export const HANDLE_INBOUND_PAYMENT_WEBHOOK_UPDATE_PAYMENTS_SQL = `
 `;
 
 export const ISSUE_CREDIT_NOTE_SELECT_INVOICES_SQL = `
-  SELECT branch_id, customer_id, currency_code,
+  SELECT branch_id, status, customer_id, currency_code,
          ((amount_credited + $3::numeric(20,4)) > grand_total) AS exceeds
   FROM invoices WHERE id = $1 AND organization_id = $2 FOR UPDATE
 `;
@@ -403,7 +429,8 @@ export const COMPLETE_POS_SALE_INSERT_LOYALTY_POINT_LEDGERS_SQL = `
   )
 `;
 
-export const LIST_EXPENSES_SELECT_EXPENSES_SQL = `
+export function buildListExpensesSql(whereClause: string): string {
+  return `
   SELECT e.id, e.branch_id, e.coa_account_id,
          ga.code AS coa_account_code, ga.name AS coa_account_name,
          e.category, e.description, e.currency_code, e.amount::text,
@@ -411,9 +438,10 @@ export const LIST_EXPENSES_SELECT_EXPENSES_SQL = `
   FROM expenses e
   LEFT JOIN gl_accounts ga
     ON ga.id = e.coa_account_id AND ga.organization_id = e.organization_id
-  WHERE e.organization_id = $1 AND e.branch_id = $2
-  ORDER BY e.incurred_date DESC, e.created_at DESC LIMIT 100
+  WHERE ${whereClause}
+  ORDER BY e.incurred_date DESC, e.created_at DESC
 `;
+}
 
 export const CREATE_EXPENSE_INSERT_EXPENSES_SQL = `
   INSERT INTO expenses (
@@ -461,7 +489,9 @@ export const APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_PAYMENT_ALLOCATIONS_SQL 
 `;
 
 export const APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_INVOICES_SQL = `
-  SELECT ((amount_paid + $3::numeric(20,4)) > GREATEST(0, grand_total - amount_credited)) AS over,
+  SELECT branch_id,
+         status,
+         ((amount_paid + $3::numeric(20,4)) > GREATEST(0, grand_total - amount_credited)) AS over,
          ((amount_paid + $3::numeric(20,4)) >= GREATEST(0, grand_total - amount_credited)) AS fully_paid
   FROM invoices WHERE id = $1 AND organization_id = $2 FOR UPDATE
 `;
@@ -505,8 +535,15 @@ export const LOAD_PAYMENT_IN_TX_SELECT_PAYMENT_ALLOCATIONS_SQL = `
   WHERE organization_id = $1 AND payment_id = $2
 `;
 
-export function buildListInvoicesSELECTInvoicesSql(whereClause: string): string {
-  return `SELECT id FROM invoices WHERE ${whereClause} ORDER BY created_at DESC LIMIT 100`;
+export function buildCountInvoicesSELECTInvoicesSql(whereClause: string): string {
+  return `SELECT COUNT(*)::int AS total FROM invoices WHERE ${whereClause}`;
+}
+
+export function buildListInvoicesSELECTInvoicesSql(
+  whereClause: string,
+  limitClause = 'LIMIT 100',
+): string {
+  return `SELECT id FROM invoices WHERE ${whereClause} ORDER BY created_at DESC ${limitClause}`;
 }
 
 export const FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL = `

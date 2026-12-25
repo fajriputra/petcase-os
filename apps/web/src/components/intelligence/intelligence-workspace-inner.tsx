@@ -228,7 +228,7 @@ export function IntelligenceWorkspaceInner({
                 <div key={log.id} className="rounded-xl border border-line bg-white p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Badge tone="forest">{log.assist_kind}</Badge>
+                      <Badge tone="forest">{formatEnumLabel(log.assist_kind)}</Badge>
                       <Badge
                         tone={
                           log.review_status === 'APPROVED'
@@ -238,7 +238,7 @@ export function IntelligenceWorkspaceInner({
                               : 'warn'
                         }
                       >
-                        {log.review_status}
+                        {formatEnumLabel(log.review_status)}
                       </Badge>
                     </div>
                     <span className="text-xs text-ink-mute">{formatDateTime(log.created_at)}</span>
@@ -318,37 +318,75 @@ export function IntelligenceWorkspaceInner({
               description="Klik 'Hitung Peramalan Sekarang' untuk menganalisis kecukupan stok seluruh SKU gudang."
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-line text-xs uppercase text-ink-mute">
-                    <th className="px-4 py-2">Produk / SKU</th>
-                    <th className="px-4 py-2 text-right">Stok Kini</th>
-                    <th className="px-4 py-2 text-right">Pemakaian/Hari</th>
-                    <th className="px-4 py-2 text-right">Ketahanan (Hari)</th>
-                    <th className="px-4 py-2 text-right">Rekomendasi PO</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line/70">
-                  {(forecastQuery.data ?? []).map((f) => (
-                    <tr key={f.id}>
-                      <td className="px-4 py-2.5">
-                        <p className="font-medium text-ink">{f.product_name ?? '—'}</p>
-                        <p className="font-mono text-xs text-ink-mute">
-                          {f.sku} · {f.warehouse_name}
+            <>
+              <div className="space-y-2.5 md:hidden">
+                {(forecastQuery.data ?? []).map((f) => (
+                  <div
+                    key={f.id}
+                    className="space-y-2 rounded-xl border border-line bg-paper/35 p-3.5 text-xs"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-ink">{f.product_name ?? '—'}</p>
+                      <p className="font-mono text-[11px] text-ink-mute">
+                        {f.sku} · {f.warehouse_name}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 border-t border-line/70 pt-2">
+                      <div>
+                        <p className="text-[11px] text-ink-mute">Stok Kini</p>
+                        <p className="font-mono font-semibold text-ink">{f.current_stock}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-ink-mute">Pemakaian/Hari</p>
+                        <p className="font-mono font-semibold text-ink">{f.avg_daily_usage}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-ink-mute">Ketahanan (Hari)</p>
+                        <p className="font-mono font-semibold text-ink">{f.days_of_cover}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-ink-mute">Rekomendasi PO</p>
+                        <p className="font-mono font-bold text-forest-800">
+                          {f.recommended_reorder_qty}
                         </p>
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono">{f.current_stock}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{f.avg_daily_usage}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{f.days_of_cover}</td>
-                      <td className="px-4 py-2.5 text-right font-mono font-semibold text-forest-800">
-                        {f.recommended_reorder_qty}
-                      </td>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-line text-xs uppercase text-ink-mute">
+                      <th className="px-4 py-2">Produk / SKU</th>
+                      <th className="px-4 py-2 text-right">Stok Kini</th>
+                      <th className="px-4 py-2 text-right">Pemakaian/Hari</th>
+                      <th className="px-4 py-2 text-right">Ketahanan (Hari)</th>
+                      <th className="px-4 py-2 text-right">Rekomendasi PO</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-line/70">
+                    {(forecastQuery.data ?? []).map((f) => (
+                      <tr key={f.id}>
+                        <td className="px-4 py-2.5">
+                          <p className="font-medium text-ink">{f.product_name ?? '—'}</p>
+                          <p className="font-mono text-xs text-ink-mute">
+                            {f.sku} · {f.warehouse_name}
+                          </p>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono">{f.current_stock}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{f.avg_daily_usage}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{f.days_of_cover}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-semibold text-forest-800">
+                          {f.recommended_reorder_qty}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </Panel>
       )}

@@ -2,7 +2,7 @@
 
 import { Pill } from 'lucide-react';
 import { Badge, Panel } from '@/components/ui/panel';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import type { PortalPrescriptionItem } from './portal.types';
 
 export function PortalPrescriptionsSection({
@@ -36,7 +36,9 @@ export function PortalPrescriptionsSection({
                     </p>
                   </div>
                 </div>
-                <Badge tone={rx.status === 'DISPENSED' ? 'ok' : 'forest'}>{rx.status}</Badge>
+                <Badge tone={rx.status === 'DISPENSED' ? 'ok' : 'forest'}>
+                  {formatEnumLabel(rx.status)}
+                </Badge>
               </div>
               {rx.items.length > 0 && (
                 <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-white px-3">

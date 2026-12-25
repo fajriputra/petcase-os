@@ -1,32 +1,27 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, MessageSquare, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { CheckboxField, Field, Input, Select, Textarea } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
+import { REENGAGEMENT_SEGMENT_OPTIONS } from './integrations.constants';
+import type {
+  AutoSchedulePayload,
+  ReengagementCampaignItem,
+  ReengagementPanelProps,
+} from './integrations.types';
 
-interface AutoSchedulePayload {
-  enabled: boolean;
-  inactive_days_threshold: number;
-  run_hour_wib: number;
-  message_template: string;
-  last_run_at: string | null;
-}
-
-export function ReengagementPanel({
-  orgId,
-  branchId,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-}) {
+export function ReengagementPanel({ orgId, branchId }: ReengagementPanelProps) {
   const qc = useQueryClient();
+  const campPag = useServerPagination(5);
   const [segmentType, setSegmentType] = useState('INACTIVE_30D');
   const [days, setDays] = useState('30');
   const [template, setTemplate] = useState(
@@ -99,23 +94,26 @@ export function ReengagementPanel({
   });
 
   const campaignsQuery = useQuery({
-    queryKey: ['integrations', orgId, branchId, 'reengagement-campaigns'],
+    queryKey: [
+      'integrations',
+      orgId,
+      branchId,
+      'reengagement-campaigns',
+      campPag.page,
+      campPag.pageSize,
+    ],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      extractList<{
-        id: string;
-        segment_type: string;
-        target_count: number;
-        sent_count: number;
-        executed_at: string;
-      }>(
-        (
-          await apiRequest<unknown>('/integrations/reengagement/campaigns', {
-            organizationId: orgId,
-            branchId,
-          })
-        ).data,
-      ),
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const res = await apiRequest<unknown>(
+        `/integrations/reengagement/campaigns?page=${campPag.page}&page_size=${campPag.pageSize}`,
+        { organizationId: orgId, branchId },
+      );
+      return {
+        items: extractList<ReengagementCampaignItem>(res.data),
+        meta: res.meta,
+      };
+    },
   });
 
   const sendMutation = useMutation({
@@ -138,6 +136,9 @@ export function ReengagementPanel({
     },
     onError: (e) => toast.error(describeApiError(e, 'Gagal mengirim kampanye WA.')),
   });
+
+  const campaignItems = campaignsQuery.data?.items ?? [];
+  const campaignMeta = campPag.resolveMeta(campaignsQuery.data?.meta, campaignItems.length);
 
   return (
     <div className="space-y-6">
@@ -217,10 +218,7 @@ export function ReengagementPanel({
               id="reeng-seg"
               value={segmentType}
               placeholder="Pilih segmen pelanggan…"
-              options={[
-                { value: 'INACTIVE_30D', label: 'Belum Berkunjung > 30 Hari' },
-                { value: 'VACCINE_DUE_7D', label: 'Booster Vaksin Jatuh Tempo <= 7 Hari' },
-              ]}
+              options={REENGAGEMENT_SEGMENT_OPTIONS}
               onChange={(e) => setSegmentType(e.target.value)}
             />
           </Field>
@@ -254,25 +252,33 @@ export function ReengagementPanel({
             iconLeft={<Send className="h-3.5 w-3.5" />}
             onClick={() => sendMutation.mutate()}
           >
-            Kirim Pengingat WA Re-Engagement
+            Kirim Sapaan WA
           </Button>
         </div>
 
-        {(campaignsQuery.data ?? []).length > 0 && (
+        {campaignItems.length > 0 && (
           <div className="mt-4 space-y-2 border-t border-line pt-4">
             <p className="text-xs font-semibold uppercase text-ink-mute">Riwayat Kampanye</p>
-            {(campaignsQuery.data ?? []).slice(0, 5).map((c) => (
+            {campaignItems.map((c) => (
               <div
                 key={c.id}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-paper/35 px-3 py-2 text-xs"
               >
                 <span className="inline-flex items-center gap-1.5 font-medium text-ink">
                   <MessageSquare className="h-3.5 w-3.5 text-forest-700" />
-                  {c.segment_type} · {c.sent_count}/{c.target_count} terkirim
+                  {formatEnumLabel(c.segment_type)} · {c.sent_count}/{c.target_count} terkirim
                 </span>
                 <span className="text-ink-mute">{formatDateTime(c.executed_at)}</span>
               </div>
             ))}
+            <TablePagination
+              currentPage={campaignMeta.currentPage}
+              pageSize={campaignMeta.pageSize}
+              totalItems={campaignMeta.totalItems}
+              totalPages={campaignMeta.totalPages}
+              onPageChange={campPag.setPage}
+              onPageSizeChange={campPag.setPageSize}
+            />
           </div>
         )}
       </Panel>

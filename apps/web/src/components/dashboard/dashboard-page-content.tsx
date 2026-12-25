@@ -40,11 +40,13 @@ export function DashboardPageContent({
   user,
   activeBranchCode,
   can,
+  hasEntitlement,
 }: {
   org: MyOrganizationSummary;
   user: CurrentUser | undefined;
   activeBranchCode: string | undefined;
   can: (permission: string) => boolean;
+  hasEntitlement: (featureCode: string | undefined) => boolean;
 }) {
   const orgId = org.organization_id;
   const branchSuffix = activeBranchCode ? `?branch=${encodeURIComponent(activeBranchCode)}` : '';
@@ -106,12 +108,13 @@ export function DashboardPageContent({
         </div>
       </div>
 
-      {/* Perspektif Dasbor 9 Peran */}
+      {/* Perspektif Dasbor Peran */}
       <DashboardRolePerspectives
         orgSlug={org.slug}
         branchSuffix={branchSuffix}
         defaultRoleCode={org.roles[0]?.role_code}
         can={can}
+        hasEntitlement={hasEntitlement}
       />
 
       {/* Ringkasan metrik nyata dari API (tanpa angka rekaan) */}
@@ -208,7 +211,7 @@ export function DashboardPageContent({
             title="Cabang yang dapat Anda akses"
             description="Setiap perubahan cabang tetap terikat pada URL tab agar aman dipakai di banyak tab."
             actions={
-              can('org.branch.read') ? (
+              can('org.branch.manage') ? (
                 <Link
                   href={`/org/${org.slug}/settings/branches${branchSuffix}`}
                   className="inline-flex items-center gap-1 text-xs font-medium text-forest-700 hover:underline underline-offset-4"
@@ -226,10 +229,10 @@ export function DashboardPageContent({
                 return (
                   <li
                     key={branch.id}
-                    className="flex items-center justify-between gap-4 px-5 py-3.5"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:flex-nowrap sm:gap-4 sm:px-5"
                   >
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-2 text-sm font-medium text-ink">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink">
                         <span className="truncate">{branch.name}</span>
                         {isActive && <Badge tone="forest">Aktif di tab ini</Badge>}
                       </p>
@@ -310,12 +313,15 @@ export function DashboardPageContent({
             ) : auditQuery.data && auditQuery.data.length > 0 ? (
               <ul className="divide-y divide-line">
                 {auditQuery.data.map((entry) => (
-                  <li key={entry.id} className="flex items-start justify-between gap-3 px-5 py-3.5">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-ink">
+                  <li
+                    key={entry.id}
+                    className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-medium text-ink">
                         {auditActionLabel(entry.action)}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-mute">
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-mute">
                         <Clock className="h-3 w-3" aria-hidden="true" />
                         <span>{formatRelativeTime(entry.created_at)}</span>
                         <span>·</span>

@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  type ColumnDef,
   flexRender,
   getCoreRowModel,
   getFilteredRowModel,
@@ -12,30 +11,21 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search, X } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { cn } from '@/lib/cn';
+import { DataTableMobileCard } from './data-table-mobile-card';
+import type { DataTableProps } from './data-table.types';
 import { EmptyState, Skeleton } from './ui/feedback';
+import { MobileInfiniteFooter } from './ui/mobile-infinite-footer';
 import { TablePagination } from './ui/pagination';
 import { DEFAULT_PAGE_SIZE } from './ui/pagination.constants';
-import { cn } from '@/lib/cn';
 
-export interface DataTableProps<TData> {
-  columns: ColumnDef<TData, unknown>[];
-  data: TData[];
-  isLoading?: boolean;
-  emptyTitle?: string;
-  emptyDescription?: string;
-  emptyAction?: ReactNode;
-  emptyIcon?: ReactNode;
-  searchable?: boolean;
-  searchPlaceholder?: string;
-  toolbar?: ReactNode;
-  defaultPageSize?: number;
-  disablePagination?: boolean;
-}
+export type { DataTableProps } from './data-table.types';
 
 /**
- * Tabel data standar Pawsnora berbasis TanStack Table (@tanstack/react-table).
- * Mendukung pencarian, pengurutan, paginasi range dots (1 ... 4 5 6 ... 12), dan kartu responsif mobile.
+ * Tabel data standar Pawsnora berbasis TanStack Table (@tanstack/react-table):
+ * - Desktop (md+): Tabel penuh + pengurutan kolom + paginasi angka (1 ... 4 5 6 ... 12).
+ * - Mobile (< md): Kartu 3-Lapis compact tanpa scroll horizontal + Infinite Scroll hibrida otomatis.
  */
 export function DataTable<TData>({
   columns,
@@ -57,6 +47,12 @@ export function DataTable<TData>({
     pageIndex: 0,
     pageSize: defaultPageSize,
   });
+  const [mobileVisibleCount, setMobileVisibleCount] = useState(defaultPageSize);
+
+  // Reset tumpukan Infinite Scroll mobile tiap kali filter pencarian atau sumber data utama berubah ukuran
+  useEffect(() => {
+    setMobileVisibleCount(defaultPageSize);
+  }, [globalFilter, defaultPageSize, data.length]);
 
   const table = useReactTable({
     data,
@@ -70,6 +66,7 @@ export function DataTable<TData>({
     onGlobalFilterChange: (next) => {
       setGlobalFilter(next);
       setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+      setMobileVisibleCount(defaultPageSize);
     },
     onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
@@ -88,8 +85,15 @@ export function DataTable<TData>({
     );
   }
 
-  const rows = table.getRowModel().rows;
-  const filteredTotal = table.getFilteredRowModel().rows.length;
+  const desktopRows = table.getRowModel().rows;
+  const allSortedFilteredRows = table.getSortedRowModel().rows;
+  const filteredTotal = allSortedFilteredRows.length;
+  const mobileRows = disablePagination
+    ? allSortedFilteredRows
+    : allSortedFilteredRows.slice(0, mobileVisibleCount);
+  const mobileCurrentPage = Math.max(1, Math.ceil(mobileRows.length / pagination.pageSize));
+  const mobileTotalPages = Math.max(1, Math.ceil(filteredTotal / pagination.pageSize));
+
   const hasToolbar = searchable || Boolean(toolbar);
   const hasActiveSearch = globalFilter.trim().length > 0;
 
@@ -109,6 +113,7 @@ export function DataTable<TData>({
                 onChange={(e) => {
                   setGlobalFilter(e.target.value);
                   setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+                  setMobileVisibleCount(defaultPageSize);
                 }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
@@ -128,11 +133,13 @@ export function DataTable<TData>({
           ) : (
             <div />
           )}
-          {toolbar && <div className="flex flex-wrap items-center gap-2">{toolbar}</div>}
+          {toolbar && (
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{toolbar}</div>
+          )}
         </div>
       )}
 
-      {rows.length === 0 ? (
+      {desktopRows.length === 0 ? (
         <div className="p-4 sm:p-5">
           {hasActiveSearch ? (
             <EmptyState
@@ -160,6 +167,7 @@ export function DataTable<TData>({
         </div>
       ) : (
         <>
+          {/* Desktop (md+): Tabel Penuh */}
           <div className="hidden overflow-x-auto md:block">
             <table className="min-w-full divide-y divide-line text-left text-sm">
               <thead className="bg-paper/60 text-xs font-semibold uppercase tracking-[0.06em] text-ink-mute">
@@ -206,7 +214,7 @@ export function DataTable<TData>({
                 ))}
               </thead>
               <tbody className="divide-y divide-line/80 bg-white">
-                {rows.map((row) => (
+                {desktopRows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-paper/45">
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} className="px-5 py-3.5 align-middle text-ink">
@@ -219,51 +227,42 @@ export function DataTable<TData>({
             </table>
           </div>
 
-          <ul className="divide-y divide-line md:hidden">
-            {rows.map((row) => (
-              <li key={row.id} className="space-y-2.5 bg-white px-4 py-4 text-sm">
-                {row.getVisibleCells().map((cell) => {
-                  const headerLabel =
-                    typeof cell.column.columnDef.header === 'string'
-                      ? cell.column.columnDef.header
-                      : cell.column.id;
-                  const isActions = cell.column.id === 'actions';
-                  return (
-                    <div
-                      key={cell.id}
-                      className={
-                        isActions
-                          ? 'flex flex-wrap justify-end gap-2 border-t border-line pt-2.5'
-                          : 'flex items-start justify-between gap-4'
-                      }
-                    >
-                      {!isActions && (
-                        <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-ink-mute">
-                          {headerLabel}
-                        </span>
-                      )}
-                      <div className={isActions ? '' : 'min-w-0 text-right'}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </div>
-                    </div>
-                  );
-                })}
-              </li>
+          {/* Mobile (< md): Kartu 3-Lapis Compact + Infinite Scroll Hibrida */}
+          <ul className="space-y-2.5 bg-paper/35 p-3 md:hidden">
+            {mobileRows.map((row) => (
+              <DataTableMobileCard key={row.id} row={row} />
             ))}
           </ul>
 
           {!disablePagination && (
-            <TablePagination
-              currentPage={table.getState().pagination.pageIndex + 1}
-              totalPages={table.getPageCount()}
-              totalItems={filteredTotal}
-              pageSize={table.getState().pagination.pageSize}
-              onPageChange={(page) => table.setPageIndex(page - 1)}
-              onPageSizeChange={(size) => {
-                table.setPageSize(size);
-                table.setPageIndex(0);
-              }}
-            />
+            <>
+              <MobileInfiniteFooter
+                loadedCount={mobileRows.length}
+                totalItems={filteredTotal}
+                currentPage={mobileCurrentPage}
+                totalPages={mobileTotalPages}
+                pageSize={pagination.pageSize}
+                onLoadMore={() =>
+                  setMobileVisibleCount((prev) =>
+                    Math.min(prev + pagination.pageSize, filteredTotal),
+                  )
+                }
+              />
+              <div className="hidden md:block">
+                <TablePagination
+                  currentPage={table.getState().pagination.pageIndex + 1}
+                  totalPages={table.getPageCount()}
+                  totalItems={filteredTotal}
+                  pageSize={table.getState().pagination.pageSize}
+                  onPageChange={(page) => table.setPageIndex(page - 1)}
+                  onPageSizeChange={(size) => {
+                    table.setPageSize(size);
+                    table.setPageIndex(0);
+                    setMobileVisibleCount(size);
+                  }}
+                />
+              </div>
+            </>
           )}
         </>
       )}

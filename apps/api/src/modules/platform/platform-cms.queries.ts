@@ -1,3 +1,39 @@
+export const COUNT_CMS_ARTICLES_SQL = `
+  SELECT COUNT(*)::int AS total
+  FROM platform_cms_articles
+  WHERE ($1::boolean = false OR is_published = true)
+    AND ($2::text IS NULL OR lower(category) = lower($2::text))
+    AND (
+      $3::text IS NULL
+      OR title ILIKE '%' || $3::text || '%'
+      OR summary ILIKE '%' || $3::text || '%'
+      OR category ILIKE '%' || $3::text || '%'
+      OR slug ILIKE '%' || $3::text || '%'
+      OR COALESCE(author_name, '') ILIKE '%' || $3::text || '%'
+    )
+`;
+
+export const LIST_CMS_ARTICLES_PAGED_SQL = `
+  SELECT id, slug, title, summary, category, reading_minutes, cover_image_url,
+         target_discover_href, target_discover_label, recommended_business_type,
+         keywords_json, sections_json, faqs_json,
+         author_name, author_role, author_org_slug, author_branch_code,
+         is_published, published_at, created_at, updated_at
+  FROM platform_cms_articles
+  WHERE ($1::boolean = false OR is_published = true)
+    AND ($2::text IS NULL OR lower(category) = lower($2::text))
+    AND (
+      $3::text IS NULL
+      OR title ILIKE '%' || $3::text || '%'
+      OR summary ILIKE '%' || $3::text || '%'
+      OR category ILIKE '%' || $3::text || '%'
+      OR slug ILIKE '%' || $3::text || '%'
+      OR COALESCE(author_name, '') ILIKE '%' || $3::text || '%'
+    )
+  ORDER BY published_at DESC, created_at DESC
+  LIMIT $4 OFFSET $5
+`;
+
 export const LIST_CMS_ARTICLES_SQL = `
   SELECT id, slug, title, summary, category, reading_minutes, cover_image_url,
          target_discover_href, target_discover_label, recommended_business_type,

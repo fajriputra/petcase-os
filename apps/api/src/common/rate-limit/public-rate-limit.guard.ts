@@ -66,13 +66,8 @@ export class PublicRateLimitGuard implements CanActivate {
   }
 
   private extractClientIp(req: Request): string {
-    const forwarded = req.header('x-forwarded-for');
-    if (forwarded) {
-      const first = forwarded.split(',')[0]?.trim();
-      if (first) return first;
-    }
-    const realIp = req.header('x-real-ip')?.trim();
-    if (realIp) return realIp;
-    return req.ip || 'unknown';
+    // Gunakan req.ip (mengikuti konfigurasi Express `trust proxy = 1` dari reverse proxy tepercaya)
+    // agar header X-Forwarded-For / X-Real-Ip yang disisipkan klien tidak bisa mem-bypass rate limit.
+    return req.ip || req.socket?.remoteAddress || 'unknown';
   }
 }

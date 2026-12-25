@@ -198,45 +198,88 @@ export function ReportsPageContent({ orgId, canExport }: { orgId: string; canExp
             compact
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line text-xs text-ink-mute">
-                <tr>
-                  <th className="py-2.5 pr-4">Cabang</th>
-                  <th className="py-2.5 pr-4 text-right">Pendapatan</th>
-                  <th className="py-2.5 pr-4 text-right">Biaya</th>
-                  <th className="py-2.5 pr-4 text-right">Margin</th>
-                  <th className="py-2.5 pr-4 text-right">Klinis</th>
-                  <th className="py-2.5 pr-4 text-right">Toko Online</th>
-                  <th className="py-2.5 text-right">Lab</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {ov.by_branch.map((b) => (
-                  <tr key={b.branch_id}>
-                    <td className="py-3 pr-4">
-                      <p className="font-medium text-ink">{b.branch_name}</p>
-                      <p className="font-mono text-xs text-ink-mute">{b.branch_code}</p>
-                    </td>
-                    <td className="py-3 pr-4 text-right font-mono text-xs">
-                      {formatMoney(b.paid_revenue, ov.currency_code)}
-                    </td>
-                    <td className="py-3 pr-4 text-right font-mono text-xs">
-                      {formatMoney(b.operating_expenses, ov.currency_code)}
-                    </td>
-                    <td className="py-3 pr-4 text-right font-mono text-xs font-semibold text-forest-800">
-                      {formatMoney(b.net_margin, ov.currency_code)}
-                    </td>
-                    <td className="py-3 pr-4 text-right font-mono text-xs">{b.encounters_count}</td>
-                    <td className="py-3 pr-4 text-right font-mono text-xs">
-                      {b.storefront_orders_count}
-                    </td>
-                    <td className="py-3 text-right font-mono text-xs">{b.lab_orders_count}</td>
+          <>
+            <div className="space-y-2.5 md:hidden">
+              {ov.by_branch.map((b) => (
+                <div
+                  key={b.branch_id}
+                  className="space-y-2 rounded-xl border border-line bg-paper/35 p-3.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-ink">{b.branch_name}</p>
+                    <span className="font-mono text-[11px] text-ink-mute">{b.branch_code}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 border-t border-line/70 pt-2">
+                    <div>
+                      <p className="text-[11px] text-ink-mute">Pendapatan</p>
+                      <p className="font-mono font-semibold text-ink">
+                        {formatMoney(b.paid_revenue, ov.currency_code)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-ink-mute">Biaya</p>
+                      <p className="font-mono font-semibold text-ink">
+                        {formatMoney(b.operating_expenses, ov.currency_code)}
+                      </p>
+                    </div>
+                    <div className="col-span-2">
+                      <p className="text-[11px] text-ink-mute">Margin Bersih</p>
+                      <p className="font-mono text-sm font-bold text-forest-800">
+                        {formatMoney(b.net_margin, ov.currency_code)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 border-t border-line/70 pt-2 text-[11px] text-ink-soft">
+                    <span>Klinis: {b.encounters_count}</span>
+                    <span>· Toko Online: {b.storefront_orders_count}</span>
+                    <span>· Lab: {b.lab_orders_count}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-line text-xs text-ink-mute">
+                  <tr>
+                    <th className="py-2.5 pr-4">Cabang</th>
+                    <th className="py-2.5 pr-4 text-right">Pendapatan</th>
+                    <th className="py-2.5 pr-4 text-right">Biaya</th>
+                    <th className="py-2.5 pr-4 text-right">Margin</th>
+                    <th className="py-2.5 pr-4 text-right">Klinis</th>
+                    <th className="py-2.5 pr-4 text-right">Toko Online</th>
+                    <th className="py-2.5 text-right">Lab</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {ov.by_branch.map((b) => (
+                    <tr key={b.branch_id}>
+                      <td className="py-3 pr-4">
+                        <p className="font-medium text-ink">{b.branch_name}</p>
+                        <p className="font-mono text-xs text-ink-mute">{b.branch_code}</p>
+                      </td>
+                      <td className="py-3 pr-4 text-right font-mono text-xs">
+                        {formatMoney(b.paid_revenue, ov.currency_code)}
+                      </td>
+                      <td className="py-3 pr-4 text-right font-mono text-xs">
+                        {formatMoney(b.operating_expenses, ov.currency_code)}
+                      </td>
+                      <td className="py-3 pr-4 text-right font-mono text-xs font-semibold text-forest-800">
+                        {formatMoney(b.net_margin, ov.currency_code)}
+                      </td>
+                      <td className="py-3 pr-4 text-right font-mono text-xs">
+                        {b.encounters_count}
+                      </td>
+                      <td className="py-3 pr-4 text-right font-mono text-xs">
+                        {b.storefront_orders_count}
+                      </td>
+                      <td className="py-3 text-right font-mono text-xs">{b.lab_orders_count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Panel>
 
@@ -254,43 +297,87 @@ export function ReportsPageContent({ orgId, canExport }: { orgId: string; canExp
             compact
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line text-xs text-ink-mute">
-                <tr>
-                  <th className="py-2 pr-3">Gudang</th>
-                  <th className="py-2 pr-3">Produk</th>
-                  <th className="py-2 pr-3 text-right">Fisik</th>
-                  <th className="py-2 pr-3 text-right">Terreservasi</th>
-                  <th className="py-2 pr-3 text-right">Tersedia Bersih</th>
-                  <th className="py-2 text-right">Nilai Ritel</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {(valuationQuery.data ?? []).map((row) => (
-                  <tr key={`${row.warehouse_id}-${row.product_variant_id}`}>
-                    <td className="py-2.5 pr-3 text-xs text-ink-soft">{row.warehouse_name}</td>
-                    <td className="py-2.5 pr-3">
-                      <p className="font-medium text-ink">{row.product_name}</p>
-                      <p className="font-mono text-[11px] text-ink-mute">{row.sku}</p>
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono text-xs">
-                      {Number(row.quantity_on_hand).toFixed(2)}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono text-xs text-warn-600">
-                      {Number(row.quantity_reserved).toFixed(2)}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono text-xs font-semibold text-forest-800">
-                      {Number(row.quantity_available).toFixed(2)}
-                    </td>
-                    <td className="py-2.5 text-right font-mono text-xs">
-                      {formatMoney(row.estimated_retail_value, ov.currency_code)}
-                    </td>
+          <>
+            <div className="space-y-2.5 md:hidden">
+              {(valuationQuery.data ?? []).map((row) => (
+                <div
+                  key={`${row.warehouse_id}-${row.product_variant_id}`}
+                  className="space-y-2 rounded-xl border border-line bg-paper/35 p-3.5 text-xs"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-ink">{row.product_name}</p>
+                    <p className="font-mono text-[11px] text-ink-mute">
+                      {row.sku} · {row.warehouse_name}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 border-t border-line/70 pt-2">
+                    <div>
+                      <p className="text-[11px] text-ink-mute">Stok Fisik</p>
+                      <p className="font-mono font-semibold text-ink">
+                        {Number(row.quantity_on_hand).toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-ink-mute">Terreservasi</p>
+                      <p className="font-mono font-semibold text-warn-600">
+                        {Number(row.quantity_reserved).toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-ink-mute">Tersedia Bersih</p>
+                      <p className="font-mono font-semibold text-forest-800">
+                        {Number(row.quantity_available).toFixed(2)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-ink-mute">Nilai Ritel</p>
+                      <p className="font-mono font-bold text-ink">
+                        {formatMoney(row.estimated_retail_value, ov.currency_code)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-line text-xs text-ink-mute">
+                  <tr>
+                    <th className="py-2 pr-3">Gudang</th>
+                    <th className="py-2 pr-3">Produk</th>
+                    <th className="py-2 pr-3 text-right">Fisik</th>
+                    <th className="py-2 pr-3 text-right">Terreservasi</th>
+                    <th className="py-2 pr-3 text-right">Tersedia Bersih</th>
+                    <th className="py-2 text-right">Nilai Ritel</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {(valuationQuery.data ?? []).map((row) => (
+                    <tr key={`${row.warehouse_id}-${row.product_variant_id}`}>
+                      <td className="py-2.5 pr-3 text-xs text-ink-soft">{row.warehouse_name}</td>
+                      <td className="py-2.5 pr-3">
+                        <p className="font-medium text-ink">{row.product_name}</p>
+                        <p className="font-mono text-[11px] text-ink-mute">{row.sku}</p>
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono text-xs">
+                        {Number(row.quantity_on_hand).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono text-xs text-warn-600">
+                        {Number(row.quantity_reserved).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 pr-3 text-right font-mono text-xs font-semibold text-forest-800">
+                        {Number(row.quantity_available).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 text-right font-mono text-xs">
+                        {formatMoney(row.estimated_retail_value, ov.currency_code)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Panel>
     </div>

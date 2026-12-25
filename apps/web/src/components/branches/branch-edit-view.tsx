@@ -3,7 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Clock } from 'lucide-react';
 import Link from 'next/link';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { LocationPinPicker } from '@/components/maps/location-pin-picker';
+import type { GeoPoint } from '@/components/maps/map.types';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
@@ -45,8 +47,18 @@ export function BranchEditView({
   const [editRegion, setEditRegion] = useState<IndonesiaRegionValue>({
     ...EMPTY_INDONESIA_REGION,
   });
+  const [editCoords, setEditCoords] = useState<GeoPoint | null>(null);
   const lastBranchSync = useRef<string>('');
   const lastHoursKey = useRef<string>('');
+
+  const suggestedAddressQuery = useMemo(
+    () =>
+      [editAddress, editRegion.subdistrict, editRegion.district, editRegion.city, editRegion.province]
+        .map((v) => v.trim())
+        .filter(Boolean)
+        .join(', '),
+    [editAddress, editRegion],
+  );
 
   const branchesQuery = useQuery({
     queryKey: tenantQueryKey(orgId, null, 'branches'),
@@ -81,7 +93,7 @@ export function BranchEditView({
 
   useEffect(() => {
     if (!branch) return;
-    const key = `${branch.id}:${branch.name}:${branch.address ?? ''}:${branch.phone ?? ''}:${branch.province_code ?? ''}:${branch.city_code ?? ''}:${branch.district_code ?? ''}:${branch.village_code ?? ''}:${branch.postal_code ?? ''}:${branch.biteship_area_id ?? ''}:${branch.is_24_hours}:${branch.is_emergency_ready}:${branch.is_active}:${Boolean(branch.is_primary)}`;
+    const key = `${branch.id}:${branch.name}:${branch.address ?? ''}:${branch.phone ?? ''}:${branch.latitude ?? ''}:${branch.longitude ?? ''}:${branch.province_code ?? ''}:${branch.city_code ?? ''}:${branch.district_code ?? ''}:${branch.village_code ?? ''}:${branch.postal_code ?? ''}:${branch.biteship_area_id ?? ''}:${branch.is_24_hours}:${branch.is_emergency_ready}:${branch.is_active}:${Boolean(branch.is_primary)}`;
     if (lastBranchSync.current !== key) {
       lastBranchSync.current = key;
       resetEditForm({
@@ -101,6 +113,13 @@ export function BranchEditView({
         postalCode: branch.postal_code ?? '',
         biteshipAreaId: branch.biteship_area_id ?? '',
       });
+      const parsedLat = branch.latitude != null ? Number(branch.latitude) : NaN;
+      const parsedLng = branch.longitude != null ? Number(branch.longitude) : NaN;
+      setEditCoords(
+        Number.isFinite(parsedLat) && Number.isFinite(parsedLng)
+          ? { lat: parsedLat, lng: parsedLng }
+          : null,
+      );
     }
   }, [branch, resetEditForm]);
 
@@ -121,6 +140,10 @@ export function BranchEditView({
     (branch.name !== editForm.values.editName.trim() ||
       (branch.address ?? '') !== editAddress.trim() ||
       (branch.phone ?? '') !== editPhone.trim() ||
+      (branch.latitude ? Number(branch.latitude).toFixed(5) : '') !==
+        (editCoords ? editCoords.lat.toFixed(5) : '') ||
+      (branch.longitude ? Number(branch.longitude).toFixed(5) : '') !==
+        (editCoords ? editCoords.lng.toFixed(5) : '') ||
       (branch.province_code ?? '') !== editRegion.province ||
       (branch.city_code ?? '') !== editRegion.city ||
       (branch.district_code ?? '') !== editRegion.district ||
@@ -145,6 +168,8 @@ export function BranchEditView({
           name: values.editName,
           address: editAddress.trim() || undefined,
           phone: editPhone.trim() || undefined,
+          latitude: editCoords ? editCoords.lat.toFixed(6) : undefined,
+          longitude: editCoords ? editCoords.lng.toFixed(6) : undefined,
           province_code: editRegion.province || undefined,
           city_code: editRegion.city || undefined,
           district_code: editRegion.district || undefined,
@@ -313,6 +338,13 @@ export function BranchEditView({
                   onChange={setEditRegion}
                 />
               </div>
+
+              <LocationPinPicker
+                value={editCoords}
+                disabled={!canManage}
+                suggestedAddressQuery={suggestedAddressQuery}
+                onChange={(pt) => setEditCoords(pt)}
+              />
 
               <div className="space-y-3">
                 <CheckboxField

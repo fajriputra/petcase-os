@@ -6,6 +6,7 @@ import { BranchShowcaseService } from './branch-showcase.service';
 import { CourierGatewayAdapterService } from './courier-gateway-adapter.service';
 import { EcommerceController } from './ecommerce.controller';
 import { EcommerceService } from './ecommerce.service';
+import { GeocodingService } from './geocoding.service';
 import { GoogleReviewsSyncService } from './google-reviews-sync.service';
 import { PublicDirectoryController } from './public-directory.controller';
 
@@ -16,12 +17,14 @@ import { PublicDirectoryController } from './public-directory.controller';
     EcommerceService,
     BranchShowcaseService,
     CourierGatewayAdapterService,
+    GeocodingService,
     GoogleReviewsSyncService,
   ],
   exports: [
     EcommerceService,
     BranchShowcaseService,
     CourierGatewayAdapterService,
+    GeocodingService,
     GoogleReviewsSyncService,
   ],
 })

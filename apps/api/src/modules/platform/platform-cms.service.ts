@@ -1,6 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  paginateArray,
+  parsePaginationQuery,
+} from '../../common/http/pagination.util';
+import type { EnvelopedPayload } from '../../common/http/response-envelope.interceptor';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -14,13 +20,14 @@ import type {
   UpsertCmsArticleDto,
 } from './platform-cms.dto';
 import {
+  COUNT_CMS_ARTICLES_SQL,
   DELETE_CMS_ARTICLE_SQL,
   FIND_CMS_ARTICLE_BY_ID_SQL,
   FIND_CMS_ARTICLE_BY_SLUG_SQL,
   FIND_TENANT_LATEST_SUBSCRIPTION_WITH_PRICE_SQL,
   FIND_TENANT_ORG_STATS_SQL,
   INSERT_CMS_ARTICLE_SQL,
-  LIST_CMS_ARTICLES_SQL,
+  LIST_CMS_ARTICLES_PAGED_SQL,
   LIST_PLATFORM_SITE_SETTINGS_SQL,
   LIST_PLATFORM_TENANT_SUMMARIES_SQL,
   LIST_TENANT_AUDIT_LOGS_FOR_PLATFORM_SQL,
@@ -152,13 +159,45 @@ export class PlatformCmsService {
 
   // ==================== PUBLIC CMS & SITE CONFIG ====================
 
-  async listPublicArticles(query: { category?: string; q?: string } = {}) {
-    const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(LIST_CMS_ARTICLES_SQL, [
-      true,
-      query.category?.trim() || null,
-      query.q?.trim() || null,
+  private async listArticlesPaged(
+    publishedOnly: boolean,
+    query: { category?: string; q?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<PlatformCmsArticleView[]>> {
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 50,
+      maxPageSize: 100,
+    });
+    const cat = query.category?.trim() || null;
+    const search = query.q?.trim() || null;
+    const countRes = await this.prisma.queryGlobal<{ total: number }>(COUNT_CMS_ARTICLES_SQL, [
+      publishedOnly,
+      cat,
+      search,
     ]);
-    return res.rows.map((r) => this.mapArticleRow(r));
+    const total = Number(countRes.rows[0]?.total ?? 0);
+    const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+    const safePage = Math.min(pag.page, totalPages);
+    const safeOffset = (safePage - 1) * pag.pageSize;
+
+    const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(LIST_CMS_ARTICLES_PAGED_SQL, [
+      publishedOnly,
+      cat,
+      search,
+      pag.pageSize,
+      safeOffset,
+    ]);
+    return envelopedPaginated(
+      res.rows.map((r) => this.mapArticleRow(r)),
+      safePage,
+      pag.pageSize,
+      total,
+    );
+  }
+
+  async listPublicArticles(
+    query: { category?: string; q?: string; page?: string; page_size?: string } = {},
+  ) {
+    return this.listArticlesPaged(true, query);
   }
 
   async getPublicArticleBySlug(slug: string): Promise<PlatformCmsArticleView> {
@@ -218,13 +257,10 @@ export class PlatformCmsService {
 
   // ==================== PLATFORM ADMIN: CMS ARTICLES ====================
 
-  async listAllArticlesAdmin(query: { category?: string; q?: string } = {}) {
-    const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(LIST_CMS_ARTICLES_SQL, [
-      false,
-      query.category?.trim() || null,
-      query.q?.trim() || null,
-    ]);
-    return res.rows.map((r) => this.mapArticleRow(r));
+  async listAllArticlesAdmin(
+    query: { category?: string; q?: string; page?: string; page_size?: string } = {},
+  ) {
+    return this.listArticlesPaged(false, query);
   }
 
   async createCmsArticle(
@@ -560,7 +596,9 @@ export class PlatformCmsService {
     };
   }
 
-  async listPlatformTenants(): Promise<PlatformTenantSummaryView[]> {
+  async listPlatformTenants(
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<PlatformTenantSummaryView[] | EnvelopedPayload<PlatformTenantSummaryView[]>> {
     const orgsRes = await this.prisma.queryGlobal<PlatformOrgBasicRow>(
       LIST_PLATFORM_TENANT_SUMMARIES_SQL,
     );
@@ -615,7 +653,27 @@ export class PlatformCmsService {
       });
     }
 
-    return items;
+    const q = query.q?.trim().toLowerCase();
+    const filtered = q
+      ? items.filter(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            t.slug.toLowerCase().includes(q) ||
+            t.branches.some(
+              (b) => b.name.toLowerCase().includes(q) || (b.city ?? '').toLowerCase().includes(q),
+            ),
+        )
+      : items;
+
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
+    if (!pag.requested) {
+      return filtered;
+    }
+    const { slice, pagination } = paginateArray(filtered, pag.page, pag.pageSize);
+    return { data: slice, meta: { ...pagination } };
   }
 
   async updateBranchFeaturedAd(
@@ -666,9 +724,30 @@ export class PlatformCmsService {
     outcome?: string;
     q?: string;
     limit?: number;
-  }): Promise<PlatformGlobalAuditView[]> {
-    const safeLimit = Math.min(Math.max(1, Number(query.limit ?? 50)), 200);
-    const orgFilter = query.organization_id?.trim() || null;
+    page?: string;
+    page_size?: string;
+  }): Promise<PlatformGlobalAuditView[] | EnvelopedPayload<PlatformGlobalAuditView[]>> {
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
+    const rawLimit = Number(query.limit ?? 50);
+    const safeLimit = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const fetchCap = pag.requested
+      ? Math.min(Math.max(200, pag.page * pag.pageSize), 500)
+      : Math.min(Math.max(1, Math.trunc(safeLimit)), 200);
+    const rawOrgFilter = query.organization_id?.trim() || null;
+    if (
+      rawOrgFilter &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgFilter)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Parameter organization_id harus berupa UUID valid.',
+      });
+    }
+    const orgFilter = rawOrgFilter;
     const actionFilter = query.action?.trim() || null;
     const outcomeFilter = query.outcome?.trim() || null;
     const searchFilter = query.q?.trim() || null;
@@ -680,7 +759,7 @@ export class PlatformCmsService {
         ).rows.map((o) => o.id);
 
     const collected: PlatformGlobalAuditView[] = [];
-    const perOrgLimit = orgFilter ? safeLimit : Math.min(30, safeLimit);
+    const perOrgLimit = orgFilter ? fetchCap : Math.min(80, fetchCap);
 
     for (const orgId of orgIds) {
       const rows = await this.prisma.withTenantTransaction(orgId, async (client) => {
@@ -699,6 +778,10 @@ export class PlatformCmsService {
     }
 
     collected.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    return collected.slice(0, safeLimit);
+    if (!pag.requested) {
+      return collected.slice(0, fetchCap);
+    }
+    const { slice, pagination } = paginateArray(collected, pag.page, pag.pageSize);
+    return { data: slice, meta: { ...pagination } };
   }
 }

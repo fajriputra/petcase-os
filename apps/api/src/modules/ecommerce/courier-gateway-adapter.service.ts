@@ -278,6 +278,12 @@ export class CourierGatewayAdapterService {
               };
             });
           if (items.length > 0) {
+            if (this.areasCache.size >= 500) {
+              const oldestKey = this.areasCache.keys().next().value;
+              if (oldestKey !== undefined) {
+                this.areasCache.delete(oldestKey);
+              }
+            }
             this.areasCache.set(cacheKey, {
               expiresAt: Date.now() + BITESHIP_AREAS_CACHE_TTL_MS,
               items,
@@ -517,6 +523,12 @@ export class CourierGatewayAdapterService {
   verifyBiteshipWebhook(rawBody: string, signatureHeader?: string, queryToken?: string): boolean {
     const secret = process.env['BITESHIP_WEBHOOK_SECRET']?.trim();
     if (!secret) {
+      if (process.env['NODE_ENV'] === 'production') {
+        this.logger.error(
+          'BITESHIP_WEBHOOK_SECRET belum dikonfigurasi pada produksi; menolak webhook Biteship (fail-closed).',
+        );
+        return false;
+      }
       return true;
     }
 

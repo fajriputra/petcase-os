@@ -1,12 +1,16 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BedDouble, Plus } from 'lucide-react';
 import Link from 'next/link';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
+import { Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest } from '@/lib/api-client';
 import { ACUITY_META, ADMISSION_STATUS_META } from './hospital.constants';
 import type { AdmissionListItem, HospitalWardItem } from './hospital.types';
@@ -24,6 +28,9 @@ export function WardBoardPanel({
   canManageFacility: boolean;
   canManageAdmission: boolean;
 }) {
+  const [statusFilter, setStatusFilter] = useState('');
+  const pagination = useServerPagination(10, statusFilter);
+
   const wardsQuery = useQuery({
     queryKey: ['hospital-wards', orgId, branchId],
     enabled: Boolean(branchId),
@@ -32,12 +39,31 @@ export function WardBoardPanel({
   });
 
   const admissionsQuery = useQuery({
-    queryKey: ['hospital-admissions', orgId, branchId],
+    queryKey: [
+      'hospital-admissions',
+      orgId,
+      branchId,
+      statusFilter,
+      pagination.page,
+      pagination.pageSize,
+    ],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (await apiRequest<AdmissionListItem[]>('/admissions', { organizationId: orgId, branchId }))
-        .data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      if (statusFilter) qs.set('status', statusFilter);
+      return apiRequest<AdmissionListItem[]>(`/admissions?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
+
+  const admissions = admissionsQuery.data?.data ?? [];
+  const meta = pagination.resolveMeta(admissionsQuery.data?.meta, admissions.length);
 
   return (
     <div className="space-y-6">
@@ -120,8 +146,25 @@ export function WardBoardPanel({
         )}
       </Panel>
 
-      <Panel title="Daftar Pasien Rawat Inap">
-        {!admissionsQuery.isLoading && (admissionsQuery.data ?? []).length === 0 ? (
+      <Panel
+        title={`Daftar Pasien Rawat Inap (${meta.totalItems})`}
+        actions={
+          <Select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-44"
+            aria-label="Filter status rawat inap"
+          >
+            <option value="">Semua status</option>
+            {Object.entries(ADMISSION_STATUS_META).map(([key, cfg]) => (
+              <option key={key} value={key}>
+                {cfg.label}
+              </option>
+            ))}
+          </Select>
+        }
+      >
+        {!admissionsQuery.isLoading && admissions.length === 0 ? (
           <EmptyState
             compact
             icon={<BedDouble className="h-5 w-5" aria-hidden="true" />}
@@ -129,47 +172,57 @@ export function WardBoardPanel({
             description="Pasien yang sedang menjalani perawatan rawat inap akan muncul di sini."
           />
         ) : (
-          <div className="space-y-2.5">
-            {(admissionsQuery.data ?? []).map((adm) => {
-              const st = ADMISSION_STATUS_META[adm.status] ?? {
-                label: adm.status,
-                tone: 'neutral' as const,
-              };
-              const ac = ACUITY_META[adm.acuity_level] ?? {
-                label: adm.acuity_level,
-                tone: 'neutral' as const,
-              };
-              return (
-                <div
-                  key={adm.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3.5"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        href={`/org/${orgSlug}/hospital/admissions/${adm.id}`}
-                        className="font-semibold text-forest-700 hover:underline"
-                      >
-                        {adm.pet_name ?? adm.pet_id}
-                      </Link>
-                      <Badge tone={st.tone}>{st.label}</Badge>
-                      <Badge tone={ac.tone}>Kondisi: {ac.label}</Badge>
+          <div className="space-y-3">
+            <div className="space-y-2.5">
+              {admissions.map((adm) => {
+                const st = ADMISSION_STATUS_META[adm.status] ?? {
+                  label: adm.status,
+                  tone: 'neutral' as const,
+                };
+                const ac = ACUITY_META[adm.acuity_level] ?? {
+                  label: adm.acuity_level,
+                  tone: 'neutral' as const,
+                };
+                return (
+                  <div
+                    key={adm.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/org/${orgSlug}/hospital/admissions/${adm.id}`}
+                          className="font-semibold text-forest-700 hover:underline"
+                        >
+                          {adm.pet_name ?? adm.pet_id}
+                        </Link>
+                        <Badge tone={st.tone}>{st.label}</Badge>
+                        <Badge tone={ac.tone}>Kondisi: {ac.label}</Badge>
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-soft">
+                        Masuk: {new Date(adm.admitted_at).toLocaleString('id-ID')}
+                        {adm.active_bed_code
+                          ? ` · Tempat Tidur ${adm.active_bed_code} (${adm.active_ward_name ?? ''})`
+                          : ' · Belum ditempatkan'}
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-xs text-ink-soft">
-                      Masuk: {new Date(adm.admitted_at).toLocaleString('id-ID')}
-                      {adm.active_bed_code
-                        ? ` · Tempat Tidur ${adm.active_bed_code} (${adm.active_ward_name ?? ''})`
-                        : ' · Belum ditempatkan'}
-                    </p>
+                    <Link href={`/org/${orgSlug}/hospital/admissions/${adm.id}`}>
+                      <Button size="sm" variant="secondary">
+                        Buka Rekam Rawat
+                      </Button>
+                    </Link>
                   </div>
-                  <Link href={`/org/${orgSlug}/hospital/admissions/${adm.id}`}>
-                    <Button size="sm" variant="secondary">
-                      Buka Rekam Rawat
-                    </Button>
-                  </Link>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...meta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+              />
+            </div>
           </div>
         )}
       </Panel>

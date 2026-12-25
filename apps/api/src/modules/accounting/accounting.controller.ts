@@ -12,7 +12,12 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import {
+  CurrentAuth,
+  RequireEntitlement,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
@@ -26,6 +31,7 @@ import { AccountingService } from './accounting.service';
 
 @Controller('accounting')
 @RouteScope('ORG_WIDE')
+@RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
 export class AccountingController {
   constructor(private readonly accounting: AccountingService) {}
 
@@ -89,12 +95,16 @@ export class AccountingController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('source_type') sourceType?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
     return this.accounting.listJournals(auth, {
       status,
       from,
       to,
       source_type: sourceType,
+      page,
+      page_size: pageSize,
     });
   }
 
@@ -166,8 +176,13 @@ export class AccountingController {
 
   @Get('efaktur')
   @RequirePermission('accounting.read')
-  listEfaktur(@CurrentAuth() auth: AuthContext, @Query('tax_period') taxPeriod?: string) {
-    return this.accounting.listEfaktur(auth, taxPeriod);
+  listEfaktur(
+    @CurrentAuth() auth: AuthContext,
+    @Query('tax_period') taxPeriod?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.accounting.listEfaktur(auth, taxPeriod, { page, page_size: pageSize });
   }
 
   @Post('efaktur')
@@ -192,5 +207,16 @@ export class AccountingController {
     const file = await this.accounting.exportEfakturCsv(auth, taxPeriod);
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     res.send(file.content);
+  }
+
+  @Post('efaktur/mark-exported')
+  @RequirePermission('accounting.manage')
+  @HttpCode(HttpStatus.OK)
+  markEfakturExported(
+    @CurrentAuth() auth: AuthContext,
+    @Query('tax_period') taxPeriod: string | undefined,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.accounting.markEfakturExported(auth, taxPeriod, meta.correlationId || undefined);
   }
 }

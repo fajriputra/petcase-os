@@ -1,7 +1,16 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
-import { encryptAesGcm, generateOpaqueToken } from '../../common/security/crypto.util';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
+import {
+  decryptAesGcm,
+  encryptAesGcm,
+  generateOpaqueToken,
+} from '../../common/security/crypto.util';
 import { formatDateOnly, toIso, toIsoOrNull } from '../../common/utils/format.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -46,7 +55,7 @@ import type {
   WhatsappChannelLookupRow,
   WhatsappQrPairingView,
 } from './integrations.types';
-import { assertSafeWebhookUrl } from './ssrf-guard.util';
+import { assertSafeWebhookUrlWithDns } from './ssrf-guard.util';
 import {
   CREATE_CREDENTIAL_INSERT_INTEGRATION_CREDENTIALS_SQL,
   CREATE_NOTIFICATION_TEMPLATE_INSERT_NOTIFICATION_TEMPLATES_SQL,
@@ -75,6 +84,7 @@ import {
   UPDATE_WEBHOOK_ENDPOINT_UPDATE_WEBHOOK_ENDPOINTS_SQL,
   UPDATE_WHATSAPP_CHANNEL_UPDATE_TENANT_WHATSAPP_CHANNELS_SQL,
   UPSERT_INTEGRATION_EXT_REF_SQL,
+  VERIFY_INTEGRATION_BRANCH_SQL,
 } from './integrations.queries';
 
 @Injectable()
@@ -264,7 +274,31 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<TenantWhatsappChannelView> {
     const orgId = this.requireOrg(auth);
+    if (
+      dto.branch_id &&
+      auth.branchScopeMode === 'EXPLICIT' &&
+      !auth.allowedBranchIds.includes(dto.branch_id)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Anda tidak memiliki akses terhadap cabang yang dipilih.',
+      });
+    }
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      if (dto.branch_id) {
+        const brCheck = await client.query<DeleteCredentialQueryRow>(
+          VERIFY_INTEGRATION_BRANCH_SQL,
+          [orgId, dto.branch_id],
+        );
+        if (!brCheck.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Cabang tujuan kanal WhatsApp tidak ditemukan atau tidak aktif.',
+          });
+        }
+      }
       const status = dto.connection_status ?? 'DISCONNECTED';
       const ins = await client.query<ListWhatsappChannelsQueryRow>(
         CREATE_WHATSAPP_CHANNEL_INSERT_TENANT_WHATSAPP_CHANNELS_SQL,
@@ -353,10 +387,13 @@ export class IntegrationsService {
   ): Promise<{ delivery_id: string; status: string; provider_message_id: string }> {
     const orgId = this.requireOrg(auth);
     const isTestEnv = this.config.get('NODE_ENV') === 'test';
+    const isProd = this.config.get('NODE_ENV') === 'production';
     const gatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
     const gatewayApiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY') || null;
+    const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
+    const envMetaToken = process.env['WHATSAPP_CLOUD_ACCESS_TOKEN']?.trim() || null;
     let providerMsgId = `wa_test_${generateOpaqueToken(8)}`;
-    let liveSent = false;
+    let modeLabel: 'LIVE_META_CLOUD' | 'LIVE_EVOLUTION' | 'SANDBOX' = 'SANDBOX';
 
     const channel = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const chRes = await client.query<TestWhatsappChannelQueryRow>(
@@ -382,40 +419,99 @@ export class IntegrationsService {
       });
     }
 
-    if (!isTestEnv && gatewayUrl) {
-      const rawDigits = dto.recipient_phone.replace(/[^\d]/g, '');
-      const normalizedNumber = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
-      const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channelId.slice(0, 8)}`;
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (gatewayApiKey) headers['apikey'] = gatewayApiKey;
+    const rawDigits = dto.recipient_phone.replace(/[^\d]/g, '');
+    const normalizedNumber = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
 
-      const resp = await fetch(
-        `${gatewayUrl}/message/sendText/${encodeURIComponent(sessionName)}`,
-        {
+    if (!isTestEnv) {
+      let metaToken = envMetaToken;
+      if (channel.encrypted_config) {
+        try {
+          const parsedCfg = JSON.parse(
+            decryptAesGcm(channel.encrypted_config, masterKey),
+          ) as Record<string, unknown>;
+          const credToken =
+            (typeof parsedCfg.access_token === 'string' && parsedCfg.access_token.trim()) ||
+            (typeof parsedCfg.token === 'string' && parsedCfg.token.trim()) ||
+            null;
+          if (credToken) metaToken = credToken;
+        } catch {
+          // ignore invalid encrypted config
+        }
+      }
+
+      if (channel.adapter_type === 'WHATSAPP_CLOUD_OFFICIAL' && metaToken) {
+        const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(channel.sender_identifier)}/messages`;
+        const resp = await fetch(endpoint, {
           method: 'POST',
-          headers,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${metaToken}`,
+          },
           body: JSON.stringify({
-            number: normalizedNumber,
-            text: dto.message.trim(),
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: normalizedNumber,
+            type: 'text',
+            text: { preview_url: false, body: dto.message.trim() },
           }),
           signal: AbortSignal.timeout(10_000),
-        },
-      );
-      const rawText = await resp.text().catch(() => '');
-      if (!resp.ok) {
-        throw new DomainException({
-          status: HttpStatus.BAD_GATEWAY,
-          code: 'INTERNAL_ERROR',
-          message: `Evolution API gagal mengirim pesan uji (HTTP ${resp.status}). Pastikan QR WhatsApp pada kanal ini sudah dipindai & tersambung. Detail: ${rawText.slice(0, 200)}`,
         });
-      }
-      liveSent = true;
-      providerMsgId = `evo_live_${generateOpaqueToken(6)}`;
-      try {
-        const parsed = JSON.parse(rawText) as { key?: { id?: string } };
-        if (parsed.key?.id) providerMsgId = parsed.key.id;
-      } catch {
-        // fallback ke generated id
+        const rawText = await resp.text().catch(() => '');
+        if (!resp.ok) {
+          throw new DomainException({
+            status: HttpStatus.BAD_GATEWAY,
+            code: 'INTERNAL_ERROR',
+            message: `Meta WhatsApp Cloud API gagal mengirim pesan uji (HTTP ${resp.status}). Detail: ${rawText.slice(0, 200)}`,
+          });
+        }
+        modeLabel = 'LIVE_META_CLOUD';
+        providerMsgId = `wamid_test_${generateOpaqueToken(6)}`;
+        try {
+          const parsed = JSON.parse(rawText) as { messages?: Array<{ id?: string }> };
+          if (parsed.messages?.[0]?.id) providerMsgId = parsed.messages[0].id;
+        } catch {
+          // fallback
+        }
+      } else if (gatewayUrl) {
+        const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channelId.slice(0, 8)}`;
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (gatewayApiKey) headers['apikey'] = gatewayApiKey;
+
+        const resp = await fetch(
+          `${gatewayUrl}/message/sendText/${encodeURIComponent(sessionName)}`,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              number: normalizedNumber,
+              text: dto.message.trim(),
+            }),
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
+        const rawText = await resp.text().catch(() => '');
+        if (!resp.ok) {
+          throw new DomainException({
+            status: HttpStatus.BAD_GATEWAY,
+            code: 'INTERNAL_ERROR',
+            message: `Evolution API gagal mengirim pesan uji (HTTP ${resp.status}). Pastikan QR WhatsApp pada kanal ini sudah dipindai & tersambung. Detail: ${rawText.slice(0, 200)}`,
+          });
+        }
+        modeLabel = 'LIVE_EVOLUTION';
+        providerMsgId = `evo_live_${generateOpaqueToken(6)}`;
+        try {
+          const parsed = JSON.parse(rawText) as { key?: { id?: string } };
+          if (parsed.key?.id) providerMsgId = parsed.key.id;
+        } catch {
+          // fallback ke generated id
+        }
+      } else if (isProd) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Gateway WhatsApp (Evolution API atau token Meta Cloud API) belum dikonfigurasi pada server produksi.',
+        });
       }
     }
 
@@ -432,7 +528,7 @@ export class IntegrationsService {
         resourceType: 'TenantWhatsappChannel',
         resourceId: channelId,
         correlationId,
-        metadata: { delivery_id: ins.rows[0]!.id, mode: liveSent ? 'LIVE_EVOLUTION' : 'SANDBOX' },
+        metadata: { delivery_id: ins.rows[0]!.id, mode: modeLabel },
       });
 
       return {
@@ -562,7 +658,7 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<WebhookEndpointView> {
     const orgId = this.requireOrg(auth);
-    const safeUrl = assertSafeWebhookUrl(dto.url);
+    const safeUrl = await assertSafeWebhookUrlWithDns(dto.url);
     const rawSigningSecret = `whsec_${generateOpaqueToken(24)}`;
     const encryptedKey = encryptAesGcm(
       rawSigningSecret,
@@ -602,7 +698,7 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<WebhookEndpointView> {
     const orgId = this.requireOrg(auth);
-    const safeUrl = dto.url ? assertSafeWebhookUrl(dto.url) : null;
+    const safeUrl = dto.url ? await assertSafeWebhookUrlWithDns(dto.url) : null;
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const upd = await client.query<ListWebhookEndpointsQueryRow>(
@@ -637,7 +733,8 @@ export class IntegrationsService {
   async listWebhookDeliveries(
     auth: AuthContext,
     endpointId: string,
-  ): Promise<WebhookDeliveryView[]> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<WebhookDeliveryView[] | EnvelopedPayload<WebhookDeliveryView[]>> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const check = await client.query<DeleteCredentialQueryRow>(
@@ -652,11 +749,18 @@ export class IntegrationsService {
         });
       }
 
-      const res = await client.query<ListWebhookDeliveriesQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListWebhookDeliveriesQueryRow>(
+        client,
         LIST_WEBHOOK_DELIVERIES_SELECT_WEBHOOK_DELIVERIES_SQL,
         [orgId, endpointId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      return res.rows.map((r) => ({ ...r, attempted_at: toIso(r.attempted_at) }));
+      return wrapOptionalPagination(
+        rows.map((r) => ({ ...r, attempted_at: toIso(r.attempted_at) })),
+        meta,
+      );
     });
   }
 
@@ -687,20 +791,26 @@ export class IntegrationsService {
 
   async listReengagementCampaigns(
     auth: AuthContext,
-  ): Promise<{ items: ReengagementCampaignView[] }> {
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: ReengagementCampaignView[] } | EnvelopedPayload<{ items: ReengagementCampaignView[] }>
+  > {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListReengagementCampaignsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListReengagementCampaignsQueryRow>(
+        client,
         LIST_REENGAGEMENT_CAMPAIGNS_SQL,
         [orgId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
 
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          executed_at: toIso(r.executed_at),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        executed_at: toIso(r.executed_at),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -715,7 +825,31 @@ export class IntegrationsService {
     const segment = dto.segment_type.trim().toUpperCase();
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      if (
+        dto.branch_id &&
+        auth.branchScopeMode === 'EXPLICIT' &&
+        !auth.allowedBranchIds.includes(dto.branch_id)
+      ) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: 'Anda tidak memiliki akses terhadap cabang yang dipilih untuk kampanye.',
+        });
+      }
       let branchId = dto.branch_id ?? auth.activeBranchId ?? null;
+      if (branchId) {
+        const brCheck = await client.query<DeleteCredentialQueryRow>(
+          VERIFY_INTEGRATION_BRANCH_SQL,
+          [orgId, branchId],
+        );
+        if (!brCheck.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Cabang tujuan kampanye tidak ditemukan atau tidak aktif.',
+          });
+        }
+      }
       if (!branchId) {
         const bRes = await client.query<DeleteCredentialQueryRow>(
           SEND_REENGAGEMENT_CAMPAIGN_SELECT_BRANCHES_SQL,
@@ -1173,7 +1307,7 @@ export class IntegrationsService {
         description: 'Terkirim saat faktur tagihan pelanggan resmi diterbitkan.',
       },
       {
-        code: 'payment.succeeded',
+        code: 'payment.settled',
         label: 'Pembayaran Lunas',
         category: 'Keuangan',
         description: 'Terkirim saat pembayaran faktur atau POS berhasil diverifikasi.',
@@ -1221,10 +1355,16 @@ export class IntegrationsService {
         description: 'Terkirim saat stok produk turun di bawah ambang batas minimum.',
       },
       {
-        code: 'clinical.encounter.finalized',
+        code: 'encounter.finalized',
         label: 'Rekam Medis SOAP Difinalisasi',
         category: 'Klinis',
         description: 'Terkirim saat kunjungan dokter hewan dikunci final.',
+      },
+      {
+        code: 'subscription.payment.settled',
+        label: 'Pembayaran Langganan Lunas',
+        category: 'Langganan',
+        description: 'Terkirim saat pembayaran langganan organisasi berhasil dilunasi.',
       },
       {
         code: 'boarding.checked_in',

@@ -1,7 +1,8 @@
 'use client';
 
 import { X } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DRAWER_SIZE_CLASSES } from './drawer.constants';
 import type { DrawerProps } from './drawer.types';
 import { cn } from '@/lib/cn';
@@ -9,9 +10,8 @@ import { cn } from '@/lib/cn';
 export type { DrawerProps } from './drawer.types';
 
 /**
- * Panel formulir responsif:
- * - Mobile (< md): fixed bottom sheet drawer dengan grab-handle dan sudut atas membulat.
- * - Desktop (md+): panel slide-over melayang di sisi kanan dengan header/footer tetap.
+ * Panel aksi slide-over full axis-Y (100dvh) yang dirender melalui Portal langsung ke `document.body`
+ * pada lapisan paling atas (`z-[100]`) agar tidak pernah terpotong atau tertimpa topbar/sidebar.
  */
 export function Drawer({
   open,
@@ -22,6 +22,12 @@ export function Drawer({
   children,
   size = 'md',
 }: DrawerProps) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -36,12 +42,12 @@ export function Drawer({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-stretch md:justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex justify-end">
       <div
-        className="absolute inset-0 animate-fade-in bg-ink/45 backdrop-blur-[2px]"
+        className="fixed inset-0 animate-fade-in bg-ink/45 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={onClose}
       />
@@ -51,16 +57,11 @@ export function Drawer({
         aria-modal="true"
         aria-labelledby="drawer-title"
         className={cn(
-          'relative flex max-h-[90dvh] w-full animate-slide-up flex-col overflow-hidden rounded-t-2xl border-t border-line bg-white shadow-2xl md:my-3 md:mr-3 md:h-[calc(100dvh-1.5rem)] md:max-h-none md:animate-slide-in-right md:rounded-2xl md:border',
+          'relative z-10 flex h-full w-full animate-slide-in-right flex-col overflow-hidden border-l border-line bg-white shadow-2xl',
           DRAWER_SIZE_CLASSES[size],
         )}
       >
-        {/* Indikator geser bottom-sheet pada layar ponsel */}
-        <div className="flex justify-center pt-2.5 pb-1 md:hidden" aria-hidden="true">
-          <span className="h-1.5 w-11 rounded-full bg-line-strong/80" />
-        </div>
-
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line/80 bg-paper/40 px-5 py-4 sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line/80 bg-paper/50 px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
           <div className="min-w-0">
             <h2
               id="drawer-title"
@@ -82,14 +83,15 @@ export function Drawer({
           </button>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">{children}</div>
 
         {footer && (
-          <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line/80 bg-paper/40 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+          <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line/80 bg-paper/50 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
             {footer}
           </footer>
         )}
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

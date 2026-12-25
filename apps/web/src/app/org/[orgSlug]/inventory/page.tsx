@@ -12,12 +12,13 @@ export default function InventoryPage() {
       title="Inventaris & pengadaan"
       description="Pantau mutasi stok, opname berkala, transfer antar-gudang, dan pengadaan pemasok."
     >
-      {({ org, activeBranchId, can }) => (
+      {({ org, activeBranchId, can, hasEntitlement }) => (
         <InventoryPageContent
           orgId={org.organization_id}
           orgSlug={params.orgSlug}
           branchId={activeBranchId}
           can={can}
+          hasEntitlement={hasEntitlement}
         />
       )}
     </WorkspaceShell>

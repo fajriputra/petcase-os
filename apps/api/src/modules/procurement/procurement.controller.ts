@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   CurrentAuth,
@@ -49,8 +50,12 @@ export class ProcurementController {
   @Get('purchase-orders')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('procurement.po.manage')
-  listPurchaseOrders(@CurrentAuth() auth: AuthContext) {
-    return this.procurement.listPurchaseOrders(auth);
+  listPurchaseOrders(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.procurement.listPurchaseOrders(auth, { page, page_size: pageSize });
   }
 
   @Post('purchase-orders')
@@ -95,8 +100,12 @@ export class ProcurementController {
   @Get('supplier-returns')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('procurement.receive')
-  listSupplierReturns(@CurrentAuth() auth: AuthContext) {
-    return this.procurement.listSupplierReturns(auth);
+  listSupplierReturns(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.procurement.listSupplierReturns(auth, { page, page_size: pageSize });
   }
 
   @Post('supplier-returns')

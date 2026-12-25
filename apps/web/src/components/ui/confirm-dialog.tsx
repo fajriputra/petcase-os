@@ -1,9 +1,14 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from './button';
+import type { ConfirmDialogProps } from './confirm-dialog.types';
 
-/** Dialog konfirmasi untuk aksi berisiko. Esc = batal; fokus awal pada tombol batal (aman). */
+/**
+ * Dialog konfirmasi untuk aksi berisiko: tampil sebagai bottom-sheet di layar mobile
+ * dan dialog terpusat di desktop. Esc = batal; fokus awal pada tombol batal (aman).
+ */
 export function ConfirmDialog({
   open,
   title,
@@ -14,35 +19,35 @@ export function ConfirmDialog({
   loading = false,
   onConfirm,
   onCancel,
-}: {
-  open: boolean;
-  title: string;
-  description: ReactNode;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  tone?: 'primary' | 'danger';
-  loading?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
+}: ConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     cancelRef.current?.focus();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !loading) onCancel();
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open, loading, onCancel]);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+  return createPortal(
+    <div className="fixed inset-0 z-[110] flex items-end justify-center sm:items-center sm:p-4">
       <div
-        className="absolute inset-0 bg-ink/40"
+        className="fixed inset-0 animate-fade-in bg-ink/45 backdrop-blur-[2px]"
         aria-hidden="true"
         onClick={() => !loading && onCancel()}
       />
@@ -51,8 +56,12 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="confirm-title"
         aria-describedby="confirm-desc"
-        className="relative w-full max-w-md animate-fade-up rounded-lg border border-line bg-white p-6 shadow-xl"
+        className="relative z-10 w-full max-w-md animate-sheet-up rounded-t-2xl border border-line bg-white p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl sm:animate-scale-in sm:rounded-xl sm:p-6"
       >
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-3.5 h-1 w-10 rounded-full bg-line-strong/80 sm:hidden"
+        />
         <h2 id="confirm-title" className="font-display text-xl text-ink">
           {title}
         </h2>
@@ -65,7 +74,7 @@ export function ConfirmDialog({
             type="button"
             disabled={loading}
             onClick={onCancel}
-            className="inline-flex h-10 items-center justify-center rounded-md border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-paper-deep disabled:opacity-50"
+            className="touch-press inline-flex h-10 items-center justify-center rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink transition-colors hover:bg-paper-deep disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -79,6 +88,7 @@ export function ConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

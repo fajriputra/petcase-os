@@ -1,5 +1,10 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import {
+  CurrentAuth,
+  RequireEntitlement,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
@@ -7,6 +12,7 @@ import { CreateStockReservationDto } from './stock-reservations.dto';
 import { StockReservationsService } from './stock-reservations.service';
 
 @Controller('inventory/reservations')
+@RequireEntitlement('module.inventory', { allowReadOnlyOnLapse: true })
 export class StockReservationsController {
   constructor(private readonly reservations: StockReservationsService) {}
 
@@ -33,7 +39,7 @@ export class StockReservationsController {
   @RequirePermission('inventory.movement.adjust')
   release(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.reservations.release(auth, id, meta.correlationId);

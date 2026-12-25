@@ -85,3 +85,11 @@ export interface EncounterDetailPayload extends EncounterSummaryItem {
     is_locked_by_finalized_record: boolean;
   }[];
 }
+
+export interface EncounterSoapEditorProps {
+  orgId: string;
+  branchId: string | undefined;
+  encounter: EncounterDetailPayload;
+  canDraft: boolean;
+  canFinalize: boolean;
+}

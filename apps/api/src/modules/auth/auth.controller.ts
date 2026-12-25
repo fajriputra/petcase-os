@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Res,
@@ -20,6 +21,7 @@ import {
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { PublicRateLimit } from '../../common/rate-limit/public-rate-limit.decorator';
 import { AuthTransportService } from './auth-transport.service';
 import {
   ForgotPasswordDto,
@@ -43,6 +45,7 @@ export class AuthController {
 
   @Post('auth/register')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-register', limit: 10, windowSeconds: 300 })
   register(
     @Body() dto: RegisterDto,
     @RequestMeta() meta: RequestMetaContext,
@@ -53,6 +56,7 @@ export class AuthController {
 
   @Post('auth/verify-email')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-verify-email', limit: 20, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   verifyEmail(@Body() dto: VerifyEmailDto) {
     return this.authTransport.verifyEmail(dto);
@@ -68,6 +72,7 @@ export class AuthController {
 
   @Post('auth/login')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-login', limit: 20, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   login(
     @Body() dto: LoginDto,
@@ -79,6 +84,7 @@ export class AuthController {
 
   @Post('auth/mfa/verify')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-mfa-verify', limit: 10, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   verifyMfa(
     @Body() dto: MfaVerifyDto,
@@ -90,6 +96,7 @@ export class AuthController {
 
   @Post('auth/refresh')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-refresh', limit: 60, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   refresh(
     @Body() dto: RefreshTokenDto,
@@ -113,6 +120,7 @@ export class AuthController {
 
   @Post('auth/forgot-password')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-forgot-password', limit: 8, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.authTransport.forgotPassword(dto);
@@ -120,6 +128,7 @@ export class AuthController {
 
   @Post('auth/reset-password')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-reset-password', limit: 10, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.authTransport.resetPassword(dto);
@@ -141,12 +150,14 @@ export class AuthController {
 
   @Get('auth/oauth/google/url')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-oauth-url', limit: 30, windowSeconds: 300 })
   getGoogleOAuthUrl(@Query('account_type') accountType?: string) {
     return this.authTransport.getGoogleOAuthUrl(accountType);
   }
 
   @Post('auth/oauth/google/callback')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-oauth-cb', limit: 20, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   googleOAuthCallback(
     @Body() dto: GoogleOAuthCallbackDto,
@@ -187,7 +198,7 @@ export class AuthController {
   @RouteScope('AUTH_ONLY')
   deletePasskey(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.authTransport.deletePasskey(auth, id, meta);
@@ -195,6 +206,7 @@ export class AuthController {
 
   @Post('auth/passkeys/login/options')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-passkey-opt', limit: 20, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   getPasskeyLoginOptions(@Body() dto: PasskeyLoginOptionsDto) {
     return this.authTransport.getPasskeyLoginOptions(dto);
@@ -202,6 +214,7 @@ export class AuthController {
 
   @Post('auth/passkeys/login/verify')
   @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'auth-passkey-verify', limit: 20, windowSeconds: 300 })
   @HttpCode(HttpStatus.OK)
   verifyPasskeyLogin(
     @Body() dto: PasskeyLoginVerifyDto,
@@ -256,7 +269,7 @@ export class AuthController {
   @PrincipalSurface('ANY')
   @RouteScope('AUTH_ONLY')
   @HttpCode(HttpStatus.OK)
-  deleteMyDevice(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+  deleteMyDevice(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.authTransport.deleteDeviceToken(auth, id);
   }
 }

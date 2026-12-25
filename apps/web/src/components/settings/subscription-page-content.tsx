@@ -204,7 +204,7 @@ export function SubscriptionPageContent({
               loading={cancelScheduledMutation.isPending}
               onClick={() => cancelScheduledMutation.mutate()}
             >
-              Batalkan Jadwal Downgrade
+              Batalkan Downgrade
             </Button>
           )}
         </div>

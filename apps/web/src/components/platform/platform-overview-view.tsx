@@ -100,7 +100,7 @@ export function PlatformOverviewView() {
                 <span className="text-xs font-medium">Estimasi MRR Aktif</span>
                 <CreditCard className="h-4 w-4 text-forest-700" aria-hidden="true" />
               </div>
-              <p className="mt-2 font-mono text-2xl font-bold text-ink">
+              <p className="mt-2 break-words font-mono text-xl font-bold text-ink sm:text-2xl">
                 {formatMoney(data.estimated_mrr_idr)}
               </p>
               <p className="mt-1 text-xs text-ink-soft">
@@ -123,9 +123,12 @@ export function PlatformOverviewView() {
 
           <div className="grid gap-5 lg:grid-cols-2">
             <Panel title="Distribusi Status Langganan SaaS">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
                 {PLATFORM_SUBSCRIPTION_STATUS_ITEMS.map((item) => (
-                  <div key={item.key} className="rounded-lg border border-line bg-paper/45 p-3">
+                  <div
+                    key={item.key}
+                    className="overflow-hidden rounded-lg border border-line bg-paper/45 p-3"
+                  >
                     <Badge tone={item.tone}>{item.label}</Badge>
                     <p className="mt-2 font-mono text-xl font-semibold text-ink">
                       {data.subscriptions_by_status[item.key] ?? 0}
@@ -160,17 +163,17 @@ export function PlatformOverviewView() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link
                   href="/platform/tenants"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink hover:bg-paper-deep"
+                  className="touch-press inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink hover:bg-paper-deep"
                 >
-                  <Award className="h-3.5 w-3.5 text-ochre-600" aria-hidden="true" />
+                  <Award className="h-3.5 w-3.5 shrink-0 text-ochre-600" aria-hidden="true" />
                   <span>Kelola Mitra Unggulan</span>
                 </Link>
                 <Link
                   href="/platform/cms"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink hover:bg-paper-deep"
+                  className="touch-press inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink hover:bg-paper-deep"
                 >
-                  <BookOpen className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
-                  <span>Buka CMS Artikel & Midtrans</span>
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-forest-700" aria-hidden="true" />
+                  <span>Buka CMS &amp; Midtrans</span>
                 </Link>
               </div>
             </Panel>

@@ -1,14 +1,18 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, QrCode, ShoppingBag, ShoppingCart, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
+import { parseAvailableStock } from '@/components/shared/stock-status-badge.utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -21,11 +25,14 @@ import type {
   PosCheckoutPanelProps,
   PosPaymentOption,
 } from './finance.types';
+import { PosProductTile } from './pos-product-tile';
+import type { PosCatalogVariantItem } from './pos-product-tile.types';
 import { PosReceiptPanel } from './pos-receipt-panel';
 
 export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 200);
   const [warehouseId, setWarehouseId] = useState('');
   const [selectedPayCode, setSelectedPayCode] = useState('CASH');
   const [voucherCode, setVoucherCode] = useState('');
@@ -88,13 +95,6 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
     onError: (e) => toast.error(describeApiError(e, 'Kartu member QR tidak ditemukan.')),
   });
 
-  const productsQuery = useQuery({
-    queryKey: ['products', orgId, 'pos'],
-    queryFn: async () =>
-      (await apiRequest<{ items: ProductItem[] }>('/products', { organizationId: orgId })).data
-        .items,
-  });
-
   const warehousesQuery = useQuery({
     queryKey: ['inventory', orgId, branchId ?? 'all', 'warehouses'],
     queryFn: async () =>
@@ -113,6 +113,32 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
     (warehouseId && branchWarehouses.some((w) => w.id === warehouseId) ? warehouseId : '') ||
     branchWarehouses[0]?.id ||
     '';
+
+  const catalogPagination = useServerPagination(8, `${debouncedSearch.trim()}|${activeWhId}`);
+
+  const productsQuery = useQuery({
+    queryKey: [
+      'products',
+      orgId,
+      'pos',
+      debouncedSearch.trim(),
+      activeWhId,
+      catalogPagination.page,
+      catalogPagination.pageSize,
+    ],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(catalogPagination.page),
+        page_size: String(catalogPagination.pageSize),
+      });
+      if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
+      if (activeWhId) qs.set('warehouse_id', activeWhId);
+      return apiRequest<{ items: ProductItem[] }>(`/products?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+    },
+  });
 
   const checkoutMutation = useMutation({
     mutationFn: () =>
@@ -142,47 +168,72 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyelesaikan transaksi POS.')),
   });
 
-  const catalogVariants = (productsQuery.data ?? [])
-    .flatMap((p) =>
-      p.variants.map((v) => ({
-        variantId: v.id,
-        sku: v.sku,
-        name: `${p.name} — ${v.name}`,
-        price: v.sell_price,
-      })),
-    )
-    .filter(
-      (v) =>
-        !search.trim() ||
-        v.name.toLowerCase().includes(search.toLowerCase()) ||
-        v.sku.toLowerCase().includes(search.toLowerCase()),
-    );
+  const catalogVariants = useMemo<PosCatalogVariantItem[]>(
+    () =>
+      (productsQuery.data?.data.items ?? []).flatMap((p) =>
+        p.variants.map((v) => ({
+          variantId: v.id,
+          sku: v.sku,
+          name: `${p.name} — ${v.name}`,
+          price: v.sell_price,
+          baseUnit: v.base_unit,
+          imageUrl: p.image_url ?? null,
+          availableStock:
+            v.available_stock !== undefined ? parseAvailableStock(v.available_stock) : null,
+        })),
+      ),
+    [productsQuery.data?.data.items],
+  );
 
-  function addToCart(v: { variantId: string; sku: string; name: string; price: string }) {
+  const catalogMeta = catalogPagination.resolveMeta(
+    productsQuery.data?.meta,
+    catalogVariants.length,
+  );
+
+  function addToCart(v: PosCatalogVariantItem) {
+    if (v.availableStock !== null && v.availableStock <= 0) {
+      toast.error(`Stok "${v.name}" habis pada gudang yang dipilih.`);
+      return;
+    }
     setCart((prev) => {
       const idx = prev.findIndex((c) => c.variantId === v.variantId);
       if (idx >= 0) {
+        const currentQty = prev[idx]!.qty;
+        if (v.availableStock !== null && currentQty >= v.availableStock) {
+          toast.error(`Stok tersedia di gudang hanya ${v.availableStock} ${v.baseUnit}.`);
+          return prev;
+        }
         return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
       }
-      return [...prev, { ...v, qty: 1 }];
+      return [
+        ...prev,
+        {
+          variantId: v.variantId,
+          sku: v.sku,
+          name: v.name,
+          price: v.price,
+          qty: 1,
+          maxStock: v.availableStock,
+        },
+      ];
     });
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
-      <Panel title="Katalog produk POS" className="print:hidden">
-        <div className="mb-4 flex flex-wrap gap-2">
+    <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr] lg:items-start">
+      <Panel title={`Katalog produk POS (${catalogMeta.totalItems})`} className="print:hidden">
+        <div className="mb-4 flex flex-col gap-2 sm:flex-row">
           <Input
             placeholder="Cari nama produk atau pindai SKU..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="flex-1"
+            className="min-w-0 flex-1"
           />
           <Select
             placeholder="Pilih gudang sumber pos…"
             value={activeWhId}
             onChange={(e) => setWarehouseId(e.target.value)}
-            className="w-48"
+            className="w-full sm:w-48"
             aria-label="Gudang sumber POS"
           >
             {branchWarehouses.map((w) => (
@@ -201,26 +252,33 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
             description="Coba ubah kata kunci pencarian atau tambahkan produk di menu Inventaris."
           />
         ) : (
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            {catalogVariants.map((v) => (
-              <button
-                key={v.variantId}
-                type="button"
-                onClick={() => addToCart(v)}
-                className="flex flex-col items-start rounded-lg border border-line bg-white p-3 text-left transition-colors hover:border-forest-500 hover:bg-forest-50/40"
-              >
-                <span className="font-mono text-[11px] text-ink-mute">{v.sku}</span>
-                <span className="mt-0.5 text-sm font-medium text-ink">{v.name}</span>
-                <span className="mt-1 font-mono text-xs font-semibold text-forest-800">
-                  {formatMoney(v.price)}
-                </span>
-              </button>
-            ))}
+          <div className="space-y-4">
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {catalogVariants.map((v) => (
+                <PosProductTile
+                  key={v.variantId}
+                  variant={v}
+                  inCartQty={cart.find((c) => c.variantId === v.variantId)?.qty ?? 0}
+                  onAdd={addToCart}
+                />
+              ))}
+            </div>
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                currentPage={catalogMeta.currentPage}
+                totalPages={catalogMeta.totalPages}
+                totalItems={catalogMeta.totalItems}
+                pageSize={catalogMeta.pageSize}
+                pageSizeOptions={[8, 16, 24]}
+                onPageChange={catalogPagination.setPage}
+                onPageSizeChange={catalogPagination.setPageSize}
+              />
+            </div>
           </div>
         )}
       </Panel>
 
-      <div className="space-y-5">
+      <div className="space-y-5 lg:sticky lg:top-20 lg:self-start">
         <Panel title="Keranjang & pembayaran" className="print:hidden">
           {cart.length === 0 ? (
             <p className="py-6 text-center text-sm text-ink-mute">
@@ -340,7 +398,7 @@ export function PosCheckoutPanel({ orgId, branchId }: PosCheckoutPanelProps) {
                 onClick={() => checkoutMutation.mutate()}
               >
                 <ShoppingCart className="h-4 w-4" />
-                Bayar & selesaikan transaksi
+                Bayar &amp; Selesaikan
               </Button>
             </div>
           )}

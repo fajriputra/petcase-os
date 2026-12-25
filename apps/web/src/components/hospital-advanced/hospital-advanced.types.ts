@@ -54,3 +54,9 @@ export interface LabDeviceMsgItem {
   }>;
   received_at: string;
 }
+
+export interface HospitalAdvancedInnerProps {
+  orgId: string;
+  branchId: string | undefined;
+  canManage: boolean;
+}

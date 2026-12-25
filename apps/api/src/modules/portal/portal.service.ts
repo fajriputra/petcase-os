@@ -1,11 +1,20 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  paginateArray,
+  parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EcommerceService } from '../ecommerce/ecommerce.service';
 import type { CreatePortalReviewDto, LinkPhoneDto } from './portal.dto';
 import {
+  PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
   PORTAL_COUNT_LINKED_CUSTOMERS_SQL,
   PORTAL_COUNT_UNREAD_CHAT_SQL,
   PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL,
@@ -78,7 +87,7 @@ export class PortalService {
   async getDashboard(auth: AuthContext): Promise<PortalDashboardView> {
     const profile = await this.loadUserProfile(auth.userId);
     const { linkedClinics, unreadChatCount } = await this.prisma.withPortalUserTransaction(
-      { userId: profile.id, email: profile.email, phone: profile.phone },
+      this.buildPortalRlsContext(profile),
       async (client) => {
         const custRes = await client.query<Record<string, unknown>>(
           PORTAL_SELECT_LINKED_CUSTOMERS_SQL,
@@ -94,8 +103,8 @@ export class PortalService {
     );
 
     const pets = await this.loadPetsForLinkedClinics(linkedClinics);
-    const allBookings = await this.listBookingsForProfile(profile);
-    const allOrders = await this.listOrdersForProfile(profile);
+    const { items: allBookings } = await this.listBookingsForProfile(profile);
+    const { items: allOrders } = await this.listOrdersForProfile(profile);
 
     const nowMs = Date.now();
     const upcomingBookings = allBookings.filter(
@@ -128,14 +137,37 @@ export class PortalService {
     correlationId?: string,
   ): Promise<PortalLinkPhoneResult> {
     const normalizedPhone = dto.phone.trim();
+    const profile = await this.loadUserProfile(auth.userId);
+    if (!profile.email_verified_at) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Verifikasi email akun Anda terlebih dahulu sebelum menautkan nomor telepon.',
+      });
+    }
+
+    const otherOwner = await this.prisma.queryGlobal<{ id: string }>(
+      PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
+      [normalizedPhone, auth.userId],
+    );
+    if (otherOwner.rows[0]) {
+      throw new DomainException({
+        status: HttpStatus.CONFLICT,
+        code: 'CONFLICT',
+        message: 'Nomor telepon tersebut sudah tertaut ke akun pengguna lain.',
+      });
+    }
+
     await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, normalizedPhone]);
 
     const { newlyLinkedIds, totalLinked } = await this.prisma.withPortalUserTransaction(
-      { userId: auth.userId, email: auth.email, phone: normalizedPhone },
+      { userId: auth.userId, email: profile.email, phone: normalizedPhone },
       async (client) => {
         const updated = await client.query<LinkPhoneQueryRow>(PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL, [
           auth.userId,
           normalizedPhone,
+          profile.email,
         ]);
         const countRes = await client.query<LinkPhoneQueryRow2>(PORTAL_COUNT_LINKED_CUSTOMERS_SQL, [
           auth.userId,
@@ -371,7 +403,14 @@ export class PortalService {
     });
   }
 
-  async listGroomingLive(auth: AuthContext): Promise<PortalGroomingLiveItemView[]> {
+  async listGroomingLive(
+    auth: AuthContext,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<PortalGroomingLiveItemView[] | EnvelopedPayload<PortalGroomingLiveItemView[]>> {
+    const pag = parsePaginationQuery(pagination?.page, pagination?.page_size, {
+      defaultPageSize: 8,
+      maxPageSize: 50,
+    });
     const profile = await this.loadUserProfile(auth.userId);
     const linkedClinics = await this.loadLinkedClinics(profile);
     const groups = this.groupByOrganization(linkedClinics);
@@ -448,10 +487,21 @@ export class PortalService {
       (a, b) =>
         new Date(b.scheduled_starts_at).getTime() - new Date(a.scheduled_starts_at).getTime(),
     );
+    if (pag.requested) {
+      const { slice, pagination: meta } = paginateArray(results, pag.page, pag.pageSize);
+      return envelopedPaginated(slice, meta.page, meta.page_size, meta.total);
+    }
     return results;
   }
 
-  async listBoardingPhotos(auth: AuthContext): Promise<PortalBoardingPhotoItemView[]> {
+  async listBoardingPhotos(
+    auth: AuthContext,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<PortalBoardingPhotoItemView[] | EnvelopedPayload<PortalBoardingPhotoItemView[]>> {
+    const pag = parsePaginationQuery(pagination?.page, pagination?.page_size, {
+      defaultPageSize: 8,
+      maxPageSize: 50,
+    });
     const profile = await this.loadUserProfile(auth.userId);
     const linkedClinics = await this.loadLinkedClinics(profile);
     const groups = this.groupByOrganization(linkedClinics);
@@ -581,17 +631,29 @@ export class PortalService {
     results.sort(
       (a, b) => new Date(b.planned_check_in).getTime() - new Date(a.planned_check_in).getTime(),
     );
+    if (pag.requested) {
+      const { slice, pagination: meta } = paginateArray(results, pag.page, pag.pageSize);
+      return envelopedPaginated(slice, meta.page, meta.page_size, meta.total);
+    }
     return results;
   }
 
-  async listOrders(auth: AuthContext): Promise<PortalOrderView[]> {
+  async listOrders(
+    auth: AuthContext,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<PortalOrderView[] | EnvelopedPayload<PortalOrderView[]>> {
     const profile = await this.loadUserProfile(auth.userId);
-    return this.listOrdersForProfile(profile);
+    const { items, meta } = await this.listOrdersForProfile(profile, pagination);
+    return wrapOptionalPagination(items, meta);
   }
 
-  async listBookings(auth: AuthContext): Promise<PortalBookingItemView[]> {
+  async listBookings(
+    auth: AuthContext,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<PortalBookingItemView[] | EnvelopedPayload<PortalBookingItemView[]>> {
     const profile = await this.loadUserProfile(auth.userId);
-    return this.listBookingsForProfile(profile);
+    const { items, meta } = await this.listBookingsForProfile(profile, pagination);
+    return wrapOptionalPagination(items, meta);
   }
 
   private async loadUserProfile(userId: string): Promise<PortalUserProfile> {
@@ -619,9 +681,17 @@ export class PortalService {
     };
   }
 
+  private buildPortalRlsContext(profile: PortalUserProfile) {
+    return {
+      userId: profile.id,
+      email: profile.email_verified_at ? profile.email : null,
+      phone: profile.phone,
+    };
+  }
+
   private async loadLinkedClinics(profile: PortalUserProfile): Promise<PortalLinkedClinicView[]> {
     return this.prisma.withPortalUserTransaction(
-      { userId: profile.id, email: profile.email, phone: profile.phone },
+      this.buildPortalRlsContext(profile),
       async (client) => {
         const res = await client.query<Record<string, unknown>>(PORTAL_SELECT_LINKED_CUSTOMERS_SQL);
         return res.rows.map((r) => this.mapLinkedClinic(r));
@@ -688,17 +758,26 @@ export class PortalService {
 
   private async listBookingsForProfile(
     profile: PortalUserProfile,
-  ): Promise<PortalBookingItemView[]> {
-    const rawRows = await this.prisma.withPortalUserTransaction(
-      { userId: profile.id, email: profile.email, phone: profile.phone },
-      async (client) => {
-        const res = await client.query<Record<string, unknown>>(PORTAL_LIST_BOOKINGS_SQL);
-        return res.rows;
-      },
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<{
+    items: PortalBookingItemView[];
+    meta: Awaited<ReturnType<typeof queryPaginatedRows>>['meta'];
+  }> {
+    const { rows: rawRows, meta } = await this.prisma.withPortalUserTransaction(
+      this.buildPortalRlsContext(profile),
+      async (client) =>
+        queryPaginatedRows<Record<string, unknown>>(
+          client,
+          PORTAL_LIST_BOOKINGS_SQL,
+          [],
+          pagination?.page,
+          pagination?.page_size,
+          { defaultPageSize: 8, maxPageSize: 50, legacyLimit: 100 },
+        ),
     );
 
     const branchMap = await this.loadBranchLookupForRows(rawRows);
-    return rawRows.map((row) => {
+    const items = rawRows.map((row) => {
       const branch = branchMap.get(String(row.branch_id));
       return {
         id: String(row.id),
@@ -726,19 +805,31 @@ export class PortalService {
         created_at: new Date(String(row.created_at)).toISOString(),
       };
     });
+    return { items, meta };
   }
 
-  private async listOrdersForProfile(profile: PortalUserProfile): Promise<PortalOrderView[]> {
-    const rawRows = await this.prisma.withPortalUserTransaction(
-      { userId: profile.id, email: profile.email, phone: profile.phone },
-      async (client) => {
-        const res = await client.query<Record<string, unknown>>(PORTAL_LIST_ORDERS_SQL);
-        return res.rows;
-      },
+  private async listOrdersForProfile(
+    profile: PortalUserProfile,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<{
+    items: PortalOrderView[];
+    meta: Awaited<ReturnType<typeof queryPaginatedRows>>['meta'];
+  }> {
+    const { rows: rawRows, meta } = await this.prisma.withPortalUserTransaction(
+      this.buildPortalRlsContext(profile),
+      async (client) =>
+        queryPaginatedRows<Record<string, unknown>>(
+          client,
+          PORTAL_LIST_ORDERS_SQL,
+          [],
+          pagination?.page,
+          pagination?.page_size,
+          { defaultPageSize: 8, maxPageSize: 50, legacyLimit: 100 },
+        ),
     );
 
     if (rawRows.length === 0) {
-      return [];
+      return { items: [], meta };
     }
 
     const ordersByOrg = new Map<string, Array<Record<string, unknown>>>();
@@ -804,7 +895,7 @@ export class PortalService {
       });
     }
 
-    return rawRows.map((row) => {
+    const items = rawRows.map((row) => {
       const orderId = String(row.id);
       const branch = branchMap.get(String(row.branch_id));
       return {
@@ -834,6 +925,7 @@ export class PortalService {
         tracking_events: eventsByOrder.get(orderId) ?? [],
       };
     });
+    return { items, meta };
   }
 
   private async loadBranchLookupForRows(
@@ -943,7 +1035,7 @@ export class PortalService {
         verified_source_type: dto.verified_source_type,
         source_reference: dto.source_reference,
       },
-      { fromAuthenticatedPortal: true },
+      { fromAuthenticatedPortal: true, portalUserId: auth.userId },
     );
   }
 

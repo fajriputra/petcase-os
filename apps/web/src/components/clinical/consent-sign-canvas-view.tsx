@@ -16,6 +16,7 @@ export function ConsentSignCanvasView({
       title="Tanda Tangan Persetujuan Medis"
       description="Tangkap tanda tangan digital pemilik hewan atau saksi untuk tindakan klinis."
       permission="clinical.consent.manage"
+      entitlement="module.clinical"
     >
       {({ org, activeBranchId }) => (
         <ConsentSignCanvasInner

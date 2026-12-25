@@ -13,6 +13,20 @@ export const LIST_IN_APP_NOTIFICATIONS_SQL = `
   LIMIT $4
 `;
 
+export const LIST_IN_APP_NOTIFICATIONS_BASE_SQL = `
+  SELECT id, organization_id, template_id, recipient_user_id, recipient_customer_id,
+         channel::text AS channel, destination, subject, rendered_body,
+         status::text AS status, idempotency_key, provider_message_id, error_detail,
+         sent_at, read_at, created_at, updated_at
+  FROM notification_deliveries
+  WHERE organization_id = $1
+    AND recipient_user_id = $2
+    AND channel = 'IN_APP'::"NotificationChannel"
+    AND status <> 'SUPPRESSED'::"DeliveryStatus"
+    AND ($3::boolean = false OR read_at IS NULL)
+  ORDER BY created_at DESC
+`;
+
 export const COUNT_UNREAD_IN_APP_NOTIFICATIONS_SQL = `
   SELECT count(*)::text AS count
   FROM notification_deliveries

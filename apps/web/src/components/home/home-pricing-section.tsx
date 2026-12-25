@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, Check, Minus } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { Badge } from '@/components/ui/panel';
@@ -16,6 +16,7 @@ import {
   HOME_PRICING_TIERS,
 } from './home.constants';
 import type { HomePricingComparisonRow, HomePricingTier } from './home.types';
+import { HomePricingComparison } from './home-pricing-comparison';
 
 export function HomePricingSection() {
   const annual = usePublicPreferencesStore((s) => s.pricingAnnual);
@@ -115,12 +116,12 @@ export function HomePricingSection() {
           </div>
 
           {/* Toggle Bulanan vs Tahunan */}
-          <div className="inline-flex shrink-0 items-center rounded-xl border border-line-strong bg-paper p-1">
+          <div className="inline-flex max-w-full shrink-0 items-center self-start overflow-x-auto rounded-xl border border-line-strong bg-paper p-1 sm:self-auto">
             <button
               type="button"
               onClick={() => setAnnual(false)}
               className={cn(
-                'whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors',
+                'touch-press whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-semibold transition-all duration-200 sm:px-3.5',
                 !annual ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink',
               )}
             >
@@ -130,7 +131,7 @@ export function HomePricingSection() {
               type="button"
               onClick={() => setAnnual(true)}
               className={cn(
-                'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors',
+                'touch-press inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-semibold transition-all duration-200 sm:px-3.5',
                 annual ? 'bg-forest-700 text-white shadow-sm' : 'text-ink-soft hover:text-ink',
               )}
             >
@@ -155,7 +156,7 @@ export function HomePricingSection() {
               <div
                 key={tier.id}
                 className={cn(
-                  'flex flex-col justify-between rounded-2xl border p-6',
+                  'card-interactive flex flex-col justify-between rounded-2xl border p-5 sm:p-6',
                   tier.popular
                     ? 'border-forest-700 bg-forest-50/45 shadow-sm ring-1 ring-forest-700/20'
                     : 'border-line bg-paper/35',
@@ -168,7 +169,10 @@ export function HomePricingSection() {
                   </div>
                   <p className="mt-1 text-xs text-ink-soft">{tier.subtitle}</p>
 
-                  <div className="mt-5 border-b border-line pb-5">
+                  <div
+                    key={billingParam}
+                    className="mt-5 animate-fade-in border-b border-line pb-5"
+                  >
                     <p className="font-mono text-2xl font-bold text-ink tabular-nums">
                       {formatIdr(displayMonthly)}
                       <span className="text-xs font-normal text-ink-mute"> / bulan</span>
@@ -216,7 +220,7 @@ export function HomePricingSection() {
                     })
                   }
                   className={cn(
-                    'mt-6 inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors',
+                    'touch-press mt-6 inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-all duration-200',
                     tier.popular
                       ? 'bg-forest-700 text-white hover:bg-forest-800'
                       : 'border border-line-strong bg-white text-ink hover:bg-paper-deep',
@@ -243,52 +247,20 @@ export function HomePricingSection() {
           ))}
         </div>
 
-        {/* Tabel Perbandingan 13 Baris */}
-        <div className="mt-10 overflow-hidden rounded-2xl border border-line bg-white">
-          <div className="border-b border-line bg-paper/55 px-5 py-3.5">
-            <h3 className="text-sm font-semibold text-ink">
-              Perbandingan Lengkap Fitur Paket (13 Kapabilitas Utama)
-            </h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-line bg-paper/35 text-xs uppercase tracking-wide text-ink-mute">
-                  <th className="px-5 py-3 font-semibold">Kapabilitas & Batas Kuota</th>
-                  <th className="px-4 py-3 text-center font-semibold">Starter</th>
-                  <th className="px-4 py-3 text-center font-semibold text-forest-800">
-                    Klinik Hewan Pro
-                  </th>
-                  <th className="px-4 py-3 text-center font-semibold">RS & Jaringan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line/70">
-                {comparisonRows.map((row) => (
-                  <tr key={row.feature} className="hover:bg-paper/25">
-                    <td className="px-5 py-3 font-medium text-ink">{row.feature}</td>
-                    {[row.starter, row.professional, row.enterprise].map((val, idx) => (
-                      <td key={`${row.feature}-${idx}`} className="px-4 py-3 text-center">
-                        {typeof val === 'string' ? (
-                          <span className="font-mono text-xs font-semibold text-ink">{val}</span>
-                        ) : val ? (
-                          <Check
-                            className="mx-auto h-4 w-4 text-forest-700"
-                            aria-label="Tersedia"
-                          />
-                        ) : (
-                          <Minus
-                            className="mx-auto h-4 w-4 text-ink-mute/50"
-                            aria-label="Tidak tersedia"
-                          />
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        {/* Perbandingan Lengkap 13 Kapabilitas (Mobile Switcher + Desktop Table) */}
+        <HomePricingComparison
+          rows={comparisonRows}
+          tiers={tiers}
+          annual={annual}
+          billingParam={billingParam}
+          isBusinessUser={Boolean(user && user.principal_type !== 'PORTAL_CUSTOMER')}
+          onSelectPlan={(planCode) =>
+            saveTrialIntent({
+              planCode: planCode as TrialPlanCode,
+              billingInterval: billingParam,
+            })
+          }
+        />
       </div>
     </section>
   );

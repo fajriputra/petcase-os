@@ -31,3 +31,31 @@ GRANT USAGE ON SCHEMA public TO petcare_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO petcare_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO petcare_app;
 EOSQL
+
+# Role least-privilege opsional untuk Evolution API (hanya schema evolution_api, tanpa akses schema public)
+EVO_USER="${EVOLUTION_DB_USER:-evolution_api_user}"
+EVO_PASS="${EVOLUTION_DB_PASSWORD:-}"
+if [ -n "$EVO_PASS" ]; then
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+    -v evo_user="$EVO_USER" \
+    -v evo_pass="$EVO_PASS" <<'EOSQL'
+SELECT format(
+  'CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'evo_user',
+  :'evo_pass'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'evo_user')\gexec
+
+SELECT format(
+  'ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS',
+  :'evo_user',
+  :'evo_pass'
+)\gexec
+
+SELECT format('GRANT CONNECT ON DATABASE petcare_os TO %I', :'evo_user')\gexec
+SELECT format('REVOKE ALL ON SCHEMA public FROM %I', :'evo_user')\gexec
+SELECT format('GRANT USAGE, CREATE ON SCHEMA evolution_api TO %I', :'evo_user')\gexec
+SELECT format('ALTER SCHEMA evolution_api OWNER TO %I', :'evo_user')\gexec
+SELECT format('ALTER ROLE %I SET search_path TO evolution_api', :'evo_user')\gexec
+EOSQL
+fi

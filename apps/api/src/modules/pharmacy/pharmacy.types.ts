@@ -210,6 +210,39 @@ export interface ListPrescriptionsQueryRow {
   id: string;
 }
 
+export interface CreatePrescriptionEncounterQueryRow {
+  id: string;
+  branch_id: string;
+  status: string;
+}
+
+export interface PrescriptionItemValidationRow {
+  id: string;
+  product_id: string;
+  product_variant_id: string | null;
+}
+
+export interface ProductVariantPolicyRow {
+  id: string;
+  product_id: string;
+  track_batch: boolean;
+  track_expiry: boolean;
+  is_controlled: boolean;
+}
+
+export interface DispensingAggregatedQtyRow {
+  prescription_item_id: string;
+  total_quantity: string;
+}
+
+export interface ProductBatchValidationRow {
+  id: string;
+  warehouse_id: string;
+  product_variant_id: string;
+  is_recalled: boolean;
+  is_expired: boolean;
+}
+
 export interface AuthorizePrescriptionQueryRow {
   branch_id: string;
   status: string;

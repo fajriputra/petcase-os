@@ -22,7 +22,19 @@ export const INSERT_MEDICAL_ACCESS_LOG_SQL = `
     $9, $10, NOW()
   )`;
 
-export function buildListAuditLogsSql(conditions: string[], limitParamIndex: number): string {
+export function buildCountAuditLogsSql(conditions: string[]): string {
+  return `
+    SELECT COUNT(*)::int AS total
+    FROM audit_logs
+    WHERE ${conditions.join(' AND ')}`;
+}
+
+export function buildListAuditLogsSql(
+  conditions: string[],
+  limitParamIndex: number,
+  offsetParamIndex?: number,
+): string {
+  const offsetSql = offsetParamIndex ? ` OFFSET $${offsetParamIndex}` : '';
   return `
     SELECT id, organization_id, branch_id, actor_type, actor_user_id,
            action, resource_type, resource_id, outcome, reason,
@@ -30,7 +42,7 @@ export function buildListAuditLogsSql(conditions: string[], limitParamIndex: num
     FROM audit_logs
     WHERE ${conditions.join(' AND ')}
     ORDER BY created_at DESC, id DESC
-    LIMIT $${limitParamIndex}`;
+    LIMIT $${limitParamIndex}${offsetSql}`;
 }
 
 export function buildListMedicalAccessLogsSql(

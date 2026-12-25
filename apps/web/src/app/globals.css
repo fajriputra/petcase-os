@@ -4,11 +4,26 @@
 
 @layer base {
   html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    max-width: 100%;
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     @apply bg-paper font-sans text-[15px] leading-relaxed text-ink antialiased;
+    overflow-x: clip;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    overscroll-behavior-y: none;
+  }
+
+  /* Ruang aman otomatis di bawah layar mobile agar konten & footer tidak tertutup Bottom Navbar. */
+  @media (max-width: 1023px) {
+    body[data-mobile-bottom-nav='true'] {
+      padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    }
   }
 
   h1,
@@ -34,22 +49,52 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
   }
 }
 
 @layer components {
+  /* Mencegah track `auto` CSS Grid di mobile meluber keluar batas kartu & memastikan anak grid dapat menyusut. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .grid > * {
+    min-width: 0;
+  }
+
   /* Kertas bergaris halus untuk panel gelap — alternatif dari gradien/blob dekoratif. */
   .bg-ruled {
     background-image:
       linear-gradient(to right, rgb(245 242 234 / 0.045) 1px, transparent 1px),
       linear-gradient(to bottom, rgb(245 242 234 / 0.045) 1px, transparent 1px);
     background-size: 44px 44px;
+  }
+
+  /* Shimmer hangat bergaya aplikasi mobile untuk state loading. */
+  .skeleton-shimmer {
+    background-image: linear-gradient(90deg, #ece7db 0%, #f5f2ea 45%, #e5dfd0 55%, #ece7db 100%);
+    background-size: 200% 100%;
+    @apply animate-shimmer;
+  }
+
+  /* Interaksi kartu ala aplikasi modern: elevasi ringan di desktop, respons tekan di layar sentuh. */
+  .card-interactive {
+    @apply transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 active:scale-[0.99];
+  }
+
+  /* Efek sentuhan taktil untuk tombol & item navigasi mobile. */
+  .touch-press {
+    @apply transition-transform duration-150 ease-out active:scale-[0.96];
   }
 }
 
@@ -66,10 +111,108 @@
   scrollbar-width: none;
 }
 
+/* Gaya pin & titik lokasi Leaflet kustom Pawsnora (bebas dependency gambar bawaan) */
+.leaflet-container {
+  font-family: inherit;
+  z-index: 0;
+}
+
+.pawsnora-user-marker-wrapper,
+.pawsnora-branch-marker-wrapper,
+.pawsnora-cluster-marker-wrapper,
+.pawsnora-picker-marker-wrapper {
+  background: transparent;
+  border: 0;
+}
+
+.pawsnora-user-pulse {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pawsnora-user-pulse-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgba(37, 99, 235, 0.28);
+  animation: pawsnora-pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+.pawsnora-user-pulse-dot {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.45);
+}
+
+.pawsnora-pin-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.28));
+}
+
+.pawsnora-pin-head {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.pawsnora-pin-tip {
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 9px solid #0f5132;
+  margin-top: -2px;
+}
+
+.pawsnora-cluster-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background: #0f5132;
+  color: #ffffff;
+  border: 3px solid #d1fae5;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(15, 81, 50, 0.32);
+}
+
+@keyframes pawsnora-pulse-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+  75%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
 @media print {
   body {
     background: #ffffff !important;
     color: #111111 !important;
+    padding-bottom: 0 !important;
   }
   .print\:hidden {
     display: none !important;

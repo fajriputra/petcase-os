@@ -3,6 +3,13 @@ import crypto from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { decryptAesGcm, sha256Hex } from '../../common/security/crypto.util';
@@ -125,6 +132,7 @@ import {
   FIND_STOREFRONT_ORDER_ORG_BY_NUMBER_SQL,
   FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL,
+  HANDLE_INBOUND_PAYMENT_WEBHOOK_MARK_PAYMENT_FAILED_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_ORGANIZATIONS_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENTS_SQL,
   HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENT_WEBHOOK_EVENTS_SQL,
@@ -141,7 +149,7 @@ import {
   ISSUE_INVOICE_UPDATE_INVOICES_SQL,
   LIST_CASH_SESSIONS_SELECT_CASH_SESSIONS_SQL,
   LIST_EXPENSE_COA_ACCOUNTS_SQL,
-  LIST_EXPENSES_SELECT_EXPENSES_SQL,
+  buildListExpensesSql,
   LOAD_INVOICE_IN_TX_SELECT_INVOICES_SQL,
   LOAD_INVOICE_IN_TX_SELECT_INVOICE_LINES_SQL,
   LOAD_PAYMENT_IN_TX_SELECT_PAYMENTS_SQL,
@@ -150,8 +158,10 @@ import {
   OPEN_CASH_SESSION_INSERT_CASH_SESSIONS_SQL,
   OPEN_CASH_SESSION_SELECT_CASH_SESSIONS_SQL,
   VOID_INVOICE_SELECT_INVOICES_SQL,
+  VERIFY_WAREHOUSE_FOR_POS_BRANCH_SQL,
   VOID_INVOICE_UPDATE_INVOICES_SQL,
   VOID_INVOICE_UPDATE_INVOICE_LINES_SQL,
+  buildCountInvoicesSELECTInvoicesSql,
   buildListInvoicesSELECTInvoicesSql,
 } from './finance.queries';
 
@@ -171,22 +181,28 @@ export class FinanceService {
 
   // ==================== CASH SESSIONS ====================
 
-  async listCashSessions(auth: AuthContext): Promise<{ items: CashSessionView[] }> {
+  async listCashSessions(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<{ items: CashSessionView[] } | EnvelopedPayload<{ items: CashSessionView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListCashSessionsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListCashSessionsQueryRow>(
+        client,
         LIST_CASH_SESSIONS_SELECT_CASH_SESSIONS_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 50 },
       );
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          business_date: formatDateOnly(r.business_date),
-          opened_at: r.opened_at.toISOString(),
-          closed_at: r.closed_at ? r.closed_at.toISOString() : null,
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        business_date: formatDateOnly(r.business_date),
+        opened_at: r.opened_at.toISOString(),
+        closed_at: r.closed_at ? r.closed_at.toISOString() : null,
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -412,26 +428,57 @@ export class FinanceService {
 
   // ==================== INVOICES (ADR-0006 & ANTI-DOUBLE-BILLING) ====================
 
-  async listInvoices(auth: AuthContext, status?: string): Promise<{ items: InvoiceView[] }> {
+  async listInvoices(
+    auth: AuthContext,
+    query: { status?: string; q?: string; page?: string; page_size?: string } | string = {},
+  ): Promise<EnvelopedPayload<{ items: InvoiceView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
+    const opts = typeof query === 'string' ? { status: query } : query;
+    const pag = parsePaginationQuery(opts.page, opts.page_size, {
+      defaultPageSize: 100,
+      maxPageSize: 100,
+    });
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['organization_id = $1', 'branch_id = $2'];
       const vals: unknown[] = [orgId, branchId];
-      if (status) {
-        conds.push(`status = $3::"InvoiceStatus"`);
-        vals.push(status);
+      let idx = 3;
+      if (opts.status?.trim()) {
+        conds.push(`status = $${idx++}::"InvoiceStatus"`);
+        vals.push(opts.status.trim());
       }
-      const res = await client.query<OpenCashSessionQueryRow>(
-        buildListInvoicesSELECTInvoicesSql(conds.join(' AND ')),
+      if (opts.q?.trim()) {
+        conds.push(
+          `(invoice_number ILIKE $${idx} OR status::text ILIKE $${idx} OR EXISTS (SELECT 1 FROM customers c WHERE c.id = invoices.customer_id AND c.full_name ILIKE $${idx}))`,
+        );
+        vals.push(`%${opts.q.trim()}%`);
+        idx++;
+      }
+
+      const whereClause = conds.join(' AND ');
+      const countRes = await client.query<{ total: number }>(
+        buildCountInvoicesSELECTInvoicesSql(whereClause),
         vals,
+      );
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const res = await client.query<OpenCashSessionQueryRow>(
+        buildListInvoicesSELECTInvoicesSql(
+          whereClause,
+          `LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}`,
+        ),
+        [...vals, pag.pageSize, safeOffset],
       );
       const items: InvoiceView[] = [];
       for (const r of res.rows) {
         const view = await this.loadInvoiceInTx(client, orgId, r.id);
         if (view) items.push(view);
       }
-      return { items };
+      return envelopedPaginated({ items }, safePage, pag.pageSize, total);
     });
   }
 
@@ -559,6 +606,13 @@ export class FinanceService {
               message: 'Faktur milik cabang lain.',
             });
           }
+          if (inv.status === 'DRAFT' || inv.status === 'VOIDED') {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Nota kredit tidak dapat diterbitkan untuk faktur berstatus draf atau batal (VOID).',
+            });
+          }
           if (inv.version !== dto.version) {
             throw new DomainException({
               status: HttpStatus.CONFLICT,
@@ -659,13 +713,34 @@ export class FinanceService {
               message: 'Faktur milik cabang lain.',
             });
           }
-          if (inv.has_payments) {
+          if (inv.status === 'DRAFT' || inv.status === 'VOIDED') {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Nota kredit tidak dapat diterbitkan untuk faktur berstatus draf atau batal (VOID).',
+            });
+          }
+          if (inv.status === 'VOIDED') {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Faktur sudah pernah dibatalkan (VOID).',
+            });
+          }
+          if (inv.has_payments || inv.has_pending_payments) {
             throw new DomainException({
               status: HttpStatus.UNPROCESSABLE_ENTITY,
               code: 'BUSINESS_RULE_VIOLATION',
               subCode: 'INVOICE_HAS_ACTIVE_PAYMENTS',
               message:
-                'Faktur yang sudah memiliki pembayaran aktif tidak boleh di-void. Gunakan Nota Kredit & Pengembalian Dana.',
+                'Faktur yang sudah memiliki pembayaran aktif atau tertunda tidak boleh di-void. Gunakan Nota Kredit & Pengembalian Dana.',
+            });
+          }
+          if (inv.has_credits) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Faktur yang sudah memiliki Nota Kredit tidak dapat di-void.',
             });
           }
           if (inv.version !== dto.version) {
@@ -787,7 +862,7 @@ export class FinanceService {
           }
 
           if (initialStatus === 'SUCCEEDED') {
-            await this.applyAllocationsToInvoicesInTx(client, orgId, pay.id);
+            await this.applyAllocationsToInvoicesInTx(client, orgId, pay.id, branchId);
             if (cashSessionId) {
               await client.query(CREATE_PAYMENT_INSERT_CASH_MOVEMENTS_SQL, [
                 orgId,
@@ -895,6 +970,13 @@ export class FinanceService {
       }
     }
 
+    if (provider === 'MIDTRANS') {
+      return false;
+    }
+    if (provider === 'XENDIT') {
+      return false;
+    }
+
     const provided = (signatureHeader ?? '').trim();
     if (provided) {
       for (const secret of hmacSecrets) {
@@ -926,7 +1008,13 @@ export class FinanceService {
     const xenditTokens = [process.env['XENDIT_WEBHOOK_TOKEN']?.trim()].filter((k): k is string =>
       Boolean(k),
     );
-    const hmacSecrets = [process.env['PAYMENT_WEBHOOK_SECRET'] || WEBHOOK_DEFAULT_SECRET];
+    const configuredSecret = process.env['PAYMENT_WEBHOOK_SECRET']?.trim();
+    // Jangan pernah pakai fallback rahasia hardcoded di luar environment test Jest!
+    const hmacSecrets = configuredSecret
+      ? [configuredSecret]
+      : this.config.get('NODE_ENV') === 'test'
+        ? [WEBHOOK_DEFAULT_SECRET]
+        : [];
 
     return this.verifySignatureWithKeySet({
       ...params,
@@ -1033,7 +1121,13 @@ export class FinanceService {
     payload: InboundPaymentWebhookPayload,
   ): 'SUCCEEDED' | 'FAILED' | 'PENDING' {
     const raw = (payload.status ?? payload.transaction_status ?? 'SUCCEEDED').trim().toUpperCase();
-    if (['SUCCEEDED', 'SETTLEMENT', 'CAPTURE', 'PAID', 'COMPLETED', 'ACTIVE'].includes(raw)) {
+    const fraud = (payload.fraud_status ?? '').trim().toUpperCase();
+    if (raw === 'CAPTURE') {
+      if (fraud === 'DENY') return 'FAILED';
+      if (fraud === 'CHALLENGE') return 'PENDING';
+      return 'SUCCEEDED';
+    }
+    if (['SUCCEEDED', 'SETTLEMENT', 'PAID', 'COMPLETED', 'ACTIVE'].includes(raw)) {
       return 'SUCCEEDED';
     }
     if (['FAILED', 'EXPIRE', 'EXPIRED', 'DENY', 'CANCEL', 'CANCELLED', 'VOID'].includes(raw)) {
@@ -1152,11 +1246,26 @@ export class FinanceService {
           ]);
 
           if (pay.status === 'PENDING' && normalizedStatus === 'SUCCEEDED') {
+            if (params.payload.gross_amount !== undefined) {
+              const incomingAmt = Number(params.payload.gross_amount);
+              const expectedAmt = Number(pay.amount);
+              if (
+                Number.isFinite(incomingAmt) &&
+                Number.isFinite(expectedAmt) &&
+                Math.abs(incomingAmt - expectedAmt) > 1
+              ) {
+                throw new DomainException({
+                  status: HttpStatus.UNPROCESSABLE_ENTITY,
+                  code: 'BUSINESS_RULE_VIOLATION',
+                  message: 'Nominal pembayaran webhook tidak sesuai dengan tagihan asli.',
+                });
+              }
+            }
             await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_UPDATE_PAYMENTS_SQL, [
               pay.id,
               org.id,
             ]);
-            await this.applyAllocationsToInvoicesInTx(client, org.id, pay.id);
+            await this.applyAllocationsToInvoicesInTx(client, org.id, pay.id, pay.branch_id);
             await this.outbox.publishInTx(client, {
               organizationId: org.id,
               aggregateType: 'Payment',
@@ -1164,6 +1273,11 @@ export class FinanceService {
               eventType: 'payment.settled',
               payload: { payment_id: pay.id, provider, provider_ref: providerRef },
             });
+          } else if (pay.status === 'PENDING' && normalizedStatus === 'FAILED') {
+            await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_MARK_PAYMENT_FAILED_SQL, [
+              pay.id,
+              org.id,
+            ]);
           }
 
           return {
@@ -1324,6 +1438,13 @@ export class FinanceService {
               message: 'Faktur milik cabang lain.',
             });
           }
+          if (inv.status === 'DRAFT' || inv.status === 'VOIDED') {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Nota kredit tidak dapat diterbitkan untuk faktur berstatus draf atau batal (VOID).',
+            });
+          }
           if (inv.exceeds) {
             throw new DomainException({
               status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -1425,6 +1546,13 @@ export class FinanceService {
               message: 'Pembayaran milik cabang lain.',
             });
           }
+          if (pay.status !== 'SUCCEEDED') {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Pengembalian dana hanya diperbolehkan untuk pembayaran yang sudah lunas (SUCCEEDED).',
+            });
+          }
 
           const refCheck = await client.query<CreateRefundQueryRow2>(
             CREATE_REFUND_SELECT_REFUNDS_SQL,
@@ -1509,6 +1637,20 @@ export class FinanceService {
         payload: dto,
         statusCode: 201,
         handler: async () => {
+          // Validasi gudang POS milik cabang aktif dan berstatus aktif
+          const whCheck = await client.query<OpenCashSessionQueryRow>(
+            VERIFY_WAREHOUSE_FOR_POS_BRANCH_SQL,
+            [dto.warehouse_id, orgId, branchId],
+          );
+          if (!whCheck.rows[0]) {
+            throw new DomainException({
+              status: HttpStatus.FORBIDDEN,
+              code: 'FORBIDDEN',
+              subCode: 'BRANCH_SCOPE_MISMATCH',
+              message: 'Gudang tidak ditemukan, nonaktif, atau bukan milik cabang aktif.',
+            });
+          }
+
           let cashSessionId: string | null = null;
           if (dto.payment_method === 'CASH') {
             cashSessionId = await this.requireOpenCashSessionIdInTx(client, orgId, branchId);
@@ -1569,6 +1711,7 @@ export class FinanceService {
           const subtotal = subRes.rows[0]!.subtotal;
 
           let discountTotal = '0.0000';
+          let voucherDiscountOnly = '0.0000';
           let voucherId: string | null = null;
           if (dto.voucher_code?.trim()) {
             const evaluated = await this.loyalty.evaluateVoucherInTx(
@@ -1581,6 +1724,7 @@ export class FinanceService {
               dto.customer_id,
             );
             discountTotal = evaluated.discount_applied;
+            voucherDiscountOnly = evaluated.discount_applied;
             voucherId = evaluated.voucher_id;
           }
 
@@ -1702,38 +1846,40 @@ export class FinanceService {
             lines: movements,
           });
 
-          // 4. Catat Payment + Allocation + CashMovement (jika tunai)
-          const payRes = await client.query<OpenCashSessionQueryRow>(
-            COMPLETE_POS_SALE_INSERT_PAYMENTS_SQL,
-            [
+          // 4. Catat Payment + Allocation + CashMovement hanya jika nominal bayar > 0 (cegah crash diskon 100%)
+          if (Number(grandTotal) > 0) {
+            const payRes = await client.query<OpenCashSessionQueryRow>(
+              COMPLETE_POS_SALE_INSERT_PAYMENTS_SQL,
+              [
+                orgId,
+                branchId,
+                cashSessionId,
+                dto.payment_method,
+                dto.qris_mode ?? null,
+                grandTotal,
+                auth.userId,
+              ],
+            );
+            await client.query(CREATE_PAYMENT_INSERT_PAYMENT_ALLOCATIONS_SQL, [
               orgId,
-              branchId,
-              cashSessionId,
-              dto.payment_method,
-              dto.qris_mode ?? null,
+              payRes.rows[0]!.id,
+              invoiceId,
               grandTotal,
-              auth.userId,
-            ],
-          );
-          await client.query(CREATE_PAYMENT_INSERT_PAYMENT_ALLOCATIONS_SQL, [
-            orgId,
-            payRes.rows[0]!.id,
-            invoiceId,
-            grandTotal,
-          ]);
-
-          if (cashSessionId) {
-            await client.query(COMPLETE_POS_SALE_INSERT_CASH_MOVEMENTS_SQL, [
-              orgId,
-              cashSessionId,
-              grandTotal,
-              sale.id,
-              `Penjualan ${saleSeq.formattedCode}`,
-              auth.userId,
             ]);
+
+            if (cashSessionId) {
+              await client.query(COMPLETE_POS_SALE_INSERT_CASH_MOVEMENTS_SQL, [
+                orgId,
+                cashSessionId,
+                grandTotal,
+                sale.id,
+                `Penjualan ${saleSeq.formattedCode}`,
+                auth.userId,
+              ]);
+            }
           }
 
-          // 5. Catat VoucherRedemption jika memakai voucher
+          // 5. Catat VoucherRedemption (hanya porsi diskon voucher, tidak digabung diskon tier loyalitas)
           if (voucherId) {
             await client.query(COMPLETE_POS_SALE_UPDATE_PROMO_VOUCHERS_SQL, [voucherId, orgId]);
             await client.query(COMPLETE_POS_SALE_INSERT_VOUCHER_REDEMPTIONS_SQL, [
@@ -1742,7 +1888,7 @@ export class FinanceService {
               dto.customer_id ?? null,
               invoiceId,
               sale.id,
-              discountTotal,
+              voucherDiscountOnly,
             ]);
           }
 
@@ -1956,21 +2102,41 @@ export class FinanceService {
     });
   }
 
-  async listExpenses(auth: AuthContext): Promise<{ items: ExpenseView[] }> {
+  async listExpenses(
+    auth: AuthContext,
+    query: { q?: string; category?: string; page?: string; page_size?: string } = {},
+  ): Promise<{ items: ExpenseView[] } | EnvelopedPayload<{ items: ExpenseView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListExpensesQueryRow>(LIST_EXPENSES_SELECT_EXPENSES_SQL, [
-        orgId,
-        branchId,
-      ]);
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          incurred_date: formatDateOnly(r.incurred_date),
-          created_at: r.created_at.toISOString(),
-        })),
-      };
+      const conds = ['e.organization_id = $1', 'e.branch_id = $2'];
+      const vals: unknown[] = [orgId, branchId];
+      let idx = 3;
+      if (query.category?.trim()) {
+        conds.push(`e.category = $${idx++}`);
+        vals.push(query.category.trim());
+      }
+      if (query.q?.trim()) {
+        conds.push(
+          `(e.description ILIKE $${idx} OR e.category ILIKE $${idx} OR COALESCE(e.vendor_name, '') ILIKE $${idx} OR COALESCE(ga.code, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+      const { rows, meta } = await queryPaginatedRows<ListExpensesQueryRow>(
+        client,
+        buildListExpensesSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
+      );
+      const items = rows.map((r) => ({
+        ...r,
+        incurred_date: formatDateOnly(r.incurred_date),
+        created_at: r.created_at.toISOString(),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -2028,6 +2194,7 @@ export class FinanceService {
     client: PoolClient,
     orgId: string,
     paymentId: string,
+    expectedBranchId?: string,
   ): Promise<void> {
     const allocRes = await client.query<ApplyAllocationsToInvoicesInTxQueryRow>(
       APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_PAYMENT_ALLOCATIONS_SQL,
@@ -2044,6 +2211,21 @@ export class FinanceService {
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Faktur target alokasi tidak ditemukan.',
+        });
+      }
+      if (expectedBranchId && inv.branch_id !== expectedBranchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Faktur target alokasi milik cabang lain.',
+        });
+      }
+      if (inv.status === 'DRAFT' || inv.status === 'VOIDED' || inv.status === 'PAID') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: 'Pembayaran tidak dapat dialokasikan ke faktur berstatus draf, batal, atau sudah lunas.',
         });
       }
       if (inv.over) {

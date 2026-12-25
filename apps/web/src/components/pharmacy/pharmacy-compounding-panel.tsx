@@ -1,43 +1,28 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FlaskConical, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { toast } from '@/stores/toast.store';
-
-interface FormulaItem {
-  id: string;
-  code: string;
-  name: string;
-  dosage_form: string;
-  strength_label: string;
-  beyond_use_days: number;
-}
-
-interface CompoundingRecordItem {
-  id: string;
-  batch_code: string;
-  prepared_quantity: string;
-  unit_label: string;
-  beyond_use_date: string;
-  formula_name?: string;
-}
+import type {
+  CompoundingFormulaItem,
+  CompoundingRecordItem,
+  PharmacyCompoundingPanelProps,
+} from './pharmacy.types';
 
 export function PharmacyCompoundingPanel({
   orgId,
   branchId,
   canManage,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-  canManage: boolean;
-}) {
+}: PharmacyCompoundingPanelProps) {
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -48,10 +33,12 @@ export function PharmacyCompoundingPanel({
   const [recordQty, setRecordQty] = useState('10');
   const [recordUnit, setRecordUnit] = useState('kapsul');
 
+  const recordsPagination = useServerPagination(10);
+
   const formulasQuery = useQuery({
     queryKey: ['pharmacy', orgId, 'compounding-formulas'],
     queryFn: async () =>
-      extractList<FormulaItem>(
+      extractList<CompoundingFormulaItem>(
         (
           await apiRequest<unknown>('/pharmacy/compounding/formulas', {
             organizationId: orgId,
@@ -62,17 +49,33 @@ export function PharmacyCompoundingPanel({
   });
 
   const recordsQuery = useQuery({
-    queryKey: ['pharmacy', orgId, branchId, 'compounding-records'],
-    queryFn: async () =>
-      extractList<CompoundingRecordItem>(
-        (
-          await apiRequest<unknown>('/pharmacy/compounding/records', {
-            organizationId: orgId,
-            branchId,
-          })
-        ).data,
-      ),
+    queryKey: [
+      'pharmacy',
+      orgId,
+      branchId,
+      'compounding-records',
+      recordsPagination.page,
+      recordsPagination.pageSize,
+    ],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(recordsPagination.page),
+        page_size: String(recordsPagination.pageSize),
+      });
+      const res = await apiRequest<{ items: CompoundingRecordItem[] }>(
+        `/pharmacy/compounding/records?${qs.toString()}`,
+        {
+          organizationId: orgId,
+          branchId,
+        },
+      );
+      return { items: extractList<CompoundingRecordItem>(res.data), meta: res.meta };
+    },
   });
+
+  const recordItems = recordsQuery.data?.items ?? [];
+  const recordMeta = recordsPagination.resolveMeta(recordsQuery.data?.meta, recordItems.length);
 
   const createFormulaMutation = useMutation({
     mutationFn: () =>
@@ -234,28 +237,38 @@ export function PharmacyCompoundingPanel({
         </div>
       )}
 
-      {(recordsQuery.data ?? []).length === 0 ? (
+      {recordItems.length === 0 ? (
         <EmptyState
           icon={<FlaskConical className="h-5 w-5" aria-hidden="true" />}
           title="Belum ada batch racikan tercatat"
           description="Catat formula dan hasil peracikan obat untuk memantau Beyond-Use Date."
         />
       ) : (
-        <div className="space-y-2">
-          {(recordsQuery.data ?? []).map((r) => (
-            <div
-              key={r.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
-            >
-              <div>
-                <p className="font-mono text-xs font-semibold text-ink">{r.batch_code}</p>
-                <p className="text-xs text-ink-soft">
-                  {r.formula_name ?? 'Obat Racikan'} · {r.prepared_quantity} {r.unit_label}
-                </p>
+        <div className="space-y-3">
+          <div className="space-y-2">
+            {recordItems.map((r) => (
+              <div
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
+              >
+                <div>
+                  <p className="font-mono text-xs font-semibold text-ink">{r.batch_code}</p>
+                  <p className="text-xs text-ink-soft">
+                    {r.formula_name ?? 'Obat Racikan'} · {r.prepared_quantity} {r.unit_label}
+                  </p>
+                </div>
+                <Badge tone="warn">BUD: {r.beyond_use_date}</Badge>
               </div>
-              <Badge tone="warn">BUD: {r.beyond_use_date}</Badge>
-            </div>
-          ))}
+            ))}
+          </div>
+          <div className="overflow-hidden rounded-xl border border-line bg-white">
+            <TablePagination
+              {...recordMeta}
+              pageSizeOptions={[10, 25, 50]}
+              onPageChange={recordsPagination.setPage}
+              onPageSizeChange={recordsPagination.setPageSize}
+            />
+          </div>
         </div>
       )}
     </Panel>

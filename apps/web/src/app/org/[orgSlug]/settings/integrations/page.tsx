@@ -13,10 +13,15 @@ export default function IntegrationsSettingsPage() {
       title="Integrasi & Koneksi"
       description="Kelola kunci akses pembayaran, nomor WhatsApp bisnis, dan notifikasi otomatis ke sistem lain."
     >
-      {({ org, activeBranchId, can }) => (
+      {({ org, activeBranchId, can, hasEntitlement }) => (
         <div className="space-y-6">
-          <IntegrationsPageContent orgId={org.organization_id} orgSlug={params.orgSlug} can={can} />
-          {can('integration.whatsapp.manage') && (
+          <IntegrationsPageContent
+            orgId={org.organization_id}
+            orgSlug={params.orgSlug}
+            can={can}
+            hasEntitlement={hasEntitlement}
+          />
+          {can('integration.whatsapp.manage') && hasEntitlement('module.whatsapp') && (
             <ReengagementPanel orgId={org.organization_id} branchId={activeBranchId} />
           )}
         </div>

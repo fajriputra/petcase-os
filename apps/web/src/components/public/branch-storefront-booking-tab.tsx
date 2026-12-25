@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CalendarCheck2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Alert, EmptyState } from '@/components/ui/feedback';
@@ -22,6 +23,8 @@ import type {
 
 export function BranchStorefrontBookingTab({ profile, services }: BranchStorefrontBookingTabProps) {
   const [createdBooking, setCreatedBooking] = useState<PublicBookingItem | null>(null);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
   const form = useZodForm(publicBookingSchema, PUBLIC_BOOKING_INITIAL);
 
   const speciesQuery = useQuery({
@@ -61,6 +64,8 @@ export function BranchStorefrontBookingTab({ profile, services }: BranchStorefro
     onSuccess: (res) => {
       setCreatedBooking(res.data);
       form.reset(PUBLIC_BOOKING_INITIAL);
+      setConsentAccepted(false);
+      setConsentError(null);
       toast.success(`Permintaan booking ${res.data.booking_code} berhasil dikirim!`);
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal mengirim permintaan booking.')),
@@ -91,7 +96,16 @@ export function BranchStorefrontBookingTab({ profile, services }: BranchStorefro
       >
         <form
           noValidate
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          onSubmit={form.handleSubmit((values) => {
+            if (!consentAccepted) {
+              setConsentError(
+                'Centang persetujuan pemrosesan data & ketentuan layanan sebelum mengirim booking.',
+              );
+              return;
+            }
+            setConsentError(null);
+            mutation.mutate(values);
+          })}
           className="space-y-4"
         >
           <div className="grid gap-4 sm:grid-cols-2">
@@ -224,13 +238,24 @@ export function BranchStorefrontBookingTab({ profile, services }: BranchStorefro
             />
           </Field>
 
+          <LegalConsentCheckbox
+            id="booking-legal-consent"
+            checked={consentAccepted}
+            error={consentError}
+            contextLabel="Saya menyetujui data kontak & hewan saya diteruskan ke cabang tujuan sesuai"
+            onChange={(next) => {
+              setConsentAccepted(next);
+              if (next) setConsentError(null);
+            }}
+          />
+
           <div className="flex justify-end">
             <Button
               type="submit"
               loading={mutation.isPending}
               iconLeft={<CalendarCheck2 className="h-4 w-4" />}
             >
-              Kirim Permintaan Booking
+              Kirim Booking
             </Button>
           </div>
         </form>

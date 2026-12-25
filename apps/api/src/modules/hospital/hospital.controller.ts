@@ -100,11 +100,15 @@ export class HospitalController {
     @Query('ward_id') wardId?: string,
     @Query('status') status?: string,
     @Query('acuity_level') acuityLevel?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
     return this.hospital.listAdmissions(auth, {
       ward_id: wardId,
       status,
       acuity_level: acuityLevel,
+      page,
+      page_size: pageSize,
     });
   }
 
@@ -247,8 +251,12 @@ export class HospitalController {
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
   @RequirePermission('hospital.admission.read')
-  listEmergencyCases(@CurrentAuth() auth: AuthContext) {
-    return this.hospital.listEmergencyCases(auth);
+  listEmergencyCases(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.hospital.listEmergencyCases(auth, { page, page_size: pageSize });
   }
 
   @Post('emergency-cases')

@@ -130,7 +130,7 @@ export function SubscriptionCheckoutInstructionCard({
             </p>
           )}
         </div>
-        <div className="text-right text-xs text-ink-soft">
+        <div className="text-left text-xs text-ink-soft sm:text-right">
           <p>
             {result.plan_name ? `Paket ${result.plan_name}` : 'Langganan Pawsnora'}
             {result.billing_interval
@@ -206,7 +206,7 @@ export function SubscriptionCheckoutInstructionCard({
               <p className="text-xs font-medium text-ink-mute">
                 Nomor Virtual Account {result.bank_code || formatEnumLabel(result.payment_method)}
               </p>
-              <p className="mt-0.5 font-mono text-lg font-bold tracking-wider text-ink select-all">
+              <p className="mt-0.5 break-all font-mono text-base font-bold tracking-wider text-ink select-all sm:text-lg">
                 {result.va_number}
               </p>
             </div>
@@ -235,7 +235,7 @@ export function SubscriptionCheckoutInstructionCard({
                 Kode Pembayaran{' '}
                 {result.payment_method === 'CSTORE_ALFAMART' ? 'Alfamart' : 'Indomaret'}
               </p>
-              <p className="mt-0.5 font-mono text-lg font-bold tracking-wider text-ink select-all">
+              <p className="mt-0.5 break-all font-mono text-base font-bold tracking-wider text-ink select-all sm:text-lg">
                 {result.payment_code}
               </p>
             </div>

@@ -8,8 +8,13 @@ export class PublicCmsController {
 
   @Get('articles')
   @PublicEndpoint()
-  listPublishedArticles(@Query('category') category?: string, @Query('q') q?: string) {
-    return this.platformCms.listPublicArticles({ category, q });
+  listPublishedArticles(
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.platformCms.listPublicArticles({ category, q, page, page_size: pageSize });
   }
 
   @Get('articles/:slug')

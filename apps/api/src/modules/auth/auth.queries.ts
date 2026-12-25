@@ -22,10 +22,14 @@ export const LOGIN_SELECT_USERS_SQL = `
 
 export const LOGIN_UPDATE_USERS_SQL = `
   UPDATE users
-  SET failed_login_attempts = $2,
-      locked_until = CASE WHEN $3 THEN NOW() + ($4 || ' minutes')::interval ELSE locked_until END,
+  SET failed_login_attempts = failed_login_attempts + 1,
+      locked_until = CASE
+        WHEN failed_login_attempts + 1 >= $2::int THEN NOW() + ($3 || ' minutes')::interval
+        ELSE locked_until
+      END,
       updated_at = NOW()
   WHERE id = $1
+  RETURNING failed_login_attempts
 `;
 
 export const LOGIN_UPDATE_USERS_2_SQL = `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = NOW(), updated_at = NOW() WHERE id = $1`;
@@ -46,7 +50,7 @@ export const VERIFY_MFA_LOGIN_UPDATE_MFA_FACTORS_2_SQL = `UPDATE mfa_factors SET
 export const VERIFY_MFA_LOGIN_SELECT_USERS_SQL = `SELECT id, email, full_name, phone, principal_type FROM users WHERE id = $1 AND is_active = true LIMIT 1`;
 
 export const REFRESH_SELECT_USER_SESSIONS_SQL = `
-  SELECT s.id, s.user_id, s.token_family_id, s.revoked_at, s.expires_at,
+  SELECT s.id, s.user_id, s.token_family_id, s.mfa_verified, s.revoked_at, s.expires_at,
          u.email, u.full_name, u.phone, u.principal_type, u.is_active
   FROM user_sessions s
   JOIN users u ON u.id = s.user_id
@@ -66,7 +70,8 @@ export const REFRESH_UPDATE_USER_SESSIONS_SQL = `
 export const REFRESH_UPDATE_USER_SESSIONS_2_SQL = `
   UPDATE user_sessions
   SET revoked_at = NOW(), revoked_reason = 'ROTATED', last_used_at = NOW(), updated_at = NOW()
-  WHERE id = $1
+  WHERE id = $1 AND revoked_at IS NULL
+  RETURNING id
 `;
 
 export const LOGOUT_UPDATE_USER_SESSIONS_SQL = `
@@ -81,7 +86,12 @@ export const RESET_PASSWORD_SELECT_PASSWORD_RESET_TOKENS_SQL = `SELECT id, user_
 
 export const RESET_PASSWORD_UPDATE_USERS_SQL = `UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, NOW()), failed_login_attempts = 0, locked_until = NULL, updated_at = NOW() WHERE id = $1`;
 
-export const RESET_PASSWORD_UPDATE_PASSWORD_RESET_TOKENS_SQL = `UPDATE password_reset_tokens SET used_at = NOW() WHERE id = $1`;
+export const RESET_PASSWORD_UPDATE_PASSWORD_RESET_TOKENS_SQL = `
+  UPDATE password_reset_tokens
+  SET used_at = NOW()
+  WHERE id = $1 AND used_at IS NULL
+  RETURNING id
+`;
 
 export const RESET_PASSWORD_UPDATE_USER_SESSIONS_SQL = `
   UPDATE user_sessions
@@ -226,11 +236,11 @@ export const GET_MY_ORGANIZATIONS_SELECT_MEMBERSHIP_ROLES_2_SQL = `
 
 export const ISSUE_SESSION_INSERT_USER_SESSIONS_SQL = `
   INSERT INTO user_sessions (
-    id, user_id, token_family_id, refresh_token_hash, user_agent, ip_address,
+    id, user_id, token_family_id, refresh_token_hash, mfa_verified, user_agent, ip_address,
     expires_at, last_used_at, created_at, updated_at
   )
   VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, $5,
+    gen_random_uuid(), $1, $2, $3, $7, $4, $5,
     NOW() + ($6 || ' days')::interval, NOW(), NOW(), NOW()
   )
   RETURNING id
@@ -324,7 +334,10 @@ export const PASSKEY_DELETE_BY_ID_SQL = `
 
 export const PASSKEY_TOUCH_USED_SQL = `
   UPDATE user_passkeys
-  SET counter = GREATEST(counter + 1, COALESCE($2::bigint, counter + 1)),
+  SET counter = CASE
+        WHEN $2::bigint IS NOT NULL AND $2::bigint > counter THEN $2::bigint
+        ELSE counter
+      END,
       last_used_at = NOW()
   WHERE id = $1
 `;

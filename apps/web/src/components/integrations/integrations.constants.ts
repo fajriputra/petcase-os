@@ -2,8 +2,18 @@ import type { SelectOption } from '@/components/ui/select.types';
 
 export const INTEGRATIONS_TABS = [
   { id: 'credentials', label: 'Kunci Integrasi', permission: 'integration.credential.manage' },
-  { id: 'whatsapp', label: 'WhatsApp Bisnis', permission: 'integration.whatsapp.manage' },
-  { id: 'webhooks', label: 'Notifikasi Sistem', permission: 'integration.webhook.manage' },
+  {
+    id: 'whatsapp',
+    label: 'WhatsApp Bisnis',
+    permission: 'integration.whatsapp.manage',
+    entitlement: 'module.whatsapp',
+  },
+  {
+    id: 'webhooks',
+    label: 'Notifikasi Sistem',
+    permission: 'integration.webhook.manage',
+    entitlement: 'module.webhooks',
+  },
 ] as const;
 
 export type IntegrationsTabId = (typeof INTEGRATIONS_TABS)[number]['id'];
@@ -31,4 +41,9 @@ export const WHATSAPP_ADAPTER_OPTIONS: readonly SelectOption<
 >[] = [
   { value: 'WHATSAPP_CLOUD_OFFICIAL', label: 'WhatsApp Resmi (Rekomendasi)' },
   { value: 'CUSTOM_WEBHOOK_GATEWAY', label: 'Layanan WhatsApp Kustom' },
+];
+
+export const REENGAGEMENT_SEGMENT_OPTIONS: readonly SelectOption<string>[] = [
+  { value: 'INACTIVE_30D', label: 'Belum Berkunjung > 30 Hari' },
+  { value: 'VACCINE_DUE_7D', label: 'Booster Vaksin Jatuh Tempo <= 7 Hari' },
 ];

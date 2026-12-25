@@ -40,14 +40,40 @@ export const SELECT_STOCK_RESERVATION_VIEW_SQL = `
   LIMIT 1
 `;
 
+export const SELECT_WAREHOUSE_FOR_RESERVATION_SQL = `
+  SELECT id, branch_id
+  FROM warehouses
+  WHERE id = $1 AND organization_id = $2 AND is_active = true AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const LOCK_STOCK_BALANCES_FOR_RESERVATION_SQL = `
+  SELECT id
+  FROM stock_balances
+  WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3
+  ORDER BY id ASC
+  FOR UPDATE
+`;
+
+export const ADVISORY_LOCK_STOCK_RESERVATION_SQL = `
+  SELECT pg_advisory_xact_lock(hashtext('stock-reservation:' || $1 || ':' || $2 || ':' || $3))
+`;
+
 export const CREATE_SELECT_STOCK_BALANCES_SQL = `SELECT
            COALESCE((SELECT SUM(quantity_on_hand) FROM stock_balances WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3), 0)::text AS on_hand,
-           COALESCE((SELECT SUM(quantity) FROM stock_reservations WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3 AND status = 'ACTIVE'), 0)::text AS reserved,
+           COALESCE((SELECT SUM(quantity) FROM stock_reservations WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3 AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW())), 0)::text AS reserved,
            (
              COALESCE((SELECT SUM(quantity_on_hand) FROM stock_balances WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3), 0)
-             - COALESCE((SELECT SUM(quantity) FROM stock_reservations WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3 AND status = 'ACTIVE'), 0)
+             - COALESCE((SELECT SUM(quantity) FROM stock_reservations WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3 AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW())), 0)
              - $4::numeric
-           )::text AS net_available`;
+           )::text AS net_available,
+           (
+             (
+               COALESCE((SELECT SUM(quantity_on_hand) FROM stock_balances WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3), 0)
+               - COALESCE((SELECT SUM(quantity) FROM stock_reservations WHERE organization_id = $1 AND warehouse_id = $2 AND product_variant_id = $3 AND status = 'ACTIVE' AND (expires_at IS NULL OR expires_at > NOW())), 0)
+               - $4::numeric
+             ) < 0
+           ) AS is_insufficient`;
 
 export const RELEASE_UPDATE_STOCK_RESERVATIONS_SQL = `UPDATE stock_reservations
          SET status = 'RELEASED', released_at = NOW(), updated_at = NOW()

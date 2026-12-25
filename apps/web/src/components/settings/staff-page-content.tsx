@@ -1,8 +1,8 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Shield, UserPlus, Users } from 'lucide-react';
+import { Search, Shield, UserPlus, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { DataTable } from '@/components/data-table';
@@ -11,9 +11,12 @@ import type { MembershipRow } from '@/components/settings/settings.types';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ErrorState } from '@/components/ui/feedback';
-import { Select } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { type MyOrganizationSummary } from '@/components/workspace-shell';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
@@ -29,13 +32,32 @@ export function StaffPageContent({
 }) {
   const orgId = org.organization_id;
   const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
   const [pendingSuspend, setPendingSuspend] = useState<MembershipRow | null>(null);
+  const pagination = useServerPagination(10, `${debouncedSearch.trim()}|${statusFilter}`);
 
   const staffQuery = useQuery({
-    queryKey: tenantQueryKey(orgId, null, 'memberships'),
-    queryFn: async () =>
-      (await apiRequest<MembershipRow[]>('/memberships', { organizationId: orgId })).data,
+    queryKey: tenantQueryKey(orgId, null, 'memberships', {
+      q: debouncedSearch.trim(),
+      status: statusFilter,
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+    }),
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
+      if (statusFilter !== 'ALL') qs.set('status', statusFilter);
+      const res = await apiRequest<MembershipRow[]>(`/memberships?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+      return { items: res.data, pagination: res.meta };
+    },
     retry: false,
   });
 
@@ -69,11 +91,7 @@ export function StaffPageContent({
     [org.branches],
   );
 
-  const filteredStaff = useMemo(() => {
-    const list = staffQuery.data ?? [];
-    if (statusFilter === 'ALL') return list;
-    return list.filter((m) => m.status === statusFilter);
-  }, [staffQuery.data, statusFilter]);
+  const staffItems = staffQuery.data?.items ?? [];
 
   const columns = useMemo<ColumnDef<MembershipRow, unknown>[]>(() => {
     const base: ColumnDef<MembershipRow, unknown>[] = [
@@ -189,37 +207,62 @@ export function StaffPageContent({
         {staffQuery.isError ? (
           <ErrorState error={staffQuery.error} onRetry={() => void staffQuery.refetch()} />
         ) : (
-          <DataTable
-            columns={columns}
-            data={filteredStaff}
-            isLoading={staffQuery.isLoading}
-            searchable
-            searchPlaceholder="Cari nama atau email staf…"
-            toolbar={
-              <Select
-                placeholder="Filter status staf…"
-                aria-label="Filter status staf"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'SUSPENDED')}
-                options={STAFF_STATUS_FILTER_OPTIONS}
-                className="w-40"
+          <>
+            <DataTable
+              columns={columns}
+              data={staffItems}
+              isLoading={staffQuery.isLoading && staffItems.length === 0}
+              disablePagination
+              toolbar={
+                <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+                  <div className="relative w-full sm:w-64">
+                    <Search
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Cari nama, email, atau peran staf…"
+                      className="h-9 pl-9"
+                    />
+                  </div>
+                  <Select
+                    placeholder="Filter status staf…"
+                    aria-label="Filter status staf"
+                    value={statusFilter}
+                    onChange={(e) =>
+                      setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'SUSPENDED')
+                    }
+                    options={STAFF_STATUS_FILTER_OPTIONS}
+                    className="w-40"
+                  />
+                </div>
+              }
+              emptyIcon={<Users className="h-5 w-5" aria-hidden="true" />}
+              emptyTitle="Belum ada anggota staf"
+              emptyDescription="Undang dokter, perawat, kasir, atau groomer untuk mulai bekerja bersama."
+              emptyAction={
+                canManage ? (
+                  <Link
+                    href={`/org/${orgSlug}/settings/staff/new`}
+                    className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper hover:bg-forest-800"
+                  >
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    Undang staf pertama
+                  </Link>
+                ) : undefined
+              }
+            />
+            {staffItems.length > 0 && (
+              <TablePagination
+                {...pagination.resolveMeta(staffQuery.data?.pagination, staffItems.length)}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
               />
-            }
-            emptyIcon={<Users className="h-5 w-5" aria-hidden="true" />}
-            emptyTitle="Belum ada anggota staf"
-            emptyDescription="Undang dokter, perawat, kasir, atau groomer untuk mulai bekerja bersama."
-            emptyAction={
-              canManage ? (
-                <Link
-                  href={`/org/${orgSlug}/settings/staff/new`}
-                  className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper hover:bg-forest-800"
-                >
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
-                  Undang staf pertama
-                </Link>
-              ) : undefined
-            }
-          />
+            )}
+          </>
         )}
       </Panel>
 

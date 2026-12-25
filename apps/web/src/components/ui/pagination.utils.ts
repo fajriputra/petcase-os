@@ -1,4 +1,14 @@
 import type { PaginationRangeToken } from './pagination.types';
+import type { SelectOption } from './select.types';
+
+/** Menormalisasi opsi ukuran halaman (angka maupun SelectOption) menjadi daftar SelectOption. */
+export function normalizePageSizeOptions(
+  options: readonly (SelectOption | number)[],
+): SelectOption[] {
+  return options.map((opt) =>
+    typeof opt === 'number' ? { value: String(opt), label: `${opt} / halaman` } : opt,
+  );
+}
 
 /**
  * Menghasilkan daftar nomor halaman dengan rentang titik (ellipsis / range dots),

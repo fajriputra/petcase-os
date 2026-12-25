@@ -28,8 +28,12 @@ export class ChatController {
   @Get('portal/chat/threads')
   @PrincipalSurface('ANY')
   @RouteScope('AUTH_ONLY')
-  listPortalThreads(@CurrentAuth() auth: AuthContext) {
-    return this.chat.listPortalThreads(auth);
+  listPortalThreads(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.chat.listPortalThreads(auth, { page, page_size: pageSize });
   }
 
   @Post('portal/chat/threads')
@@ -42,8 +46,13 @@ export class ChatController {
   @Get('portal/chat/threads/:id/messages')
   @PrincipalSurface('ANY')
   @RouteScope('AUTH_ONLY')
-  getPortalThreadMessages(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
-    return this.chat.getPortalThreadMessages(auth, id);
+  getPortalThreadMessages(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.chat.getPortalThreadMessages(auth, id, { page, page_size: pageSize });
   }
 
   @Post('portal/chat/threads/:id/messages')
@@ -86,15 +95,27 @@ export class ChatController {
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
     @Query('thread_type') threadType?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.chat.listStaffThreads(auth, { status, thread_type: threadType });
+    return this.chat.listStaffThreads(auth, {
+      status,
+      thread_type: threadType,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('chat/threads/:id/messages')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('chat.read')
-  getStaffThreadMessages(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
-    return this.chat.getStaffThreadMessages(auth, id);
+  getStaffThreadMessages(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.chat.getStaffThreadMessages(auth, id, { page, page_size: pageSize });
   }
 
   @Post('chat/threads/:id/messages')

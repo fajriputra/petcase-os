@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
@@ -57,8 +67,19 @@ export class RbacController {
   @Get('memberships')
   @RouteScope('ORG_WIDE')
   @RequirePermission('org.membership.read')
-  listMemberships(@CurrentAuth() auth: AuthContext) {
-    return this.rbacService.listMemberships(auth.organizationId as string);
+  listMemberships(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.rbacService.listMemberships(auth.organizationId as string, {
+      status,
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('memberships/invite')

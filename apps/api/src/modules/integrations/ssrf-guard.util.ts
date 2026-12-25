@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import dns from 'node:dns/promises';
 import net from 'node:net';
 import { DomainException } from '../../common/exceptions/domain.exception';
 
@@ -112,4 +113,56 @@ export function assertSafeWebhookUrl(rawUrl: string): string {
   }
 
   return parsed.toString();
+}
+
+/**
+ * Validasi anti-SSRF lengkap dengan resolusi DNS (mencegah DNS rebinding / nip.io ke IP privat / EC2 IMDS 169.254.169.254).
+ * Wajib dipanggil tepat sebelum eksekusi HTTP outbound pada worker webhook.
+ */
+export async function assertSafeWebhookUrlWithDns(rawUrl: string): Promise<string> {
+  const safeUrl = assertSafeWebhookUrl(rawUrl);
+  const parsed = new URL(safeUrl);
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
+  if (net.isIP(host)) {
+    return safeUrl;
+  }
+
+  let resolved: { address: string; family: number }[];
+  try {
+    resolved = await dns.lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new DomainException({
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+      code: 'BUSINESS_RULE_VIOLATION',
+      subCode: 'WEBHOOK_URL_BLOCKED_SSRF',
+      message: 'Host tujuan webhook gagal diresolusi DNS.',
+    });
+  }
+
+  if (resolved.length === 0) {
+    throw new DomainException({
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+      code: 'BUSINESS_RULE_VIOLATION',
+      subCode: 'WEBHOOK_URL_BLOCKED_SSRF',
+      message: 'Host tujuan webhook tidak memiliki alamat IP publik.',
+    });
+  }
+
+  for (const record of resolved) {
+    const ip = record.address;
+    if (
+      (net.isIPv4(ip) && isPrivateOrReservedIpv4(ip)) ||
+      (net.isIPv6(ip) && isPrivateOrReservedIpv6(ip))
+    ) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'WEBHOOK_URL_BLOCKED_SSRF',
+        message: 'Host tujuan webhook mengarah ke alamat IP internal/privat dan diblokir oleh kebijakan anti-SSRF.',
+      });
+    }
+  }
+
+  return safeUrl;
 }

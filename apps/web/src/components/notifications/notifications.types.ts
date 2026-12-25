@@ -22,3 +22,10 @@ export interface NotificationPreferenceItem {
   category: string;
   is_enabled: boolean;
 }
+
+export interface NotificationsInnerProps {
+  orgId: string;
+  branchId: string | undefined;
+  canSendTest?: boolean;
+  onRefresh: () => void;
+}

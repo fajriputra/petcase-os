@@ -1,16 +1,23 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Info, Minus, Plus, ShoppingBag, Truck } from 'lucide-react';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { Info, Minus, Plus, Search, ShoppingBag, Truck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
+import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
+import { parseAvailableStock } from '@/components/shared/stock-status-badge.utils';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/feedback';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
@@ -32,6 +39,7 @@ import type {
   StorefrontOrderPaymentInstruction,
   StorefrontPaymentMethod,
 } from './public.types';
+import { StorefrontProductCard } from './branch-storefront-product-card';
 import { StorefrontOrderCreatedCard } from './storefront-order-created-card';
 
 export function BranchStorefrontShopTab({
@@ -39,16 +47,64 @@ export function BranchStorefrontShopTab({
   products,
   checkoutOptions,
 }: BranchStorefrontShopTabProps) {
+  const isMobile = useIsMobile();
   const { coords } = useAutoGpsLocation();
   const branchKey = `${profile.org_slug}:${profile.branch_code}`;
   const storedCart = usePublicPreferencesStore((s) => s.storefrontCarts[branchKey]);
   const setBranchCart = usePublicPreferencesStore((s) => s.setBranchCart);
   const clearBranchCart = usePublicPreferencesStore((s) => s.clearBranchCart);
   const cart = storedCart ?? [];
+  const [productSearch, setProductSearch] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const debouncedProductSearch = useDebouncedValue(productSearch, 300);
   const [createdOrder, setCreatedOrder] = useState<StorefrontOrder | null>(null);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
   const [destRegion, setDestRegion] = useState<IndonesiaRegionValue>({
     ...EMPTY_INDONESIA_REGION,
   });
+
+  const productFilterKey = `${debouncedProductSearch.trim()}|${inStockOnly ? '1' : '0'}`;
+  const productPagination = useServerPagination(6, productFilterKey);
+
+  const productsQuery = useQuery({
+    queryKey: [
+      'public',
+      'branch-products',
+      profile.org_slug,
+      profile.branch_code,
+      debouncedProductSearch.trim(),
+      inStockOnly,
+      productPagination.page,
+      productPagination.pageSize,
+    ],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(productPagination.page),
+        page_size: String(productPagination.pageSize),
+      });
+      if (debouncedProductSearch.trim()) qs.set('q', debouncedProductSearch.trim());
+      if (inStockOnly) qs.set('in_stock_only', 'true');
+      return apiRequest<PublicProductItem[]>(
+        `/public/branches/${profile.org_slug}/${profile.branch_code}/products?${qs.toString()}`,
+      );
+    },
+  });
+
+  const rawProducts =
+    productsQuery.data?.data ?? (debouncedProductSearch || inStockOnly ? [] : products.slice(0, 6));
+  const pagedProducts = useMobileAccumulatedRows(rawProducts, {
+    page: productPagination.page,
+    filterKey: productFilterKey,
+    isMobile,
+    isPlaceholderData: productsQuery.isPlaceholderData,
+    getKey: (p) => p.variant_id,
+  });
+  const productMeta = productPagination.resolveMeta(
+    productsQuery.data?.meta,
+    debouncedProductSearch || inStockOnly ? rawProducts.length : products.length,
+  );
 
   const deliveryMethods = useMemo(
     () =>
@@ -108,6 +164,9 @@ export function BranchStorefrontShopTab({
   const activePaymentObj =
     paymentMethods.find((p) => p.method === form.values.payment_method) ?? paymentMethods[0]!;
 
+  const debouncedPostalCode = useDebouncedValue(destRegion.postalCode, 350);
+  const totalCartQty = cart.reduce((sum, item) => sum + item.quantity, 0);
+
   const quoteQuery = useQuery({
     queryKey: [
       'public',
@@ -119,8 +178,8 @@ export function BranchStorefrontShopTab({
       coords?.lat ?? null,
       coords?.lng ?? null,
       destRegion.biteshipAreaId,
-      destRegion.postalCode,
-      cart.length,
+      debouncedPostalCode,
+      totalCartQty,
     ],
     enabled:
       cart.length > 0 &&
@@ -139,8 +198,8 @@ export function BranchStorefrontShopTab({
             destination_latitude: coords?.lat,
             destination_longitude: coords?.lng,
             destination_area_id: destRegion.biteshipAreaId || undefined,
-            destination_postal_code: destRegion.postalCode || undefined,
-            weight_grams: Math.max(500, cart.reduce((sum, i) => sum + i.quantity, 0) * 500),
+            destination_postal_code: debouncedPostalCode || undefined,
+            weight_grams: Math.max(500, totalCartQty * 500),
           },
         })
       ).data,
@@ -178,6 +237,8 @@ export function BranchStorefrontShopTab({
     onSuccess: (res) => {
       setCreatedOrder(res.data);
       clearBranchCart(branchKey);
+      setConsentAccepted(false);
+      setConsentError(null);
       form.reset({
         ...PUBLIC_CHECKOUT_INITIAL,
         delivery_method: defaultDelivery.method,
@@ -217,9 +278,25 @@ export function BranchStorefrontShopTab({
     );
   }
 
+  const stockMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) map.set(p.variant_id, parseAvailableStock(p.available_stock));
+    for (const p of pagedProducts) map.set(p.variant_id, parseAvailableStock(p.available_stock));
+    return map;
+  }, [products, pagedProducts]);
+
   function addToCart(product: PublicProductItem) {
+    const maxStock = parseAvailableStock(product.available_stock);
+    if (maxStock <= 0) {
+      toast.error(`Stok "${product.product_name}" saat ini habis di cabang ini.`);
+      return;
+    }
     const existing = cart.find((i) => i.variant_id === product.variant_id);
     if (existing) {
+      if (existing.quantity >= maxStock) {
+        toast.error(`Jumlah maksimal sesuai stok cabang (${maxStock} ${product.base_unit}).`);
+        return;
+      }
       setBranchCart(
         branchKey,
         cart.map((i) =>
@@ -242,10 +319,19 @@ export function BranchStorefrontShopTab({
   }
 
   function updateQty(variantId: string, delta: number) {
+    const maxStock = stockMap.get(variantId);
     setBranchCart(
       branchKey,
       cart
-        .map((i) => (i.variant_id === variantId ? { ...i, quantity: i.quantity + delta } : i))
+        .map((i) => {
+          if (i.variant_id !== variantId) return i;
+          const next = i.quantity + delta;
+          if (delta > 0 && typeof maxStock === 'number' && next > maxStock) {
+            toast.error(`Stok cabang tersisa ${maxStock}.`);
+            return i;
+          }
+          return { ...i, quantity: next };
+        })
         .filter((i) => i.quantity > 0),
     );
   }
@@ -283,48 +369,99 @@ export function BranchStorefrontShopTab({
   }));
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_390px] lg:items-start">
       <Panel
-        title="Katalog produk ritel"
+        title={`Katalog produk ritel (${productMeta.totalItems})`}
         description="Pilih produk pakan, vitamin, atau perlengkapan hewan sesuai stok aktif cabang ini."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={inStockOnly}
+                onChange={(e) => setInStockOnly(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-line-strong text-forest-700 focus:ring-forest-600"
+              />
+              <span>Hanya stok tersedia</span>
+            </label>
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+                aria-hidden="true"
+              />
+              <Input
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder="Cari nama produk atau SKU…"
+                className="pl-9"
+              />
+            </div>
+          </div>
+        }
       >
-        {products.length === 0 ? (
+        {productsQuery.isLoading && pagedProducts.length === 0 ? (
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Skeleton className="h-56 w-full" />
+            <Skeleton className="h-56 w-full" />
+          </div>
+        ) : productsQuery.isError ? (
+          <ErrorState error={productsQuery.error} onRetry={() => void productsQuery.refetch()} />
+        ) : productMeta.totalItems === 0 && !debouncedProductSearch.trim() && !inStockOnly ? (
           <EmptyState
             icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada produk ritel ditampilkan"
             description="Cabang belum menambahkan produk ritel aktif untuk etalase online."
             compact
           />
+        ) : pagedProducts.length === 0 ? (
+          <EmptyState
+            icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />}
+            title="Produk tidak ditemukan"
+            description={
+              inStockOnly
+                ? 'Tidak ada produk dengan stok tersedia yang cocok. Nonaktifkan filter stok atau ubah kata kunci.'
+                : 'Coba ubah kata kunci pencarian produk atau SKU.'
+            }
+            compact
+          />
         ) : (
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            {products.map((item) => (
-              <div
-                key={item.variant_id}
-                className="flex flex-col justify-between rounded-xl border border-line bg-paper/30 p-4"
-              >
-                <div>
-                  <p className="font-mono text-[11px] text-ink-mute">{item.sku}</p>
-                  <h3 className="mt-1 font-medium text-ink">{item.product_name}</h3>
-                  <p className="text-xs text-ink-soft">{item.variant_name}</p>
-                  <p className="mt-2 font-mono text-sm font-semibold text-forest-800">
-                    {formatMoney(item.sell_price)}
-                  </p>
-                </div>
-                <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
-                  <span className="text-xs text-ink-mute">
-                    Stok: {Number(item.available_stock).toFixed(0)} {item.base_unit}
-                  </span>
-                  <Button size="sm" variant="secondary" onClick={() => addToCart(item)}>
-                    Tambah
-                  </Button>
-                </div>
-              </div>
-            ))}
+          <div className="space-y-4">
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              {pagedProducts.map((item) => {
+                const inCartQty = cart.find((c) => c.variant_id === item.variant_id)?.quantity ?? 0;
+                return (
+                  <StorefrontProductCard
+                    key={item.variant_id}
+                    item={item}
+                    cartQuantity={inCartQty}
+                    branchPhone={profile.phone}
+                    onAddToCart={addToCart}
+                  />
+                );
+              })}
+            </div>
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                currentPage={productMeta.currentPage}
+                totalPages={productMeta.totalPages}
+                totalItems={productMeta.totalItems}
+                pageSize={productMeta.pageSize}
+                pageSizeOptions={[6, 12, 24]}
+                onPageChange={productPagination.setPage}
+                onPageSizeChange={productPagination.setPageSize}
+                mobileInfinite={{
+                  enabled: true,
+                  loadedCount: pagedProducts.length,
+                  isLoadingMore: productsQuery.isFetching && productPagination.page > 1,
+                  onLoadMore: () => productPagination.setPage(productPagination.page + 1),
+                }}
+              />
+            </div>
           </div>
         )}
       </Panel>
 
-      <div className="space-y-4">
+      <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
         {createdOrder && (
           <StorefrontOrderCreatedCard
             order={createdOrder}
@@ -334,7 +471,7 @@ export function BranchStorefrontShopTab({
         )}
 
         <Panel
-          title={`Keranjang & Pengiriman (${cart.reduce((s, i) => s + i.quantity, 0)} item)`}
+          title={`Keranjang & Pengiriman (${totalCartQty} item)`}
           description="Opsi pengiriman, kurir, dan pembayaran menyesuaikan fasilitas aktif cabang ini."
         >
           {cart.length === 0 ? (
@@ -385,6 +522,13 @@ export function BranchStorefrontShopTab({
                 toast.error('Tambahkan minimal satu produk ke keranjang.');
                 return;
               }
+              if (!consentAccepted) {
+                setConsentError(
+                  'Centang persetujuan pemrosesan data & ketentuan layanan sebelum membuat pesanan.',
+                );
+                return;
+              }
+              setConsentError(null);
               checkoutMutation.mutate(values);
             })}
             className="space-y-4"
@@ -555,6 +699,17 @@ export function BranchStorefrontShopTab({
               </div>
             )}
 
+            <LegalConsentCheckbox
+              id="storefront-legal-consent"
+              checked={consentAccepted}
+              error={consentError}
+              contextLabel="Saya menyetujui data penerima & pengiriman diproses cabang dan kurir sesuai"
+              onChange={(next) => {
+                setConsentAccepted(next);
+                if (next) setConsentError(null);
+              }}
+            />
+
             <Button
               type="submit"
               className="w-full"
@@ -562,7 +717,7 @@ export function BranchStorefrontShopTab({
               disabled={cart.length === 0}
               iconLeft={<Truck className="h-4 w-4" />}
             >
-              Buat Pesanan Toko Online
+              Buat Pesanan
             </Button>
           </form>
         </Panel>

@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
@@ -200,7 +201,9 @@ export class StorefrontCheckoutItemDto {
   @IsUUID()
   product_variant_id!: string;
 
-  @Matches(/^\d+(\.\d{1,4})?$/)
+  @Matches(/^(?:[1-9]\d{0,5}(?:\.\d{1,4})?|0\.(?:0*[1-9]\d{0,3}))$/, {
+    message: 'Jumlah produk harus lebih besar dari 0.',
+  })
   quantity!: string;
 }
 
@@ -292,6 +295,7 @@ export class CreatePublicStorefrontOrderDto {
 
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(50)
   @ValidateNested({ each: true })
   @Type(() => StorefrontCheckoutItemDto)
   items!: StorefrontCheckoutItemDto[];

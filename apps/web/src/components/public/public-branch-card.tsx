@@ -16,7 +16,6 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/panel';
 import { cn } from '@/lib/cn';
 import { businessTypeLabel } from '@/lib/format';
-import { resolveApiMediaUrl } from '@/lib/media-url';
 import type { PublicDirectoryBranch } from './public.types';
 
 export function PublicBranchCard({
@@ -26,7 +25,6 @@ export function PublicBranchCard({
   branch: PublicDirectoryBranch;
   highlightEmergency?: boolean;
 }) {
-  const coverUrl = resolveApiMediaUrl(branch.cover_image_url);
   const mapsUrl =
     branch.latitude && branch.longitude
       ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
@@ -37,7 +35,7 @@ export function PublicBranchCard({
   return (
     <article
       className={cn(
-        'flex flex-col justify-between overflow-hidden rounded-xl border bg-white transition-all hover:shadow-sm',
+        'card-interactive flex flex-col justify-between overflow-hidden rounded-xl border bg-white',
         highlightEmergency
           ? 'border-danger-500/35 hover:border-danger-500'
           : branch.is_featured
@@ -46,29 +44,12 @@ export function PublicBranchCard({
       )}
     >
       <div>
-        {coverUrl && (
-          <div className="relative h-40 w-full overflow-hidden border-b border-line bg-paper">
-            <img
-              src={coverUrl}
-              alt={`${branch.branch_name} — ${branch.org_name}`}
-              loading="lazy"
-              className="h-full w-full object-cover"
-            />
-            {branch.is_featured && (
-              <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-warn-500 px-2.5 py-1 text-[11px] font-bold text-ink shadow-xs">
-                <Award className="h-3 w-3" aria-hidden="true" />
-                Mitra Unggulan
-              </span>
-            )}
-          </div>
-        )}
-
         <div className="p-5 pb-0">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="text-xs font-medium text-ink-mute">{branch.org_name}</p>
-                {branch.is_featured && !coverUrl && (
+                {branch.is_featured && (
                   <Badge tone="warn">
                     <Award className="mr-1 h-3 w-3" aria-hidden="true" />
                     Mitra Unggulan
@@ -93,13 +74,25 @@ export function PublicBranchCard({
 
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             <Badge tone="neutral">{businessTypeLabel(branch.business_type)}</Badge>
+            {typeof branch.is_open_now === 'boolean' && (
+              <Badge tone={branch.is_open_now ? 'ok' : 'neutral'}>
+                <span
+                  className={cn(
+                    'mr-1.5 inline-block h-1.5 w-1.5 rounded-full',
+                    branch.is_open_now ? 'bg-ok-600' : 'bg-ink-mute',
+                  )}
+                  aria-hidden="true"
+                />
+                {branch.open_status_label ?? (branch.is_open_now ? 'Sedang Buka' : 'Tutup')}
+              </Badge>
+            )}
             {branch.is_emergency_ready && (
               <Badge tone="danger">
                 <Siren className="mr-1 h-3 w-3" aria-hidden="true" />
                 IGD Siaga
               </Badge>
             )}
-            {branch.is_24_hours && (
+            {branch.is_24_hours && typeof branch.is_open_now !== 'boolean' && (
               <Badge tone="forest">
                 <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
                 24 Jam
@@ -144,8 +137,11 @@ export function PublicBranchCard({
                 <span>
                   {[branch.address, branch.city, branch.province].filter(Boolean).join(', ')}
                   {branch.distance_km !== null && (
-                    <strong className="ml-1.5 font-mono text-forest-700">
-                      ({branch.distance_km.toFixed(1)} km)
+                    <strong
+                      className="ml-1.5 font-mono text-forest-700"
+                      title="Estimasi jarak garis lurus dari lokasi Anda"
+                    >
+                      (±{branch.distance_km.toFixed(1).replace('.', ',')} km)
                     </strong>
                   )}
                 </span>
@@ -161,12 +157,12 @@ export function PublicBranchCard({
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-4">
+      <div className="mt-5 flex flex-col gap-2.5 border-t border-line px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5 sm:py-4">
         <div className="flex flex-wrap items-center gap-2">
           {branch.phone && (
             <a
               href={`tel:${branch.phone}`}
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
+              className="touch-press inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink transition-colors hover:bg-paper-deep sm:flex-none"
             >
               <Phone className="h-3.5 w-3.5" aria-hidden="true" />
               Hubungi
@@ -177,7 +173,7 @@ export function PublicBranchCard({
               href={mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-paper/50 px-3 text-xs font-medium text-ink-soft transition-colors hover:bg-paper-deep hover:text-ink"
+              className="touch-press inline-flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-paper/50 px-3 text-xs font-medium text-ink-soft transition-colors hover:bg-paper-deep hover:text-ink sm:flex-none"
             >
               <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
               Rute
@@ -186,9 +182,9 @@ export function PublicBranchCard({
         </div>
         <Link
           href={`/stores/${branch.org_slug}/${branch.branch_code}`}
-          className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-forest-800"
+          className="touch-press inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-forest-800 sm:w-auto"
         >
-          <span>Buka Toko & Booking</span>
+          <span>Buka Toko &amp; Booking</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>

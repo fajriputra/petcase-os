@@ -36,10 +36,17 @@ import {
   RESOLVE_MEMBER_AUTHZ_SELECT_MEMBERSHIP_ROLES_SQL,
   RESOLVE_ORG_ENTITLEMENTS_SELECT_ORGANIZATION_ENTITLEMENTS_SQL,
   RESOLVE_ORG_ENTITLEMENTS_SELECT_SUBSCRIPTIONS_SQL,
+  VERIFY_ACTIVE_ORG_BRANCH_SQL,
 } from './access-control.queries';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const SUSPENDED_ALLOWED_MUTATION_PREFIXES = [
+  '/api/v1/subscription',
+  '/api/v1/subscriptions',
+  '/api/v1/auth/',
+  '/api/v1/me/',
+];
 
 interface CachedMemberAuthz {
   membershipId: string;
@@ -271,30 +278,43 @@ export class AccessControlGuard implements CanActivate {
     authContext.subscriptionStatus = orgEntitlements.subscriptionStatus;
 
     const isReadMethod = SAFE_HTTP_METHODS.has(req.method.toUpperCase());
-    if (
-      (orgEntitlements.subscriptionStatus === 'SUSPENDED' ||
-        orgEntitlements.subscriptionStatus === 'CANCELLED') &&
-      !(isReadMethod && requiredEntitlement?.allowReadOnlyOnLapse)
-    ) {
-      if (requiredEntitlement) {
+    const isLapsed =
+      orgEntitlements.subscriptionStatus === 'SUSPENDED' ||
+      orgEntitlements.subscriptionStatus === 'CANCELLED';
+
+    // Kunci mutasi non-penagihan pada seluruh rute ketika langganan SUSPENDED/CANCELLED
+    if (isLapsed && !isReadMethod) {
+      const reqPath = (req.originalUrl ?? req.url ?? '').split('?')[0] ?? '';
+      const allowedBillingMutation = SUSPENDED_ALLOWED_MUTATION_PREFIXES.some((prefix) =>
+        reqPath.startsWith(prefix),
+      );
+      if (!allowedBillingMutation) {
         throw new DomainException({
           status: HttpStatus.FORBIDDEN,
           code: 'FORBIDDEN',
           subCode: 'SUBSCRIPTION_SUSPENDED',
-          message: 'Langganan organisasi sedang ditangguhkan; mutasi modul dibatasi.',
+          message: 'Langganan organisasi sedang ditangguhkan; mutasi data dibatasi hingga langganan diaktifkan kembali.',
         });
       }
     }
 
     if (requiredEntitlement) {
       const ent = orgEntitlements.entitlements[requiredEntitlement.featureCode];
-      const allowedByReadOnly = isReadMethod && requiredEntitlement.allowReadOnlyOnLapse;
-      if ((!ent || !ent.isEnabled) && !allowedByReadOnly) {
+      // Paket wajib memang memiliki fitur aktif — allowReadOnlyOnLapse hanya untuk baca saat SUSPENDED, bukan membuka gratis paket lebih tinggi!
+      if (!ent || !ent.isEnabled) {
         throw new DomainException({
           status: HttpStatus.FORBIDDEN,
           code: 'FORBIDDEN',
           subCode: 'ENTITLEMENT_REQUIRED',
           message: `Paket langganan Anda belum mengaktifkan fitur ${requiredEntitlement.featureCode}.`,
+        });
+      }
+      if (isLapsed && !(isReadMethod && requiredEntitlement.allowReadOnlyOnLapse)) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'SUBSCRIPTION_SUSPENDED',
+          message: 'Langganan organisasi sedang ditangguhkan; akses modul dibatasi.',
         });
       }
     }
@@ -366,25 +386,37 @@ export class AccessControlGuard implements CanActivate {
           });
         }
       }
+
+      // Pastikan cabang benar-benar milik organisasi ini & masih aktif (tidak dinonaktifkan pasca-downgrade)
+      const branchActive = await this.verifyBranchActive(orgId, targetBranchId);
+      if (!branchActive) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_ACCESS_DENIED',
+          message: 'Cabang tidak ditemukan atau sedang nonaktif.',
+        });
+      }
       authContext.activeBranchId = targetBranchId;
     } else if (targetBranchId && UUID_REGEX.test(targetBranchId)) {
       if (
         memberAuthz.branchScopeMode === 'ALL_BRANCHES' ||
         memberAuthz.allowedBranchIds.includes(targetBranchId)
       ) {
-        authContext.activeBranchId = targetBranchId;
+        const branchActive = await this.verifyBranchActive(orgId, targetBranchId);
+        if (branchActive) {
+          authContext.activeBranchId = targetBranchId;
+        }
       }
     }
 
-    // === TAHAP 6: Evaluasi Izin RBAC Efektif (Org-Wide + Branch-Scoped) ===
+    // === TAHAP 6: Evaluasi Izin RBAC Efektif (Org-Wide vs Branch-Scoped Terisolasi) ===
     const effectiveSet = new Set<string>(memberAuthz.orgWidePermissions);
-    if (authContext.activeBranchId) {
+    if (routeScope !== 'ORG_WIDE' && authContext.activeBranchId) {
       const branchPerms = memberAuthz.branchPermissions[authContext.activeBranchId] ?? [];
       for (const p of branchPerms) {
         effectiveSet.add(p);
       }
-    } else if (routeScope === 'ORG_WIDE') {
-      // Pada endpoint baca tingkat organisasi yang tidak menentukan cabang, peran org-wide yang berlaku
     }
 
     authContext.effectivePermissions = [...effectiveSet];
@@ -557,5 +589,24 @@ export class AccessControlGuard implements CanActivate {
 
     await this.cache.setJson(cacheKey, result, 60);
     return result;
+  }
+
+  private async verifyBranchActive(organizationId: string, branchId: string): Promise<boolean> {
+    const cacheKey = `org:${organizationId}:branch-active:${branchId}`;
+    const cached = await this.cache.getJson<{ active: boolean }>(cacheKey);
+    if (cached !== null) {
+      return cached.active;
+    }
+
+    const active = await this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const res = await client.query<{ id: string }>(VERIFY_ACTIVE_ORG_BRANCH_SQL, [
+        branchId,
+        organizationId,
+      ]);
+      return Boolean(res.rows[0]);
+    });
+
+    await this.cache.setJson(cacheKey, { active }, 30);
+    return active;
   }
 }

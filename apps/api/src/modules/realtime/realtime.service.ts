@@ -21,6 +21,7 @@ import type {
 } from './realtime.types';
 
 const REDIS_REALTIME_CHANNEL = 'petcare:realtime:events';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class RealtimeService implements OnModuleInit, OnModuleDestroy {
@@ -121,12 +122,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   ): Promise<Observable<MessageEvent>> {
     const orgId = organizationId.trim();
     const brId = branchId.trim();
-    if (!orgId || !brId) {
+    if (!orgId || !brId || !UUID_REGEX.test(orgId) || !UUID_REGEX.test(brId)) {
       throw new DomainException({
         status: HttpStatus.BAD_REQUEST,
         code: 'VALIDATION_ERROR',
         message:
-          'Parameter organization_id dan branch_id wajib diisi untuk stream realtime cabang.',
+          'Parameter organization_id dan branch_id harus berupa UUID yang valid untuk stream realtime cabang.',
       });
     }
 

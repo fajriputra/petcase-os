@@ -210,6 +210,18 @@ export class FilesService {
       });
     }
 
+    if (
+      auth.branchScopeMode === 'EXPLICIT' &&
+      existing.branch_id &&
+      !auth.allowedBranchIds.includes(existing.branch_id)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Anda tidak memiliki akses cabang terhadap berkas ini.',
+      });
+    }
+
     if (existing.upload_status === 'READY') {
       return mapFileAssetRow(existing);
     }
@@ -226,7 +238,9 @@ export class FilesService {
 
     const headBytes = await this.storage.readObjectHeadBytes(existing.object_key, 64);
     const detectedMime = headBytes ? detectMimeFromMagicBytes(headBytes) : null;
-    const isSafeMime = detectedMime !== null && ALLOWED_MIME_SET.has(detectedMime);
+    const declaredMime = existing.declared_mime_type.trim().toLowerCase();
+    const isSafeMime =
+      detectedMime !== null && ALLOWED_MIME_SET.has(detectedMime) && detectedMime === declaredMime;
 
     if (!isSafeMime) {
       await this.prisma.withTenantTransaction(organizationId, async (client) => {
@@ -264,6 +278,17 @@ export class FilesService {
       const scanRes = await this.clamav.scanBuffer(fullBytes);
       scanEngine = scanRes.engine;
       if (!scanRes.clean) {
+        if (
+          scanRes.signature === 'CLAMAV_UNAVAILABLE' ||
+          scanRes.signature === 'CLAMAV_UNEXPECTED_RESPONSE'
+        ) {
+          throw new DomainException({
+            status: HttpStatus.SERVICE_UNAVAILABLE,
+            code: 'INTERNAL_ERROR',
+            message:
+              'Layanan pemindaian antivirus sementara tidak tersedia. Berkas tetap dikarantina dan akan dipindai ulang otomatis.',
+          });
+        }
         await this.prisma.withTenantTransaction(organizationId, async (client) => {
           await client.query(REJECT_FILE_ASSET_SQL, [fileId, organizationId]);
           await this.audit.recordInTx(client, {
@@ -373,6 +398,27 @@ export class FilesService {
           message: 'Berkas tidak ditemukan.',
         });
       }
+      if (
+        auth.branchScopeMode === 'EXPLICIT' &&
+        file.branch_id &&
+        !auth.allowedBranchIds.includes(file.branch_id)
+      ) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: 'Anda tidak memiliki akses cabang terhadap berkas ini.',
+        });
+      }
+      if (
+        CLINICAL_OWNER_RESOURCE_TYPES.has(file.owner_resource_type) &&
+        !auth.effectivePermissions.includes('clinical.encounter.read')
+      ) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: 'Izin rekam medis (clinical.encounter.read) diperlukan untuk mengunduh berkas klinis.',
+        });
+      }
       if (file.upload_status !== 'READY') {
         throw new DomainException({
           status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -397,17 +443,20 @@ export class FilesService {
       return file;
     });
 
+    const resolvedMime = row.verified_mime_type ?? row.declared_mime_type;
     const downloadUrl = await this.storage.createPresignedGetUrl({
       objectKey: row.object_key,
       expiresInSeconds: DOWNLOAD_URL_TTL_SECONDS,
       downloadFileName: row.original_file_name,
+      contentType: resolvedMime,
+      disposition: resolvedMime === 'application/pdf' ? 'attachment' : 'inline',
     });
 
     return {
       file_asset_id: row.id,
       download_url: downloadUrl,
       expires_at: new Date(Date.now() + DOWNLOAD_URL_TTL_SECONDS * 1000).toISOString(),
-      mime_type: row.verified_mime_type ?? row.declared_mime_type,
+      mime_type: resolvedMime,
       original_file_name: row.original_file_name,
     };
   }
@@ -426,6 +475,17 @@ export class FilesService {
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Berkas tidak ditemukan.',
+        });
+      }
+      if (
+        auth.branchScopeMode === 'EXPLICIT' &&
+        file.branch_id &&
+        !auth.allowedBranchIds.includes(file.branch_id)
+      ) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: 'Anda tidak memiliki akses cabang untuk menghapus berkas ini.',
         });
       }
       if (file.is_locked_by_finalized_record) {

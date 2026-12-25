@@ -12,7 +12,15 @@ export const RESOLVE_MEMBER_AUTHZ_SELECT_MEMBERSHIPS_SQL = `SELECT id, status, b
          WHERE organization_id = $1 AND user_id = $2
          LIMIT 1`;
 
-export const RESOLVE_MEMBER_AUTHZ_SELECT_MEMBERSHIP_BRANCHES_SQL = `SELECT branch_id FROM membership_branches WHERE organization_id = $1 AND membership_id = $2`;
+export const RESOLVE_MEMBER_AUTHZ_SELECT_MEMBERSHIP_BRANCHES_SQL = `SELECT mb.branch_id
+         FROM membership_branches mb
+         JOIN branches b ON b.id = mb.branch_id AND b.organization_id = mb.organization_id
+         WHERE mb.organization_id = $1 AND mb.membership_id = $2
+           AND b.is_active = true AND b.deleted_at IS NULL`;
+
+export const VERIFY_ACTIVE_ORG_BRANCH_SQL = `SELECT id FROM branches
+         WHERE id = $1 AND organization_id = $2 AND is_active = true AND deleted_at IS NULL
+         LIMIT 1`;
 
 export const RESOLVE_MEMBER_AUTHZ_SELECT_MEMBERSHIP_ROLES_SQL = `SELECT mr.branch_id, p.code
          FROM membership_roles mr

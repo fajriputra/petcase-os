@@ -1,26 +1,40 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Compass, LocateFixed, MapPin } from 'lucide-react';
+import { ArrowRight, Compass, MapPin } from 'lucide-react';
 import Link from 'next/link';
 import { PublicBranchCard } from '@/components/public/public-branch-card';
+import { PublicLocationPill } from '@/components/public/public-location-pill';
 import type { PublicDirectoryBranch } from '@/components/public/public.types';
-import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { POPULAR_INDONESIAN_CITIES, slugifyCity } from '@/lib/seo';
-import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
+import {
+  type GeoCoords,
+  type LocationSource,
+  usePublicPreferencesStore,
+} from '@/stores/public-preferences.store';
 import { HOME_QUICK_FILTERS } from './home.constants';
 
 export function HomeFeaturedDirectory({
   coords,
+  locationLabel = null,
+  locationSource = null,
+  locationAccuracyM = null,
   locating = false,
   onRequestGps,
+  onSelectManual,
+  onClearGps,
 }: {
-  coords: { lat: number; lng: number } | null;
+  coords: GeoCoords | null;
+  locationLabel?: string | null;
+  locationSource?: LocationSource;
+  locationAccuracyM?: number | null;
   locating?: boolean;
   onRequestGps: () => void;
+  onSelectManual?: (coords: GeoCoords, label: string) => void;
+  onClearGps?: () => void;
 }) {
   const activeFilter = usePublicPreferencesStore((s) => s.homeQuickFilter);
   const setActiveFilter = usePublicPreferencesStore((s) => s.setHomeQuickFilter);
@@ -60,16 +74,16 @@ export function HomeFeaturedDirectory({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={coords ? 'primary' : 'secondary'}
-            loading={locating}
-            iconLeft={<LocateFixed className="h-3.5 w-3.5" />}
-            onClick={onRequestGps}
-          >
-            {coords ? 'GPS Aktif' : 'Urutkan Terdekat'}
-          </Button>
+          <PublicLocationPill
+            coords={coords}
+            locationLabel={locationLabel}
+            locationSource={locationSource}
+            locationAccuracyM={locationAccuracyM}
+            locating={locating}
+            onRequestGps={onRequestGps}
+            onSelectManual={(nextCoords, label) => onSelectManual?.(nextCoords, label)}
+            onClear={() => onClearGps?.()}
+          />
           <Link
             href="/discover"
             className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
@@ -90,9 +104,9 @@ export function HomeFeaturedDirectory({
               type="button"
               onClick={() => setActiveFilter(f.id)}
               className={cn(
-                'shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
+                'touch-press shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-200',
                 active
-                  ? 'border-forest-700 bg-forest-700 text-white'
+                  ? 'border-forest-700 bg-forest-700 text-white shadow-xs'
                   : 'border-line-strong bg-white text-ink-soft hover:border-forest-600 hover:text-ink',
               )}
             >
@@ -124,7 +138,7 @@ export function HomeFeaturedDirectory({
             }
           />
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div key={activeFilter} className="grid animate-fade-up gap-4 md:grid-cols-2">
             {branches.map((branch) => (
               <PublicBranchCard
                 key={branch.id}
@@ -152,7 +166,7 @@ export function HomeFeaturedDirectory({
             <Link
               key={cityName}
               href={`/discover/${slugifyCity(cityName)}`}
-              className="rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-forest-600 hover:bg-white hover:text-ink"
+              className="touch-press rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-forest-600 hover:bg-white hover:text-ink"
             >
               {cityName}
             </Link>

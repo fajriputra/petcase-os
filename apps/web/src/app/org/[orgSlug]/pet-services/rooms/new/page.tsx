@@ -11,6 +11,7 @@ export default function NewBoardingRoomPage() {
       orgSlug={params.orgSlug}
       title="Tambah kamar penitipan"
       permission="boarding.manage"
+      entitlement="module.boarding"
       description="Tambahkan ruang penitipan hewan baru beserta tarif hariannya."
     >
       {({ org, activeBranchId }) => (

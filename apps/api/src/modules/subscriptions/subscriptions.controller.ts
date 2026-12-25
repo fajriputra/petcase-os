@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   CurrentAuth,
   PublicEndpoint,
@@ -45,8 +55,15 @@ export class SubscriptionsController {
   @Get('invoices')
   @RouteScope('ORG_WIDE')
   @RequirePermission('org.billing.read')
-  listInvoices(@CurrentAuth() auth: AuthContext) {
-    return this.subscriptionsService.listInvoices(auth.organizationId as string);
+  listInvoices(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.subscriptionsService.listInvoices(auth.organizationId as string, {
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('change-plan')

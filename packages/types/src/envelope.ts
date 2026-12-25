@@ -1,7 +1,14 @@
 import type { ErrorCode, ErrorSubCode } from './errors';
 import type { Uuid } from './primitives';
 
-export interface ResponseMeta {
+export interface PaginationMeta {
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+}
+
+export interface ResponseMeta extends Partial<PaginationMeta> {
   request_id: Uuid;
   next_cursor?: string | null;
   has_more?: boolean;

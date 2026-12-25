@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
-import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import {
+  CurrentAuth,
+  RequireEntitlement,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
@@ -12,6 +17,7 @@ import {
 import { IntelligenceService } from './intelligence.service';
 
 @Controller('intelligence')
+@RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
 export class IntelligenceController {
   constructor(private readonly service: IntelligenceService) {}
 

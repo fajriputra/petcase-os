@@ -1,25 +1,20 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Package, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime, formatEnumLabel, formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
+import type { ProcurementTabProps, PurchaseOrderItem, SupplierItem } from './inventory.types';
 import { SupplierReturnsPanel } from './supplier-returns-panel';
-import type { PurchaseOrderItem, SupplierItem } from './inventory.types';
-
-interface ProcurementTabProps {
-  orgId: string;
-  branchId: string | undefined;
-  canManageSuppliers: boolean;
-  canApprovePo: boolean;
-}
 
 export function ProcurementTab({
   orgId,
@@ -38,17 +33,26 @@ export function ProcurementTab({
         .items,
   });
 
+  const poPagination = useServerPagination(10);
+
   const poQuery = useQuery({
-    queryKey: ['procurement', orgId, branchId, 'pos'],
+    queryKey: ['procurement', orgId, branchId, 'pos', poPagination.page, poPagination.pageSize],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: PurchaseOrderItem[] }>('/purchase-orders', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data.items,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(poPagination.page),
+        page_size: String(poPagination.pageSize),
+      });
+      return apiRequest<{ items: PurchaseOrderItem[] }>(`/purchase-orders?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
+
+  const poItems = poQuery.data?.data.items ?? [];
+  const poMeta = poPagination.resolveMeta(poQuery.data?.meta, poItems.length);
 
   const createSupMutation = useMutation({
     mutationFn: () =>
@@ -131,42 +135,55 @@ export function ProcurementTab({
           )}
         </Panel>
 
-        <Panel title="Pesanan pembelian (Purchase Orders)">
-          {!poQuery.data || poQuery.data.length === 0 ? (
+        <Panel title={`Pesanan pembelian (Purchase Orders · ${poMeta.totalItems})`}>
+          {poItems.length === 0 ? (
             <EmptyState
               compact
               icon={<Package className="h-5 w-5" aria-hidden="true" />}
               title="Belum ada pesanan pembelian"
             />
           ) : (
-            <ul className="divide-y divide-line text-sm">
-              {poQuery.data.map((po) => (
-                <li key={po.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold">{po.po_number}</span>
-                      <Badge tone={po.status === 'RECEIVED' ? 'forest' : 'ochre'}>
-                        {formatEnumLabel(po.status)}
-                      </Badge>
+            <div className="space-y-3">
+              <ul className="divide-y divide-line text-sm">
+                {poItems.map((po) => (
+                  <li
+                    key={po.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold">{po.po_number}</span>
+                        <Badge tone={po.status === 'RECEIVED' ? 'forest' : 'ochre'}>
+                          {formatEnumLabel(po.status)}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-ink-mute">
+                        {po.supplier_name} · {formatMoney(po.total, po.currency_code)} ·{' '}
+                        {formatDateTime(po.created_at)}
+                      </p>
                     </div>
-                    <p className="text-xs text-ink-mute">
-                      {po.supplier_name} · {formatMoney(po.total, po.currency_code)} ·{' '}
-                      {formatDateTime(po.created_at)}
-                    </p>
-                  </div>
-                  {canApprovePo && po.status === 'DRAFT' && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={approvePoMutation.isPending}
-                      onClick={() => approvePoMutation.mutate({ id: po.id, version: po.version })}
-                    >
-                      Setujui PO
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
+                    {canApprovePo && po.status === 'DRAFT' && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={approvePoMutation.isPending}
+                        onClick={() => approvePoMutation.mutate({ id: po.id, version: po.version })}
+                      >
+                        Setujui PO
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div className="overflow-hidden rounded-xl border border-line bg-white">
+                <TablePagination
+                  {...poMeta}
+                  pageSizeOptions={[10, 25, 50]}
+                  onPageChange={poPagination.setPage}
+                  onPageSizeChange={poPagination.setPageSize}
+                />
+              </div>
+            </div>
           )}
         </Panel>
       </div>

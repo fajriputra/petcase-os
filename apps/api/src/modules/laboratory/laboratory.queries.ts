@@ -1,11 +1,31 @@
+export const COUNT_LAB_ORDERS_SQL = `
+  SELECT COUNT(*)::int AS total
+  FROM lab_orders lo
+  JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
+  WHERE lo.organization_id = $1 AND lo.branch_id = $2
+    AND ($3::text IS NULL OR lo.status::text = $3)
+    AND (
+      $4::text IS NULL
+      OR lo.order_number ILIKE $4
+      OR p.name ILIKE $4
+      OR lo.panel_name ILIKE $4
+    )
+`;
+
 export const LIST_LAB_ORDERS_SQL = `
   SELECT lo.*, p.name AS pet_name
   FROM lab_orders lo
   JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
   WHERE lo.organization_id = $1 AND lo.branch_id = $2
     AND ($3::text IS NULL OR lo.status::text = $3)
+    AND (
+      $4::text IS NULL
+      OR lo.order_number ILIKE $4
+      OR p.name ILIKE $4
+      OR lo.panel_name ILIKE $4
+    )
   ORDER BY lo.created_at DESC
-  LIMIT 100
+  LIMIT $5 OFFSET $6
 `;
 
 export const SELECT_LAB_ORDER_BY_ID_SQL = `
@@ -14,6 +34,15 @@ export const SELECT_LAB_ORDER_BY_ID_SQL = `
   JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
   WHERE lo.organization_id = $1 AND lo.id = $2
   LIMIT 1
+`;
+
+export const SELECT_LAB_ORDER_BY_ID_FOR_UPDATE_SQL = `
+  SELECT lo.*, p.name AS pet_name
+  FROM lab_orders lo
+  JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
+  WHERE lo.organization_id = $1 AND lo.id = $2
+  LIMIT 1
+  FOR UPDATE OF lo
 `;
 
 export const INSERT_LAB_ORDER_SQL = `
@@ -65,9 +94,9 @@ export const INSERT_LAB_RESULT_SQL = `
 
 export const CREATE_ORDER_SELECT_PETS_SQL = `SELECT id, name FROM pets WHERE organization_id = $1 AND id = $2 LIMIT 1`;
 
-export const ADD_SAMPLE_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'SAMPLE_COLLECTED', updated_at = NOW() WHERE organization_id = $1 AND id = $2`;
+export const ADD_SAMPLE_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'SAMPLE_COLLECTED', updated_at = NOW() WHERE organization_id = $1 AND id = $2 AND status NOT IN ('VERIFIED'::"LabOrderStatus", 'CANCELLED'::"LabOrderStatus")`;
 
-export const ADD_RESULT_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'RESULT_READY', updated_at = NOW() WHERE organization_id = $1 AND id = $2`;
+export const ADD_RESULT_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'RESULT_READY', updated_at = NOW() WHERE organization_id = $1 AND id = $2 AND status NOT IN ('VERIFIED'::"LabOrderStatus", 'CANCELLED'::"LabOrderStatus")`;
 
 export const VERIFY_ORDER_SELECT_LAB_RESULTS_SQL = `SELECT count(*)::text AS count FROM lab_results WHERE organization_id = $1 AND lab_order_id = $2`;
 

@@ -17,6 +17,20 @@ export const CHAT_FIND_PORTAL_CUSTOMER_IN_ORG_SQL = `
   FROM customers
   WHERE organization_id = $1 AND deleted_at IS NULL
   ORDER BY (portal_user_id IS NOT NULL) DESC, created_at ASC
+  LIMIT 20
+`;
+
+export const CHAT_VERIFY_PORTAL_PET_OWNERSHIP_SQL = `
+  SELECT p.id
+  FROM pets p
+  JOIN pet_owners po
+    ON po.pet_id = p.id
+   AND po.organization_id = p.organization_id
+  WHERE p.organization_id = $1
+    AND p.id = $2
+    AND p.deleted_at IS NULL
+    AND po.customer_id = ANY($3::uuid[])
+    AND po.valid_until IS NULL
   LIMIT 1
 `;
 
@@ -98,6 +112,14 @@ export const CHAT_LIST_MESSAGES_BY_THREAD_SQL = `
   WHERE thread_id = $1
   ORDER BY created_at ASC
   LIMIT 200
+`;
+
+export const CHAT_LIST_MESSAGES_BY_THREAD_DESC_SQL = `
+  SELECT id, organization_id, thread_id, sender_user_id, sender_role::text AS sender_role,
+         sender_name, body, attachment_url, read_at, created_at
+  FROM chat_messages
+  WHERE thread_id = $1
+  ORDER BY created_at DESC
 `;
 
 export const CHAT_TOUCH_THREAD_ON_CUSTOMER_MESSAGE_SQL = `

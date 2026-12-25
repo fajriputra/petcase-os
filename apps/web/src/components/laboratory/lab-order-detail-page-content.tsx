@@ -168,9 +168,11 @@ export function LabOrderDetailPageContent({
         description={`Pasien: ${order.pet_name} · Dibuat ${formatDateTime(order.created_at)}`}
         actions={
           <div className="flex items-center gap-2">
-            <Badge tone={order.priority === 'STAT' ? 'danger' : 'neutral'}>{order.priority}</Badge>
+            <Badge tone={order.priority === 'STAT' ? 'danger' : 'neutral'}>
+              {formatEnumLabel(order.priority)}
+            </Badge>
             <Badge tone={order.status === 'VERIFIED' ? 'ok' : 'forest'}>
-              {LAB_STATUS_LABELS[order.status]}
+              {LAB_STATUS_LABELS[order.status] ?? formatEnumLabel(order.status)}
             </Badge>
           </div>
         }
@@ -245,47 +247,88 @@ export function LabOrderDetailPageContent({
           {order.results.length === 0 ? (
             <p className="text-sm text-ink-mute">Belum ada parameter hasil yang diinput.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-line text-xs text-ink-mute">
-                  <tr>
-                    <th className="py-2 pr-3">Parameter</th>
-                    <th className="py-2 pr-3">Hasil</th>
-                    <th className="py-2 pr-3">Rujukan</th>
-                    <th className="py-2">Flag</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {order.results.map((r) => (
-                    <tr key={r.id}>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-medium text-ink">{r.parameter_name}</p>
+            <>
+              <div className="space-y-2.5 md:hidden print:hidden">
+                {order.results.map((r) => (
+                  <div
+                    key={r.id}
+                    className="space-y-2 rounded-xl border border-line bg-paper/35 p-3.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink">{r.parameter_name}</p>
                         <p className="font-mono text-[11px] text-ink-mute">{r.parameter_code}</p>
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-ink">
-                        {r.result_value} {r.unit ?? ''}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-ink-mute">
-                        {r.reference_range ?? '—'}
-                      </td>
-                      <td className="py-2.5">
-                        <Badge
-                          tone={
-                            r.flag === 'CRITICAL'
-                              ? 'danger'
-                              : r.flag === 'HIGH' || r.flag === 'LOW'
-                                ? 'warn'
-                                : 'ok'
-                          }
-                        >
-                          {formatEnumLabel(r.flag)}
-                        </Badge>
-                      </td>
+                      </div>
+                      <Badge
+                        tone={
+                          r.flag === 'CRITICAL'
+                            ? 'danger'
+                            : r.flag === 'HIGH' || r.flag === 'LOW'
+                              ? 'warn'
+                              : 'ok'
+                        }
+                      >
+                        {formatEnumLabel(r.flag)}
+                      </Badge>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 border-t border-line/70 pt-2">
+                      <div>
+                        <p className="text-[11px] text-ink-mute">Hasil</p>
+                        <p className="font-mono font-semibold text-ink">
+                          {r.result_value} {r.unit ?? ''}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-ink-mute">Rentang Rujukan</p>
+                        <p className="font-mono text-ink-soft">{r.reference_range ?? '—'}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden overflow-x-auto md:block print:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-line text-xs text-ink-mute">
+                    <tr>
+                      <th className="py-2 pr-3">Parameter</th>
+                      <th className="py-2 pr-3">Hasil</th>
+                      <th className="py-2 pr-3">Rujukan</th>
+                      <th className="py-2">Flag</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {order.results.map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-2.5 pr-3">
+                          <p className="font-medium text-ink">{r.parameter_name}</p>
+                          <p className="font-mono text-[11px] text-ink-mute">{r.parameter_code}</p>
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-xs font-semibold text-ink">
+                          {r.result_value} {r.unit ?? ''}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-xs text-ink-mute">
+                          {r.reference_range ?? '—'}
+                        </td>
+                        <td className="py-2.5">
+                          <Badge
+                            tone={
+                              r.flag === 'CRITICAL'
+                                ? 'danger'
+                                : r.flag === 'HIGH' || r.flag === 'LOW'
+                                  ? 'warn'
+                                  : 'ok'
+                            }
+                          >
+                            {formatEnumLabel(r.flag)}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
 
           {canManage && !isLocked && (

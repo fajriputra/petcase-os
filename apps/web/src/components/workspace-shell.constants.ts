@@ -33,20 +33,9 @@ import {
   Users,
   UsersRound,
 } from 'lucide-react';
+import type { WorkspaceNavGroup } from './workspace-shell.types';
 
-export interface WorkspaceNavItem {
-  readonly path: string;
-  readonly label: string;
-  readonly icon: typeof LayoutDashboard;
-  readonly permission: string | readonly string[] | null;
-  readonly entitlement?: string;
-}
-
-export interface WorkspaceNavGroup {
-  readonly label: string | null;
-  readonly dynamicLabel: boolean;
-  readonly items: readonly WorkspaceNavItem[];
-}
+export type { WorkspaceNavGroup, WorkspaceNavItem } from './workspace-shell.types';
 
 export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
   {
@@ -120,10 +109,18 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
         icon: Pill,
         permission: [
           'pharmacy.prescription.read',
+          'clinical.medication.administer',
+          'pharmacy.catalog.manage',
           'pharmacy.controlled.read',
           'pharmacy.dispensing.confirm',
         ],
         entitlement: 'module.pharmacy',
+        accessRules: [
+          { permission: 'pharmacy.prescription.read' },
+          { permission: 'clinical.medication.administer' },
+          { permission: 'pharmacy.catalog.manage' },
+          { permission: ['pharmacy.controlled.read', 'pharmacy.dispensing.confirm'] },
+        ],
       },
       {
         path: 'inventory',
@@ -132,6 +129,8 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
         permission: [
           'inventory.stock.read',
           'inventory.catalog.read',
+          'inventory.warehouse.manage',
+          'inventory.transfer.manage',
           'inventory.count.execute',
           'inventory.count.approve',
           'procurement.po.manage',
@@ -140,6 +139,22 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
           'procurement.supplier.manage',
         ],
         entitlement: 'module.inventory',
+        accessRules: [
+          { permission: ['inventory.catalog.read', 'inventory.stock.read'] },
+          { permission: 'inventory.stock.read' },
+          { permission: ['inventory.stock.read', 'inventory.warehouse.manage'] },
+          { permission: ['inventory.stock.read', 'inventory.transfer.manage'] },
+          { permission: ['inventory.count.execute', 'inventory.count.approve'] },
+          {
+            permission: [
+              'procurement.po.manage',
+              'procurement.po.approve',
+              'procurement.receive',
+              'procurement.supplier.manage',
+            ],
+            entitlement: 'module.procurement',
+          },
+        ],
       },
       {
         path: 'pos',
@@ -165,20 +180,31 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
           'promo.voucher.manage',
           'loyalty.manage',
         ],
-        entitlement: 'module.finance',
+        accessRules: [
+          { permission: 'finance.invoice.read' },
+          { permission: 'finance.payment.record' },
+          {
+            permission: ['promo.voucher.manage', 'loyalty.manage'],
+            entitlement: 'module.loyalty',
+          },
+        ],
       },
       {
         path: 'accounting',
         label: 'Buku besar & e-Faktur',
         icon: BookOpen,
         permission: 'accounting.read',
-        entitlement: 'module.finance',
+        entitlement: 'module.hospital',
       },
       {
         path: 'pet-services',
         label: 'Grooming & boarding',
         icon: Scissors,
         permission: ['grooming.manage', 'boarding.manage'],
+        accessRules: [
+          { permission: 'grooming.manage', entitlement: 'module.grooming' },
+          { permission: 'boarding.manage', entitlement: 'module.boarding' },
+        ],
       },
       {
         path: 'hospital',
@@ -255,12 +281,20 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
         label: 'Katalog master',
         icon: BookOpen,
         permission: [
-          'org.settings.read',
           'scheduling.catalog.read',
           'inventory.catalog.read',
           'finance.tax.read',
           'scheduling.resource.read',
           'clinical.catalog.read',
+          'org.branch.read',
+        ],
+        accessRules: [
+          { permission: 'scheduling.catalog.read' },
+          { permission: 'inventory.catalog.read' },
+          { permission: 'finance.tax.read' },
+          { permission: 'scheduling.resource.read' },
+          { permission: 'clinical.catalog.read', entitlement: 'module.clinical' },
+          { permission: 'org.branch.read' },
         ],
       },
       { path: 'settings/staff', label: 'Staf', icon: Users, permission: 'org.membership.read' },
@@ -279,7 +313,11 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
           'integration.whatsapp.manage',
           'integration.webhook.manage',
         ],
-        entitlement: 'module.integrations',
+        accessRules: [
+          { permission: 'integration.credential.manage' },
+          { permission: 'integration.whatsapp.manage', entitlement: 'module.whatsapp' },
+          { permission: 'integration.webhook.manage', entitlement: 'module.webhooks' },
+        ],
       },
     ],
   },
@@ -317,7 +355,18 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
           'governance.incident.manage',
           'governance.medical_audit.read',
         ],
-        entitlement: 'module.governance',
+        accessRules: [
+          {
+            permission: [
+              'governance.approval.read',
+              'governance.approval.act',
+              'governance.approval.configure',
+            ],
+          },
+          { permission: 'clinical.protocol.manage', entitlement: 'module.clinical' },
+          { permission: 'governance.incident.manage' },
+          { permission: 'governance.medical_audit.read', entitlement: 'module.clinical' },
+        ],
       },
     ],
   },

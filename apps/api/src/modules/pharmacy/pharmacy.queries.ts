@@ -75,7 +75,7 @@ export const CREATE_DRUG_INTERACTION_INSERT_DRUG_INTERACTION_RULES_SQL = `
   RETURNING id, drug_profile_a_id, drug_profile_b_id, severity, clinical_guidance, requires_override
 `;
 
-export const CREATE_PRESCRIPTION_SELECT_ENCOUNTERS_SQL = `SELECT id FROM encounters WHERE id = $1 AND organization_id = $2 AND pet_id = $3 LIMIT 1`;
+export const CREATE_PRESCRIPTION_SELECT_ENCOUNTERS_SQL = `SELECT id, branch_id, status::text AS status FROM encounters WHERE id = $1 AND organization_id = $2 AND pet_id = $3 LIMIT 1`;
 
 export const CREATE_PRESCRIPTION_INSERT_PRESCRIPTIONS_SQL = `
   INSERT INTO prescriptions (
@@ -167,11 +167,57 @@ export const CONFIRM_DISPENSING_SELECT_PRESCRIPTION_ITEMS_SQL = `
   FOR UPDATE
 `;
 
+export const SELECT_PRESCRIPTION_ITEMS_FOR_VALIDATION_SQL = `
+  SELECT id, product_id, product_variant_id
+  FROM prescription_items
+  WHERE organization_id = $1 AND prescription_id = $2
+`;
+
+export const SELECT_VARIANT_POLICY_SQL = `
+  SELECT pv.id, pv.product_id, p.track_batch, p.track_expiry,
+         COALESCE(dp.is_controlled_substance, false) AS is_controlled
+  FROM product_variants pv
+  JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+  LEFT JOIN drug_profiles dp
+    ON dp.product_id = pv.product_id AND dp.organization_id = pv.organization_id
+  WHERE pv.organization_id = $1 AND pv.id = ANY($2::uuid[]) AND pv.deleted_at IS NULL
+`;
+
+export const SELECT_AGGREGATED_DISPENSING_QTY_SQL = `
+  SELECT prescription_item_id,
+         SUM(quantity)::numeric(20,6)::text AS total_quantity
+  FROM dispensing_items
+  WHERE organization_id = $1 AND dispensing_id = $2
+  GROUP BY prescription_item_id
+  ORDER BY prescription_item_id ASC
+`;
+
+export const SELECT_PRODUCT_BATCH_FOR_CLINICAL_USE_SQL = `
+  SELECT id, warehouse_id, product_variant_id, is_recalled,
+         (expires_at IS NOT NULL AND expires_at < CURRENT_DATE) AS is_expired
+  FROM product_batches
+  WHERE id = $1 AND organization_id = $2
+  LIMIT 1
+`;
+
+export const INSERT_CONTROLLED_MED_ADMIN_LOG_SQL = `
+  INSERT INTO controlled_medicine_logs (
+    id, organization_id, branch_id, warehouse_id, product_variant_id,
+    product_batch_id, action_type, quantity_delta, balance_after,
+    reference_type, reference_id, actor_user_id, occurred_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4,
+    $5, 'ADMINISTRATION', $6::numeric(20,6), $7::numeric(20,6),
+    'MED_ADMIN', $8, $9, NOW()
+  )
+`;
+
 export const CONFIRM_DISPENSING_SELECT_PRODUCT_BATCHES_SQL = `
   SELECT is_recalled,
          (expires_at IS NOT NULL AND expires_at < CURRENT_DATE) AS is_expired
   FROM product_batches
-  WHERE id = $1 AND organization_id = $2 AND warehouse_id = $3
+  WHERE id = $1 AND organization_id = $2 AND warehouse_id = $3 AND product_variant_id = $4
   LIMIT 1
 `;
 

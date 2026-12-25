@@ -9,6 +9,7 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  Images,
   MapPin,
   Navigation,
   Phone,
@@ -20,45 +21,28 @@ import {
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { PageTransition } from '@/components/motion/page-transition';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { TabBar } from '@/components/ui/tab-bar';
 import { apiRequest } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
 import { businessTypeLabel, formatMoney } from '@/lib/format';
 import { slugifyCity } from '@/lib/seo';
 import { toast } from '@/stores/toast.store';
-import { BranchMediaGallery } from './branch-media-gallery';
+import { BranchMediaGalleryDrawer } from './branch-media-gallery-drawer';
 import { BranchStorefrontBookingTab } from './branch-storefront-booking-tab';
 import { BranchStorefrontReviewsTab } from './branch-storefront-reviews-tab';
 import { BranchStorefrontShopTab } from './branch-storefront-shop-tab';
-import { DAY_NAMES_ID, STOREFRONT_TABS, type StorefrontTabId } from './public.constants';
-import type { PublicBranchDetail, PublicDirectoryBranch } from './public.types';
+import { buildGoogleMapsRouteUrl, normalizeSocialUrl } from './branch-storefront.utils';
+import {
+  DAY_NAMES_ID,
+  STOREFRONT_TABS,
+  STOREFRONT_TRUST_BADGE_LABELS,
+  type StorefrontTabId,
+} from './public.constants';
+import type { PublicBranchDetail } from './public.types';
 import { PublicNavbar } from './public-navbar';
-
-const TRUST_BADGE_LABELS: Readonly<Record<string, string>> = {
-  RATING_TERBAIK: 'Rating Terbaik',
-  BOOKING_24_7: 'Booking 24/7',
-};
-
-function buildGoogleMapsRouteUrl(profile: PublicDirectoryBranch): string | null {
-  if (profile.latitude && profile.longitude) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-      `${profile.latitude},${profile.longitude}`,
-    )}`;
-  }
-  const addressQuery = [profile.branch_name, profile.address, profile.city, profile.province]
-    .filter(Boolean)
-    .join(', ');
-  if (!addressQuery) return null;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressQuery)}`;
-}
-
-function normalizeSocialUrl(handle: string | null | undefined, base: string): string | null {
-  if (!handle || !handle.trim()) return null;
-  const trimmed = handle.trim();
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
-  return `${base}${trimmed.replace(/^@/, '')}`;
-}
 
 export function BranchStorefrontView({
   orgSlug,
@@ -77,6 +61,7 @@ export function BranchStorefrontView({
   const [activeTab, setActiveTab] = useState<StorefrontTabId>(() =>
     resolveTabFromParam(searchParams.get('tab')),
   );
+  const [galleryOpen, setGalleryOpen] = useState(false);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab');
@@ -108,6 +93,14 @@ export function BranchStorefrontView({
   const tiktokUrl = profile
     ? normalizeSocialUrl(profile.tiktok_handle, 'https://tiktok.com/@')
     : null;
+  const galleryPhotos = profile?.gallery_photos ?? [];
+  const hasMediaGallery = galleryPhotos.length > 0 || Boolean(profile?.video_url);
+  const mediaSummaryLabel = [
+    galleryPhotos.length > 0 ? `${galleryPhotos.length} Foto` : null,
+    profile?.video_url ? 'Video' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <div className="min-h-screen bg-paper">
@@ -186,13 +179,26 @@ export function BranchStorefrontView({
 
                   <div className="flex flex-wrap gap-1.5">
                     <Badge tone="neutral">{businessTypeLabel(profile.business_type)}</Badge>
+                    {typeof profile.is_open_now === 'boolean' && (
+                      <Badge tone={profile.is_open_now ? 'ok' : 'neutral'}>
+                        <span
+                          className={cn(
+                            'mr-1.5 inline-block h-1.5 w-1.5 rounded-full',
+                            profile.is_open_now ? 'bg-ok-600' : 'bg-ink-mute',
+                          )}
+                          aria-hidden="true"
+                        />
+                        {profile.open_status_label ??
+                          (profile.is_open_now ? 'Sedang Buka' : 'Tutup')}
+                      </Badge>
+                    )}
                     {profile.is_emergency_ready && (
                       <Badge tone="danger">
                         <Siren className="mr-1 h-3 w-3" aria-hidden="true" />
                         IGD Siaga
                       </Badge>
                     )}
-                    {profile.is_24_hours && (
+                    {profile.is_24_hours && typeof profile.is_open_now !== 'boolean' && (
                       <Badge tone="forest">
                         <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
                         24 Jam
@@ -203,11 +209,11 @@ export function BranchStorefrontView({
                       {Number(profile.average_rating).toFixed(1)} ({profile.review_count} ulasan)
                     </Badge>
                     {(profile.trust_badges ?? [])
-                      .filter((tb) => Boolean(TRUST_BADGE_LABELS[tb]))
+                      .filter((tb) => Boolean(STOREFRONT_TRUST_BADGE_LABELS[tb]))
                       .map((tb) => (
                         <Badge key={tb} tone="ok">
                           <ShieldCheck className="mr-1 h-3 w-3" aria-hidden="true" />
-                          {TRUST_BADGE_LABELS[tb]}
+                          {STOREFRONT_TRUST_BADGE_LABELS[tb]}
                         </Badge>
                       ))}
                   </div>
@@ -235,26 +241,41 @@ export function BranchStorefrontView({
                     )}
                   </div>
 
-                  {/* Aksi Cepat: Rute Google Maps, Telepon, & Media Sosial */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {/* Aksi Cepat: Rute Google Maps, Galeri & Video, Telepon, & Media Sosial */}
+                  <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pt-1 sm:flex-wrap">
                     {mapsUrl && (
                       <a
                         href={mapsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-forest-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-forest-800"
+                        className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-forest-800"
                       >
                         <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Petunjuk Rute Google Maps</span>
+                        <span>Rute Google Maps</span>
                       </a>
+                    )}
+                    {hasMediaGallery && (
+                      <button
+                        type="button"
+                        onClick={() => setGalleryOpen(true)}
+                        className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-700/35 bg-forest-50 px-3.5 text-xs font-medium text-forest-800 transition-colors hover:bg-forest-100"
+                      >
+                        <Images className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Lihat Galeri &amp; Video</span>
+                        {mediaSummaryLabel && (
+                          <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold text-forest-800">
+                            {mediaSummaryLabel}
+                          </span>
+                        )}
+                      </button>
                     )}
                     {profile.phone && (
                       <a
                         href={`tel:${profile.phone}`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3.5 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
+                        className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
                       >
                         <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Telepon Cabang</span>
+                        <span>Telepon</span>
                       </a>
                     )}
                     {igUrl && (
@@ -262,7 +283,7 @@ export function BranchStorefrontView({
                         href={igUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"
+                        className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"
                       >
                         <span>Instagram</span>
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -273,7 +294,7 @@ export function BranchStorefrontView({
                         href={tiktokUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"
+                        className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"
                       >
                         <span>TikTok</span>
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -284,7 +305,7 @@ export function BranchStorefrontView({
                         href={profile.website_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"
+                        className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"
                       >
                         <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Website</span>
@@ -317,12 +338,16 @@ export function BranchStorefrontView({
               </div>
             </Panel>
 
-            {/* Galeri Foto & Video Profil Cabang */}
-            <BranchMediaGallery
-              branchName={profile.branch_name}
-              photos={profile.gallery_photos ?? []}
-              videoUrl={profile.video_url}
-            />
+            {/* Floating Drawer Full-Y Galeri Foto & Video Profil Cabang */}
+            {hasMediaGallery && (
+              <BranchMediaGalleryDrawer
+                open={galleryOpen}
+                branchName={profile.branch_name}
+                photos={galleryPhotos}
+                videoUrl={profile.video_url}
+                onClose={() => setGalleryOpen(false)}
+              />
+            )}
 
             {/* Etalase Promo & Voucher Aktif Cabang */}
             {(detail.promos ?? []).length > 0 && (
@@ -361,21 +386,27 @@ export function BranchStorefrontView({
               </section>
             )}
 
-            <TabBar tabs={STOREFRONT_TABS} activeTab={activeTab} onChange={setActiveTab} />
+            <div className="sticky top-14 z-10 -mx-4 bg-paper/95 px-4 py-1.5 backdrop-blur-sm sm:static sm:mx-0 sm:bg-transparent sm:p-0">
+              <TabBar tabs={STOREFRONT_TABS} activeTab={activeTab} onChange={setActiveTab} />
+            </div>
 
-            {activeTab === 'shop' && (
-              <BranchStorefrontShopTab
-                profile={profile}
-                products={detail.products}
-                checkoutOptions={detail.checkout_options}
-              />
-            )}
-            {activeTab === 'booking' && (
-              <BranchStorefrontBookingTab profile={profile} services={detail.services} />
-            )}
-            {activeTab === 'reviews' && (
-              <BranchStorefrontReviewsTab profile={profile} reviews={detail.reviews} />
-            )}
+            <PageTransition>
+              <div key={activeTab} className="animate-fade-up">
+                {activeTab === 'shop' && (
+                  <BranchStorefrontShopTab
+                    profile={profile}
+                    products={detail.products}
+                    checkoutOptions={detail.checkout_options}
+                  />
+                )}
+                {activeTab === 'booking' && (
+                  <BranchStorefrontBookingTab profile={profile} services={detail.services} />
+                )}
+                {activeTab === 'reviews' && (
+                  <BranchStorefrontReviewsTab profile={profile} reviews={detail.reviews} />
+                )}
+              </div>
+            </PageTransition>
           </>
         )}
       </main>

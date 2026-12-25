@@ -2,7 +2,9 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useMemo, useState } from 'react';
+import { LocationPinPicker } from '@/components/maps/location-pin-picker';
+import type { GeoPoint } from '@/components/maps/map.types';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
@@ -30,6 +32,16 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
   const [region, setRegion] = useState<IndonesiaRegionValue>({ ...EMPTY_INDONESIA_REGION });
+  const [coords, setCoords] = useState<GeoPoint | null>(null);
+
+  const suggestedAddressQuery = useMemo(
+    () =>
+      [address, region.subdistrict, region.district, region.city, region.province]
+        .map((v) => v.trim())
+        .filter(Boolean)
+        .join(', '),
+    [address, region],
+  );
 
   const createMutation = useMutation({
     mutationFn: (v: BranchCreateValues) =>
@@ -41,6 +53,8 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
           name: v.name,
           address: address.trim() || undefined,
           phone: phone.trim() || undefined,
+          latitude: coords ? coords.lat.toFixed(6) : undefined,
+          longitude: coords ? coords.lng.toFixed(6) : undefined,
           province_code: region.province || undefined,
           city_code: region.city || undefined,
           district_code: region.district || undefined,
@@ -123,6 +137,13 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
           </p>
           <IndonesiaRegionFields idPrefix="br-new" value={region} onChange={setRegion} />
         </div>
+
+        <LocationPinPicker
+          value={coords}
+          onChange={(pt) => setCoords(pt)}
+          suggestedAddressQuery={suggestedAddressQuery}
+          allowClear
+        />
 
         <div className="space-y-3 border-t border-line pt-4">
           <CheckboxField

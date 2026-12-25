@@ -1,38 +1,26 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRightLeft, CheckCircle2, Plus, Truck } from 'lucide-react';
 import { useState } from 'react';
-import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
+import type {
+  ProductItem,
+  StockTransferItem,
+  StockTransfersTabProps,
+  WarehouseItem,
+} from '@/components/inventory/inventory.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input, Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
-interface StockTransferItem {
-  id: string;
-  transfer_number: string;
-  source_warehouse_id: string;
-  source_warehouse_name: string;
-  destination_warehouse_id: string;
-  destination_warehouse_name: string;
-  status: string;
-  notes: string | null;
-  version: number;
-  created_at: string;
-  lines: Array<{
-    id: string;
-    variant_sku: string;
-    variant_name: string;
-    quantity_requested: string;
-  }>;
-}
-
-export function StockTransfersTab({ orgId, canManage }: { orgId: string; canManage: boolean }) {
+export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) {
   const qc = useQueryClient();
   const [sourceWhId, setSourceWhId] = useState('');
   const [destWhId, setDestWhId] = useState('');
@@ -40,15 +28,24 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
   const [qty, setQty] = useState('1');
   const [notes, setNotes] = useState('');
 
+  const pagination = useServerPagination(10);
+
   const transfersQuery = useQuery({
-    queryKey: ['inventory', orgId, 'stock-transfers'],
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: StockTransferItem[] }>('/stock-transfers', {
-          organizationId: orgId,
-        })
-      ).data.items,
+    queryKey: ['inventory', orgId, 'stock-transfers', pagination.page, pagination.pageSize],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      return apiRequest<{ items: StockTransferItem[] }>(`/stock-transfers?${qs.toString()}`, {
+        organizationId: orgId,
+      });
+    },
   });
+
+  const transfers = transfersQuery.data?.data.items ?? [];
+  const meta = pagination.resolveMeta(transfersQuery.data?.meta, transfers.length);
 
   const warehousesQuery = useQuery({
     queryKey: ['inventory', orgId, 'warehouses'],
@@ -171,7 +168,7 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
             </Field>
           </div>
           <div className="mt-3 flex flex-wrap items-end gap-3">
-            <div className="min-w-[240px] flex-1">
+            <div className="w-full flex-1 sm:min-w-[240px]">
               <Field label="Catatan Pengiriman" htmlFor="tr-note">
                 <Input
                   id="tr-note"
@@ -194,8 +191,8 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
         </Panel>
       )}
 
-      <Panel title={`Daftar Pindah Stok (${(transfersQuery.data ?? []).length})`}>
-        {(transfersQuery.data ?? []).length === 0 ? (
+      <Panel title={`Daftar Pindah Stok (${meta.totalItems})`}>
+        {transfers.length === 0 ? (
           <EmptyState
             compact
             icon={<ArrowRightLeft className="h-5 w-5" aria-hidden="true" />}
@@ -204,7 +201,7 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
           />
         ) : (
           <div className="space-y-3">
-            {(transfersQuery.data ?? []).map((tr) => (
+            {transfers.map((tr) => (
               <div
                 key={tr.id}
                 className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white p-4"
@@ -260,6 +257,14 @@ export function StockTransfersTab({ orgId, canManage }: { orgId: string; canMana
                 )}
               </div>
             ))}
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...meta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+              />
+            </div>
           </div>
         )}
       </Panel>

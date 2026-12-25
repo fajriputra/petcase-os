@@ -1,11 +1,11 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Compass, LocateFixed, LocateOff, Search } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ChevronRight, Compass, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import type { GeoBounds } from '@/components/maps/map.types';
 import { Combobox } from '@/components/ui/combobox';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField, Input, Select } from '@/components/ui/field';
@@ -13,6 +13,9 @@ import { TablePagination } from '@/components/ui/pagination';
 import type { SelectOption } from '@/components/ui/select.types';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { SEO_CATEGORY_DEFINITIONS } from '@/lib/seo';
@@ -20,6 +23,7 @@ import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import {
   DISCOVER_PAGE_SIZE_OPTIONS,
   PUBLIC_BUSINESS_FILTER_OPTIONS,
+  PUBLIC_DISCOVER_SORT_OPTIONS,
   PUBLIC_RADIUS_OPTIONS,
 } from './public.constants';
 import type {
@@ -30,6 +34,7 @@ import type {
 import { BranchInteractiveMap } from './branch-interactive-map';
 import { DiscoverActiveCitiesSection } from './discover-active-cities-section';
 import { PublicBranchCard } from './public-branch-card';
+import { PublicLocationPill } from './public-location-pill';
 import { PublicNavbar } from './public-navbar';
 
 export function DiscoverDirectoryView({
@@ -47,7 +52,17 @@ export function DiscoverDirectoryView({
   activeCategorySlug,
 }: DiscoverDirectoryViewProps = {}) {
   const searchParams = useSearchParams();
-  const { coords, locating, requestLocation, clearGps } = useAutoGpsLocation();
+  const isMobile = useIsMobile();
+  const {
+    coords,
+    locationLabel,
+    locationSource,
+    locationAccuracyM,
+    locating,
+    requestLocation,
+    setManualLocation,
+    clearGps,
+  } = useAutoGpsLocation();
   const radiusKm = usePublicPreferencesStore((s) => s.discoverRadiusKm);
   const setRadiusKm = usePublicPreferencesStore((s) => s.setDiscoverRadiusKm);
 
@@ -65,11 +80,14 @@ export function DiscoverDirectoryView({
   const [open24h, setOpen24h] = useState(
     () => searchParams.get('open_24h') === 'true' || initialOpen24h,
   );
+  const [openNowOnly, setOpenNowOnly] = useState(
+    () => searchParams.get('open_now') === 'true',
+  );
   const [ecommerceOnly, setEcommerceOnly] = useState(
     () => searchParams.get('ecommerce_only') === 'true' || initialEcommerceOnly,
   );
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(4);
+  const [sortBy, setSortBy] = useState(() => searchParams.get('sort_by') ?? '');
+  const [mapBounds, setMapBounds] = useState<GeoBounds | null>(null);
 
   // Debounce seluruh input teks pencarian agar tidak spam request API pada tiap ketikan
   const debouncedKeyword = useDebouncedValue(keyword, 350);
@@ -77,6 +95,28 @@ export function DiscoverDirectoryView({
   const debouncedCity = useDebouncedValue(city, 200);
   const debouncedDistrict = useDebouncedValue(district, 200);
   const debouncedSubdistrict = useDebouncedValue(subdistrict, 200);
+
+  const filterKey = [
+    debouncedKeyword,
+    debouncedProvince,
+    debouncedCity,
+    debouncedDistrict,
+    debouncedSubdistrict,
+    businessType,
+    radiusKm,
+    emergencyOnly,
+    open24h,
+    openNowOnly,
+    ecommerceOnly,
+    sortBy,
+    coords?.lat ?? '',
+    coords?.lng ?? '',
+    mapBounds
+      ? `${mapBounds.minLat},${mapBounds.maxLat},${mapBounds.minLng},${mapBounds.maxLng}`
+      : '',
+  ].join('|');
+
+  const pagination = useServerPagination(4, filterKey);
 
   const regionsQuery = useQuery({
     queryKey: ['public', 'regions', province, city, district],
@@ -154,22 +194,6 @@ export function DiscoverDirectoryView({
     if (ecomParam !== null) setEcommerceOnly(ecomParam === 'true');
   }, [searchParams]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [
-    debouncedKeyword,
-    debouncedProvince,
-    debouncedCity,
-    debouncedDistrict,
-    debouncedSubdistrict,
-    businessType,
-    radiusKm,
-    emergencyOnly,
-    open24h,
-    ecommerceOnly,
-    coords,
-  ]);
-
   const isDefaultFilterState = useMemo(() => {
     return (
       debouncedKeyword === (initialKeyword ?? '') &&
@@ -181,7 +205,10 @@ export function DiscoverDirectoryView({
       radiusKm === '' &&
       emergencyOnly === initialEmergencyOnly &&
       open24h === initialOpen24h &&
+      !openNowOnly &&
       ecommerceOnly === initialEcommerceOnly &&
+      sortBy === '' &&
+      mapBounds === null &&
       coords === null
     );
   }, [
@@ -199,8 +226,11 @@ export function DiscoverDirectoryView({
     initialEmergencyOnly,
     open24h,
     initialOpen24h,
+    openNowOnly,
     ecommerceOnly,
     initialEcommerceOnly,
+    sortBy,
+    mapBounds,
     coords,
   ]);
 
@@ -218,13 +248,21 @@ export function DiscoverDirectoryView({
         radiusKm,
         emergencyOnly,
         open24h,
+        openNowOnly,
         ecommerceOnly,
+        sortBy,
         coords,
+        mapBounds,
+        page: pagination.page,
+        pageSize: pagination.pageSize,
       },
     ],
-    initialData: isDefaultFilterState && initialBranches ? initialBranches : undefined,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
-      const qs = new URLSearchParams();
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
       if (debouncedKeyword.trim()) qs.set('q', debouncedKeyword.trim());
       if (debouncedProvince.trim()) qs.set('province', debouncedProvince.trim());
       if (debouncedCity.trim()) qs.set('city', debouncedCity.trim());
@@ -233,20 +271,94 @@ export function DiscoverDirectoryView({
       if (businessType) qs.set('business_type', businessType);
       if (emergencyOnly) qs.set('emergency_only', 'true');
       if (open24h) qs.set('open_24h', 'true');
+      if (openNowOnly) qs.set('open_now', 'true');
       if (ecommerceOnly) qs.set('ecommerce_only', 'true');
+      if (sortBy) qs.set('sort_by', sortBy);
       if (coords) {
         qs.set('lat', String(coords.lat));
         qs.set('lng', String(coords.lng));
-        if (radiusKm) qs.set('radius_km', radiusKm);
+        if (radiusKm && !mapBounds) qs.set('radius_km', radiusKm);
       }
-      return (await apiRequest<PublicDirectoryBranch[]>(`/public/discover?${qs.toString()}`)).data;
+      if (mapBounds) {
+        qs.set('min_lat', String(mapBounds.minLat));
+        qs.set('max_lat', String(mapBounds.maxLat));
+        qs.set('min_lng', String(mapBounds.minLng));
+        qs.set('max_lng', String(mapBounds.maxLng));
+      }
+      return apiRequest<PublicDirectoryBranch[]>(`/public/discover?${qs.toString()}`);
     },
   });
 
-  const allBranches = query.data ?? [];
-  const totalPages = Math.max(1, Math.ceil(allBranches.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const paginatedBranches = allBranches.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const mapQuery = useQuery({
+    queryKey: [
+      'public',
+      'discover-map',
+      {
+        keyword: debouncedKeyword,
+        province: debouncedProvince,
+        city: debouncedCity,
+        district: debouncedDistrict,
+        subdistrict: debouncedSubdistrict,
+        businessType,
+        radiusKm,
+        emergencyOnly,
+        open24h,
+        openNowOnly,
+        ecommerceOnly,
+        sortBy,
+        coords,
+        mapBounds,
+      },
+    ],
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: '1',
+        page_size: '100',
+      });
+      if (debouncedKeyword.trim()) qs.set('q', debouncedKeyword.trim());
+      if (debouncedProvince.trim()) qs.set('province', debouncedProvince.trim());
+      if (debouncedCity.trim()) qs.set('city', debouncedCity.trim());
+      if (debouncedDistrict.trim()) qs.set('district', debouncedDistrict.trim());
+      if (debouncedSubdistrict.trim()) qs.set('subdistrict', debouncedSubdistrict.trim());
+      if (businessType) qs.set('business_type', businessType);
+      if (emergencyOnly) qs.set('emergency_only', 'true');
+      if (open24h) qs.set('open_24h', 'true');
+      if (openNowOnly) qs.set('open_now', 'true');
+      if (ecommerceOnly) qs.set('ecommerce_only', 'true');
+      if (sortBy) qs.set('sort_by', sortBy);
+      if (coords) {
+        qs.set('lat', String(coords.lat));
+        qs.set('lng', String(coords.lng));
+        if (radiusKm && !mapBounds) qs.set('radius_km', radiusKm);
+      }
+      if (mapBounds) {
+        qs.set('min_lat', String(mapBounds.minLat));
+        qs.set('max_lat', String(mapBounds.maxLat));
+        qs.set('min_lng', String(mapBounds.minLng));
+        qs.set('max_lng', String(mapBounds.maxLng));
+      }
+      return apiRequest<PublicDirectoryBranch[]>(`/public/discover?${qs.toString()}`);
+    },
+  });
+
+  const rawBranches =
+    query.data?.data ??
+    (isDefaultFilterState && initialBranches ? initialBranches.slice(0, pagination.pageSize) : []);
+  const mapBranches =
+    mapQuery.data?.data ?? (isDefaultFilterState && initialBranches ? initialBranches : rawBranches);
+  const displayedBranches = useMobileAccumulatedRows(rawBranches, {
+    page: pagination.page,
+    filterKey,
+    isMobile,
+    isPlaceholderData: query.isPlaceholderData,
+    getKey: (b) => b.id,
+  });
+  const paginationMeta = pagination.resolveMeta(
+    query.data?.meta,
+    isDefaultFilterState && initialBranches ? initialBranches.length : rawBranches.length,
+  );
 
   const activeCategoryObj = SEO_CATEGORY_DEFINITIONS.find((c) => c.slug === activeCategorySlug);
 
@@ -298,27 +410,22 @@ export function DiscoverDirectoryView({
                   'Cari berdasarkan kota, jenis layanan, kesiapan IGD 24 jam, atau belanja langsung dari toko online cabang dengan dukungan kurir.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant={coords ? 'primary' : 'secondary'}
-                loading={locating}
-                iconLeft={<LocateFixed className="h-4 w-4" />}
-                onClick={() => requestLocation()}
-              >
-                {coords ? 'GPS Aktif · Perbarui' : 'Gunakan lokasi saya'}
-              </Button>
-              {coords && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  iconLeft={<LocateOff className="h-4 w-4" />}
-                  onClick={clearGps}
-                >
-                  Matikan GPS
-                </Button>
-              )}
-            </div>
+            <PublicLocationPill
+              coords={coords}
+              locationLabel={locationLabel}
+              locationSource={locationSource}
+              locationAccuracyM={locationAccuracyM}
+              locating={locating}
+              onRequestGps={() => requestLocation()}
+              onSelectManual={(nextCoords, label) => {
+                setMapBounds(null);
+                setManualLocation(nextCoords, label);
+              }}
+              onClear={() => {
+                setMapBounds(null);
+                clearGps();
+              }}
+            />
           </div>
 
           {activeCitySlug && (
@@ -419,13 +526,25 @@ export function DiscoverDirectoryView({
             <Select
               value={radiusKm}
               placeholder="Pilih batas radius…"
-              disabled={!coords}
+              disabled={!coords || Boolean(mapBounds)}
               options={PUBLIC_RADIUS_OPTIONS}
               onChange={(e) => setRadiusKm(e.target.value)}
+            />
+            <Select
+              value={sortBy}
+              placeholder="Urutkan hasil…"
+              options={PUBLIC_DISCOVER_SORT_OPTIONS}
+              onChange={(e) => setSortBy(e.target.value)}
             />
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-5 border-t border-line pt-4">
+            <CheckboxField
+              name="filter-open-now"
+              label="Sedang Buka Sekarang"
+              checked={openNowOnly}
+              onChange={(e) => setOpenNowOnly(e.target.checked)}
+            />
             <CheckboxField
               name="filter-igd"
               label="Siaga IGD Darurat"
@@ -447,14 +566,14 @@ export function DiscoverDirectoryView({
           </div>
         </section>
 
-        {query.isLoading ? (
+        {query.isLoading && displayedBranches.length === 0 ? (
           <div className="grid gap-4 md:grid-cols-2">
             <Skeleton className="h-56 w-full" />
             <Skeleton className="h-56 w-full" />
           </div>
         ) : query.isError ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-        ) : allBranches.length === 0 ? (
+        ) : displayedBranches.length === 0 && !mapBounds ? (
           <EmptyState
             icon={<Compass className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada klinik atau toko yang cocok"
@@ -462,28 +581,45 @@ export function DiscoverDirectoryView({
           />
         ) : (
           <div className="space-y-6">
-            <BranchInteractiveMap branches={allBranches} />
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                {paginatedBranches.map((branch) => (
-                  <PublicBranchCard key={branch.id} branch={branch} />
-                ))}
+            <BranchInteractiveMap
+              branches={mapBranches}
+              userCoords={coords}
+              hasActiveAreaFilter={Boolean(mapBounds)}
+              onSearchArea={(bounds) => setMapBounds(bounds)}
+              onResetArea={() => setMapBounds(null)}
+            />
+            {displayedBranches.length === 0 ? (
+              <EmptyState
+                icon={<Compass className="h-5 w-5" aria-hidden="true" />}
+                title="Belum ada cabang pada area peta ini"
+                description="Geser peta ke area lain atau klik Reset Area Peta untuk melihat semua lokasi."
+              />
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  {displayedBranches.map((branch) => (
+                    <PublicBranchCard key={branch.id} branch={branch} />
+                  ))}
+                </div>
+                <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                  <TablePagination
+                    currentPage={paginationMeta.currentPage}
+                    totalPages={paginationMeta.totalPages}
+                    totalItems={paginationMeta.totalItems}
+                    pageSize={paginationMeta.pageSize}
+                    pageSizeOptions={DISCOVER_PAGE_SIZE_OPTIONS}
+                    onPageChange={pagination.setPage}
+                    onPageSizeChange={pagination.setPageSize}
+                    mobileInfinite={{
+                      enabled: true,
+                      loadedCount: displayedBranches.length,
+                      isLoadingMore: query.isFetching && pagination.page > 1,
+                      onLoadMore: () => pagination.setPage(pagination.page + 1),
+                    }}
+                  />
+                </div>
               </div>
-              <div className="overflow-hidden rounded-2xl border border-line bg-white">
-                <TablePagination
-                  currentPage={safePage}
-                  totalPages={totalPages}
-                  totalItems={allBranches.length}
-                  pageSize={pageSize}
-                  pageSizeOptions={DISCOVER_PAGE_SIZE_OPTIONS}
-                  onPageChange={(nextPage) => setPage(nextPage)}
-                  onPageSizeChange={(nextSize) => {
-                    setPageSize(nextSize);
-                    setPage(1);
-                  }}
-                />
-              </div>
-            </div>
+            )}
           </div>
         )}
 

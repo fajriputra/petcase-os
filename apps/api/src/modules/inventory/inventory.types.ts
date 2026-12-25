@@ -44,6 +44,7 @@ export interface ProductVariantView {
   tax_rate_id: string | null;
   reorder_level: string | null;
   is_active: boolean;
+  available_stock?: string;
 }
 
 export interface ProductView {
@@ -54,6 +55,7 @@ export interface ProductView {
   name: string;
   kind: string;
   description: string | null;
+  image_url: string | null;
   track_batch: boolean;
   track_expiry: boolean;
   is_active: boolean;
@@ -222,8 +224,24 @@ export interface PostMovementsInTxQueryRow5 {
 }
 
 export interface PostMovementsInTxQueryRow6 {
+  consumed_qty: string;
+  unit_cost: string;
   next_need: string;
   is_done: boolean;
+}
+
+export interface PostMovementsBatchCheckRow {
+  id: string;
+  is_recalled: boolean;
+  is_expired: boolean;
+}
+
+export interface WeightedAvgCostRow {
+  avg_cost: string | null;
+}
+
+export interface TransferUnitCostRow {
+  unit_cost: string | null;
 }
 
 export interface ListProductsQueryRow {
@@ -234,6 +252,7 @@ export interface ListProductsQueryRow {
   name: string;
   kind: string;
   description: string | null;
+  image_url: string | null;
   track_batch: boolean;
   track_expiry: boolean;
   is_active: boolean;
@@ -341,6 +360,7 @@ export interface ShipStockTransferQueryRow2 {
 export interface ReceiveStockTransferQueryRow {
   id: string;
   transfer_number: string;
+  source_warehouse_id: string;
   destination_warehouse_id: string;
   status: string;
   version: number;
@@ -357,6 +377,7 @@ export interface ReceiveStockTransferQueryRow3 {
   batch_number: string;
   manufactured_at: Date | null;
   expires_at: Date | null;
+  is_recalled: boolean;
 }
 
 export interface AssertWarehouseAccessibleInTxQueryRow {

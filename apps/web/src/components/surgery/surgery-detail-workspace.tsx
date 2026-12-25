@@ -153,7 +153,7 @@ export function SurgeryDetailWorkspace({
                 loading={completeMut.isPending}
                 onClick={() => completeMut.mutate(s.version)}
               >
-                Selesaikan & Kunci Catatan
+                Selesaikan Bedah
               </Button>
             )}
           </div>

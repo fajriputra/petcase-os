@@ -1,23 +1,21 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pill, Printer } from 'lucide-react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
+import { Select } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { printDrugLabel } from '@/lib/print-document';
 import { toast } from '@/stores/toast.store';
-import { RX_STATUS_LABELS } from './pharmacy.constants';
-import type { PrescriptionListItem } from './pharmacy.types';
-
-interface PharmacyPrescriptionsPanelProps {
-  orgId: string;
-  branchId: string | undefined;
-  canAuthorize: boolean;
-}
+import { RX_STATUS_FILTER_OPTIONS, RX_STATUS_LABELS } from './pharmacy.constants';
+import type { PharmacyPrescriptionsPanelProps, PrescriptionListItem } from './pharmacy.types';
 
 export function PharmacyPrescriptionsPanel({
   orgId,
@@ -25,16 +23,30 @@ export function PharmacyPrescriptionsPanel({
   canAuthorize,
 }: PharmacyPrescriptionsPanelProps) {
   const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState('');
+  const pagination = useServerPagination(10, statusFilter);
 
   const query = useQuery({
-    queryKey: ['pharmacy', orgId, 'prescriptions'],
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: PrescriptionListItem[] }>('/prescriptions', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data.items,
+    queryKey: [
+      'pharmacy',
+      orgId,
+      'prescriptions',
+      statusFilter,
+      pagination.page,
+      pagination.pageSize,
+    ],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      if (statusFilter) qs.set('status', statusFilter);
+      return apiRequest<{ items: PrescriptionListItem[] }>(`/prescriptions?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
 
   const authorizeMutation = useMutation({
@@ -52,25 +64,32 @@ export function PharmacyPrescriptionsPanel({
     onError: (err) => toast.error(describeApiError(err, 'Gagal mengotorisasi resep.')),
   });
 
+  const items = query.data?.data.items ?? [];
+  const meta = pagination.resolveMeta(query.data?.meta, items.length);
+
   return (
     <Panel
-      title="Antrean resep farmasi"
+      title={`Antrean resep farmasi (${meta.totalItems})`}
       description="Resep terpisah dari dispensing: otorisasi resep tidak pernah mengurangi stok gudang."
       actions={
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => window.print()}
-          className="print:hidden"
-        >
-          <Printer className="h-3.5 w-3.5" />
-          Cetak etiket / daftar
-        </Button>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto print:hidden">
+          <Select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            options={RX_STATUS_FILTER_OPTIONS}
+            className="w-full sm:w-52"
+            aria-label="Filter status resep"
+          />
+          <Button size="sm" variant="secondary" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" />
+            Cetak etiket / daftar
+          </Button>
+        </div>
       }
     >
-      {query.isLoading ? (
+      {query.isLoading && items.length === 0 ? (
         <p className="text-sm text-ink-soft">Memuat daftar resep...</p>
-      ) : !query.data || query.data.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           compact
           icon={<Pill className="h-5 w-5" aria-hidden="true" />}
@@ -79,7 +98,7 @@ export function PharmacyPrescriptionsPanel({
         />
       ) : (
         <div className="space-y-3">
-          {query.data.map((rx) => (
+          {items.map((rx) => (
             <div key={rx.id} className="rounded-lg border border-line bg-white p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -134,6 +153,14 @@ export function PharmacyPrescriptionsPanel({
               </ul>
             </div>
           ))}
+          <div className="overflow-hidden rounded-xl border border-line bg-white print:hidden">
+            <TablePagination
+              {...meta}
+              pageSizeOptions={[10, 25, 50]}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
+          </div>
         </div>
       )}
     </Panel>

@@ -19,8 +19,14 @@ export class LaboratoryController {
   @Get('orders')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('laboratory.read')
-  listOrders(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {
-    return this.lab.listOrders(auth, status);
+  listOrders(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.lab.listOrders(auth, { status, q, page, page_size: pageSize });
   }
 
   @Post('orders')

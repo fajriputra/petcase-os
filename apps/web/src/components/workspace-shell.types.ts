@@ -1,4 +1,34 @@
+import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+
+export interface WorkspaceNavAccessRule {
+  readonly permission?: string | readonly string[] | null;
+  readonly entitlement?: string;
+}
+
+export interface WorkspaceNavItem {
+  readonly path: string;
+  readonly label: string;
+  readonly icon: LucideIcon;
+  readonly permission: string | readonly string[] | null;
+  readonly entitlement?: string;
+  /**
+   * Untuk menu multi-tab yang memiliki syarat izin/entitlement berbeda antar tab:
+   * menu hanya tampil & dapat diakses jika minimal 1 aturan di bawah ini lolos (permission && entitlement).
+   */
+  readonly accessRules?: readonly WorkspaceNavAccessRule[];
+}
+
+export interface WorkspaceNavGroup {
+  readonly label: string | null;
+  readonly dynamicLabel: boolean;
+  readonly items: readonly WorkspaceNavItem[];
+}
+
+export interface WorkspaceNavAccessDecision {
+  readonly allowed: boolean;
+  readonly deniedReason: 'entitlement' | 'permission' | null;
+}
 
 export interface OrgSubscriptionSummary {
   status: string;
@@ -71,4 +101,29 @@ export interface WorkspaceShellProps {
   permission?: string | readonly string[];
   entitlement?: string;
   children: (ctx: ShellRenderContext) => ReactNode;
+}
+
+export interface WorkspaceSidebarProps {
+  orgSlug: string;
+  activeOrg: MyOrganizationSummary;
+  user: CurrentUser | undefined;
+  entityLabel: string;
+  branchSuffix: string;
+  pathname: string;
+  canSwitchOrg: boolean;
+  can: (code: string) => boolean;
+  hasEntitlement: (featureCode: string | undefined) => boolean;
+  isLoggingOut: boolean;
+  onSwitchOrgClick: () => void;
+  onCloseMobile: () => void;
+  onLogout: () => void;
+}
+
+export interface WorkspaceTopbarProps {
+  orgName: string;
+  branches: MyOrganizationSummary['branches'];
+  activeBranchCode: string;
+  activeBranchName: string;
+  onOpenMenu: () => void;
+  onChangeBranch: (code: string) => void;
 }

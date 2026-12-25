@@ -103,3 +103,11 @@ export interface EmergencyCaseItem {
     assessed_at: string;
   }>;
 }
+
+export interface AdmissionDetailPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  admissionId: string;
+  canRecordCare: boolean;
+  canManageAdmission: boolean;
+}

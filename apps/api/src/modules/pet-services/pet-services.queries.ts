@@ -6,6 +6,25 @@ export const CREATE_GROOMING_BOOKING_SELECT_SERVICES_SQL = `SELECT id FROM servi
 
 export const CREATE_GROOMING_BOOKING_SELECT_RESOURCES_SQL = `SELECT id FROM resources WHERE id = $1 AND organization_id = $2 AND branch_id = $3 AND is_active = true`;
 
+export const LOCK_GROOMING_BOOKING_BRANCH_SQL = `SELECT pg_advisory_xact_lock(hashtext('grooming-slot:' || $1 || ':' || $2))`;
+
+export const CHECK_GROOMING_BOOKING_OVERLAP_SQL = `
+  SELECT id,
+         ($3::uuid IS NOT NULL AND station_resource_id = $3::uuid) AS station_conflict,
+         ($4::uuid IS NOT NULL AND groomer_user_id = $4::uuid) AS groomer_conflict
+  FROM grooming_bookings
+  WHERE organization_id = $1
+    AND branch_id = $2
+    AND status NOT IN ('COMPLETED'::"GroomingStatus", 'CANCELLED'::"GroomingStatus", 'NO_SHOW'::"GroomingStatus")
+    AND scheduled_starts_at < $6::timestamptz
+    AND scheduled_ends_at > $5::timestamptz
+    AND (
+      ($3::uuid IS NOT NULL AND station_resource_id = $3::uuid)
+      OR ($4::uuid IS NOT NULL AND groomer_user_id = $4::uuid)
+    )
+  LIMIT 1
+`;
+
 export const CREATE_GROOMING_BOOKING_INSERT_GROOMING_BOOKINGS_SQL = `
   INSERT INTO grooming_bookings (
     id, organization_id, branch_id, customer_id, pet_id, service_id,
@@ -32,7 +51,7 @@ export const GET_GROOMING_BOOKING_IN_TX_SELECT_GROOMING_BOOKINGS_SQL = `
   JOIN customers c ON c.id = gb.customer_id AND c.organization_id = gb.organization_id
   JOIN pets p ON p.id = gb.pet_id AND p.organization_id = gb.organization_id
   JOIN services s ON s.id = gb.service_id AND s.organization_id = gb.organization_id
-  WHERE gb.id = $1 AND gb.organization_id = $2
+  WHERE gb.id = $1 AND gb.organization_id = $2 AND gb.branch_id = $3
 `;
 
 export const GET_GROOMING_BOOKING_IN_TX_SELECT_GROOMING_CHECKLISTS_SQL = `
@@ -107,7 +126,7 @@ export const INSERT_BOARDING_ROOM_TIER_SQL = `
 
 export const DELETE_BOARDING_ROOM_TIER_SQL = `
   DELETE FROM boarding_room_tiers
-  WHERE id = $1::uuid AND organization_id = $2::uuid
+  WHERE id = $1::uuid AND organization_id = $2::uuid AND branch_id = $3::uuid
   RETURNING id
 `;
 
@@ -216,7 +235,15 @@ export const LIST_BOARDING_STAYS_SELECT_BOARDING_DAILY_LOGS_SQL = `
   ORDER BY log_date DESC, created_at DESC
 `;
 
-export const ADD_BOARDING_DAILY_LOG_SELECT_BOARDING_STAYS_SQL = `SELECT id, pet_id FROM boarding_stays WHERE id = $1 AND organization_id = $2 AND branch_id = $3`;
+export const ADD_BOARDING_DAILY_LOG_SELECT_BOARDING_STAYS_SQL = `SELECT id, pet_id, checked_out_at FROM boarding_stays WHERE id = $1 AND organization_id = $2 AND branch_id = $3 FOR UPDATE`;
+
+export const SELECT_BOARDING_PHOTO_ASSET_FOR_SHARE_SQL = `
+  SELECT id, upload_status::text AS upload_status, is_locked_by_finalized_record,
+         owner_resource_type, owner_resource_id
+  FROM file_assets
+  WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
+  LIMIT 1
+`;
 
 export const ADD_BOARDING_DAILY_LOG_INSERT_BOARDING_DAILY_LOGS_SQL = `
   INSERT INTO boarding_daily_logs (

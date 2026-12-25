@@ -74,10 +74,21 @@ export const UPDATE_WHATSAPP_CHANNEL_UPDATE_TENANT_WHATSAPP_CHANNELS_SQL = `
             last_error, opt_in_policy_accepted_at, is_active, created_at, updated_at
 `;
 
+export const VERIFY_INTEGRATION_BRANCH_SQL = `
+  SELECT id
+  FROM branches
+  WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL AND is_active = true
+  LIMIT 1
+`;
+
 export const TEST_WHATSAPP_CHANNEL_SELECT_TENANT_WHATSAPP_CHANNELS_SQL = `
-  SELECT id, connection_status::text AS connection_status, is_active
-  FROM tenant_whatsapp_channels
-  WHERE id = $1 AND organization_id = $2
+  SELECT c.id, c.adapter_type::text AS adapter_type, c.sender_identifier,
+         c.connection_status::text AS connection_status, c.is_active,
+         ic.encrypted_config
+  FROM tenant_whatsapp_channels c
+  LEFT JOIN integration_credentials ic
+    ON ic.id = c.credential_id AND ic.organization_id = c.organization_id AND ic.is_active = true
+  WHERE c.id = $1 AND c.organization_id = $2
 `;
 
 export const TEST_WHATSAPP_CHANNEL_INSERT_NOTIFICATION_DELIVERIES_SQL = `

@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
+import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { PasswordField, TextField } from '@/components/ui/field';
@@ -52,6 +53,8 @@ export function RegisterFormContent() {
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicateEmail, setDuplicateEmail] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
 
   const registerMutation = useMutation({
     mutationFn: (input: { fullName: string; email: string; phone: string; password: string }) =>
@@ -98,6 +101,11 @@ export function RegisterFormContent() {
     setFormError(null);
     setDuplicateEmail(false);
     const parsed = form.validate();
+    if (!consentAccepted) {
+      setConsentError('Centang persetujuan Kebijakan Privasi & Syarat Ketentuan untuk mendaftar.');
+      return;
+    }
+    setConsentError(null);
     if (parsed) {
       registerMutation.mutate(parsed);
     }
@@ -276,6 +284,16 @@ export function RegisterFormContent() {
               onBlur={() => form.blur('confirmPassword')}
             />
           </div>
+
+          <LegalConsentCheckbox
+            id="register-legal-consent"
+            checked={consentAccepted}
+            error={consentError}
+            onChange={(next) => {
+              setConsentAccepted(next);
+              if (next) setConsentError(null);
+            }}
+          />
 
           <Button
             type="submit"

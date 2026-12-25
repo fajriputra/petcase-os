@@ -65,8 +65,11 @@ export interface MedicalAccessLogRow {
 export interface ListAuditLogsQueryInput {
   action?: string;
   outcome?: string;
+  q?: string;
   limitRaw?: string;
   cursor?: string;
+  page?: string;
+  pageSize?: string;
 }
 
 export interface DecodedTimeCursor {

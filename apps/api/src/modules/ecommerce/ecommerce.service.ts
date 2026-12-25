@@ -3,6 +3,12 @@ import type { PoolClient } from 'pg';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  paginateArray,
+  parsePaginationQuery,
+} from '../../common/http/pagination.util';
+import type { EnvelopedPayload } from '../../common/http/response-envelope.interceptor';
 import { decryptAesGcm } from '../../common/security/crypto.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
 import { AppConfigService } from '../../config/app-config.service';
@@ -37,6 +43,7 @@ import type {
   UploadStorefrontPaymentProofDto,
   UpsertBranchPublicProfileDto,
 } from './ecommerce.dto';
+import { computeGeoBoundingBox } from './ecommerce-geo.helpers';
 import { generatePublicCode, mapDirectoryRow } from './ecommerce.helpers';
 import {
   ADVANCE_STOREFRONT_ORDER_SELECT_STOCK_RESERVATIONS_SQL,
@@ -45,6 +52,10 @@ import {
   ADVANCE_STOREFRONT_ORDER_UPDATE_STOREFRONT_ORDERS_SQL,
   CHECK_DUPLICATE_REVIEW_BY_REF_SQL,
   CHECK_RECENT_VISITOR_REVIEW_SQL,
+  COUNT_BRANCH_ONLINE_BOOKINGS_SQL,
+  COUNT_BRANCH_REVIEWS_SQL,
+  COUNT_PUBLIC_BRANCH_PRODUCTS_SQL,
+  COUNT_STOREFRONT_ORDERS_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENTS_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENT_SERVICES_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_CUSTOMERS_SQL,
@@ -69,31 +80,39 @@ import {
   INSERT_STOREFRONT_ORDER_ITEM_SQL,
   INSERT_STOREFRONT_ORDER_SQL,
   LIST_ALL_ACTIVE_ORGS_FOR_SHIPPING_WEBHOOK_SQL,
-  LIST_BRANCH_ONLINE_BOOKINGS_SQL,
+  LIST_BRANCH_ONLINE_BOOKINGS_PAGED_SQL,
   LIST_PUBLIC_SPECIES_SQL,
-  LIST_STOREFRONT_ORDERS_SQL,
+  LIST_STOREFRONT_ORDERS_PAGED_SQL,
+  LOCK_PRODUCT_VARIANTS_FOR_UPDATE_SQL,
   MERGE_STOREFRONT_ORDER_PAYMENT_PROOF_SQL,
   REFRESH_BRANCH_RATING_SQL,
   REPLY_BRANCH_REVIEW_SQL,
   SELECT_BRANCH_DEFAULT_WAREHOUSE_SQL,
   SELECT_BRANCH_HOURS_SQL,
   SELECT_BRANCH_PROFILE_BY_BRANCH_SQL,
+  SELECT_BRANCH_REVIEWS_PAGED_SQL,
   SELECT_BRANCH_REVIEWS_SQL,
   SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL,
   SELECT_BRANCH_STATIC_QRIS_KEY_SQL,
   SELECT_ORG_PAYMENT_CREDENTIALS_SQL,
   SELECT_PUBLIC_BOOKING_BY_CODE_SQL,
+  SELECT_PUBLIC_BRANCHES_GEO_BOUNDED_SQL,
   SELECT_PUBLIC_BRANCHES_SQL,
   SELECT_PUBLIC_BRANCH_BY_SLUG_CODE_SQL,
+  SELECT_PUBLIC_BRANCH_PRODUCTS_PAGED_SQL,
   SELECT_PUBLIC_PRODUCTS_SQL,
   SELECT_PUBLIC_SERVICES_SQL,
   SELECT_SHIPMENT_EVENTS_SQL,
   SELECT_STOREFRONT_ITEMS_SQL,
+  SELECT_STOREFRONT_ORDER_BY_ID_FOR_UPDATE_SQL,
   SELECT_STOREFRONT_ORDER_BY_ID_SQL,
   SELECT_STOREFRONT_ORDER_BY_NUMBER_SQL,
+  SELECT_STOREFRONT_VARIANT_AVAILABLE_STOCK_SQL,
   UPDATE_ONLINE_BOOKING_STATUS_SQL,
   UPSERT_BRANCH_PUBLIC_PROFILE_SQL,
   UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL,
+  VERIFY_PORTAL_USER_CLINIC_VISIT_SQL,
+  VERIFY_PUBLIC_BOOKING_SERVICE_SQL,
   VERIFY_REVIEW_BOOKING_SQL,
   VERIFY_REVIEW_INVOICE_SQL,
   VERIFY_REVIEW_POS_SALE_SQL,
@@ -157,7 +176,7 @@ export class EcommerceService {
     return this.courierGateway.listThirdPartyCourierCatalog();
   }
 
-  async discoverPublicBranches(query: {
+  async discoverPublicBranchesList(query: {
     q?: string;
     city?: string;
     province?: string;
@@ -166,20 +185,69 @@ export class EcommerceService {
     business_type?: string;
     emergency_only?: string;
     open_24h?: string;
+    open_now?: string;
     ecommerce_only?: string;
+    sort_by?: string;
     lat?: string;
     lng?: string;
     radius_km?: string;
+    min_lat?: string;
+    max_lat?: string;
+    min_lng?: string;
+    max_lng?: string;
   }): Promise<PublicDirectoryBranchView[]> {
     const lat = query.lat ? Number(query.lat) : undefined;
     const lng = query.lng ? Number(query.lng) : undefined;
     const radiusKm = query.radius_km ? Number(query.radius_km) : undefined;
+    const minLat = query.min_lat ? Number(query.min_lat) : undefined;
+    const maxLat = query.max_lat ? Number(query.max_lat) : undefined;
+    const minLng = query.min_lng ? Number(query.min_lng) : undefined;
+    const maxLng = query.max_lng ? Number(query.max_lng) : undefined;
+
     const origin =
       lat !== undefined && lng !== undefined && Number.isFinite(lat) && Number.isFinite(lng)
         ? { lat, lng }
         : undefined;
 
+    const explicitBounds =
+      minLat !== undefined &&
+      maxLat !== undefined &&
+      minLng !== undefined &&
+      maxLng !== undefined &&
+      Number.isFinite(minLat) &&
+      Number.isFinite(maxLat) &&
+      Number.isFinite(minLng) &&
+      Number.isFinite(maxLng)
+        ? {
+            minLat: Math.min(minLat, maxLat),
+            maxLat: Math.max(minLat, maxLat),
+            minLng: Math.min(minLng, maxLng),
+            maxLng: Math.max(minLng, maxLng),
+          }
+        : undefined;
+
+    const radiusBounds =
+      !explicitBounds && origin && radiusKm !== undefined && Number.isFinite(radiusKm) && radiusKm > 0
+        ? computeGeoBoundingBox(origin.lat, origin.lng, radiusKm)
+        : undefined;
+
+    const activeBounds = explicitBounds ?? radiusBounds;
+
     const rows = await this.prisma.withPublicDirectoryTransaction(async (client) => {
+      if (activeBounds) {
+        const res = await client.query<Record<string, unknown>>(
+          SELECT_PUBLIC_BRANCHES_GEO_BOUNDED_SQL,
+          [
+            activeBounds.minLat,
+            activeBounds.maxLat,
+            activeBounds.minLng,
+            activeBounds.maxLng,
+            origin?.lat ?? null,
+            origin?.lng ?? null,
+          ],
+        );
+        return res.rows;
+      }
       const res = await client.query<Record<string, unknown>>(SELECT_PUBLIC_BRANCHES_SQL);
       return res.rows;
     });
@@ -191,6 +259,7 @@ export class EcommerceService {
     const subdistrictFilter = query.subdistrict?.trim().toLowerCase();
     const emergencyOnly = query.emergency_only === 'true';
     const open24hOnly = query.open_24h === 'true';
+    const openNowOnly = query.open_now === 'true';
     const ecommerceOnly = query.ecommerce_only === 'true';
 
     let mapped = rows.map((row) => mapDirectoryRow(row, origin));
@@ -228,6 +297,9 @@ export class EcommerceService {
     if (open24hOnly) {
       mapped = mapped.filter((b) => b.is_24_hours);
     }
+    if (openNowOnly) {
+      mapped = mapped.filter((b) => b.is_open_now);
+    }
     if (ecommerceOnly) {
       mapped = mapped.filter((b) => b.accepts_ecommerce);
     }
@@ -238,16 +310,38 @@ export class EcommerceService {
     const showcaseMap = await this.showcase.getShowcaseMapForBranches(mapped);
     mapped = mapped.map((b) => this.showcase.enrichBranchView(b, showcaseMap.get(b.branch_id)));
 
-    if (origin) {
+    const sortMode =
+      query.sort_by?.trim() ||
+      (origin ? (emergencyOnly ? 'open_nearest' : 'nearest') : 'featured');
+
+    if (sortMode === 'open_nearest') {
       mapped.sort((a, b) => {
+        const openDiff = Number(b.is_open_now) - Number(a.is_open_now);
+        if (openDiff !== 0) return openDiff;
         const distDiff = (a.distance_km ?? 99999) - (b.distance_km ?? 99999);
         if (Math.abs(distDiff) > 0.05) return distDiff;
         return Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured));
+      });
+    } else if (sortMode === 'nearest' && origin) {
+      mapped.sort((a, b) => {
+        const distDiff = (a.distance_km ?? 99999) - (b.distance_km ?? 99999);
+        if (Math.abs(distDiff) > 0.05) return distDiff;
+        const openDiff = Number(b.is_open_now) - Number(a.is_open_now);
+        if (openDiff !== 0) return openDiff;
+        return Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured));
+      });
+    } else if (sortMode === 'rating') {
+      mapped.sort((a, b) => {
+        const ratDiff = Number(b.average_rating) - Number(a.average_rating);
+        if (ratDiff !== 0) return ratDiff;
+        return b.review_count - a.review_count;
       });
     } else {
       mapped.sort((a, b) => {
         const featDiff = Number(Boolean(b.is_featured)) - Number(Boolean(a.is_featured));
         if (featDiff !== 0) return featDiff;
+        const openDiff = Number(b.is_open_now) - Number(a.is_open_now);
+        if (openDiff !== 0) return openDiff;
         const emgDiff = Number(b.is_emergency_ready) - Number(a.is_emergency_ready);
         if (emgDiff !== 0) return emgDiff;
         const ratDiff = Number(b.average_rating) - Number(a.average_rating);
@@ -257,6 +351,142 @@ export class EcommerceService {
     }
 
     return mapped;
+  }
+
+  async discoverPublicBranches(query: {
+    q?: string;
+    city?: string;
+    province?: string;
+    district?: string;
+    subdistrict?: string;
+    business_type?: string;
+    emergency_only?: string;
+    open_24h?: string;
+    open_now?: string;
+    ecommerce_only?: string;
+    sort_by?: string;
+    lat?: string;
+    lng?: string;
+    radius_km?: string;
+    min_lat?: string;
+    max_lat?: string;
+    min_lng?: string;
+    max_lng?: string;
+    page?: string;
+    page_size?: string;
+  }): Promise<PublicDirectoryBranchView[] | EnvelopedPayload<PublicDirectoryBranchView[]>> {
+    const mapped = await this.discoverPublicBranchesList(query);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 12,
+      maxPageSize: 100,
+    });
+    if (!pag.requested) {
+      return mapped;
+    }
+    const { slice, pagination } = paginateArray(mapped, pag.page, pag.pageSize);
+    return { data: slice, meta: { ...pagination } };
+  }
+
+  async listPublicBranchProducts(
+    orgSlug: string,
+    branchCode: string,
+    query: { q?: string; in_stock_only?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<PublicStorefrontCatalogItem[]>> {
+    const profileRow = await this.prisma.withPublicDirectoryTransaction(async (client) => {
+      const res = await client.query<Record<string, unknown>>(
+        SELECT_PUBLIC_BRANCH_BY_SLUG_CODE_SQL,
+        [orgSlug, branchCode],
+      );
+      return res.rows[0] ?? null;
+    });
+    if (!profileRow) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Cabang atau toko tidak ditemukan di direktori publik.',
+      });
+    }
+    const profile = mapDirectoryRow(profileRow);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 6,
+      maxPageSize: 100,
+    });
+    const search = query.q?.trim() || null;
+    const inStockOnly = query.in_stock_only === 'true' || query.in_stock_only === '1';
+
+    return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
+      const countRes = await client.query<{ total: number }>(COUNT_PUBLIC_BRANCH_PRODUCTS_SQL, [
+        profile.organization_id,
+        profile.branch_id,
+        search,
+        inStockOnly,
+      ]);
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const rowsRes = await client.query<PublicStorefrontCatalogItem>(
+        SELECT_PUBLIC_BRANCH_PRODUCTS_PAGED_SQL,
+        [profile.organization_id, profile.branch_id, search, inStockOnly, pag.pageSize, safeOffset],
+      );
+      return envelopedPaginated(rowsRes.rows, safePage, pag.pageSize, total);
+    });
+  }
+
+  async listPublicBranchReviews(
+    orgSlug: string,
+    branchCode: string,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<BranchReviewView[]>> {
+    const profileRow = await this.prisma.withPublicDirectoryTransaction(async (client) => {
+      const res = await client.query<Record<string, unknown>>(
+        SELECT_PUBLIC_BRANCH_BY_SLUG_CODE_SQL,
+        [orgSlug, branchCode],
+      );
+      return res.rows[0] ?? null;
+    });
+    if (!profileRow) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Cabang atau toko tidak ditemukan di direktori publik.',
+      });
+    }
+    const profile = mapDirectoryRow(profileRow);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 5,
+      maxPageSize: 50,
+    });
+    const search = query.q?.trim() || null;
+
+    return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
+      const countRes = await client.query<{ total: number }>(COUNT_BRANCH_REVIEWS_SQL, [
+        profile.organization_id,
+        profile.branch_id,
+        true,
+        search,
+      ]);
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const rowsRes = await client.query<Record<string, unknown>>(SELECT_BRANCH_REVIEWS_PAGED_SQL, [
+        profile.organization_id,
+        profile.branch_id,
+        true,
+        search,
+        pag.pageSize,
+        safeOffset,
+      ]);
+      return envelopedPaginated(
+        rowsRes.rows.map((r) => this.mapReviewRow(r)),
+        safePage,
+        pag.pageSize,
+        total,
+      );
+    });
   }
 
   async getPublicBranchDetail(
@@ -330,53 +560,71 @@ export class EcommerceService {
     }
 
     const bookingCode = generatePublicCode('BKG');
-    return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
-      const res = await client.query<Record<string, unknown>>(INSERT_PUBLIC_BOOKING_SQL, [
-        profile.organization_id,
-        profile.branch_id,
-        bookingCode,
-        dto.service_id ?? null,
-        dto.service_name.trim(),
-        dto.customer_name.trim(),
-        dto.customer_phone.trim(),
-        dto.customer_email?.trim() ?? null,
-        dto.pet_name.trim(),
-        dto.species_label.trim(),
-        dto.requested_start_at,
-        dto.notes?.trim() ?? null,
-      ]);
-      const row = res.rows[0];
-      if (!row) {
-        throw new DomainException({
-          status: HttpStatus.INTERNAL_SERVER_ERROR,
-          code: 'INTERNAL_ERROR',
-          message: 'Gagal menyimpan booking.',
+    const bookingView = await this.prisma.withTenantTransaction(
+      profile.organization_id,
+      async (client) => {
+        if (dto.service_id) {
+          const svcCheck = await client.query<{ id: string }>(VERIFY_PUBLIC_BOOKING_SERVICE_SQL, [
+            profile.organization_id,
+            dto.service_id,
+          ]);
+          if (!svcCheck.rows[0]) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Layanan yang dipilih tidak ditemukan di cabang ini.',
+            });
+          }
+        }
+        const res = await client.query<Record<string, unknown>>(INSERT_PUBLIC_BOOKING_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          bookingCode,
+          dto.service_id ?? null,
+          dto.service_name.trim(),
+          dto.customer_name.trim(),
+          dto.customer_phone.trim(),
+          dto.customer_email?.trim() ?? null,
+          dto.pet_name.trim(),
+          dto.species_label.trim(),
+          dto.requested_start_at,
+          dto.notes?.trim() ?? null,
+        ]);
+        const row = res.rows[0];
+        if (!row) {
+          throw new DomainException({
+            status: HttpStatus.INTERNAL_SERVER_ERROR,
+            code: 'INTERNAL_ERROR',
+            message: 'Gagal menyimpan booking.',
+          });
+        }
+        const view = this.mapBookingRow(row);
+        await this.autoNotify.enqueueWhatsappInTx(client, {
+          organizationId: profile.organization_id,
+          recipientPhone: dto.customer_phone,
+          subject: `Booking ${bookingCode} Diterima`,
+          body: `Halo ${dto.customer_name.trim()}, permintaan booking layanan ${dto.service_name.trim()} untuk ${dto.pet_name.trim()} di ${profile.branch_name} telah kami terima (Kode: ${bookingCode}). Menunggu konfirmasi cabang.`,
+          idempotencyKey: `auto:booking-created:${bookingCode}`,
         });
-      }
-      const bookingView = this.mapBookingRow(row);
-      await this.autoNotify.enqueueWhatsappInTx(client, {
-        organizationId: profile.organization_id,
-        recipientPhone: dto.customer_phone,
-        subject: `Booking ${bookingCode} Diterima`,
-        body: `Halo ${dto.customer_name.trim()}, permintaan booking layanan ${dto.service_name.trim()} untuk ${dto.pet_name.trim()} di ${profile.branch_name} telah kami terima (Kode: ${bookingCode}). Menunggu konfirmasi cabang.`,
-        idempotencyKey: `auto:booking-created:${bookingCode}`,
-      });
-      this.autoNotify.sendCustomerEmailBestEffort({
-        to: dto.customer_email,
-        subject: `Permintaan Booking ${bookingCode} Diterima — ${profile.branch_name}`,
-        heading: `Booking ${bookingCode} sedang diproses`,
-        body: `Halo ${dto.customer_name.trim()}, permintaan booking ${dto.service_name.trim()} untuk ${dto.pet_name.trim()} di ${profile.branch_name} telah diterima dan sedang ditinjau oleh staf cabang.`,
-      });
-      this.realtime.publishBranchEvent({
-        organizationId: profile.organization_id,
-        branchId: profile.branch_id,
-        eventType: 'ecommerce.booking.created',
-        title: 'Booking Online Baru Masuk',
-        message: `${dto.customer_name.trim()} memesan ${dto.service_name.trim()} (${bookingCode}).`,
-        invalidateKeys: ['ecommerce-bookings', 'dashboard'],
-      });
-      return bookingView;
+        return view;
+      },
+    );
+
+    this.autoNotify.sendCustomerEmailBestEffort({
+      to: dto.customer_email,
+      subject: `Permintaan Booking ${bookingCode} Diterima — ${profile.branch_name}`,
+      heading: `Booking ${bookingCode} sedang diproses`,
+      body: `Halo ${dto.customer_name.trim()}, permintaan booking ${dto.service_name.trim()} untuk ${dto.pet_name.trim()} di ${profile.branch_name} telah diterima dan sedang ditinjau oleh staf cabang.`,
     });
+    this.realtime.publishBranchEvent({
+      organizationId: profile.organization_id,
+      branchId: profile.branch_id,
+      eventType: 'ecommerce.booking.created',
+      title: 'Booking Online Baru Masuk',
+      message: `${dto.customer_name.trim()} memesan ${dto.service_name.trim()} (${bookingCode}).`,
+      invalidateKeys: ['ecommerce-bookings', 'dashboard'],
+    });
+    return bookingView;
   }
 
   async lookupPublicBooking(bookingCode: string): Promise<PublicBookingView> {
@@ -396,7 +644,12 @@ export class EcommerceService {
         message: 'Kode booking tidak ditemukan.',
       });
     }
-    return this.mapBookingRow(row);
+    const view = this.mapBookingRow(row);
+    return {
+      ...view,
+      customer_phone: this.maskPhone(view.customer_phone),
+      customer_email: view.customer_email ? this.maskEmail(view.customer_email) : null,
+    };
   }
 
   async createPublicStorefrontOrder(
@@ -465,237 +718,284 @@ export class EcommerceService {
             weight_grams: totalWeightGrams,
           }).catch(() => null);
 
-    return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
-      const tenantGateway = await this.resolveTenantPaymentGatewayInTx(
-        client,
-        profile.organization_id,
-      );
-      const qrisKeyRes = await client.query<BranchStaticQrisKeyRow>(
-        SELECT_BRANCH_STATIC_QRIS_KEY_SQL,
-        [profile.organization_id, profile.branch_id],
-      );
-      const hasStaticQris = Boolean(qrisKeyRes.rows[0]?.object_key);
+    const orderView = await this.prisma.withTenantTransaction(
+      profile.organization_id,
+      async (client) => {
+        const tenantGateway = await this.resolveTenantPaymentGatewayInTx(
+          client,
+          profile.organization_id,
+        );
+        const qrisKeyRes = await client.query<BranchStaticQrisKeyRow>(
+          SELECT_BRANCH_STATIC_QRIS_KEY_SQL,
+          [profile.organization_id, profile.branch_id],
+        );
+        const hasStaticQris = Boolean(qrisKeyRes.rows[0]?.object_key);
 
-      const payMethod =
-        dto.payment_method ??
-        (tenantGateway ? 'QRIS_DYNAMIC' : hasStaticQris ? 'QRIS_STATIC' : 'PAY_ON_DELIVERY');
+        const payMethod =
+          dto.payment_method ??
+          (tenantGateway ? 'QRIS_DYNAMIC' : hasStaticQris ? 'QRIS_STATIC' : 'PAY_ON_DELIVERY');
 
-      if (payMethod === 'QRIS_DYNAMIC' && !tenantGateway) {
-        throw new DomainException({
-          status: HttpStatus.UNPROCESSABLE_ENTITY,
-          code: 'VALIDATION_ERROR',
-          message:
-            'QRIS Dinamis belum tersedia di cabang ini karena gateway pembayaran (Midtrans/Xendit) belum diaktifkan.',
-        });
-      }
-      if (payMethod === 'QRIS_STATIC' && !hasStaticQris) {
-        throw new DomainException({
-          status: HttpStatus.UNPROCESSABLE_ENTITY,
-          code: 'VALIDATION_ERROR',
-          message:
-            'QRIS Statis belum tersedia di cabang ini karena gambar QRIS statis cabang belum diunggah.',
-        });
-      }
-      const variantIds = [...new Set(dto.items.map((i) => i.product_variant_id))];
-      const variantsRes = await client.query<CreatePublicStorefrontOrderQueryRow>(
-        CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_PRODUCT_VARIANTS_SQL,
-        [profile.organization_id, variantIds],
-      );
-      const variantMap = new Map(variantsRes.rows.map((v) => [v.id, v]));
-
-      const preparedLines: Array<{
-        variantId: string;
-        productName: string;
-        sku: string;
-        quantity: string;
-        unitPrice: string;
-        lineTotal: string;
-      }> = [];
-
-      let subtotalResVal = '0.0000';
-      for (const item of dto.items) {
-        const variant = variantMap.get(item.product_variant_id);
-        if (!variant) {
+        if (payMethod === 'QRIS_DYNAMIC' && !tenantGateway) {
           throw new DomainException({
-            status: HttpStatus.NOT_FOUND,
-            code: 'RESOURCE_NOT_FOUND',
-            message: 'Produk tidak tersedia di cabang ini.',
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message:
+              'QRIS Dinamis belum tersedia di cabang ini karena gateway pembayaran (Midtrans/Xendit) belum diaktifkan.',
           });
         }
-        const calc = await client.query<CreatePublicStorefrontOrderQueryRow2>(
-          CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_SQL,
-          [item.quantity, variant.sell_price, subtotalResVal],
+        if (payMethod === 'QRIS_STATIC' && !hasStaticQris) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message:
+              'QRIS Statis belum tersedia di cabang ini karena gambar QRIS statis cabang belum diunggah.',
+          });
+        }
+        const variantIds = [...new Set(dto.items.map((i) => i.product_variant_id))].sort();
+        await client.query(LOCK_PRODUCT_VARIANTS_FOR_UPDATE_SQL, [
+          profile.organization_id,
+          variantIds,
+        ]);
+        const variantsRes = await client.query<CreatePublicStorefrontOrderQueryRow>(
+          CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_PRODUCT_VARIANTS_SQL,
+          [profile.organization_id, variantIds],
         );
-        const lineTotal = calc.rows[0]?.line_total ?? '0.0000';
-        subtotalResVal = calc.rows[0]?.running_subtotal ?? subtotalResVal;
-        preparedLines.push({
-          variantId: variant.id,
-          productName: `${variant.product_name} — ${variant.variant_name}`,
-          sku: variant.sku,
-          quantity: item.quantity,
-          unitPrice: variant.sell_price,
-          lineTotal,
-        });
-      }
+        const variantMap = new Map(variantsRes.rows.map((v) => [v.id, v]));
 
-      const resolvedShippingFee =
-        dto.delivery_method === 'PICKUP'
-          ? '0'
-          : (liveShippingQuote?.total_shipping_fee ??
-            String(
-              Number(profile.base_shipping_fee) +
-                (COURIER_FEE_SURCHARGE_IDR[normalizedCourier] ?? 12000),
-            ));
-      const totalsRes = await client.query<CreatePublicStorefrontOrderQueryRow3>(
-        CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_2_SQL,
-        [resolvedShippingFee, '0', subtotalResVal],
-      );
-      const shippingFee = totalsRes.rows[0]?.shipping_fee ?? '0.0000';
-      const totalAmount = totalsRes.rows[0]?.total_amount ?? subtotalResVal;
+        // Agregasi jumlah pesanan per varian untuk verifikasi stok tersedia anti-oversell
+        const requestedQtyByVariant = new Map<string, number>();
+        for (const item of dto.items) {
+          const qtyNum = Number(item.quantity);
+          if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+            throw new DomainException({
+              status: HttpStatus.BAD_REQUEST,
+              code: 'VALIDATION_ERROR',
+              message: 'Jumlah produk harus lebih besar dari 0.',
+            });
+          }
+          requestedQtyByVariant.set(
+            item.product_variant_id,
+            (requestedQtyByVariant.get(item.product_variant_id) ?? 0) + qtyNum,
+          );
+        }
 
-      const orderRes = await client.query<Record<string, unknown>>(INSERT_STOREFRONT_ORDER_SQL, [
-        profile.organization_id,
-        profile.branch_id,
-        orderNumber,
-        dto.customer_name.trim(),
-        dto.customer_phone.trim(),
-        dto.customer_email?.trim() ?? null,
-        dto.delivery_method,
-        normalizedCourier,
-        dto.shipping_address?.trim() ?? null,
-        shippingFee,
-        subtotalResVal,
-        totalAmount,
-        dto.notes?.trim() ?? null,
-        dto.destination_province?.trim() ?? null,
-        dto.destination_city?.trim() ?? null,
-        dto.destination_district?.trim() ?? null,
-        dto.destination_subdistrict?.trim() ?? null,
-        dto.destination_postal_code?.trim() ?? null,
-        dto.destination_biteship_area_id?.trim() ?? null,
-      ]);
-      const orderRow = orderRes.rows[0];
-      if (!orderRow) {
-        throw new DomainException({
-          status: HttpStatus.INTERNAL_SERVER_ERROR,
-          code: 'INTERNAL_ERROR',
-          message: 'Gagal membuat pesanan.',
-        });
-      }
-      const orderId = String(orderRow.id);
+        const whRes = await client.query<CreatePublicStorefrontOrderQueryRow4>(
+          SELECT_BRANCH_DEFAULT_WAREHOUSE_SQL,
+          [profile.organization_id, profile.branch_id],
+        );
+        const warehouseId = whRes.rows[0]?.id ?? null;
 
-      const whRes = await client.query<CreatePublicStorefrontOrderQueryRow4>(
-        SELECT_BRANCH_DEFAULT_WAREHOUSE_SQL,
-        [profile.organization_id, profile.branch_id],
-      );
-      const warehouseId = whRes.rows[0]?.id ?? null;
+        const preparedLines: Array<{
+          variantId: string;
+          productName: string;
+          sku: string;
+          quantity: string;
+          unitPrice: string;
+          lineTotal: string;
+        }> = [];
 
-      for (const line of preparedLines) {
-        await client.query(INSERT_STOREFRONT_ORDER_ITEM_SQL, [
+        let subtotalResVal = '0.0000';
+        for (const [variantId, totalRequested] of requestedQtyByVariant.entries()) {
+          const variant = variantMap.get(variantId);
+          if (!variant) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Produk tidak tersedia di etalase retail cabang ini.',
+            });
+          }
+          if (warehouseId) {
+            const availRes = await client.query<{ on_hand: string; reserved: string }>(
+              SELECT_STOREFRONT_VARIANT_AVAILABLE_STOCK_SQL,
+              [profile.organization_id, variantId, profile.branch_id],
+            );
+            const onHand = Number(availRes.rows[0]?.on_hand ?? 0);
+            const reserved = Number(availRes.rows[0]?.reserved ?? 0);
+            const available = onHand - reserved;
+            if (available < totalRequested) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'INSUFFICIENT_STOCK',
+                message: `Stok "${variant.product_name} — ${variant.variant_name}" tidak mencukupi (tersedia ${Math.max(0, available)}, diminta ${totalRequested}).`,
+              });
+            }
+          }
+        }
+
+        for (const item of dto.items) {
+          const variant = variantMap.get(item.product_variant_id)!;
+          const calc = await client.query<CreatePublicStorefrontOrderQueryRow2>(
+            CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_SQL,
+            [item.quantity, variant.sell_price, subtotalResVal],
+          );
+          const lineTotal = calc.rows[0]?.line_total ?? '0.0000';
+          subtotalResVal = calc.rows[0]?.running_subtotal ?? subtotalResVal;
+          preparedLines.push({
+            variantId: variant.id,
+            productName: `${variant.product_name} — ${variant.variant_name}`,
+            sku: variant.sku,
+            quantity: item.quantity,
+            unitPrice: variant.sell_price,
+            lineTotal,
+          });
+        }
+
+        const resolvedShippingFee =
+          dto.delivery_method === 'PICKUP'
+            ? '0'
+            : (liveShippingQuote?.total_shipping_fee ??
+              String(
+                Number(profile.base_shipping_fee) +
+                  (COURIER_FEE_SURCHARGE_IDR[normalizedCourier] ?? 12000),
+              ));
+        const totalsRes = await client.query<CreatePublicStorefrontOrderQueryRow3>(
+          CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_2_SQL,
+          [resolvedShippingFee, '0', subtotalResVal],
+        );
+        const shippingFee = totalsRes.rows[0]?.shipping_fee ?? '0.0000';
+        const totalAmount = totalsRes.rows[0]?.total_amount ?? subtotalResVal;
+
+        const orderRes = await client.query<Record<string, unknown>>(INSERT_STOREFRONT_ORDER_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          orderNumber,
+          dto.customer_name.trim(),
+          dto.customer_phone.trim(),
+          dto.customer_email?.trim() ?? null,
+          dto.delivery_method,
+          normalizedCourier,
+          dto.shipping_address?.trim() ?? null,
+          shippingFee,
+          subtotalResVal,
+          totalAmount,
+          dto.notes?.trim() ?? null,
+          dto.destination_province?.trim() ?? null,
+          dto.destination_city?.trim() ?? null,
+          dto.destination_district?.trim() ?? null,
+          dto.destination_subdistrict?.trim() ?? null,
+          dto.destination_postal_code?.trim() ?? null,
+          dto.destination_biteship_area_id?.trim() ?? null,
+        ]);
+        const orderRow = orderRes.rows[0];
+        if (!orderRow) {
+          throw new DomainException({
+            status: HttpStatus.INTERNAL_SERVER_ERROR,
+            code: 'INTERNAL_ERROR',
+            message: 'Gagal membuat pesanan.',
+          });
+        }
+        const orderId = String(orderRow.id);
+
+        for (const line of preparedLines) {
+          await client.query(INSERT_STOREFRONT_ORDER_ITEM_SQL, [
+            profile.organization_id,
+            orderId,
+            line.variantId,
+            line.productName,
+            line.sku,
+            line.quantity,
+            line.unitPrice,
+            line.lineTotal,
+          ]);
+
+          if (warehouseId) {
+            await client.query(INSERT_STOCK_RESERVATION_SQL, [
+              profile.organization_id,
+              profile.branch_id,
+              warehouseId,
+              line.variantId,
+              'ECOMMERCE_ORDER',
+              orderId,
+              line.quantity,
+              `Reservasi pesanan toko online ${orderNumber}`,
+            ]);
+          }
+        }
+
+        await client.query(INSERT_SHIPMENT_TRACKING_SQL, [
           profile.organization_id,
           orderId,
-          line.variantId,
-          line.productName,
-          line.sku,
-          line.quantity,
-          line.unitPrice,
-          line.lineTotal,
+          'PENDING_PAYMENT',
+          profile.branch_name,
+          `Pesanan ${orderNumber} diterima melalui toko online (${dto.courier_provider}).`,
         ]);
 
-        if (warehouseId) {
-          await client.query(INSERT_STOCK_RESERVATION_SQL, [
+        // Terbitkan instruksi pembayaran sesuai kesiapan gateway / QRIS statis cabang
+        if (payMethod === 'QRIS_DYNAMIC' && tenantGateway) {
+          const charge = await this.paymentGateway.createCharge({
+            orderId: `PCORD-${orderNumber}`,
+            organizationId: profile.organization_id,
+            planCode: 'STOREFRONT_ORDER',
+            planName: `Pesanan ${orderNumber}`,
+            billingInterval: 'MONTHLY',
+            paymentMethod: 'QRIS',
+            amount: totalAmount,
+            currencyCode: 'IDR',
+            customerName: dto.customer_name.trim(),
+            customerEmail: dto.customer_email?.trim() || 'guest@pawsnora.com',
+            tenantCredential: tenantGateway,
+          });
+          await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
             profile.organization_id,
-            profile.branch_id,
-            warehouseId,
-            line.variantId,
-            'ECOMMERCE_ORDER',
+            charge.provider,
             orderId,
-            line.quantity,
-            `Reservasi pesanan toko online ${orderNumber}`,
+            charge.payment_reference,
+            JSON.stringify({
+              order_number: orderNumber,
+              payment_method: 'QRIS_DYNAMIC',
+              payment_status: 'PENDING',
+              mode: charge.mode,
+              qr_string: charge.qr_string,
+              amount: charge.amount,
+              expires_at: charge.expires_at,
+            }),
+          ]);
+        } else {
+          await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
+            profile.organization_id,
+            'BRANCH_STATIC',
+            orderId,
+            `STATIC-${orderNumber}`,
+            JSON.stringify({
+              order_number: orderNumber,
+              payment_method: payMethod,
+              payment_status: 'PENDING',
+              mode: 'STATIC',
+              qr_string: null,
+              amount: totalAmount,
+              expires_at: null,
+            }),
           ]);
         }
-      }
 
-      await client.query(INSERT_SHIPMENT_TRACKING_SQL, [
-        profile.organization_id,
-        orderId,
-        'PENDING_PAYMENT',
-        profile.branch_name,
-        `Pesanan ${orderNumber} diterima melalui toko online (${dto.courier_provider}).`,
-      ]);
-
-      // Terbitkan instruksi pembayaran sesuai kesiapan gateway / QRIS statis cabang
-      if (payMethod === 'QRIS_DYNAMIC' && tenantGateway) {
-        const charge = await this.paymentGateway.createCharge({
-          orderId: `PCORD-${orderNumber}`,
+        await this.autoNotify.enqueueWhatsappInTx(client, {
           organizationId: profile.organization_id,
-          planCode: 'STOREFRONT_ORDER',
-          planName: `Pesanan ${orderNumber}`,
-          billingInterval: 'MONTHLY',
-          paymentMethod: 'QRIS',
-          amount: totalAmount,
-          currencyCode: 'IDR',
-          customerName: dto.customer_name.trim(),
-          customerEmail: dto.customer_email?.trim() || 'guest@pawsnora.com',
-          tenantCredential: tenantGateway,
+          recipientPhone: dto.customer_phone,
+          subject: `Pesanan ${orderNumber} Diterima`,
+          body: `Halo ${dto.customer_name.trim()}, pesanan toko online Anda ${orderNumber} di ${profile.branch_name} telah dibuat (Kurir: ${dto.courier_provider}). Silakan selesaikan pembayaran dan pantau status di Portal Anabul.`,
+          idempotencyKey: `auto:order-created:${orderNumber}`,
         });
-        await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
-          profile.organization_id,
-          charge.provider,
-          orderId,
-          charge.payment_reference,
-          JSON.stringify({
-            order_number: orderNumber,
-            payment_method: 'QRIS_DYNAMIC',
-            payment_status: 'PENDING',
-            mode: charge.mode,
-            qr_string: charge.qr_string,
-            amount: charge.amount,
-            expires_at: charge.expires_at,
-          }),
-        ]);
-      } else {
-        await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
-          profile.organization_id,
-          'BRANCH_STATIC',
-          orderId,
-          `STATIC-${orderNumber}`,
-          JSON.stringify({
-            order_number: orderNumber,
-            payment_method: payMethod,
-            payment_status: 'PENDING',
-            mode: 'STATIC',
-            qr_string: null,
-            amount: totalAmount,
-            expires_at: null,
-          }),
-        ]);
-      }
 
-      await this.autoNotify.enqueueWhatsappInTx(client, {
-        organizationId: profile.organization_id,
-        recipientPhone: dto.customer_phone,
-        subject: `Pesanan ${orderNumber} Diterima`,
-        body: `Halo ${dto.customer_name.trim()}, pesanan toko online Anda ${orderNumber} di ${profile.branch_name} telah dibuat (Kurir: ${dto.courier_provider}). Silakan selesaikan pembayaran dan pantau status di Portal Anabul.`,
-        idempotencyKey: `auto:order-created:${orderNumber}`,
-      });
-      this.autoNotify.sendCustomerEmailBestEffort({
-        to: dto.customer_email,
-        subject: `Pesanan Toko Online ${orderNumber} — ${profile.branch_name}`,
-        heading: `Pesanan ${orderNumber} berhasil dibuat`,
-        body: `Halo ${dto.customer_name.trim()}, terima kasih telah berbelanja di ${profile.branch_name}. Gunakan nomor pesanan ${orderNumber} untuk memantau status pengiriman.`,
-      });
-      this.realtime.publishBranchEvent({
-        organizationId: profile.organization_id,
-        branchId: profile.branch_id,
-        eventType: 'ecommerce.order.created',
-        title: 'Pesanan Toko Online Baru',
-        message: `Pesanan ${orderNumber} dari ${dto.customer_name.trim()} telah masuk.`,
-        invalidateKeys: ['ecommerce-orders', 'dashboard'],
-      });
+        return this.loadOrderViewInTx(client, profile.organization_id, orderRow);
+      },
+    );
 
-      return this.loadOrderViewInTx(client, profile.organization_id, orderRow);
+    this.autoNotify.sendCustomerEmailBestEffort({
+      to: dto.customer_email,
+      subject: `Pesanan Toko Online ${orderNumber} — ${profile.branch_name}`,
+      heading: `Pesanan ${orderNumber} berhasil dibuat`,
+      body: `Halo ${dto.customer_name.trim()}, terima kasih telah berbelanja di ${profile.branch_name}. Gunakan nomor pesanan ${orderNumber} untuk memantau status pengiriman.`,
     });
+    this.realtime.publishBranchEvent({
+      organizationId: profile.organization_id,
+      branchId: profile.branch_id,
+      eventType: 'ecommerce.order.created',
+      title: 'Pesanan Toko Online Baru',
+      message: `Pesanan ${orderNumber} dari ${dto.customer_name.trim()} telah masuk.`,
+      invalidateKeys: ['ecommerce-orders', 'dashboard'],
+    });
+    return orderView;
   }
 
   async lookupPublicOrder(orderNumber: string): Promise<StorefrontOrderView> {
@@ -717,9 +1017,15 @@ export class EcommerceService {
       });
     }
     const orgId = String(orderRow.organization_id);
-    return this.prisma.withTenantTransaction(orgId, (client) =>
+    const view = await this.prisma.withTenantTransaction(orgId, (client) =>
       this.loadOrderViewInTx(client, orgId, orderRow),
     );
+    return {
+      ...view,
+      customer_phone: this.maskPhone(view.customer_phone),
+      customer_email: view.customer_email ? this.maskEmail(view.customer_email) : null,
+      shipping_address: view.shipping_address ? this.maskAddress(view.shipping_address) : null,
+    };
   }
 
   async getPublicOrderPaymentStatus(orderNumber: string) {
@@ -830,7 +1136,7 @@ export class EcommerceService {
 
   async createPublicReview(
     dto: CreatePublicReviewDto,
-    options?: { fromAuthenticatedPortal?: boolean },
+    options?: { fromAuthenticatedPortal?: boolean; portalUserId?: string },
   ): Promise<BranchReviewView> {
     const profile = await this.resolvePublicProfile(dto.org_slug, dto.branch_code);
     return this.prisma.withTenantTransaction(profile.organization_id, async (client) => {
@@ -888,8 +1194,21 @@ export class EcommerceService {
           verifiedSourceType = 'POS_SALE';
         } else if (
           options?.fromAuthenticatedPortal &&
+          options.portalUserId &&
           dto.verified_source_type === 'CLINIC_VISIT'
         ) {
+          const visitMatch = await client.query<{ id: string }>(
+            VERIFY_PORTAL_USER_CLINIC_VISIT_SQL,
+            [profile.organization_id, profile.branch_id, options.portalUserId],
+          );
+          if (!visitMatch.rows[0]) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message:
+                'Tidak ditemukan riwayat kunjungan klinis terverifikasi pada akun Anda untuk cabang ini.',
+            });
+          }
           verifiedSourceType = 'CLINIC_VISIT';
         } else {
           throw new DomainException({
@@ -898,7 +1217,37 @@ export class EcommerceService {
             message: `Kode transaksi '${refCode}' tidak ditemukan di cabang ini. Periksa kembali nomor pesanan, kode booking, atau nomor struk Anda.`,
           });
         }
-      } else if (options?.fromAuthenticatedPortal && dto.verified_source_type === 'CLINIC_VISIT') {
+      } else if (
+        options?.fromAuthenticatedPortal &&
+        options.portalUserId &&
+        dto.verified_source_type === 'CLINIC_VISIT'
+      ) {
+        const visitMatch = await client.query<{ id: string }>(VERIFY_PORTAL_USER_CLINIC_VISIT_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          options.portalUserId,
+        ]);
+        if (!visitMatch.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message:
+              'Tidak ditemukan riwayat kunjungan klinis terverifikasi pada akun Anda untuk cabang ini.',
+          });
+        }
+        const recentVisitor = await client.query<{ id: string }>(CHECK_RECENT_VISITOR_REVIEW_SQL, [
+          profile.organization_id,
+          profile.branch_id,
+          dto.customer_name.trim(),
+        ]);
+        if (recentVisitor.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message:
+              'Anda baru saja mengirim ulasan untuk cabang ini dalam 24 jam terakhir. Coba lagi besok.',
+          });
+        }
         verifiedSourceType = 'CLINIC_VISIT';
       } else {
         const recentVisitor = await client.query<{ id: string }>(CHECK_RECENT_VISITOR_REVIEW_SQL, [
@@ -950,15 +1299,24 @@ export class EcommerceService {
     lat?: string;
     lng?: string;
     radius_km?: string;
-  }): Promise<PublicGlobalProductView[]> {
-    const branches = await this.discoverPublicBranches({
+    in_stock_only?: string;
+    page?: string;
+    page_size?: string;
+  }): Promise<PublicGlobalProductView[] | EnvelopedPayload<PublicGlobalProductView[]>> {
+    const branches = await this.discoverPublicBranchesList({
       city: query.city,
       ecommerce_only: 'true',
       lat: query.lat,
       lng: query.lng,
       radius_km: query.radius_km,
     });
-    if (branches.length === 0) return [];
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 9,
+      maxPageSize: 100,
+    });
+    if (branches.length === 0) {
+      return pag.requested ? envelopedPaginated([], 1, pag.pageSize, 0) : [];
+    }
 
     const selectedBranches = branches.slice(0, 40);
     const branchProductsMap = new Map<string, PublicStorefrontCatalogItem[]>();
@@ -967,7 +1325,7 @@ export class EcommerceService {
     // 1. Cek cache Redis per cabang (TTL 90 detik) agar ribuan request tidak membebani PostgreSQL
     await Promise.all(
       selectedBranches.map(async (branch) => {
-        const cacheKey = `org:${branch.organization_id}:public:products:${branch.branch_id}`;
+        const cacheKey = `org:${branch.organization_id}:public:products:v2:${branch.branch_id}`;
         const cached = await this.cache.getJson<PublicStorefrontCatalogItem[]>(cacheKey);
         if (cached) {
           branchProductsMap.set(branch.branch_id, cached);
@@ -997,7 +1355,7 @@ export class EcommerceService {
           await Promise.all(
             loaded.map(async ({ branchId, rows }) => {
               branchProductsMap.set(branchId, rows);
-              await this.cache.setJson(`org:${orgId}:public:products:${branchId}`, rows, 90);
+              await this.cache.setJson(`org:${orgId}:public:products:v2:${branchId}`, rows, 90);
             }),
           );
         }),
@@ -1005,11 +1363,15 @@ export class EcommerceService {
     }
 
     const keyword = query.q?.trim().toLowerCase();
+    const inStockOnly = query.in_stock_only === 'true' || query.in_stock_only === '1';
     const results: PublicGlobalProductView[] = [];
 
     for (const branch of selectedBranches) {
       const products = branchProductsMap.get(branch.branch_id) ?? [];
       for (const p of products) {
+        if (inStockOnly && Number(p.available_stock) <= 0) {
+          continue;
+        }
         if (
           keyword &&
           !p.product_name.toLowerCase().includes(keyword) &&
@@ -1034,10 +1396,21 @@ export class EcommerceService {
       }
     }
 
-    if (query.lat && query.lng) {
-      results.sort((a, b) => (a.distance_km ?? 99999) - (b.distance_km ?? 99999));
+    results.sort((a, b) => {
+      const aReady = Number(a.available_stock) > 0 ? 1 : 0;
+      const bReady = Number(b.available_stock) > 0 ? 1 : 0;
+      if (aReady !== bReady) return bReady - aReady;
+      if (query.lat && query.lng) {
+        const distDiff = (a.distance_km ?? 99999) - (b.distance_km ?? 99999);
+        if (distDiff !== 0) return distDiff;
+      }
+      return a.product_name.localeCompare(b.product_name);
+    });
+    if (!pag.requested) {
+      return results.slice(0, 100);
     }
-    return results.slice(0, 100);
+    const { slice, pagination } = paginateArray(results, pag.page, pag.pageSize);
+    return { data: slice, meta: { ...pagination } };
   }
 
   async getPublicRegions(query: {
@@ -1045,7 +1418,8 @@ export class EcommerceService {
     city?: string;
     district?: string;
   }): Promise<PublicRegionHierarchyView> {
-    const branches = await this.discoverPublicBranches({});
+    const discovered = await this.discoverPublicBranches({});
+    const branches = Array.isArray(discovered) ? discovered : discovered.data;
     const provinces = [
       ...new Set(branches.map((b) => b.province).filter(Boolean) as string[]),
     ].sort();
@@ -1353,6 +1727,13 @@ export class EcommerceService {
     );
 
     for (const org of orgsRes.rows) {
+      let postCommitEvent: {
+        organizationId: string;
+        branchId: string;
+        title: string;
+        message: string;
+      } | null = null;
+
       const matched = await this.prisma.withTenantTransaction(org.id, async (client) => {
         const ordRes = await client.query<Record<string, unknown>>(
           FIND_STOREFRONT_ORDER_BY_TRACKING_SQL,
@@ -1364,15 +1745,27 @@ export class EcommerceService {
         const orderId = String(order.id);
         const branchId = String(order.branch_id);
         const orderNumber = String(order.order_number);
-        const nextStatus = mappedStatus ?? (String(order.status) as StorefrontOrderStatus);
+        const currentStatus = String(order.status) as StorefrontOrderStatus;
 
-        if (mappedStatus && mappedStatus !== String(order.status)) {
+        if (currentStatus === 'COMPLETED' || currentStatus === 'CANCELLED') {
+          return { status: 'IGNORED_TERMINAL_ORDER', order_number: orderNumber };
+        }
+
+        const nextStatus = mappedStatus ?? currentStatus;
+
+        if (mappedStatus && mappedStatus !== currentStatus) {
           await client.query(ADVANCE_STOREFRONT_ORDER_UPDATE_STOREFRONT_ORDERS_SQL, [
             org.id,
             orderId,
             mappedStatus,
             trackingRef,
           ]);
+          if (mappedStatus === 'CANCELLED') {
+            await client.query(ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_SQL, [
+              org.id,
+              orderId,
+            ]);
+          }
         }
 
         const desc =
@@ -1395,19 +1788,35 @@ export class EcommerceService {
           });
         }
 
-        this.realtime.publishBranchEvent({
+        postCommitEvent = {
           organizationId: org.id,
           branchId,
-          eventType: 'ecommerce.updated',
           title: `Update Kurir ${orderNumber}`,
           message: desc,
-          invalidateKeys: ['ecommerce-orders'],
-        });
+        };
 
         return { status: 'PROCESSED', order_number: orderNumber };
       });
 
-      if (matched) return matched;
+      if (matched) {
+        if (postCommitEvent) {
+          const ev = postCommitEvent as {
+            organizationId: string;
+            branchId: string;
+            title: string;
+            message: string;
+          };
+          this.realtime.publishBranchEvent({
+            organizationId: ev.organizationId,
+            branchId: ev.branchId,
+            eventType: 'ecommerce.updated',
+            title: ev.title,
+            message: ev.message,
+            invalidateKeys: ['ecommerce-orders'],
+          });
+        }
+        return matched;
+      }
     }
 
     return { status: 'ORDER_NOT_FOUND' };
@@ -1672,23 +2081,48 @@ export class EcommerceService {
         );
       })
       .then(async (view) => {
-        await this.cache.deleteKey(`org:${orgId}:public:products:${branchId}`);
+        await this.cache.deleteKey(`org:${orgId}:public:products:v2:${branchId}`);
         return view;
       });
   }
 
-  async listStorefrontOrders(auth: AuthContext): Promise<StorefrontOrderView[]> {
+  async listStorefrontOrders(
+    auth: AuthContext,
+    query: { q?: string; status?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<StorefrontOrderView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 50,
+      maxPageSize: 100,
+    });
+    const statusFilter = query.status?.trim() || null;
+    const search = query.q?.trim() || null;
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(LIST_STOREFRONT_ORDERS_SQL, [
+      const countRes = await client.query<{ total: number }>(COUNT_STOREFRONT_ORDERS_SQL, [
         orgId,
         branchId,
+        statusFilter,
+        search,
+      ]);
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const res = await client.query<Record<string, unknown>>(LIST_STOREFRONT_ORDERS_PAGED_SQL, [
+        orgId,
+        branchId,
+        statusFilter,
+        search,
+        pag.pageSize,
+        safeOffset,
       ]);
       const orders: StorefrontOrderView[] = [];
       for (const row of res.rows) {
         orders.push(await this.loadOrderViewInTx(client, orgId, row));
       }
-      return orders;
+      return envelopedPaginated(orders, safePage, pag.pageSize, total);
     });
   }
 
@@ -1699,9 +2133,11 @@ export class EcommerceService {
     correlationId: string,
   ): Promise<StorefrontOrderView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const isProd = this.config.get('NODE_ENV') === 'production';
+
+    const orderView = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const currentRes = await client.query<Record<string, unknown>>(
-        SELECT_STOREFRONT_ORDER_BY_ID_SQL,
+        SELECT_STOREFRONT_ORDER_BY_ID_FOR_UPDATE_SQL,
         [orgId, orderId],
       );
       const current = currentRes.rows[0];
@@ -1744,7 +2180,6 @@ export class EcommerceService {
         );
 
         if (activeRes.rows.length > 0) {
-          // Cek apakah saldo tersedia untuk dipotong via facade resmi InventoryService (ADR-0004)
           const movements = activeRes.rows.map((r) => ({
             warehouseId: r.warehouse_id,
             productVariantId: r.product_variant_id,
@@ -1756,14 +2191,25 @@ export class EcommerceService {
             referenceId: orderId,
             reason: `Pengiriman pesanan toko online ${String(current.order_number)}`,
           }));
-          try {
+          if (isProd) {
             await this.inventory.postMovementsInTx(client, {
               organizationId: orgId,
               actorUserId: auth.userId,
               lines: movements,
             });
-          } catch {
-            // Jika stok awal belum di-input di sandbox, tetap catat status konsumsi reservasi tanpa memblokir demo
+          } else {
+            await client.query('SAVEPOINT sp_storefront_stock');
+            try {
+              await this.inventory.postMovementsInTx(client, {
+                organizationId: orgId,
+                actorUserId: auth.userId,
+                lines: movements,
+              });
+              await client.query('RELEASE SAVEPOINT sp_storefront_stock');
+            } catch {
+              await client.query('ROLLBACK TO SAVEPOINT sp_storefront_stock');
+              await client.query('RELEASE SAVEPOINT sp_storefront_stock');
+            }
           }
           await client.query(ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_2_SQL, [
             orgId,
@@ -1797,14 +2243,12 @@ export class EcommerceService {
         },
       });
 
-      const orderView = await this.loadOrderViewInTx(
+      const view = await this.loadOrderViewInTx(
         client,
         orgId,
         updatedRes.rows[0] as Record<string, unknown>,
       );
-      const trackPart = orderView.tracking_number
-        ? ` Nomor resi: ${orderView.tracking_number}.`
-        : '';
+      const trackPart = view.tracking_number ? ` Nomor resi: ${view.tracking_number}.` : '';
       let reviewInvitePart = '';
       if (dto.status === 'COMPLETED') {
         const profRes = await client.query<Record<string, unknown>>(
@@ -1822,29 +2266,57 @@ export class EcommerceService {
       }
       await this.autoNotify.enqueueWhatsappInTx(client, {
         organizationId: orgId,
-        recipientPhone: orderView.customer_phone,
-        subject: `Update Pesanan ${orderView.order_number}`,
-        body: `Halo ${orderView.customer_name}, status pesanan ${orderView.order_number} kini diperbarui menjadi ${orderView.status}.${trackPart}${reviewInvitePart}`,
+        recipientPhone: view.customer_phone,
+        subject: `Update Pesanan ${view.order_number}`,
+        body: `Halo ${view.customer_name}, status pesanan ${view.order_number} kini diperbarui menjadi ${view.status}.${trackPart}${reviewInvitePart}`,
         idempotencyKey: `auto:order-status:${orderId}:${dto.status}`,
       });
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'ecommerce.updated',
-        invalidateKeys: ['ecommerce-orders'],
-      });
-      return orderView;
+      return view;
     });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'ecommerce.updated',
+      invalidateKeys: ['ecommerce-orders'],
+    });
+    return orderView;
   }
 
-  async listOnlineBookings(auth: AuthContext): Promise<PublicBookingView[]> {
+  async listOnlineBookings(
+    auth: AuthContext,
+    query: { q?: string; status?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<PublicBookingView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 50,
+      maxPageSize: 100,
+    });
+    const statusFilter = query.status?.trim() || null;
+    const search = query.q?.trim() || null;
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(LIST_BRANCH_ONLINE_BOOKINGS_SQL, [
+      const countRes = await client.query<{ total: number }>(COUNT_BRANCH_ONLINE_BOOKINGS_SQL, [
         orgId,
         branchId,
+        statusFilter,
+        search,
       ]);
-      return res.rows.map((r) => this.mapBookingRow(r));
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const res = await client.query<Record<string, unknown>>(
+        LIST_BRANCH_ONLINE_BOOKINGS_PAGED_SQL,
+        [orgId, branchId, statusFilter, search, pag.pageSize, safeOffset],
+      );
+      return envelopedPaginated(
+        res.rows.map((r) => this.mapBookingRow(r)),
+        safePage,
+        pag.pageSize,
+        total,
+      );
     });
   }
 
@@ -1856,69 +2328,102 @@ export class EcommerceService {
     correlationId: string,
   ): Promise<PublicBookingView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(UPDATE_ONLINE_BOOKING_STATUS_SQL, [
-        orgId,
-        bookingId,
-        status,
-        dto?.reason?.trim() ?? null,
-      ]);
-      const row = res.rows[0];
-      if (!row || String(row.branch_id) !== branchId) {
-        throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Booking online tidak ditemukan.',
+    const { bookingView, decisionMsg } = await this.prisma.withTenantTransaction(
+      orgId,
+      async (client) => {
+        const res = await client.query<Record<string, unknown>>(UPDATE_ONLINE_BOOKING_STATUS_SQL, [
+          orgId,
+          bookingId,
+          status,
+          dto?.reason?.trim() ?? null,
+        ]);
+        const row = res.rows[0];
+        if (!row || String(row.branch_id) !== branchId) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Booking online tidak ditemukan.',
+          });
+        }
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: status === 'CONFIRMED' ? 'ONLINE_BOOKING_CONFIRMED' : 'ONLINE_BOOKING_REJECTED',
+          resourceType: 'PublicBookingRequest',
+          resourceId: bookingId,
+          outcome: 'SUCCESS',
+          correlationId,
         });
-      }
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        branchId,
-        actorType: 'USER',
-        actorUserId: auth.userId,
-        action: status === 'CONFIRMED' ? 'ONLINE_BOOKING_CONFIRMED' : 'ONLINE_BOOKING_REJECTED',
-        resourceType: 'PublicBookingRequest',
-        resourceId: bookingId,
-        outcome: 'SUCCESS',
-        correlationId,
-      });
-      const bookingView = this.mapBookingRow(row);
-      const decisionMsg =
-        status === 'CONFIRMED'
-          ? `Halo ${bookingView.customer_name}, kabar baik! Booking ${bookingView.booking_code} (${bookingView.service_name_snapshot} untuk ${bookingView.pet_name}) telah DIKONFIRMASI.`
-          : `Halo ${bookingView.customer_name}, mohon maaf booking ${bookingView.booking_code} tidak dapat diproses${dto?.reason ? ` (${dto.reason.trim()})` : ''}. Silakan pilih jadwal alternatif.`;
-      await this.autoNotify.enqueueWhatsappInTx(client, {
-        organizationId: orgId,
-        recipientPhone: bookingView.customer_phone,
-        subject: `Booking ${bookingView.booking_code} ${status === 'CONFIRMED' ? 'Dikonfirmasi' : 'Ditolak'}`,
-        body: decisionMsg,
-        idempotencyKey: `auto:booking-decision:${bookingId}:${status}`,
-      });
-      this.autoNotify.sendCustomerEmailBestEffort({
-        to: bookingView.customer_email,
-        subject: `Status Booking ${bookingView.booking_code}: ${status === 'CONFIRMED' ? 'Dikonfirmasi' : 'Ditolak'}`,
-        heading: `Booking ${bookingView.booking_code} ${status === 'CONFIRMED' ? 'Telah Dikonfirmasi' : 'Ditolak'}`,
-        body: decisionMsg,
-      });
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'ecommerce.updated',
-        invalidateKeys: ['ecommerce-bookings'],
-      });
-      return bookingView;
+        const view = this.mapBookingRow(row);
+        const msg =
+          status === 'CONFIRMED'
+            ? `Halo ${view.customer_name}, kabar baik! Booking ${view.booking_code} (${view.service_name_snapshot} untuk ${view.pet_name}) telah DIKONFIRMASI.`
+            : `Halo ${view.customer_name}, mohon maaf booking ${view.booking_code} tidak dapat diproses${dto?.reason ? ` (${dto.reason.trim()})` : ''}. Silakan pilih jadwal alternatif.`;
+        await this.autoNotify.enqueueWhatsappInTx(client, {
+          organizationId: orgId,
+          recipientPhone: view.customer_phone,
+          subject: `Booking ${view.booking_code} ${status === 'CONFIRMED' ? 'Dikonfirmasi' : 'Ditolak'}`,
+          body: msg,
+          idempotencyKey: `auto:booking-decision:${bookingId}:${status}`,
+        });
+        return { bookingView: view, decisionMsg: msg };
+      },
+    );
+
+    this.autoNotify.sendCustomerEmailBestEffort({
+      to: bookingView.customer_email,
+      subject: `Status Booking ${bookingView.booking_code}: ${status === 'CONFIRMED' ? 'Dikonfirmasi' : 'Ditolak'}`,
+      heading: `Booking ${bookingView.booking_code} ${status === 'CONFIRMED' ? 'Telah Dikonfirmasi' : 'Ditolak'}`,
+      body: decisionMsg,
     });
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'ecommerce.updated',
+      invalidateKeys: ['ecommerce-bookings'],
+    });
+    return bookingView;
   }
 
-  async listBranchReviews(auth: AuthContext): Promise<BranchReviewView[]> {
+  async listBranchReviews(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<BranchReviewView[]>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 50,
+      maxPageSize: 100,
+    });
+    const search = query.q?.trim() || null;
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(SELECT_BRANCH_REVIEWS_SQL, [
+      const countRes = await client.query<{ total: number }>(COUNT_BRANCH_REVIEWS_SQL, [
         orgId,
         branchId,
         false,
+        search,
       ]);
-      return res.rows.map((r) => this.mapReviewRow(r));
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const res = await client.query<Record<string, unknown>>(SELECT_BRANCH_REVIEWS_PAGED_SQL, [
+        orgId,
+        branchId,
+        false,
+        search,
+        pag.pageSize,
+        safeOffset,
+      ]);
+      return envelopedPaginated(
+        res.rows.map((r) => this.mapReviewRow(r)),
+        safePage,
+        pag.pageSize,
+        total,
+      );
     });
   }
 
@@ -2267,6 +2772,24 @@ export class EcommerceService {
       has_dynamic_qris: Boolean(tenantGateway),
       has_static_qris: hasStaticQris,
     };
+  }
+
+  private maskPhone(phone: string): string {
+    const clean = phone.trim();
+    if (clean.length <= 6) return '****';
+    return `${clean.slice(0, 4)}****${clean.slice(-3)}`;
+  }
+
+  private maskEmail(email: string): string {
+    const at = email.indexOf('@');
+    if (at <= 1) return '***';
+    return `${email.slice(0, 2)}***${email.slice(at)}`;
+  }
+
+  private maskAddress(address: string): string {
+    const clean = address.trim();
+    if (clean.length <= 16) return clean;
+    return `${clean.slice(0, 12)}...${clean.slice(-8)}`;
   }
 
   private mapReviewRow(row: Record<string, unknown>): BranchReviewView {

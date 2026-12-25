@@ -3,8 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
+import { PageTransition } from '@/components/motion/page-transition';
 import { useBranchRealtime } from '@/hooks/use-branch-realtime';
+import {
+  ApiClientError,
+  apiRequest,
+  describeApiError,
+  setActiveWorkspaceContext,
+} from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { businessEntityLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -16,9 +22,16 @@ import type {
   MyOrganizationSummary,
   WorkspaceShellProps,
 } from '../workspace-shell.types';
+import {
+  createEntitlementChecker,
+  evaluateWorkspaceNavAccess,
+  filterWorkspaceNavGroups,
+  findLongestMatchingNavItem,
+} from '../workspace-shell.utils';
 import { EmailVerificationBanner } from './email-verification-banner';
 import { SubscriptionStatusBanner } from './subscription-status-banner';
 import { WorkspaceAccessDenied } from './workspace-access-denied';
+import { WorkspaceMobileBottomNav } from './workspace-mobile-bottom-nav';
 import { WorkspaceOrgNotFound } from './workspace-org-not-found';
 import { WorkspaceSidebar } from './workspace-sidebar';
 import { WorkspaceSkeleton } from './workspace-skeleton';
@@ -92,11 +105,28 @@ export function WorkspaceShellInner({
     setMenuOpen(false);
   }, [pathname]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
   const activeOrg = orgsQuery.data?.find((o) => o.slug === orgSlug);
   const queryBranchCode = searchParams.get('branch');
   const activeBranch = activeOrg
     ? (activeOrg.branches.find((b) => b.code === queryBranchCode) ?? activeOrg.branches[0])
     : undefined;
+
+  setActiveWorkspaceContext(activeOrg?.organization_id ?? null, activeBranch?.id);
+  useEffect(() => () => setActiveWorkspaceContext(null, null), []);
 
   useBranchRealtime(activeOrg?.organization_id, activeBranch?.id);
 
@@ -127,32 +157,35 @@ export function WorkspaceShellInner({
   const permissionSet = new Set(effectivePermissions);
   const can = (code: string) => permissionSet.has(code);
 
-  const entitlementMap = new Map(
-    (activeOrg.entitlements ?? []).map((e) => [e.feature_code, e.is_enabled]),
-  );
-  const hasEntitlement = (featureCode: string | undefined) => {
-    if (!featureCode) return true;
-    const enabled = entitlementMap.get(featureCode);
-    return enabled === undefined ? true : enabled;
-  };
+  const hasEntitlement = createEntitlementChecker(activeOrg.entitlements);
+  const visibleGroups = filterWorkspaceNavGroups(WORKSPACE_NAV_GROUPS, can, hasEntitlement);
 
-  const matchedNavItem = WORKSPACE_NAV_GROUPS.flatMap((g) => g.items).find((item) => {
-    const href = `/org/${orgSlug}/${item.path}`;
-    return pathname === href || pathname.startsWith(`${href}/`);
-  });
-  const effectiveEntitlement = entitlement ?? matchedNavItem?.entitlement;
-  const effectivePermission = permission ?? matchedNavItem?.permission;
+  const matchedNavItem = findLongestMatchingNavItem(pathname, orgSlug, WORKSPACE_NAV_GROUPS);
+  const activeNavPath = findLongestMatchingNavItem(pathname, orgSlug, visibleGroups)?.path;
+  const navAccess =
+    permission === undefined && entitlement === undefined && matchedNavItem
+      ? evaluateWorkspaceNavAccess(matchedNavItem, can, hasEntitlement)
+      : (() => {
+          const effectiveEntitlement = entitlement ?? matchedNavItem?.entitlement;
+          const effectivePermission = permission ?? matchedNavItem?.permission;
+          if (effectiveEntitlement && !hasEntitlement(effectiveEntitlement)) {
+            return { allowed: false, deniedReason: 'entitlement' as const };
+          }
+          if (!matchesPermissionRule(effectivePermission, can)) {
+            return { allowed: false, deniedReason: 'permission' as const };
+          }
+          return { allowed: true, deniedReason: null };
+        })();
 
-  const hasPermissionAccess = matchesPermissionRule(effectivePermission, can);
-  const hasEntitlementAccess = hasEntitlement(effectiveEntitlement);
-  const hasPageAccess = hasPermissionAccess && hasEntitlementAccess;
+  const hasPageAccess = navAccess.allowed;
+  const deniedReason = navAccess.deniedReason ?? 'permission';
   const canSwitchOrg = (orgsQuery.data?.length ?? 0) > 1 || Boolean(user?.can_create_organization);
 
   return (
     <div className="min-h-screen bg-paper lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
       {menuOpen && (
         <div
-          className="fixed inset-0 z-30 animate-fade-in bg-ink/40 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-[55] animate-fade-in bg-ink/45 backdrop-blur-[2px] lg:hidden"
           onClick={() => setMenuOpen(false)}
           aria-hidden="true"
         />
@@ -160,7 +193,7 @@ export function WorkspaceShellInner({
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[264px] border-r border-line transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:w-auto lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-[60] h-full w-[280px] max-w-[86vw] border-r border-line shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-auto lg:max-w-none lg:translate-x-0 lg:shadow-none',
           menuOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
@@ -191,7 +224,7 @@ export function WorkspaceShellInner({
           onChangeBranch={changeBranch}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-7 sm:py-7">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-3.5 py-4 sm:px-7 sm:py-7">
           {user && !user.email_verified_at && (
             <EmailVerificationBanner
               email={user.email}
@@ -209,9 +242,9 @@ export function WorkspaceShellInner({
           />
 
           {hasPageAccess ? (
-            <>
+            <PageTransition>
               <PageHeader title={title} description={resolvedDescription} actions={actions} />
-              <div className="animate-fade-up">
+              <div>
                 {children({
                   org: activeOrg,
                   user,
@@ -221,19 +254,28 @@ export function WorkspaceShellInner({
                   hasEntitlement,
                 })}
               </div>
-            </>
+            </PageTransition>
           ) : (
             <WorkspaceAccessDenied
               orgSlug={orgSlug}
               branchSuffix={branchSuffix}
               entityLabel={entityLabel}
               title={title}
-              reason={!hasEntitlementAccess ? 'entitlement' : 'permission'}
+              reason={deniedReason}
               canManageBilling={can('org.billing.read')}
             />
           )}
         </main>
       </div>
+
+      <WorkspaceMobileBottomNav
+        orgSlug={orgSlug}
+        branchSuffix={branchSuffix}
+        activeNavPath={activeNavPath}
+        visibleGroups={visibleGroups}
+        menuOpen={menuOpen}
+        onOpenMenu={() => setMenuOpen(true)}
+      />
     </div>
   );
 }

@@ -5,6 +5,13 @@ export const PORTAL_SELECT_USER_PROFILE_SQL = `
   LIMIT 1
 `;
 
+export const PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL = `
+  SELECT id
+  FROM users
+  WHERE phone = $1 AND id <> $2 AND is_active = true
+  LIMIT 1
+`;
+
 export const PORTAL_UPDATE_USER_PHONE_SQL = `
   UPDATE users
   SET phone = $2, updated_at = NOW()
@@ -29,6 +36,7 @@ export const PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL = `
   WHERE portal_user_id IS NULL
     AND phone = $2
     AND deleted_at IS NULL
+    AND (email IS NULL OR LOWER(email) = LOWER($3))
   RETURNING id, organization_id, full_name
 `;
 

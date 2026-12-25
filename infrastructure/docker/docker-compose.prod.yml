@@ -14,11 +14,14 @@ services:
     image: postgres:16-alpine
     container_name: pawsnora-postgres
     restart: unless-stopped
+    mem_limit: 384m
     environment:
       POSTGRES_DB: petcare_os
       POSTGRES_USER: petcare_owner
       POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?POSTGRES_OWNER_PASSWORD wajib diisi}
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD wajib diisi}
+      EVOLUTION_DB_USER: ${EVOLUTION_DB_USER:-evolution_api_user}
+      EVOLUTION_DB_PASSWORD: ${EVOLUTION_DB_PASSWORD:-}
     volumes:
       - pawsnora_pg_data:/var/lib/postgresql/data
       - ./init-prod:/docker-entrypoint-initdb.d:ro
@@ -35,7 +38,8 @@ services:
     image: redis:7-alpine
     container_name: pawsnora-redis-bullmq
     restart: unless-stopped
-    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    mem_limit: 128m
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '96mb', '--maxmemory-policy', 'noeviction']
     volumes:
       - pawsnora_redis_bullmq_data:/data
     healthcheck:
@@ -51,7 +55,8 @@ services:
     image: redis:7-alpine
     container_name: pawsnora-redis-cache
     restart: unless-stopped
-    command: ['redis-server', '--maxmemory', '128mb', '--maxmemory-policy', 'allkeys-lru']
+    mem_limit: 96m
+    command: ['redis-server', '--maxmemory', '64mb', '--maxmemory-policy', 'allkeys-lru']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
@@ -90,6 +95,7 @@ services:
     image: pawsnora-api:latest
     container_name: pawsnora-api
     restart: unless-stopped
+    mem_limit: 512m
     depends_on:
       postgres:
         condition: service_healthy
@@ -99,6 +105,7 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: '--max-old-space-size=384'
       ENABLE_QUEUE_WORKERS: ${ENABLE_QUEUE_WORKERS:-true}
       APP_VERSION: ${APP_VERSION:-1.0.0}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -107,7 +114,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS wajib diisi}
       WEB_BASE_URL: ${WEB_BASE_URL:?WEB_BASE_URL wajib diisi}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       DATABASE_URL: postgresql://petcare_app:${POSTGRES_APP_PASSWORD}@postgres:5432/petcare_os?schema=public
       REDIS_BULLMQ_URL: redis://redis-bullmq:6379/0
       REDIS_CACHE_URL: redis://redis-cache:6379/0
@@ -174,16 +181,28 @@ services:
     image: pawsnora-web:latest
     container_name: pawsnora-web
     restart: unless-stopped
+    mem_limit: 384m
     depends_on:
       api:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: '--max-old-space-size=256'
       INTERNAL_API_BASE_URL: http://api:3001/api/v1
       SITE_PUBLIC_URL: ${WEB_BASE_URL:-https://pawsnora.com}
       NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-Pawsnora}
       NEXT_PUBLIC_APP_ENV: ${NEXT_PUBLIC_APP_ENV:-production}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?NEXT_PUBLIC_API_BASE_URL wajib diisi}
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(\"http://127.0.0.1:3000/\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks:
       - pawsnora_internal
 
@@ -192,6 +211,7 @@ services:
     image: caddy:2-alpine
     container_name: pawsnora-caddy
     restart: unless-stopped
+    mem_limit: 128m
     depends_on:
       - api
       - web
@@ -208,12 +228,13 @@ services:
       - pawsnora_internal
 
   # Evolution API v2 (WhatsApp Multi-Sesi Scan QR per Cabang — ringan berbasis Baileys)
-  # Aktifkan dengan: docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.prod --profile whatsapp up -d evolution-api
+  # Aktifkan dengan: ./scripts/deploy-ec2.sh whatsapp
   evolution-api:
     image: evoapicloud/evolution-api:v2.3.8
     container_name: pawsnora-evolution-api
     profiles: ['whatsapp']
     restart: unless-stopped
+    mem_limit: 384m
     depends_on:
       postgres:
         condition: service_healthy
@@ -225,7 +246,7 @@ services:
       AUTHENTICATION_API_KEY: ${WHATSAPP_QR_GATEWAY_API_KEY:?WHATSAPP_QR_GATEWAY_API_KEY wajib diisi di .env.prod}
       DATABASE_ENABLED: 'true'
       DATABASE_PROVIDER: postgresql
-      DATABASE_CONNECTION_URI: postgresql://petcare_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/petcare_os?schema=evolution_api
+      DATABASE_CONNECTION_URI: postgresql://${EVOLUTION_DB_USER:-evolution_api_user}:${EVOLUTION_DB_PASSWORD:-${POSTGRES_OWNER_PASSWORD}}@postgres:5432/petcare_os?schema=evolution_api
       DATABASE_CONNECTION_CLIENT_NAME: pawsnora_evolution
       DATABASE_SAVE_DATA_INSTANCE: 'true'
       DATABASE_SAVE_DATA_NEW_MESSAGE: 'false'

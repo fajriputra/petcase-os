@@ -12,12 +12,13 @@ export default function GovernancePage() {
       title="Tata Kelola & Kepatuhan"
       description="Kelola persetujuan berjenjang, SOP internal, laporan insiden, serta riwayat akses rekam medis."
     >
-      {({ org, activeBranchId, can }) => (
+      {({ org, activeBranchId, can, hasEntitlement }) => (
         <GovernancePageContent
           orgId={org.organization_id}
           orgSlug={params.orgSlug}
           branchId={activeBranchId}
           can={can}
+          hasEntitlement={hasEntitlement}
         />
       )}
     </WorkspaceShell>

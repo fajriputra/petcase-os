@@ -2,6 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  parsePaginationQuery,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { sha256Hex } from '../../common/security/crypto.util';
@@ -107,6 +112,7 @@ import {
   SUBMIT_REVIEW_UPDATE_ENCOUNTERS_SQL,
   VOID_ENCOUNTER_SELECT_ENCOUNTERS_SQL,
   VOID_ENCOUNTER_UPDATE_ENCOUNTERS_SQL,
+  buildCountEncountersSql,
   buildListEncountersSELECTEncountersSql,
   buildUpdateDraftUPDATEEncountersSql,
   buildUpdateTreatmentPlanUPDATETreatmentPlansSql,
@@ -125,9 +131,15 @@ export class ClinicalService {
     auth: AuthContext,
     query: ListEncountersQueryDto,
     petIdOverride?: string,
-  ): Promise<{ items: EncounterSummaryView[] }> {
+  ): Promise<
+    { items: EncounterSummaryView[] } | EnvelopedPayload<{ items: EncounterSummaryView[] }>
+  > {
     const orgId = auth.organizationId as string;
     const branchFilter = petIdOverride ? null : auth.activeBranchId;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conditions: string[] = ['e.organization_id = $1'];
@@ -158,6 +170,13 @@ export class ClinicalService {
         conditions.push(`e.occurred_at <= $${idx++}::timestamptz`);
         params.push(query.to);
       }
+      if (query.q?.trim()) {
+        conditions.push(
+          `(p.name ILIKE $${idx} OR COALESCE(c.full_name, '') ILIKE $${idx} OR COALESCE(e.chief_complaint, '') ILIKE $${idx} OR COALESCE(u.full_name, '') ILIKE $${idx})`,
+        );
+        params.push(`%${query.q.trim()}%`);
+        idx++;
+      }
 
       if (petIdOverride) {
         await this.audit.recordMedicalAccessInTx(client, {
@@ -171,39 +190,57 @@ export class ClinicalService {
         });
       }
 
+      const mapRow = (r: ListEncountersQueryRow): EncounterSummaryView => ({
+        id: r.id,
+        organization_id: r.organization_id,
+        branch_id: r.branch_id,
+        branch_name: r.branch_name,
+        pet_id: r.pet_id,
+        pet_name: r.pet_name,
+        species_name: r.species_name,
+        owner_name: r.owner_name,
+        appointment_id: r.appointment_id,
+        admission_id: r.admission_id,
+        status: r.status,
+        occurred_at: r.occurred_at.toISOString(),
+        chief_complaint: r.chief_complaint,
+        author_user_id: r.author_user_id,
+        author_name: r.author_name,
+        finalized_at: r.finalized_at ? r.finalized_at.toISOString() : null,
+        finalized_by_user_id: r.finalized_by_user_id,
+        attestation_confirmed: r.attestation_confirmed,
+        voided_at: r.voided_at ? r.voided_at.toISOString() : null,
+        void_reason: r.void_reason,
+        is_shared_with_customer: r.is_shared_with_customer,
+        version: r.version,
+        created_at: r.created_at.toISOString(),
+        updated_at: r.updated_at.toISOString(),
+      });
+
+      const whereClause = conditions.join(' AND ');
+      if (pag.requested) {
+        const countRes = await client.query<{ total: number }>(
+          buildCountEncountersSql(whereClause),
+          params,
+        );
+        const total = Number(countRes.rows[0]?.total ?? 0);
+        const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+        const safePage = Math.min(pag.page, totalPages);
+        const safeOffset = (safePage - 1) * pag.pageSize;
+
+        const res = await client.query<ListEncountersQueryRow>(
+          buildListEncountersSELECTEncountersSql(whereClause, `LIMIT $${idx} OFFSET $${idx + 1}`),
+          [...params, pag.pageSize, safeOffset],
+        );
+        return envelopedPaginated({ items: res.rows.map(mapRow) }, safePage, pag.pageSize, total);
+      }
+
       const res = await client.query<ListEncountersQueryRow>(
-        buildListEncountersSELECTEncountersSql(conditions.join(' AND ')),
+        buildListEncountersSELECTEncountersSql(whereClause),
         params,
       );
 
-      return {
-        items: res.rows.map((r) => ({
-          id: r.id,
-          organization_id: r.organization_id,
-          branch_id: r.branch_id,
-          branch_name: r.branch_name,
-          pet_id: r.pet_id,
-          pet_name: r.pet_name,
-          species_name: r.species_name,
-          owner_name: r.owner_name,
-          appointment_id: r.appointment_id,
-          admission_id: r.admission_id,
-          status: r.status,
-          occurred_at: r.occurred_at.toISOString(),
-          chief_complaint: r.chief_complaint,
-          author_user_id: r.author_user_id,
-          author_name: r.author_name,
-          finalized_at: r.finalized_at ? r.finalized_at.toISOString() : null,
-          finalized_by_user_id: r.finalized_by_user_id,
-          attestation_confirmed: r.attestation_confirmed,
-          voided_at: r.voided_at ? r.voided_at.toISOString() : null,
-          void_reason: r.void_reason,
-          is_shared_with_customer: r.is_shared_with_customer,
-          version: r.version,
-          created_at: r.created_at.toISOString(),
-          updated_at: r.updated_at.toISOString(),
-        })),
-      };
+      return { items: res.rows.map(mapRow) };
     });
   }
 
@@ -1195,6 +1232,23 @@ export class ClinicalService {
           code: 'FORBIDDEN',
           subCode: 'BRANCH_SCOPE_MISMATCH',
           message: 'Formulir persetujuan milik cabang lain.',
+        });
+      }
+      if (c.status === 'SIGNED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Formulir persetujuan medis ini sudah ditandatangani.',
+        });
+      }
+      if (c.status === 'REVOKED' || c.status === 'EXPIRED' || c.status === 'DECLINED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Formulir persetujuan medis yang telah dicabut, kedaluwarsa, atau ditolak tidak dapat ditandatangani.',
         });
       }
 

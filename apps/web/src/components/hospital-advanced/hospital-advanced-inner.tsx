@@ -1,12 +1,16 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Droplets, Radio, Wrench } from 'lucide-react';
 import { useState } from 'react';
+import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { extractList } from '@/lib/extract-list';
@@ -20,23 +24,21 @@ import {
 } from './hospital-advanced.constants';
 import type {
   BloodUnitItem,
+  HospitalAdvancedInnerProps,
   IcuLogItem,
   ImagingStudyItem,
   LabDeviceMsgItem,
   MedicalEquipmentItem,
 } from './hospital-advanced.types';
 
-export function HospitalAdvancedInner({
-  orgId,
-  branchId,
-  canManage,
-}: {
-  orgId: string;
-  branchId: string | undefined;
-  canManage: boolean;
-}) {
+export function HospitalAdvancedInner({ orgId, branchId, canManage }: HospitalAdvancedInnerProps) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<HospitalAdvancedTabId>('blood');
+
+  const bloodPag = useServerPagination(10);
+  const eqPag = useServerPagination(10);
+  const imgPag = useServerPagination(10);
+  const hl7Pag = useServerPagination(10);
 
   // Blood bank form
   const [unitCode, setUnitCode] = useState('');
@@ -66,68 +68,73 @@ export function HospitalAdvancedInner({
     queryKey: ['patients', orgId, 'options'],
     queryFn: async () =>
       extractList<{ id: string; name: string }>(
-        (await apiRequest<unknown>('/pets', { organizationId: orgId })).data,
+        (await apiRequest<unknown>('/pets?page=1&page_size=100', { organizationId: orgId })).data,
       ),
   });
 
   const bloodQuery = useQuery({
-    queryKey: ['hospital-advanced', orgId, branchId, 'blood'],
+    queryKey: ['hospital-advanced', orgId, branchId, 'blood', bloodPag.page, bloodPag.pageSize],
     enabled: Boolean(branchId) && tab === 'blood',
-    queryFn: async () =>
-      (
-        await apiRequest<BloodUnitItem[]>('/hospital-advanced/blood-bank', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const res = await apiRequest<BloodUnitItem[]>(
+        `/hospital-advanced/blood-bank?page=${bloodPag.page}&page_size=${bloodPag.pageSize}`,
+        { organizationId: orgId, branchId },
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
-  const icuQuery = useQuery({
+  const icuFeed = useServerInfiniteList<IcuLogItem>({
     queryKey: ['hospital-advanced', orgId, branchId, 'icu'],
     enabled: Boolean(branchId) && tab === 'icu',
-    queryFn: async () =>
-      (
-        await apiRequest<IcuLogItem[]>('/hospital-advanced/icu-logs', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    pageSize: 15,
+    fetchPage: async (page, pageSize) => {
+      const res = await apiRequest<IcuLogItem[]>(
+        `/hospital-advanced/icu-logs?page=${page}&page_size=${pageSize}`,
+        { organizationId: orgId, branchId },
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
   const eqQuery = useQuery({
-    queryKey: ['hospital-advanced', orgId, branchId, 'equipments'],
+    queryKey: ['hospital-advanced', orgId, branchId, 'equipments', eqPag.page, eqPag.pageSize],
     enabled: Boolean(branchId) && tab === 'equipment',
-    queryFn: async () =>
-      (
-        await apiRequest<MedicalEquipmentItem[]>('/hospital-advanced/equipments', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const res = await apiRequest<MedicalEquipmentItem[]>(
+        `/hospital-advanced/equipments?page=${eqPag.page}&page_size=${eqPag.pageSize}`,
+        { organizationId: orgId, branchId },
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
   const imagingQuery = useQuery({
-    queryKey: ['hospital-advanced', orgId, branchId, 'imaging'],
+    queryKey: ['hospital-advanced', orgId, branchId, 'imaging', imgPag.page, imgPag.pageSize],
     enabled: Boolean(branchId) && tab === 'imaging',
-    queryFn: async () =>
-      (
-        await apiRequest<ImagingStudyItem[]>('/hospital-advanced/imaging-studies', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const res = await apiRequest<ImagingStudyItem[]>(
+        `/hospital-advanced/imaging-studies?page=${imgPag.page}&page_size=${imgPag.pageSize}`,
+        { organizationId: orgId, branchId },
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
   const hl7Query = useQuery({
-    queryKey: ['hospital-advanced', orgId, branchId, 'hl7'],
+    queryKey: ['hospital-advanced', orgId, branchId, 'hl7', hl7Pag.page, hl7Pag.pageSize],
     enabled: Boolean(branchId) && tab === 'hl7',
-    queryFn: async () =>
-      (
-        await apiRequest<LabDeviceMsgItem[]>('/hospital-advanced/lab-device/messages', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const res = await apiRequest<LabDeviceMsgItem[]>(
+        `/hospital-advanced/lab-device/messages?page=${hl7Pag.page}&page_size=${hl7Pag.pageSize}`,
+        { organizationId: orgId, branchId },
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
   const addBloodMutation = useMutation({
@@ -238,6 +245,14 @@ export function HospitalAdvancedInner({
   });
 
   const petOptions = (petsQuery.data ?? []).map((p) => ({ value: p.id, label: p.name }));
+  const bloodItems = bloodQuery.data?.items ?? [];
+  const bloodMeta = bloodPag.resolveMeta(bloodQuery.data?.meta, bloodItems.length);
+  const eqItems = eqQuery.data?.items ?? [];
+  const eqMeta = eqPag.resolveMeta(eqQuery.data?.meta, eqItems.length);
+  const imagingItems = imagingQuery.data?.items ?? [];
+  const imagingMeta = imgPag.resolveMeta(imagingQuery.data?.meta, imagingItems.length);
+  const hl7Items = hl7Query.data?.items ?? [];
+  const hl7Meta = hl7Pag.resolveMeta(hl7Query.data?.meta, hl7Items.length);
 
   return (
     <div className="space-y-5">
@@ -314,46 +329,58 @@ export function HospitalAdvancedInner({
             </div>
           )}
 
-          {(bloodQuery.data ?? []).length === 0 ? (
+          {bloodItems.length === 0 ? (
             <EmptyState
               icon={<Droplets className="h-5 w-5" aria-hidden="true" />}
               title="Belum ada stok kantong darah"
               description="Daftarkan kantong darah donor untuk kesiapan transfusi darurat ICU & bedah."
             />
           ) : (
-            <div className="space-y-2">
-              {(bloodQuery.data ?? []).map((u) => (
-                <div
-                  key={u.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
-                >
-                  <div>
-                    <p className="font-mono text-xs font-semibold text-ink">
-                      {u.unit_code} · {u.species_code} ({u.blood_type})
-                    </p>
-                    <p className="text-xs text-ink-soft">
-                      {u.component_type} · {u.volume_ml} mL · Exp {formatDateTime(u.expires_at)}
-                    </p>
+            <div className="space-y-3">
+              <div className="space-y-2">
+                {bloodItems.map((u) => (
+                  <div
+                    key={u.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-mono text-xs font-semibold text-ink">
+                        {u.unit_code} · {u.species_code} ({u.blood_type})
+                      </p>
+                      <p className="text-xs text-ink-soft">
+                        {u.component_type} · {u.volume_ml} mL · Exp {formatDateTime(u.expires_at)}
+                      </p>
+                    </div>
+                    <Badge tone={u.status === 'AVAILABLE' ? 'ok' : 'neutral'}>
+                      {formatEnumLabel(u.status)}
+                    </Badge>
                   </div>
-                  <Badge tone={u.status === 'AVAILABLE' ? 'ok' : 'neutral'}>{u.status}</Badge>
-                </div>
-              ))}
+                ))}
+              </div>
+              <TablePagination
+                currentPage={bloodMeta.currentPage}
+                pageSize={bloodMeta.pageSize}
+                totalItems={bloodMeta.totalItems}
+                totalPages={bloodMeta.totalPages}
+                onPageChange={bloodPag.setPage}
+                onPageSizeChange={bloodPag.setPageSize}
+              />
             </div>
           )}
         </Panel>
       )}
 
       {tab === 'icu' && (
-        <Panel title="Log Pemantauan ICU & Ventilator">
-          {(icuQuery.data ?? []).length === 0 ? (
+        <Panel title={`Log Pemantauan ICU & Ventilator (${icuFeed.totalItems})`}>
+          {icuFeed.items.length === 0 ? (
             <EmptyState
               icon={<Activity className="h-5 w-5" aria-hidden="true" />}
               title="Belum ada log ICU / ventilator"
               description="Parameter FiO2, PEEP, SpO2, EtCO2, dan MAP pasien rawat intensif tercatat di sini."
             />
           ) : (
-            <div className="space-y-2">
-              {(icuQuery.data ?? []).map((log) => (
+            <div className="max-h-[32rem] space-y-2 overflow-y-auto pr-1">
+              {icuFeed.items.map((log) => (
                 <div key={log.id} className="rounded-xl border border-line bg-white p-4 text-xs">
                   <p className="font-semibold text-ink">
                     Mode: {log.ventilation_mode} · {formatDateTime(log.recorded_at)}
@@ -364,6 +391,14 @@ export function HospitalAdvancedInner({
                   </p>
                 </div>
               ))}
+              <InfiniteScrollSentinel
+                hasNextPage={icuFeed.hasNextPage}
+                isFetchingNextPage={icuFeed.isFetchingNextPage}
+                onLoadMore={icuFeed.fetchNextPage}
+                totalLoaded={icuFeed.items.length}
+                totalItems={icuFeed.totalItems}
+                endLabel="Seluruh log ICU ditampilkan"
+              />
             </div>
           )}
         </Panel>
@@ -412,33 +447,45 @@ export function HospitalAdvancedInner({
             </div>
           )}
 
-          <div className="space-y-2">
-            {(eqQuery.data ?? []).map((eq) => (
-              <div
-                key={eq.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
-              >
-                <div>
-                  <p className="font-semibold text-ink">
-                    <span className="font-mono text-forest-800">{eq.asset_code}</span> · {eq.name}
-                  </p>
-                  <p className="text-xs text-ink-soft">
-                    {formatEnumLabel(eq.category)} · Kalibrasi berikutnya:{' '}
-                    {eq.next_calibration_due_at ?? 'Belum dijadwalkan'}
-                  </p>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              {eqItems.map((eq) => (
+                <div
+                  key={eq.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"
+                >
+                  <div>
+                    <p className="font-semibold text-ink">
+                      <span className="font-mono text-forest-800">{eq.asset_code}</span> · {eq.name}
+                    </p>
+                    <p className="text-xs text-ink-soft">
+                      {formatEnumLabel(eq.category)} · Kalibrasi berikutnya:{' '}
+                      {eq.next_calibration_due_at ?? 'Belum dijadwalkan'}
+                    </p>
+                  </div>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => calibrateMutation.mutate(eq.id)}
+                    >
+                      Catat Kalibrasi PASS
+                    </Button>
+                  )}
                 </div>
-                {canManage && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => calibrateMutation.mutate(eq.id)}
-                  >
-                    Catat Kalibrasi PASS
-                  </Button>
-                )}
-              </div>
-            ))}
+              ))}
+            </div>
+            {eqItems.length > 0 && (
+              <TablePagination
+                currentPage={eqMeta.currentPage}
+                pageSize={eqMeta.pageSize}
+                totalItems={eqMeta.totalItems}
+                totalPages={eqMeta.totalPages}
+                onPageChange={eqPag.setPage}
+                onPageSizeChange={eqPag.setPageSize}
+              />
+            )}
           </div>
         </Panel>
       )}
@@ -496,20 +543,33 @@ export function HospitalAdvancedInner({
             </div>
           )}
 
-          <div className="space-y-2">
-            {(imagingQuery.data ?? []).map((st) => (
-              <div key={st.id} className="rounded-xl border border-line bg-white p-4 text-xs">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-ink">
-                    {st.modality} · {st.body_part}
+          <div className="space-y-3">
+            <div className="space-y-2">
+              {imagingItems.map((st) => (
+                <div key={st.id} className="rounded-xl border border-line bg-white p-4 text-xs">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-ink">
+                      {formatEnumLabel(st.modality)} · {st.body_part}
+                    </p>
+                    <Badge tone="forest">{st.study_instance_uid.slice(-10)}</Badge>
+                  </div>
+                  <p className="mt-1 text-ink-soft">
+                    {st.impression ?? 'Menunggu laporan radiolog'} ·{' '}
+                    {formatDateTime(st.performed_at)}
                   </p>
-                  <Badge tone="forest">{st.study_instance_uid.slice(-10)}</Badge>
                 </div>
-                <p className="mt-1 text-ink-soft">
-                  {st.impression ?? 'Menunggu laporan radiolog'} · {formatDateTime(st.performed_at)}
-                </p>
-              </div>
-            ))}
+              ))}
+            </div>
+            {imagingItems.length > 0 && (
+              <TablePagination
+                currentPage={imagingMeta.currentPage}
+                pageSize={imagingMeta.pageSize}
+                totalItems={imagingMeta.totalItems}
+                totalPages={imagingMeta.totalPages}
+                onPageChange={imgPag.setPage}
+                onPageSizeChange={imgPag.setPageSize}
+              />
+            )}
           </div>
         </Panel>
       )}
@@ -556,32 +616,45 @@ export function HospitalAdvancedInner({
                 disabled={!deviceName.trim() || !rawPayload.trim()}
                 onClick={() => ingestHl7Mutation.mutate()}
               >
-                Parse & Simpan Pesan Perangkat
+                Parse &amp; Simpan HL7
               </Button>
             </div>
           )}
 
-          <div className="space-y-2">
-            {(hl7Query.data ?? []).map((msg) => (
-              <div key={msg.id} className="rounded-xl border border-line bg-white p-4 text-xs">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-ink">
-                    {msg.device_name} ({msg.protocol})
-                  </p>
-                  <Badge tone="ok">{msg.parsed_results.length} parameter terbaca</Badge>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              {hl7Items.map((msg) => (
+                <div key={msg.id} className="rounded-xl border border-line bg-white p-4 text-xs">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-ink">
+                      {msg.device_name} ({msg.protocol})
+                    </p>
+                    <Badge tone="ok">{msg.parsed_results.length} parameter terbaca</Badge>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {msg.parsed_results.map((r, i) => (
+                      <span
+                        key={`${msg.id}-${i}`}
+                        className="rounded-md border border-line bg-paper/50 px-2 py-0.5 font-mono"
+                      >
+                        {r.parameter_code}: {r.result_value} {r.unit ?? ''} (
+                        {formatEnumLabel(r.flag)})
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {msg.parsed_results.map((r, i) => (
-                    <span
-                      key={`${msg.id}-${i}`}
-                      className="rounded-md border border-line bg-paper/50 px-2 py-0.5 font-mono"
-                    >
-                      {r.parameter_code}: {r.result_value} {r.unit ?? ''} ({r.flag})
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+            {hl7Items.length > 0 && (
+              <TablePagination
+                currentPage={hl7Meta.currentPage}
+                pageSize={hl7Meta.pageSize}
+                totalItems={hl7Meta.totalItems}
+                totalPages={hl7Meta.totalPages}
+                onPageChange={hl7Pag.setPage}
+                onPageSizeChange={hl7Pag.setPageSize}
+              />
+            )}
           </div>
         </Panel>
       )}

@@ -7,6 +7,7 @@ export interface ProductVariantItem {
   sell_price: string;
   currency_code: string;
   is_active: boolean;
+  available_stock?: string;
 }
 
 export interface ProductItem {
@@ -14,6 +15,7 @@ export interface ProductItem {
   sku: string;
   name: string;
   kind: string;
+  image_url?: string | null;
   track_batch: boolean;
   track_expiry: boolean;
   is_active: boolean;
@@ -94,4 +96,74 @@ export interface StockReservationRow {
   status: 'ACTIVE' | 'CONSUMED' | 'RELEASED' | 'EXPIRED';
   notes: string | null;
   created_at: string;
+}
+
+export interface ProductImageFieldProps {
+  orgId: string;
+  value: string;
+  productName?: string;
+  error?: string;
+  onChange: (nextUrl: string) => void;
+}
+
+export interface StockCountTabProps {
+  orgId: string;
+  branchId: string | undefined;
+  warehouses: WarehouseItem[];
+  canExecute: boolean;
+  canApprove: boolean;
+}
+
+export interface StockTransferItem {
+  id: string;
+  transfer_number: string;
+  source_warehouse_id: string;
+  source_warehouse_name: string;
+  destination_warehouse_id: string;
+  destination_warehouse_name: string;
+  status: string;
+  notes: string | null;
+  version: number;
+  created_at: string;
+  lines: Array<{
+    id: string;
+    variant_sku: string;
+    variant_name: string;
+    quantity_requested: string;
+  }>;
+}
+
+export interface StockTransfersTabProps {
+  orgId: string;
+  canManage: boolean;
+}
+
+export interface ProcurementTabProps {
+  orgId: string;
+  branchId: string | undefined;
+  canManageSuppliers: boolean;
+  canApprovePo: boolean;
+}
+
+export interface SupplierRef {
+  id: string;
+  name: string;
+}
+
+export interface SupplierReturnItem {
+  id: string;
+  return_number: string;
+  warehouse_name: string;
+  supplier_name: string;
+  status: string;
+  reason: string;
+  created_at: string;
+  lines: Array<{ id: string; variant_name: string; quantity: string }>;
+}
+
+export interface SupplierReturnsPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  suppliers: SupplierRef[];
+  canReceive: boolean;
 }

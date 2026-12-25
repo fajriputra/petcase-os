@@ -10,7 +10,8 @@ export default function NewWhatsappChannelPage() {
     <WorkspaceShell
       orgSlug={params.orgSlug}
       title="Hubungkan WhatsApp"
-      permission="integration.credential.manage"
+      permission="integration.whatsapp.manage"
+      entitlement="module.whatsapp"
       description="Tambahkan nomor WhatsApp bisnis untuk mengirim notifikasi otomatis."
     >
       {({ org }) => (

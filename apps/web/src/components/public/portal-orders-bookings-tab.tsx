@@ -1,42 +1,59 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, PackageCheck, Star, Truck } from 'lucide-react';
 import { useState } from 'react';
+import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
 import { apiRequest } from '@/lib/api-client';
 import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
 import { PortalReviewModal, type PortalReviewTarget } from './portal-review-modal';
-import type { PortalBookingItem, PortalOrderItem } from './portal.types';
+import type {
+  PortalBookingItem,
+  PortalOrderItem,
+  PortalOrdersBookingsTabProps,
+} from './portal.types';
 
-export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
+export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProps) {
   const [reviewTarget, setReviewTarget] = useState<PortalReviewTarget | null>(null);
   const [reviewedRefs, setReviewedRefs] = useState<Record<string, true>>({});
 
-  const ordersQuery = useQuery({
+  const ordersFeed = useServerInfiniteList<PortalOrderItem>({
     queryKey: ['portal', 'me', 'orders'],
     enabled,
-    queryFn: async () => (await apiRequest<PortalOrderItem[]>('/portal/me/orders')).data,
+    pageSize: 8,
+    fetchPage: async (page, pageSize) => {
+      const res = await apiRequest<PortalOrderItem[]>(
+        `/portal/me/orders?page=${page}&page_size=${pageSize}`,
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
-  const bookingsQuery = useQuery({
+  const bookingsFeed = useServerInfiniteList<PortalBookingItem>({
     queryKey: ['portal', 'me', 'bookings'],
     enabled,
-    queryFn: async () => (await apiRequest<PortalBookingItem[]>('/portal/me/bookings')).data,
+    pageSize: 8,
+    fetchPage: async (page, pageSize) => {
+      const res = await apiRequest<PortalBookingItem[]>(
+        `/portal/me/bookings?page=${page}&page_size=${pageSize}`,
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
   });
 
   return (
     <>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel
-          title={`Pesanan Toko Online (${ordersQuery.data?.length ?? 0})`}
+          title={`Pesanan Toko Online (${ordersFeed.totalItems})`}
           description="Riwayat belanja produk, nomor resi kurir, status pengiriman, dan ulasan terverifikasi."
         >
-          {ordersQuery.isLoading ? (
+          {ordersFeed.isLoading ? (
             <Skeleton className="h-32 w-full" />
-          ) : (ordersQuery.data ?? []).length === 0 ? (
+          ) : ordersFeed.items.length === 0 ? (
             <EmptyState
               compact
               icon={<PackageCheck className="h-5 w-5" aria-hidden="true" />}
@@ -44,8 +61,8 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
               description="Pesanan yang Anda buat memakai nomor HP atau email terdaftar akan tampil di sini."
             />
           ) : (
-            <div className="space-y-3">
-              {(ordersQuery.data ?? []).map((order) => {
+            <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
+              {ordersFeed.items.map((order) => {
                 const canReview = Boolean(
                   order.organization_slug && order.branch_code && order.status !== 'CANCELLED',
                 );
@@ -116,17 +133,25 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
                   </div>
                 );
               })}
+              <InfiniteScrollSentinel
+                hasNextPage={ordersFeed.hasNextPage}
+                isFetchingNextPage={ordersFeed.isFetchingNextPage}
+                onLoadMore={ordersFeed.fetchNextPage}
+                totalLoaded={ordersFeed.items.length}
+                totalItems={ordersFeed.totalItems}
+                endLabel="Seluruh riwayat pesanan ditampilkan"
+              />
             </div>
           )}
         </Panel>
 
         <Panel
-          title={`Booking Online Saya (${bookingsQuery.data?.length ?? 0})`}
+          title={`Booking Online Saya (${bookingsFeed.totalItems})`}
           description="Status konfirmasi booking grooming, pet hotel, dan janji temu klinik."
         >
-          {bookingsQuery.isLoading ? (
+          {bookingsFeed.isLoading ? (
             <Skeleton className="h-32 w-full" />
-          ) : (bookingsQuery.data ?? []).length === 0 ? (
+          ) : bookingsFeed.items.length === 0 ? (
             <EmptyState
               compact
               icon={<CalendarClock className="h-5 w-5" aria-hidden="true" />}
@@ -134,8 +159,8 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
               description="Booking layanan yang Anda ajukan di halaman direktori akan tampil otomatis di sini."
             />
           ) : (
-            <div className="space-y-3">
-              {(bookingsQuery.data ?? []).map((bk) => {
+            <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
+              {bookingsFeed.items.map((bk) => {
                 const canReview = Boolean(
                   bk.organization_slug && bk.branch_code && bk.status !== 'REJECTED',
                 );
@@ -202,6 +227,14 @@ export function PortalOrdersBookingsTab({ enabled }: { enabled: boolean }) {
                   </div>
                 );
               })}
+              <InfiniteScrollSentinel
+                hasNextPage={bookingsFeed.hasNextPage}
+                isFetchingNextPage={bookingsFeed.isFetchingNextPage}
+                onLoadMore={bookingsFeed.fetchNextPage}
+                totalLoaded={bookingsFeed.items.length}
+                totalItems={bookingsFeed.totalItems}
+                endLabel="Seluruh riwayat booking ditampilkan"
+              />
             </div>
           )}
         </Panel>

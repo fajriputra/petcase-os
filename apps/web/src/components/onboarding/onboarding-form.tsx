@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useMemo, useState } from 'react';
 import type { PublicPlanApiItem } from '@/components/home/home.types';
+import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Alert } from '@/components/ui/feedback';
@@ -71,6 +72,8 @@ export function OnboardingForm({
   const [regionEdited, setRegionEdited] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
 
   const form = useZodForm(onboardingSchema, {
     ...ONBOARDING_INITIAL_VALUES,
@@ -219,6 +222,13 @@ export function OnboardingForm({
     e.preventDefault();
     setFormError(null);
     const parsed = form.validate();
+    if (!consentAccepted) {
+      setConsentError(
+        'Centang persetujuan Syarat & Ketentuan (termasuk Perjanjian Pemrosesan Data) untuk melanjutkan.',
+      );
+      return;
+    }
+    setConsentError(null);
     if (!parsed) {
       if (form.errors.slug || form.errors.branchName) {
         setAdvancedOpen(true);
@@ -459,6 +469,17 @@ export function OnboardingForm({
               />
             )}
           </div>
+
+          <LegalConsentCheckbox
+            id="onboarding-legal-consent"
+            checked={consentAccepted}
+            error={consentError}
+            contextLabel="Sebagai perwakilan bisnis, saya menyetujui"
+            onChange={(next) => {
+              setConsentAccepted(next);
+              if (next) setConsentError(null);
+            }}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
             <p className="text-xs text-ink-mute">

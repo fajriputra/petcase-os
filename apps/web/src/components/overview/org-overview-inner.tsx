@@ -99,7 +99,64 @@ export function OrgOverviewInner({ orgId, orgSlug }: { orgId: string; orgSlug: s
       </Panel>
 
       <Panel title="Performa & Kesiapan Setiap Cabang">
-        <div className="overflow-x-auto">
+        <div className="space-y-3 md:hidden">
+          {data.branches.map((b) => (
+            <div
+              key={b.branch_id}
+              className="space-y-3 rounded-xl border border-line bg-paper/35 p-3.5 text-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Building2 className="h-4 w-4 shrink-0 text-forest-700" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-ink">{b.branch_name}</p>
+                    <p className="font-mono text-[11px] text-ink-mute">{b.branch_code}</p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                  <Badge tone={b.is_active ? 'ok' : 'neutral'}>
+                    {b.is_active ? 'Aktif' : 'Nonaktif'}
+                  </Badge>
+                  {b.is_emergency_ready && (
+                    <Badge tone="danger">
+                      <span className="inline-flex items-center gap-1">
+                        <Siren className="h-3 w-3" /> IGD
+                      </span>
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-t border-line/70 pt-2.5">
+                <div>
+                  <p className="text-[11px] text-ink-mute">Janji Hari Ini</p>
+                  <p className="font-mono font-semibold text-ink">{b.appointments_today}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-ink-mute">Faktur Terbuka</p>
+                  <p className="font-mono font-semibold text-ink">{b.open_invoices_count}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-ink-mute">Stok Kritis</p>
+                  <p className="font-mono font-semibold text-ink">{b.low_stock_variants_count}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-ink-mute">Omzet 30 Hari</p>
+                  <p className="font-mono font-bold text-forest-800">{formatIdr(b.revenue_30d)}</p>
+                </div>
+              </div>
+              <div className="flex justify-end border-t border-line/70 pt-2">
+                <Link
+                  href={`/org/${orgSlug}/dashboard?branch=${b.branch_code}`}
+                  className="text-xs font-medium text-forest-700 hover:underline"
+                >
+                  Buka Dasbor →
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[680px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-line text-xs uppercase text-ink-mute">

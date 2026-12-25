@@ -11,6 +11,7 @@ export default function NewGroomingBookingPage() {
       orgSlug={params.orgSlug}
       title="Jadwalkan grooming"
       permission="grooming.manage"
+      entitlement="module.grooming"
       description="Tambahkan jadwal grooming baru untuk pasien hewan di cabang aktif."
     >
       {({ org, activeBranchId }) => (

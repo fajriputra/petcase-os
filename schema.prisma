@@ -953,6 +953,7 @@ model UserSession {
   userId           String    @db.Uuid @map("user_id")
   tokenFamilyId    String    @db.Uuid @map("token_family_id")
   refreshTokenHash String    @unique @map("refresh_token_hash") // SHA-256 hash of opaque refresh token
+  mfaVerified      Boolean   @default(false) @map("mfa_verified")
   userAgent        String? @map("user_agent")
   ipAddress        String? @map("ip_address")
   expiresAt        DateTime  @db.Timestamptz(6) @map("expires_at")
@@ -2386,6 +2387,7 @@ model Product {
   name           String
   kind           ProductKind @default(RETAIL)
   description    String?
+  imageUrl       String?     @map("image_url")
   trackBatch     Boolean     @default(false) @map("track_batch")
   trackExpiry    Boolean     @default(false) @map("track_expiry")
   isActive       Boolean     @default(true) @map("is_active")

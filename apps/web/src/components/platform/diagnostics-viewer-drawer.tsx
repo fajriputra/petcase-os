@@ -5,7 +5,12 @@ import { Drawer } from '@/components/ui/drawer';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
-import { auditActionLabel, formatDateTime, subscriptionStatusLabel } from '@/lib/format';
+import {
+  auditActionLabel,
+  formatDateTime,
+  formatEnumLabel,
+  subscriptionStatusLabel,
+} from '@/lib/format';
 import type { OrganizationDiagnosticsPayload } from './platform.types';
 
 interface DiagnosticsViewerDrawerProps {
@@ -50,7 +55,7 @@ export function DiagnosticsViewerDrawer({ organizationId, onClose }: Diagnostics
                   /{query.data.organization.slug} · {query.data.organization.timezone}
                 </p>
               </div>
-              <Badge tone="forest">{query.data.grant_scope}</Badge>
+              <Badge tone="forest">{formatEnumLabel(query.data.grant_scope)}</Badge>
             </div>
             {query.data.subscription && (
               <p className="mt-3 text-sm text-ink-soft">
@@ -102,10 +107,12 @@ export function DiagnosticsViewerDrawer({ organizationId, onClose }: Diagnostics
                     <p className="font-medium text-ink">{auditActionLabel(a.action)}</p>
                     <p className="font-mono text-xs text-ink-mute">
                       {formatDateTime(a.created_at, query.data.organization.timezone)} ·{' '}
-                      {a.resource_type}
+                      {formatEnumLabel(a.resource_type)}
                     </p>
                   </div>
-                  <Badge tone={a.outcome === 'SUCCESS' ? 'ok' : 'danger'}>{a.outcome}</Badge>
+                  <Badge tone={a.outcome === 'SUCCESS' ? 'ok' : 'danger'}>
+                    {formatEnumLabel(a.outcome)}
+                  </Badge>
                 </li>
               ))}
             </ul>

@@ -14,8 +14,14 @@ export default function OrgDashboardPage() {
         `Ringkasan cabang, kuota, modul aktif, dan aktivitas audit ${label.toLowerCase()}.`
       }
     >
-      {({ org, user, activeBranchCode, can }) => (
-        <DashboardPageContent org={org} user={user} activeBranchCode={activeBranchCode} can={can} />
+      {({ org, user, activeBranchCode, can, hasEntitlement }) => (
+        <DashboardPageContent
+          org={org}
+          user={user}
+          activeBranchCode={activeBranchCode}
+          can={can}
+          hasEntitlement={hasEntitlement}
+        />
       )}
     </WorkspaceShell>
   );

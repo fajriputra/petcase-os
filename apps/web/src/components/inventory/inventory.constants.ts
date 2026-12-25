@@ -32,6 +32,7 @@ export const INVENTORY_TABS = [
       'procurement.receive',
       'procurement.supplier.manage',
     ] as const,
+    entitlement: 'module.procurement',
   },
 ] as const;
 
@@ -56,6 +57,7 @@ export const PRODUCT_CREATE_INITIAL: CreateProductValues = {
   kind: 'RETAIL',
   base_unit: 'PCS',
   sell_price: '0',
+  image_url: '',
   track_batch: false,
   track_expiry: false,
 };

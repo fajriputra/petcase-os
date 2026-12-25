@@ -2,6 +2,11 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { toIso, toIsoOrNull } from '../../common/utils/format.util';
 import { getPgErrorInfo as getPgErr } from '../../common/utils/pg-error.util';
@@ -76,6 +81,8 @@ import {
   ASSIGN_OR_TRANSFER_BED_INSERT_BED_ASSIGNMENTS_SQL,
   ASSIGN_OR_TRANSFER_BED_SELECT_ADMISSIONS_SQL,
   ASSIGN_OR_TRANSFER_BED_UPDATE_BED_ASSIGNMENTS_SQL,
+  CREATE_ADMISSION_ADVISORY_LOCK_PET_SQL,
+  CREATE_ADMISSION_FIND_ACTIVE_FOR_PET_SQL,
   CREATE_ADMISSION_INSERT_ADMISSIONS_SQL,
   CREATE_ADMISSION_INSERT_BED_ASSIGNMENTS_SQL,
   CREATE_ADMISSION_SELECT_PETS_SQL,
@@ -103,6 +110,7 @@ import {
   LIST_WARDS_SELECT_BEDS_SQL,
   LIST_WARDS_SELECT_ROOMS_SQL,
   LIST_WARDS_SELECT_WARDS_SQL,
+  LOCK_BED_FOR_UPDATE_IN_BRANCH_SQL,
   UPDATE_ADMISSION_STATUS_SELECT_ADMISSIONS_SQL,
   UPDATE_ADMISSION_STATUS_UPDATE_ADMISSIONS_SQL,
   UPDATE_BED_UPDATE_BEDS_SQL,
@@ -356,6 +364,28 @@ export class HospitalService {
   ): Promise<BedView> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const bedCheckRes = await client.query<{ id: string; has_active_assignment: boolean }>(
+        LOCK_BED_FOR_UPDATE_IN_BRANCH_SQL,
+        [bedId, orgId, branchId],
+      );
+      const bedCheck = bedCheckRes.rows[0];
+      if (!bedCheck) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Bed rawat inap tidak ditemukan.',
+        });
+      }
+      if (dto.is_active === false && bedCheck.has_active_assignment) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'BED_ALREADY_OCCUPIED',
+          message:
+            'Bed rawat inap sedang ditempati pasien aktif dan tidak dapat dinonaktifkan sebelum pasien dipindahkan atau dipulangkan.',
+        });
+      }
+
       const upd = await client.query<CreateBedQueryRow>(UPDATE_BED_UPDATE_BEDS_SQL, [
         dto.daily_rate ?? null,
         dto.is_active ?? null,
@@ -382,7 +412,7 @@ export class HospitalService {
       });
       return {
         ...row,
-        is_occupied: false,
+        is_occupied: bedCheck.has_active_assignment,
         active_admission_id: null,
         active_pet_name: null,
       };
@@ -395,8 +425,14 @@ export class HospitalService {
 
   async listAdmissions(
     auth: AuthContext,
-    query: { ward_id?: string; status?: string; acuity_level?: string },
-  ): Promise<AdmissionView[]> {
+    query: {
+      ward_id?: string;
+      status?: string;
+      acuity_level?: string;
+      page?: string;
+      page_size?: string;
+    },
+  ): Promise<AdmissionView[] | EnvelopedPayload<AdmissionView[]>> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['a.organization_id = $1', 'a.branch_id = $2'];
@@ -414,18 +450,23 @@ export class HospitalService {
         clauses.push(`w.id = $${params.length}`);
       }
 
-      const res = await client.query<ListAdmissionsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListAdmissionsQueryRow>(
+        client,
         buildListAdmissionsSELECTAdmissionsSql(clauses.join(' AND ')),
         params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return res.rows.map((row) => ({
+      const items = rows.map((row) => ({
         ...row,
         admitted_at: toIso(row.admitted_at),
         discharged_at: toIsoOrNull(row.discharged_at),
         created_at: toIso(row.created_at),
         updated_at: toIso(row.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -465,6 +506,20 @@ export class HospitalService {
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Pasien hewan tidak ditemukan.',
+        });
+      }
+
+      // Cegah admisi ganda aktif secara konkuren untuk pasien yang sama
+      await client.query(CREATE_ADMISSION_ADVISORY_LOCK_PET_SQL, [orgId, dto.pet_id]);
+      const activeAdmRes = await client.query<CreateRoomQueryRow>(
+        CREATE_ADMISSION_FIND_ACTIVE_FOR_PET_SQL,
+        [orgId, dto.pet_id],
+      );
+      if (activeAdmRes.rows.length > 0) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: 'Pasien hewan ini sudah memiliki sesi rawat inap yang masih aktif.',
         });
       }
 
@@ -1038,15 +1093,22 @@ export class HospitalService {
   // EMERGENCY & TRIAGE
   // ===========================================================================
 
-  async listEmergencyCases(auth: AuthContext): Promise<EmergencyCaseView[]> {
+  async listEmergencyCases(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<EmergencyCaseView[] | EnvelopedPayload<EmergencyCaseView[]>> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListEmergencyCasesQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListEmergencyCasesQueryRow>(
+        client,
         LIST_EMERGENCY_CASES_SELECT_EMERGENCY_CASES_SQL,
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
 
-      const caseIds = res.rows.map((r) => r.id);
+      const caseIds = rows.map((r) => r.id);
       const triagesByCase = new Map<string, TriageAssessmentView[]>();
       if (caseIds.length > 0) {
         const triRes = await client.query<ListEmergencyCasesQueryRow2>(
@@ -1060,13 +1122,14 @@ export class HospitalService {
         }
       }
 
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         arrival_at: toIso(r.arrival_at),
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
         triages: triagesByCase.get(r.id) ?? [],
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 

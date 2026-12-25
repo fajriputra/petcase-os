@@ -6,6 +6,8 @@ import { MailService } from '../../common/mail/mail.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { decryptAesGcm } from '../../common/security/crypto.util';
 import { AppConfigService } from '../../config/app-config.service';
+import { detectMimeFromMagicBytes } from '../../modules/files/files.constants';
+import { assertSafeWebhookUrlWithDns } from '../../modules/integrations/ssrf-guard.util';
 import { AutoNotificationService } from '../../modules/notifications/auto-notification.service';
 import {
   ENQUEUE_IN_APP_DELIVERY_SQL,
@@ -41,6 +43,7 @@ import {
   EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL,
   FIND_ACTIVE_WHATSAPP_CHANNEL_SQL,
   FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL,
+  FIND_WHATSAPP_ANTI_BLOCK_CONFIG_SQL,
   INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL,
   LIST_ACTIVE_ORGANIZATION_IDS_SQL,
   LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL,
@@ -57,6 +60,7 @@ import {
   RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL,
   RESET_WEBHOOK_ENDPOINT_FAILURES_SQL,
   SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL,
+  UPDATE_REENGAGEMENT_SCHEDULE_LAST_RUN_SQL,
   UPDATE_WEBHOOK_DELIVERY_RESULT_SQL,
 } from './workers.queries';
 import type {
@@ -124,19 +128,35 @@ export class QueueWorkersService {
     const isTestEnv = this.config.get('NODE_ENV') === 'test';
 
     for (const orgId of orgIds) {
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const enqueuedRes = await client.query<DeliverPendingWebhooksQueryRow>(
-          ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL,
-          [orgId],
-        );
-        summary.enqueued += enqueuedRes.rowCount ?? enqueuedRes.rows.length;
+      try {
+        // Fase 1: enqueue & klaim batch PENDING dengan lease 2 menit, lalu segera lepas transaksi DB sebelum I/O HTTP
+        const claimedRows = await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const enqueuedRes = await client.query<DeliverPendingWebhooksQueryRow>(
+            ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL,
+            [orgId],
+          );
+          summary.enqueued += enqueuedRes.rowCount ?? enqueuedRes.rows.length;
 
-        const pendingRes = await client.query<PendingWebhookDeliveryRow>(
-          LIST_PENDING_WEBHOOK_DELIVERIES_SQL,
-          [orgId, WEBHOOK_BATCH_LIMIT],
-        );
+          const pendingRes = await client.query<PendingWebhookDeliveryRow>(
+            LIST_PENDING_WEBHOOK_DELIVERIES_SQL,
+            [orgId, WEBHOOK_BATCH_LIMIT],
+          );
+          return pendingRes.rows;
+        });
 
-        for (const row of pendingRes.rows) {
+        if (claimedRows.length === 0) continue;
+
+        // Fase 2: validasi DNS anti-SSRF + pengiriman HTTP POST (redirect: 'error') DI LUAR transaksi DB
+        const deliveryOutcomes: Array<{
+          row: PendingWebhookDeliveryRow;
+          ok: boolean;
+          simulated: boolean;
+          httpStatusCode: number | null;
+          responseExcerpt: string;
+          durationMs: number;
+        }> = [];
+
+        for (const row of claimedRows) {
           const signingSecret = this.safeDecryptSecret(row.encrypted_signing_key, masterKey);
           const timestamp = Math.floor(Date.now() / 1000);
           const bodyStr = JSON.stringify({
@@ -153,20 +173,14 @@ export class QueueWorkersService {
             .digest('hex');
 
           if (this.shouldSimulateWebhookTarget(row.endpoint_url, isTestEnv)) {
-            await client.query(UPDATE_WEBHOOK_DELIVERY_RESULT_SQL, [
-              row.delivery_id,
-              orgId,
-              'DELIVERED',
-              200,
-              'SIMULATED_SANDBOX_DELIVERY_OK',
-              1,
-            ]);
-            await client.query(RESET_WEBHOOK_ENDPOINT_FAILURES_SQL, [
-              row.webhook_endpoint_id,
-              orgId,
-            ]);
-            summary.delivered += 1;
-            summary.simulated += 1;
+            deliveryOutcomes.push({
+              row,
+              ok: true,
+              simulated: true,
+              httpStatusCode: 200,
+              responseExcerpt: 'SIMULATED_SANDBOX_DELIVERY_OK',
+              durationMs: 1,
+            });
             continue;
           }
 
@@ -176,8 +190,11 @@ export class QueueWorkersService {
           let ok = false;
 
           try {
+            // Re-validasi URL & DNS resolution sebelum fetch untuk menutup DNS rebinding SSRF
+            await assertSafeWebhookUrlWithDns(row.endpoint_url);
             const resp = await fetch(row.endpoint_url, {
               method: 'POST',
+              redirect: 'error',
               headers: {
                 'Content-Type': 'application/json',
                 'User-Agent': 'PetCare-OS-Webhook/1.0',
@@ -189,50 +206,71 @@ export class QueueWorkersService {
               signal: AbortSignal.timeout(WEBHOOK_HTTP_TIMEOUT_MS),
             });
             httpStatusCode = resp.status;
-            const text = await resp.text().catch(() => '');
-            responseExcerpt = text.slice(0, 500);
+            // Jangan simpan body mentah dari endpoint eksternal (hindari eksfiltrasi/penyimpanan konten tak tepercaya)
+            responseExcerpt = `HTTP ${resp.status} ${(resp.statusText || (resp.ok ? 'OK' : 'ERROR')).slice(0, 60)}`.trim();
             ok = resp.ok;
           } catch (err) {
-            responseExcerpt =
-              err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500);
+            const msg = err instanceof Error ? err.message : String(err);
+            responseExcerpt = msg.includes('SSRF') || msg.includes('privat') || msg.includes('internal')
+              ? 'SSRF_BLOCKED'
+              : `DELIVERY_ERROR: ${msg.slice(0, 160)}`;
             ok = false;
           }
 
-          const durationMs = Math.max(1, Date.now() - startedAt);
-          if (ok) {
-            await client.query(UPDATE_WEBHOOK_DELIVERY_RESULT_SQL, [
-              row.delivery_id,
-              orgId,
-              'DELIVERED',
-              httpStatusCode,
-              responseExcerpt || 'OK',
-              durationMs,
-            ]);
-            await client.query(RESET_WEBHOOK_ENDPOINT_FAILURES_SQL, [
-              row.webhook_endpoint_id,
-              orgId,
-            ]);
-            summary.delivered += 1;
-          } else {
-            await client.query(UPDATE_WEBHOOK_DELIVERY_RESULT_SQL, [
-              row.delivery_id,
-              orgId,
-              'FAILED',
-              httpStatusCode,
-              responseExcerpt || 'WEBHOOK_DELIVERY_FAILED',
-              durationMs,
-            ]);
-            const failRes = await client.query<DeliverPendingWebhooksQueryRow2>(
-              RECORD_WEBHOOK_ENDPOINT_FAILURE_SQL,
-              [row.webhook_endpoint_id, orgId, WEBHOOK_CIRCUIT_BREAKER_THRESHOLD],
-            );
-            summary.failed += 1;
-            if (failRes.rows[0] && !failRes.rows[0].is_active) {
-              summary.circuit_broken += 1;
+          deliveryOutcomes.push({
+            row,
+            ok,
+            simulated: false,
+            httpStatusCode,
+            responseExcerpt,
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+        }
+
+        // Fase 3: catat hasil pengiriman & circuit-breaker dalam transaksi singkat
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          for (const outcome of deliveryOutcomes) {
+            if (outcome.ok) {
+              await client.query(UPDATE_WEBHOOK_DELIVERY_RESULT_SQL, [
+                outcome.row.delivery_id,
+                orgId,
+                'DELIVERED',
+                outcome.httpStatusCode,
+                outcome.responseExcerpt || 'OK',
+                outcome.durationMs,
+              ]);
+              await client.query(RESET_WEBHOOK_ENDPOINT_FAILURES_SQL, [
+                outcome.row.webhook_endpoint_id,
+                orgId,
+              ]);
+              summary.delivered += 1;
+              if (outcome.simulated) summary.simulated += 1;
+            } else {
+              await client.query(UPDATE_WEBHOOK_DELIVERY_RESULT_SQL, [
+                outcome.row.delivery_id,
+                orgId,
+                'FAILED',
+                outcome.httpStatusCode,
+                outcome.responseExcerpt || 'WEBHOOK_DELIVERY_FAILED',
+                outcome.durationMs,
+              ]);
+              const failRes = await client.query<DeliverPendingWebhooksQueryRow2>(
+                RECORD_WEBHOOK_ENDPOINT_FAILURE_SQL,
+                [outcome.row.webhook_endpoint_id, orgId, WEBHOOK_CIRCUIT_BREAKER_THRESHOLD],
+              );
+              summary.failed += 1;
+              if (failRes.rows[0] && !failRes.rows[0].is_active) {
+                summary.circuit_broken += 1;
+              }
             }
           }
-        }
-      });
+        });
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'deliverPendingWebhooks gagal untuk organisasi; melanjutkan organisasi lain',
+        );
+      }
     }
 
     return summary;
@@ -240,25 +278,33 @@ export class QueueWorkersService {
 
   /**
    * Mengirim antrean notifikasi WHATSAPP yang masih `PENDING`.
-   * Menegakkan jam tenang 21:00–08:00 WIB (Asia/Jakarta) sesuai kebijakan komunikasi pasien.
+   * Menegakkan jam tenang WIB & konfigurasi anti-blokir per kanal tanpa menahan transaksi DB saat HTTP I/O.
    */
   async dispatchPendingWhatsapp(options?: {
     bypassQuietHours?: boolean;
     now?: Date;
   }): Promise<WhatsappDispatchRunSummary> {
     const orgIds = await this.listActiveOrganizationIds();
-    const quiet = !options?.bypassQuietHours && this.isWhatsappQuietHoursWib(options?.now);
+    const now = options?.now ?? new Date();
+    const globalQuiet = !options?.bypassQuietHours && this.isWhatsappQuietHoursWib(now);
 
-    if (quiet) {
+    if (globalQuiet) {
       let deferred = 0;
       for (const orgId of orgIds) {
-        deferred += await this.prisma.withTenantTransaction(orgId, async (client) => {
-          const cnt = await client.query<DispatchPendingWhatsappQueryRow>(
-            COUNT_ALL_PENDING_WHATSAPP_SQL,
-            [orgId],
+        try {
+          deferred += await this.prisma.withTenantTransaction(orgId, async (client) => {
+            const cnt = await client.query<DispatchPendingWhatsappQueryRow>(
+              COUNT_ALL_PENDING_WHATSAPP_SQL,
+              [orgId],
+            );
+            return Number(cnt.rows[0]?.count ?? 0);
+          });
+        } catch (err) {
+          this.logger.error(
+            { orgId, err: err instanceof Error ? err.message : String(err) },
+            'Gagal menghitung antrean WA tertunda saat jam tenang',
           );
-          return Number(cnt.rows[0]?.count ?? 0);
-        });
+        }
       }
       return {
         skipped_quiet_hours: true,
@@ -279,32 +325,66 @@ export class QueueWorkersService {
     const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
     const isTestEnv = this.config.get('NODE_ENV') === 'test';
     const envMetaToken = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim() || null;
+    const evoGatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
+    const evoApiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY') || null;
 
     for (const orgId of orgIds) {
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const pendingRes = await client.query<PendingWhatsappDeliveryRow>(
-          LIST_PENDING_WHATSAPP_DELIVERIES_SQL,
-          [orgId, WHATSAPP_BATCH_LIMIT],
-        );
-        if (pendingRes.rows.length === 0) {
-          return;
-        }
+      try {
+        // Fase 1: ambil kanal aktif, konfigurasi anti-blokir & klaim antrean PENDING (sesuai batas max_messages_per_minute)
+        const batch = await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const channelRes = await client.query<ActiveWhatsappChannelRow>(
+            FIND_ACTIVE_WHATSAPP_CHANNEL_SQL,
+            [orgId],
+          );
+          const channel = channelRes.rows[0] ?? null;
+          if (!channel) {
+            const cnt = await client.query<DispatchPendingWhatsappQueryRow>(
+              COUNT_ALL_PENDING_WHATSAPP_SQL,
+              [orgId],
+            );
+            return { channel: null, deferredCount: Number(cnt.rows[0]?.count ?? 0), messages: [] as PendingWhatsappDeliveryRow[] };
+          }
 
-        const channelRes = await client.query<ActiveWhatsappChannelRow>(
-          FIND_ACTIVE_WHATSAPP_CHANNEL_SQL,
-          [orgId],
-        );
-        const channel = channelRes.rows[0];
-        if (!channel) {
-          summary.deferred += pendingRes.rows.length;
-          return;
-        }
+          const abRes = await client.query<{ metadata: Record<string, unknown> | null }>(
+            FIND_WHATSAPP_ANTI_BLOCK_CONFIG_SQL,
+            [orgId, channel.id],
+          );
+          const abMeta = abRes.rows[0]?.metadata ?? {};
+          const quietEnabled = abMeta.quiet_hours_enabled !== false;
+          const quietStart = Number(abMeta.quiet_hours_start ?? WHATSAPP_QUIET_START_HOUR_WIB);
+          const quietEnd = Number(abMeta.quiet_hours_end ?? WHATSAPP_QUIET_END_HOUR_WIB);
+          if (
+            !options?.bypassQuietHours &&
+            quietEnabled &&
+            this.isHourWithinQuietRange(this.getCurrentHourWib(now), quietStart, quietEnd)
+          ) {
+            const cnt = await client.query<DispatchPendingWhatsappQueryRow>(
+              COUNT_ALL_PENDING_WHATSAPP_SQL,
+              [orgId],
+            );
+            return { channel: null, deferredCount: Number(cnt.rows[0]?.count ?? 0), messages: [] as PendingWhatsappDeliveryRow[] };
+          }
 
+          const perMinCap = Math.max(
+            1,
+            Math.min(WHATSAPP_BATCH_LIMIT, Number(abMeta.max_messages_per_minute ?? WHATSAPP_BATCH_LIMIT)),
+          );
+          const pendingRes = await client.query<PendingWhatsappDeliveryRow>(
+            LIST_PENDING_WHATSAPP_DELIVERIES_SQL,
+            [orgId, perMinCap],
+          );
+          return { channel, deferredCount: 0, messages: pendingRes.rows };
+        });
+
+        if (!batch.channel) {
+          summary.deferred += batch.deferredCount;
+          continue;
+        }
+        if (batch.messages.length === 0) continue;
+
+        const channel = batch.channel;
         const metaToken =
           this.extractMetaAccessToken(channel.encrypted_config, masterKey) ?? envMetaToken;
-        const evoGatewayUrl =
-          this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
-        const evoApiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY') || null;
         const canSendMetaLive =
           !isTestEnv &&
           Boolean(metaToken) &&
@@ -316,24 +396,50 @@ export class QueueWorkersService {
           channel.connection_status === 'CONNECTED' &&
           !canSendMetaLive;
 
-        for (const msg of pendingRes.rows) {
+        // Jika non-test dan kanal belum terhubung / gateway tidak tersedia, jangan palsukan SENT
+        if (!isTestEnv && !canSendMetaLive && !canSendEvolutionLive) {
+          if (channel.connection_status !== 'CONNECTED') {
+            summary.deferred += batch.messages.length;
+            continue;
+          }
+          await this.prisma.withTenantTransaction(orgId, async (client) => {
+            for (const msg of batch.messages) {
+              await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
+                msg.id,
+                orgId,
+                'Gateway WhatsApp belum dikonfigurasi pada server produksi.',
+              ]);
+            }
+          });
+          summary.failed += batch.messages.length;
+          continue;
+        }
+
+        // Fase 2: kirim HTTP ke Evolution API / Meta Cloud API DI LUAR transaksi DB
+        const outcomes: Array<
+          | { id: string; ok: true; simulated: boolean; providerMsgId: string }
+          | { id: string; ok: false; errorDetail: string }
+        > = [];
+
+        for (const msg of batch.messages) {
           const rawDigits = (msg.destination ?? '').replace(/[^\d]/g, '');
           const recipientPhone = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
           if (!recipientPhone) {
-            await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
-              msg.id,
-              orgId,
-              'Nomor tujuan WhatsApp kosong atau tidak valid.',
-            ]);
-            summary.failed += 1;
+            outcomes.push({
+              id: msg.id,
+              ok: false,
+              errorDetail: 'Nomor tujuan WhatsApp kosong atau tidak valid.',
+            });
             continue;
           }
 
-          if (!canSendMetaLive && !canSendEvolutionLive) {
-            const sandboxId = `wamid.sandbox.${msg.id.replace(/-/g, '').slice(0, 16)}`;
-            await client.query(MARK_WHATSAPP_DELIVERY_SENT_SQL, [msg.id, orgId, sandboxId]);
-            summary.sent += 1;
-            summary.simulated += 1;
+          if (isTestEnv) {
+            outcomes.push({
+              id: msg.id,
+              ok: true,
+              simulated: true,
+              providerMsgId: `wamid.sandbox.${msg.id.replace(/-/g, '').slice(0, 16)}`,
+            });
             continue;
           }
 
@@ -357,12 +463,11 @@ export class QueueWorkersService {
               );
               const rawText = await resp.text().catch(() => '');
               if (!resp.ok) {
-                await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
-                  msg.id,
-                  orgId,
-                  `EVOLUTION_HTTP_${resp.status}: ${rawText.slice(0, 300)}`,
-                ]);
-                summary.failed += 1;
+                outcomes.push({
+                  id: msg.id,
+                  ok: false,
+                  errorDetail: `EVOLUTION_HTTP_${resp.status}: ${rawText.slice(0, 300)}`,
+                });
                 continue;
               }
               let providerMsgId = `evo.live.${msg.id.slice(0, 12)}`;
@@ -372,15 +477,14 @@ export class QueueWorkersService {
               } catch {
                 // fallback to generated message id
               }
-              await client.query(MARK_WHATSAPP_DELIVERY_SENT_SQL, [msg.id, orgId, providerMsgId]);
-              summary.sent += 1;
+              outcomes.push({ id: msg.id, ok: true, simulated: false, providerMsgId });
             } catch (err) {
-              await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
-                msg.id,
-                orgId,
-                err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
-              ]);
-              summary.failed += 1;
+              outcomes.push({
+                id: msg.id,
+                ok: false,
+                errorDetail:
+                  err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+              });
             }
             continue;
           }
@@ -405,12 +509,11 @@ export class QueueWorkersService {
 
             const rawText = await resp.text().catch(() => '');
             if (!resp.ok) {
-              await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
-                msg.id,
-                orgId,
-                `META_HTTP_${resp.status}: ${rawText.slice(0, 300)}`,
-              ]);
-              summary.failed += 1;
+              outcomes.push({
+                id: msg.id,
+                ok: false,
+                errorDetail: `META_HTTP_${resp.status}: ${rawText.slice(0, 300)}`,
+              });
               continue;
             }
 
@@ -423,19 +526,44 @@ export class QueueWorkersService {
             } catch {
               // fallback to generated message id
             }
-
-            await client.query(MARK_WHATSAPP_DELIVERY_SENT_SQL, [msg.id, orgId, providerMsgId]);
-            summary.sent += 1;
+            outcomes.push({ id: msg.id, ok: true, simulated: false, providerMsgId });
           } catch (err) {
-            await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
-              msg.id,
-              orgId,
-              err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
-            ]);
-            summary.failed += 1;
+            outcomes.push({
+              id: msg.id,
+              ok: false,
+              errorDetail:
+                err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+            });
           }
         }
-      });
+
+        // Fase 3: catat status SENT / FAILED dalam transaksi singkat
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          for (const out of outcomes) {
+            if (out.ok) {
+              await client.query(MARK_WHATSAPP_DELIVERY_SENT_SQL, [
+                out.id,
+                orgId,
+                out.providerMsgId,
+              ]);
+              summary.sent += 1;
+              if (out.simulated) summary.simulated += 1;
+            } else {
+              await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
+                out.id,
+                orgId,
+                out.errorDetail,
+              ]);
+              summary.failed += 1;
+            }
+          }
+        });
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'dispatchPendingWhatsapp gagal untuk organisasi; melanjutkan organisasi lain',
+        );
+      }
     }
 
     return summary;
@@ -443,9 +571,7 @@ export class QueueWorkersService {
 
   /**
    * 1. Menandai `file_assets` yatim (`PENDING` > 24 jam) menjadi `DELETED`.
-   * 2. Memindai berkas `QUARANTINED` (atau tanpa `verified_mime_type`):
-   *    - Jika `CLAMAV_HOST` dikonfigurasi -> memindai melalui protokol TCP `INSTREAM`.
-   *    - Jika tidak -> memvalidasi `declared_mime_type` terhadap daftar aman dan menandai `READY`.
+   * 2. Memindai berkas `QUARANTINED` (atau tanpa `verified_mime_type`) dengan verifikasi magic bytes + ClamAV fail-closed.
    */
   async scanPendingFilesAndCleanupOrphans(): Promise<FileHygieneRunSummary> {
     const orgIds = await this.listActiveOrganizationIds();
@@ -461,45 +587,89 @@ export class QueueWorkersService {
     };
 
     for (const orgId of orgIds) {
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const orphanRes = await client.query<DeliverPendingWebhooksQueryRow>(
-          EXPIRE_ORPHAN_PENDING_FILES_SQL,
-          [orgId],
-        );
-        summary.orphans_deleted += orphanRes.rowCount ?? orphanRes.rows.length;
+      try {
+        const candidates = await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const orphanRes = await client.query<DeliverPendingWebhooksQueryRow>(
+            EXPIRE_ORPHAN_PENDING_FILES_SQL,
+            [orgId],
+          );
+          summary.orphans_deleted += orphanRes.rowCount ?? orphanRes.rows.length;
 
-        const scanRes = await client.query<QuarantinedFileRow>(LIST_QUARANTINED_FILES_SQL, [
-          orgId,
-          FILE_SCAN_BATCH_LIMIT,
-        ]);
+          const scanRes = await client.query<QuarantinedFileRow>(LIST_QUARANTINED_FILES_SQL, [
+            orgId,
+            FILE_SCAN_BATCH_LIMIT,
+          ]);
+          return scanRes.rows;
+        });
 
-        for (const file of scanRes.rows) {
+        if (candidates.length === 0) continue;
+
+        // Baca byte berkas & pindai ClamAV di luar transaksi DB (tidak menahan koneksi Postgres)
+        const decisions: Array<
+          | { fileId: string; action: 'CLEAN'; verifiedMime: string }
+          | { fileId: string; action: 'REJECTED' }
+          | { fileId: string; action: 'RETRY_LATER' }
+        > = [];
+
+        for (const file of candidates) {
           const normalizedMime = file.declared_mime_type.trim().toLowerCase();
           if (!SAFE_FILE_MIME_TYPES.has(normalizedMime)) {
-            await client.query(MARK_FILE_SCAN_REJECTED_SQL, [file.id, orgId]);
-            summary.scanned_rejected += 1;
+            decisions.push({ fileId: file.id, action: 'REJECTED' });
+            continue;
+          }
+
+          const bytes = await this.storage.readObjectHeadBytes(
+            file.object_key,
+            clamavHost ? CLAMAV_MAX_SCAN_BYTES : 64,
+          );
+          if (!bytes) {
+            decisions.push({ fileId: file.id, action: 'RETRY_LATER' });
+            continue;
+          }
+
+          const detectedMime = detectMimeFromMagicBytes(bytes.subarray(0, 64));
+          if (
+            !detectedMime ||
+            !SAFE_FILE_MIME_TYPES.has(detectedMime) ||
+            detectedMime !== normalizedMime
+          ) {
+            decisions.push({ fileId: file.id, action: 'REJECTED' });
             continue;
           }
 
           if (clamavHost) {
-            const bytes = await this.storage.readObjectHeadBytes(
-              file.object_key,
-              CLAMAV_MAX_SCAN_BYTES,
-            );
-            const verdict = bytes
-              ? await this.scanBufferWithClamAv(clamavHost, clamavPort, bytes)
-              : 'CLEAN';
+            const verdict = await this.scanBufferWithClamAv(clamavHost, clamavPort, bytes);
             if (verdict === 'INFECTED') {
-              await client.query(MARK_FILE_SCAN_REJECTED_SQL, [file.id, orgId]);
-              summary.scanned_rejected += 1;
+              decisions.push({ fileId: file.id, action: 'REJECTED' });
+              continue;
+            }
+            if (verdict === 'ERROR') {
+              // Fail-closed: biarkan QUARANTINED agar dipindai ulang ketika ClamAV pulih
+              decisions.push({ fileId: file.id, action: 'RETRY_LATER' });
               continue;
             }
           }
 
-          await client.query(MARK_FILE_SCAN_CLEAN_SQL, [file.id, orgId, normalizedMime]);
-          summary.scanned_clean += 1;
+          decisions.push({ fileId: file.id, action: 'CLEAN', verifiedMime: detectedMime });
         }
-      });
+
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          for (const dec of decisions) {
+            if (dec.action === 'CLEAN') {
+              await client.query(MARK_FILE_SCAN_CLEAN_SQL, [dec.fileId, orgId, dec.verifiedMime]);
+              summary.scanned_clean += 1;
+            } else if (dec.action === 'REJECTED') {
+              await client.query(MARK_FILE_SCAN_REJECTED_SQL, [dec.fileId, orgId]);
+              summary.scanned_rejected += 1;
+            }
+          }
+        });
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'scanPendingFilesAndCleanupOrphans gagal untuk organisasi; melanjutkan organisasi lain',
+        );
+      }
     }
 
     const sessRes = await this.prisma.queryGlobal<ScanPendingFilesAndCleanupOrphansQueryRow>(
@@ -527,134 +697,141 @@ export class QueueWorkersService {
     };
 
     for (const orgId of orgIds) {
-      let changed = false;
-      let emailReminderJob: {
-        to: string;
-        subject: string;
-        heading: string;
-        body: string;
-        actionUrl: string;
-      } | null = null;
-
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        // 1. Kirim pengingat H-3 & H-1 sebelum masa uji coba atau langganan aktif berakhir
-        const candRes = await client.query<SubscriptionExpiryReminderCandidateRow>(
-          FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL,
-          [orgId],
-        );
-        const cand = candRes.rows[0];
-        if (cand) {
-          const targetExpiry =
-            cand.status === 'TRIALING' && cand.trial_ends_at
-              ? cand.trial_ends_at
-              : cand.current_period_end;
-          const remainingMs = targetExpiry.getTime() - Date.now();
-          if (remainingMs > 0 && remainingMs <= 3 * 86_400_000) {
-            const milestone = remainingMs <= 86_400_000 ? 'H1' : 'H3';
-            const milestoneLabel = milestone === 'H1' ? 'H-1 (kurang dari 24 jam)' : 'H-3';
-            const markerKey = `${cand.subscription_id}:${cand.status}:${targetExpiry.toISOString().slice(0, 10)}:${milestone}`;
-            const claimRes = await client.query<DeliverPendingWebhooksQueryRow>(
-              CLAIM_SUBSCRIPTION_REMINDER_MARKER_SQL,
-              [
-                orgId,
-                cand.subscription_id,
-                markerKey,
-                JSON.stringify({
-                  milestone,
-                  status: cand.status,
-                  expires_at: targetExpiry.toISOString(),
-                }),
-              ],
-            );
-
-            if (claimRes.rows[0]) {
-              const isTrial = cand.status === 'TRIALING';
-              const periodLabel = isTrial ? 'Uji Coba Gratis 14 Hari' : 'Langganan Aktif';
-              const expiryDateLabel = new Intl.DateTimeFormat('id-ID', {
-                dateStyle: 'long',
-                timeZone: 'Asia/Jakarta',
-              }).format(targetExpiry);
-              const subject = `Pengingat ${milestoneLabel}: ${periodLabel} ${cand.plan_name} Pawsnora`;
-              const body = `Halo ${cand.owner_name}, masa ${periodLabel.toLowerCase()} paket ${cand.plan_name} untuk ${cand.organization_name} akan berakhir pada ${expiryDateLabel}. Lakukan aktivasi atau perpanjangan melalui Checkout Midtrans agar operasional bisnis tetap berjalan lancar.`;
-
-              await client.query(ENQUEUE_IN_APP_DELIVERY_SQL, [
-                orgId,
-                cand.owner_user_id,
-                subject,
-                body,
-                `sub-rem-inapp:${markerKey}`,
-              ]);
-
-              if (cand.owner_phone && cand.owner_phone.trim().length >= 8) {
-                await client.query(ENQUEUE_WHATSAPP_DELIVERY_SQL, [
-                  orgId,
-                  cand.owner_user_id,
-                  null,
-                  cand.owner_phone.trim(),
-                  subject,
-                  body,
-                  `sub-rem-wa:${markerKey}`,
-                ]);
-              }
-
-              emailReminderJob = {
-                to: cand.owner_email,
-                subject,
-                heading: `${periodLabel} ${cand.organization_name} segera berakhir`,
-                body,
-                actionUrl: `${this.mail.webBaseUrl}/org/${cand.organization_slug}/settings/subscription`,
-              };
-              summary.reminders_sent += 1;
-            }
-          }
-        }
-
-        // 2. Transisi TRIALING/ACTIVE lewat batas -> PAST_DUE (masa tenggang 7 hari)
-        const pastDueRes = await client.query<DeliverPendingWebhooksQueryRow>(
-          EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL,
-          [orgId],
-        );
-        const pastDueCount = pastDueRes.rowCount ?? pastDueRes.rows.length;
-        if (pastDueCount > 0) {
-          summary.marked_past_due += pastDueCount;
-          changed = true;
-        }
-
-        // 3. Transisi PAST_DUE lewat masa tenggang -> SUSPENDED
-        const suspendRes = await client.query<DeliverPendingWebhooksQueryRow>(
-          SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL,
-          [orgId],
-        );
-        const suspendedCount = suspendRes.rowCount ?? suspendRes.rows.length;
-        if (suspendedCount > 0) {
-          summary.suspended += suspendedCount;
-          changed = true;
-        }
-      });
-
-      if (emailReminderJob) {
-        const job = emailReminderJob as {
+      try {
+        let changed = false;
+        let emailReminderJob: {
           to: string;
           subject: string;
           heading: string;
           body: string;
           actionUrl: string;
-        };
-        void this.mail
-          .sendActionEmail({
-            to: job.to,
-            subject: job.subject,
-            heading: job.heading,
-            body: job.body,
-            actionLabel: 'Kelola Langganan Sekarang',
-            actionUrl: job.actionUrl,
-            footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
-          })
-          .catch(() => undefined);
-      }
+        } | null = null;
 
-      if (changed) {
-        await this.cache.invalidateOrgEntitlements(orgId);
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          // 1. Kirim pengingat H-3 & H-1 sebelum masa uji coba atau langganan aktif berakhir
+          const candRes = await client.query<SubscriptionExpiryReminderCandidateRow>(
+            FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL,
+            [orgId],
+          );
+          const cand = candRes.rows[0];
+          if (cand) {
+            const targetExpiry =
+              cand.status === 'TRIALING' && cand.trial_ends_at
+                ? cand.trial_ends_at
+                : cand.current_period_end;
+            const remainingMs = targetExpiry.getTime() - Date.now();
+            if (remainingMs > 0 && remainingMs <= 3 * 86_400_000) {
+              const milestone = remainingMs <= 86_400_000 ? 'H1' : 'H3';
+              const milestoneLabel = milestone === 'H1' ? 'H-1 (kurang dari 24 jam)' : 'H-3';
+              const markerKey = `${cand.subscription_id}:${cand.status}:${targetExpiry.toISOString().slice(0, 10)}:${milestone}`;
+              const claimRes = await client.query<DeliverPendingWebhooksQueryRow>(
+                CLAIM_SUBSCRIPTION_REMINDER_MARKER_SQL,
+                [
+                  orgId,
+                  cand.subscription_id,
+                  markerKey,
+                  JSON.stringify({
+                    milestone,
+                    status: cand.status,
+                    expires_at: targetExpiry.toISOString(),
+                  }),
+                ],
+              );
+
+              if (claimRes.rows[0]) {
+                const isTrial = cand.status === 'TRIALING';
+                const periodLabel = isTrial ? 'Uji Coba Gratis 14 Hari' : 'Langganan Aktif';
+                const expiryDateLabel = new Intl.DateTimeFormat('id-ID', {
+                  dateStyle: 'long',
+                  timeZone: 'Asia/Jakarta',
+                }).format(targetExpiry);
+                const subject = `Pengingat ${milestoneLabel}: ${periodLabel} ${cand.plan_name} Pawsnora`;
+                const body = `Halo ${cand.owner_name}, masa ${periodLabel.toLowerCase()} paket ${cand.plan_name} untuk ${cand.organization_name} akan berakhir pada ${expiryDateLabel}. Lakukan aktivasi atau perpanjangan melalui Checkout Midtrans agar operasional bisnis tetap berjalan lancar.`;
+
+                await client.query(ENQUEUE_IN_APP_DELIVERY_SQL, [
+                  orgId,
+                  cand.owner_user_id,
+                  subject,
+                  body,
+                  `sub-rem-inapp:${markerKey}`,
+                ]);
+
+                if (cand.owner_phone && cand.owner_phone.trim().length >= 8) {
+                  await client.query(ENQUEUE_WHATSAPP_DELIVERY_SQL, [
+                    orgId,
+                    cand.owner_user_id,
+                    null,
+                    cand.owner_phone.trim(),
+                    subject,
+                    body,
+                    `sub-rem-wa:${markerKey}`,
+                  ]);
+                }
+
+                emailReminderJob = {
+                  to: cand.owner_email,
+                  subject,
+                  heading: `${periodLabel} ${cand.organization_name} segera berakhir`,
+                  body,
+                  actionUrl: `${this.mail.webBaseUrl}/org/${cand.organization_slug}/settings/subscription`,
+                };
+                summary.reminders_sent += 1;
+              }
+            }
+          }
+
+          // 2. Transisi TRIALING/ACTIVE lewat batas -> PAST_DUE (masa tenggang 7 hari)
+          const pastDueRes = await client.query<DeliverPendingWebhooksQueryRow>(
+            EXPIRE_TRIAL_OR_ACTIVE_SUBSCRIPTIONS_SQL,
+            [orgId],
+          );
+          const pastDueCount = pastDueRes.rowCount ?? pastDueRes.rows.length;
+          if (pastDueCount > 0) {
+            summary.marked_past_due += pastDueCount;
+            changed = true;
+          }
+
+          // 3. Transisi PAST_DUE lewat masa tenggang -> SUSPENDED
+          const suspendRes = await client.query<DeliverPendingWebhooksQueryRow>(
+            SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL,
+            [orgId],
+          );
+          const suspendedCount = suspendRes.rowCount ?? suspendRes.rows.length;
+          if (suspendedCount > 0) {
+            summary.suspended += suspendedCount;
+            changed = true;
+          }
+        });
+
+        if (emailReminderJob) {
+          const job = emailReminderJob as {
+            to: string;
+            subject: string;
+            heading: string;
+            body: string;
+            actionUrl: string;
+          };
+          void this.mail
+            .sendActionEmail({
+              to: job.to,
+              subject: job.subject,
+              heading: job.heading,
+              body: job.body,
+              actionLabel: 'Kelola Langganan Sekarang',
+              actionUrl: job.actionUrl,
+              footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
+            })
+            .catch(() => undefined);
+        }
+
+        if (changed) {
+          await this.cache.invalidateOrgEntitlements(orgId);
+        }
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'processSubscriptionLifecycle gagal untuk organisasi; melanjutkan organisasi lain',
+        );
       }
     }
 
@@ -676,39 +853,46 @@ export class QueueWorkersService {
     const todayKey = new Date().toISOString().slice(0, 10);
 
     for (const orgId of orgIds) {
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const apptRes = await client.query<ScheduledReminderCandidateRow>(
-          LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL,
-          [orgId],
-        );
-        for (const row of apptRes.rows) {
-          const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
-            organizationId: orgId,
-            recipientCustomerId: row.customer_id,
-            recipientPhone: row.customer_phone,
-            subject: `Pengingat Janji Temu ${row.pet_name}`,
-            body: `Halo ${row.customer_name}, ini pengingat janji temu untuk ${row.pet_name} (${row.label}) di ${row.branch_name} pada ${row.target_date} WIB. Mohon hadir 10 menit lebih awal.`,
-            idempotencyKey: `auto:appt-reminder:${row.ref_id}:${todayKey}`,
-          });
-          if (inserted) appointmentsEnqueued += 1;
-        }
+      try {
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const apptRes = await client.query<ScheduledReminderCandidateRow>(
+            LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL,
+            [orgId],
+          );
+          for (const row of apptRes.rows) {
+            const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
+              organizationId: orgId,
+              recipientCustomerId: row.customer_id,
+              recipientPhone: row.customer_phone,
+              subject: `Pengingat Janji Temu ${row.pet_name}`,
+              body: `Halo ${row.customer_name}, ini pengingat janji temu untuk ${row.pet_name} (${row.label}) di ${row.branch_name} pada ${row.target_date} WIB. Mohon hadir 10 menit lebih awal.`,
+              idempotencyKey: `auto:appt-reminder:${row.ref_id}:${todayKey}`,
+            });
+            if (inserted) appointmentsEnqueued += 1;
+          }
 
-        const vacRes = await client.query<ScheduledReminderCandidateRow>(
-          LIST_UPCOMING_VACCINE_REMINDERS_SQL,
-          [orgId],
+          const vacRes = await client.query<ScheduledReminderCandidateRow>(
+            LIST_UPCOMING_VACCINE_REMINDERS_SQL,
+            [orgId],
+          );
+          for (const row of vacRes.rows) {
+            const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
+              organizationId: orgId,
+              recipientCustomerId: row.customer_id,
+              recipientPhone: row.customer_phone,
+              subject: `Pengingat Vaksin ${row.pet_name}`,
+              body: `Halo ${row.customer_name}, jadwal vaksin ${row.label} untuk ${row.pet_name} jatuh tempo pada ${row.target_date}. Silakan jadwalkan kunjungan di ${row.branch_name} melalui Pawsnora.`,
+              idempotencyKey: `auto:vac-reminder:${row.ref_id}:${todayKey}`,
+            });
+            if (inserted) vaccinesEnqueued += 1;
+          }
+        });
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'enqueueScheduledReminders gagal untuk organisasi; melanjutkan organisasi lain',
         );
-        for (const row of vacRes.rows) {
-          const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
-            organizationId: orgId,
-            recipientCustomerId: row.customer_id,
-            recipientPhone: row.customer_phone,
-            subject: `Pengingat Vaksin ${row.pet_name}`,
-            body: `Halo ${row.customer_name}, jadwal vaksin ${row.label} untuk ${row.pet_name} jatuh tempo pada ${row.target_date}. Silakan jadwalkan kunjungan di ${row.branch_name} melalui Pawsnora.`,
-            idempotencyKey: `auto:vac-reminder:${row.ref_id}:${todayKey}`,
-          });
-          if (inserted) vaccinesEnqueued += 1;
-        }
-      });
+      }
     }
 
     return {
@@ -718,44 +902,75 @@ export class QueueWorkersService {
   }
 
   /**
-   * Menjadwalkan sapaan WA Re-Engagement otomatis harian untuk cabang yang mengaktifkan auto-schedule.
+   * Menjadwalkan sapaan WA Re-Engagement otomatis harian sesuai `run_hour_wib` untuk cabang yang mengaktifkan auto-schedule.
    */
-  async enqueueScheduledReengagement(): Promise<{ enqueued: number }> {
+  async enqueueScheduledReengagement(now = new Date()): Promise<{ enqueued: number }> {
     const orgIds = await this.listActiveOrganizationIds();
-    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayWibKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    const currentHourWib = this.getCurrentHourWib(now);
     let enqueued = 0;
 
     for (const orgId of orgIds) {
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const schedRes = await client.query<AutoReengagementScheduleRow>(
-          LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL,
-          [orgId],
-        );
-        for (const sched of schedRes.rows) {
-          const meta = sched.metadata ?? {};
-          const days = Math.max(7, Number(meta.inactive_days_threshold ?? 30));
-          const template = String(
-            meta.message_template ??
-              'Halo Kak {{customer_name}}, sudah lama anabul belum berkunjung. Yuk jadwalkan kunjungan di cabang kami!',
+      try {
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const schedRes = await client.query<AutoReengagementScheduleRow>(
+            LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL,
+            [orgId],
           );
-          const custRes = await client.query<AutoReengagementCustomerRow>(
-            LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL,
-            [orgId, days],
-          );
-          for (const cust of custRes.rows) {
-            const body = template.replace(/\{\{\s*customer_name\s*\}\}/gi, cust.full_name);
-            const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
-              organizationId: orgId,
-              recipientCustomerId: cust.customer_id,
-              recipientPhone: cust.phone,
-              subject: 'Sapaan Pelanggan Setia',
-              body,
-              idempotencyKey: `auto:reengage:${sched.scope_key}:${cust.customer_id}:${todayKey}`,
-            });
-            if (inserted) enqueued += 1;
+          for (const sched of schedRes.rows) {
+            const meta = sched.metadata ?? {};
+            const runHourWib = Number(meta.run_hour_wib ?? 10);
+            if (Number.isFinite(runHourWib) && currentHourWib !== ((Math.trunc(runHourWib) % 24) + 24) % 24) {
+              continue;
+            }
+            const lastRunAt = typeof meta.last_run_at === 'string' ? meta.last_run_at : null;
+            if (lastRunAt) {
+              const lastDateWib = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Jakarta',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }).format(new Date(lastRunAt));
+              if (lastDateWib === todayWibKey) {
+                continue;
+              }
+            }
+
+            const days = Math.max(7, Number(meta.inactive_days_threshold ?? 30));
+            const template = String(
+              meta.message_template ??
+                'Halo Kak {{customer_name}}, sudah lama anabul belum berkunjung. Yuk jadwalkan kunjungan di cabang kami!',
+            );
+            const custRes = await client.query<AutoReengagementCustomerRow>(
+              LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL,
+              [orgId, days],
+            );
+            for (const cust of custRes.rows) {
+              const body = template.replace(/\{\{\s*customer_name\s*\}\}/gi, cust.full_name);
+              const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
+                organizationId: orgId,
+                recipientCustomerId: cust.customer_id,
+                recipientPhone: cust.phone,
+                subject: 'Sapaan Pelanggan Setia',
+                body,
+                idempotencyKey: `auto:reengage:${sched.scope_key}:${cust.customer_id}:${todayWibKey}`,
+              });
+              if (inserted) enqueued += 1;
+            }
+            await client.query(UPDATE_REENGAGEMENT_SCHEDULE_LAST_RUN_SQL, [orgId, sched.scope_key]);
           }
-        }
-      });
+        });
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'enqueueScheduledReengagement gagal untuk organisasi; melanjutkan organisasi lain',
+        );
+      }
     }
     return { enqueued };
   }
@@ -774,48 +989,101 @@ export class QueueWorkersService {
     };
 
     for (const orgId of orgIds) {
-      await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const candidates = await client.query<{ id: string; order_number: string }>(
-          LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL,
-          [orgId, expiryMinutes],
-        );
+      try {
+        await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const candidates = await client.query<{ id: string; order_number: string }>(
+            LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL,
+            [orgId, expiryMinutes],
+          );
 
-        for (const ord of candidates.rows) {
-          await client.query(CANCEL_EXPIRED_STOREFRONT_ORDER_SQL, [orgId, ord.id]);
-          const rel = await client.query<{ id: string }>(RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL, [
-            orgId,
-            ord.id,
-          ]);
-          await client.query(INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL, [
-            orgId,
-            ord.id,
-            `Pesanan ${ord.order_number} dibatalkan otomatis karena melewati batas waktu pembayaran (${expiryMinutes} menit) dan reservasi stok telah dilepaskan.`,
-          ]);
-          summary.expired_orders += 1;
-          summary.released_reservations += rel.rowCount ?? rel.rows.length;
-        }
-      });
+          for (const ord of candidates.rows) {
+            await client.query(CANCEL_EXPIRED_STOREFRONT_ORDER_SQL, [orgId, ord.id]);
+            const rel = await client.query<{ id: string }>(RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL, [
+              orgId,
+              ord.id,
+            ]);
+            await client.query(INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL, [
+              orgId,
+              ord.id,
+              `Pesanan ${ord.order_number} dibatalkan otomatis karena melewati batas waktu pembayaran (${expiryMinutes} menit) dan reservasi stok telah dilepaskan.`,
+            ]);
+            summary.expired_orders += 1;
+            summary.released_reservations += rel.rowCount ?? rel.rows.length;
+          }
+        });
+      } catch (err) {
+        this.logger.error(
+          { orgId, err: err instanceof Error ? err.message : String(err) },
+          'expireUnpaidStorefrontOrders gagal untuk organisasi; melanjutkan organisasi lain',
+        );
+      }
     }
 
     return summary;
   }
 
   /**
-   * Menjalankan satu siklus penuh pemeliharaan asinkron (Outbox + Webhook + Pengingat + Re-Engagement + WhatsApp + File Hygiene + Siklus Langganan + Auto-Expire Order Toko Online).
+   * Menjalankan satu siklus penuh pemeliharaan asinkron secara terisolasi per tahap.
    */
   async runMaintenanceCycle(options?: {
     bypassQuietHours?: boolean;
   }): Promise<MaintenanceCycleSummary> {
-    const outboxResult = await this.outbox.relayPendingBatch();
-    const webhooksResult = await this.deliverPendingWebhooks();
-    await this.enqueueScheduledReminders();
-    await this.enqueueScheduledReengagement();
-    const whatsappResult = await this.dispatchPendingWhatsapp({
-      bypassQuietHours: options?.bypassQuietHours,
+    const runStage = async <T>(name: string, fn: () => Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await fn();
+      } catch (err) {
+        this.logger.error(
+          { stage: name, err: err instanceof Error ? err.message : String(err) },
+          'Tahap siklus pemeliharaan gagal; melanjutkan tahap berikutnya',
+        );
+        return fallback;
+      }
+    };
+
+    const outboxResult = await runStage(
+      'outbox',
+      () => this.outbox.relayPendingBatch(),
+      { published: 0, failed: 0 },
+    );
+    const webhooksResult = await runStage(
+      'webhooks',
+      () => this.deliverPendingWebhooks(),
+      { enqueued: 0, delivered: 0, simulated: 0, failed: 0, circuit_broken: 0 },
+    );
+    await runStage('reminders', () => this.enqueueScheduledReminders(), {
+      appointments_enqueued: 0,
+      vaccines_enqueued: 0,
     });
-    const filesResult = await this.scanPendingFilesAndCleanupOrphans();
-    const subscriptionsResult = await this.processSubscriptionLifecycle();
-    const storefrontOrdersResult = await this.expireUnpaidStorefrontOrders();
+    await runStage('reengagement', () => this.enqueueScheduledReengagement(), { enqueued: 0 });
+    const whatsappResult = await runStage(
+      'whatsapp',
+      () =>
+        this.dispatchPendingWhatsapp({
+          bypassQuietHours: options?.bypassQuietHours,
+        }),
+      { skipped_quiet_hours: false, sent: 0, simulated: 0, failed: 0, deferred: 0 },
+    );
+    const filesResult = await runStage(
+      'files',
+      () => this.scanPendingFilesAndCleanupOrphans(),
+      {
+        orphans_deleted: 0,
+        scanned_clean: 0,
+        scanned_rejected: 0,
+        clamav_enabled: false,
+        expired_sessions_removed: 0,
+      },
+    );
+    const subscriptionsResult = await runStage(
+      'subscriptions',
+      () => this.processSubscriptionLifecycle(),
+      { reminders_sent: 0, marked_past_due: 0, suspended: 0 },
+    );
+    const storefrontOrdersResult = await runStage(
+      'storefront_orders',
+      () => this.expireUnpaidStorefrontOrders(),
+      { expired_orders: 0, released_reservations: 0 },
+    );
 
     return {
       executed_at: new Date().toISOString(),
@@ -828,14 +1096,28 @@ export class QueueWorkersService {
     };
   }
 
-  isWhatsappQuietHoursWib(now = new Date()): boolean {
+  private getCurrentHourWib(now = new Date()): number {
     const hourStr = new Intl.DateTimeFormat('en-US', {
       timeZone: 'Asia/Jakarta',
       hour: '2-digit',
       hour12: false,
     }).format(now);
-    const hour = Number(hourStr) % 24;
-    return hour >= WHATSAPP_QUIET_START_HOUR_WIB || hour < WHATSAPP_QUIET_END_HOUR_WIB;
+    return Number(hourStr) % 24;
+  }
+
+  private isHourWithinQuietRange(hour: number, startHour: number, endHour: number): boolean {
+    const s = ((Math.trunc(startHour) % 24) + 24) % 24;
+    const e = ((Math.trunc(endHour) % 24) + 24) % 24;
+    if (s === e) return false;
+    return s > e ? hour >= s || hour < e : hour >= s && hour < e;
+  }
+
+  isWhatsappQuietHoursWib(now = new Date()): boolean {
+    return this.isHourWithinQuietRange(
+      this.getCurrentHourWib(now),
+      WHATSAPP_QUIET_START_HOUR_WIB,
+      WHATSAPP_QUIET_END_HOUR_WIB,
+    );
   }
 
   private async listActiveOrganizationIds(): Promise<string[]> {
@@ -894,13 +1176,13 @@ export class QueueWorkersService {
     host: string,
     port: number,
     buffer: Buffer,
-  ): Promise<'CLEAN' | 'INFECTED'> {
+  ): Promise<'CLEAN' | 'INFECTED' | 'ERROR'> {
     return new Promise((resolve) => {
       const socket = net.createConnection({ host, port });
       let response = '';
       let settled = false;
 
-      const finish = (verdict: 'CLEAN' | 'INFECTED') => {
+      const finish = (verdict: 'CLEAN' | 'INFECTED' | 'ERROR') => {
         if (settled) return;
         settled = true;
         socket.destroy();
@@ -908,13 +1190,13 @@ export class QueueWorkersService {
       };
 
       socket.setTimeout(CLAMAV_TIMEOUT_MS, () => {
-        this.logger.warn({ host, port }, 'ClamAV INSTREAM timeout; fallback CLEAN');
-        finish('CLEAN');
+        this.logger.error({ host, port }, 'ClamAV INSTREAM timeout; menahan berkas (fail-closed)');
+        finish('ERROR');
       });
 
       socket.on('error', (err) => {
-        this.logger.warn({ host, port, err: err.message }, 'ClamAV TCP gagal; fallback CLEAN');
-        finish('CLEAN');
+        this.logger.error({ host, port, err: err.message }, 'ClamAV TCP gagal; menahan berkas (fail-closed)');
+        finish('ERROR');
       });
 
       socket.on('data', (chunk) => {
@@ -923,7 +1205,13 @@ export class QueueWorkersService {
 
       socket.on('end', () => {
         const upper = response.toUpperCase();
-        finish(upper.includes('FOUND') ? 'INFECTED' : 'CLEAN');
+        if (upper.includes('FOUND')) {
+          finish('INFECTED');
+        } else if (upper.includes('OK')) {
+          finish('CLEAN');
+        } else {
+          finish('ERROR');
+        }
       });
 
       socket.on('connect', () => {

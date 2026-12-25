@@ -1,13 +1,16 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt } from 'lucide-react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Receipt, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatEnumLabel, formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
@@ -20,6 +23,9 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
   const queryClient = useQueryClient();
   const form = useZodForm(createExpenseSchema, EXPENSE_CREATE_INITIAL);
   const [selectedCoaId, setSelectedCoaId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
+  const pagination = useServerPagination(10, debouncedSearch.trim());
 
   const categoriesQuery = useQuery({
     queryKey: ['finance', orgId, branchId, 'expense-categories'],
@@ -44,15 +50,28 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
   );
 
   const query = useQuery({
-    queryKey: ['finance', orgId, branchId, 'expenses'],
+    queryKey: [
+      'finance',
+      orgId,
+      branchId,
+      'expenses',
+      debouncedSearch.trim(),
+      pagination.page,
+      pagination.pageSize,
+    ],
     enabled: Boolean(branchId),
-    queryFn: async () =>
-      (
-        await apiRequest<{ items: ExpenseListItem[] }>('/expenses', {
-          organizationId: orgId,
-          branchId,
-        })
-      ).data.items,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
+      return apiRequest<{ items: ExpenseListItem[] }>(`/expenses?${qs.toString()}`, {
+        organizationId: orgId,
+        branchId,
+      });
+    },
   });
 
   const mutation = useMutation({
@@ -78,10 +97,27 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
     onError: (err) => toast.error(describeApiError(err, 'Gagal mencatat biaya operasional.')),
   });
 
+  const items = query.data?.data.items ?? [];
+  const meta = pagination.resolveMeta(query.data?.meta, items.length);
+
   return (
     <Panel
       title="Biaya operasional cabang"
       description="Kategori biaya terhubung ke Bagan Akun (COA) Beban agar laporan Laba Rugi tetap konsisten."
+      actions={
+        <div className="relative w-full sm:w-60">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+            aria-hidden="true"
+          />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari deskripsi, COA, vendor…"
+            className="h-9 pl-9"
+          />
+        </div>
+      }
     >
       {canManage && (
         <form
@@ -133,7 +169,7 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
         </form>
       )}
 
-      {!query.data || query.data.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState
           compact
           icon={<Receipt className="h-5 w-5" aria-hidden="true" />}
@@ -141,27 +177,37 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
           description="Catat pengeluaran operasional cabang agar arus kas dan Laba Rugi tetap terpantau."
         />
       ) : (
-        <ul className="divide-y divide-line text-sm">
-          {query.data.map((e) => (
-            <li key={e.id} className="flex items-center justify-between gap-2 py-2.5">
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
-                  {e.coa_account_code && <Badge tone="neutral">{e.coa_account_code}</Badge>}
-                  <span>
-                    {formatEnumLabel(e.category)} — {e.description}
-                  </span>
+        <div className="space-y-3">
+          <ul className="divide-y divide-line text-sm">
+            {items.map((e) => (
+              <li key={e.id} className="flex items-center justify-between gap-2 py-2.5">
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
+                    {e.coa_account_code && <Badge tone="neutral">{e.coa_account_code}</Badge>}
+                    <span>
+                      {formatEnumLabel(e.category)} — {e.description}
+                    </span>
+                  </div>
+                  <div className="text-xs text-ink-mute">
+                    {e.incurred_date}
+                    {e.vendor_name ? ` · ${e.vendor_name}` : ''}
+                  </div>
                 </div>
-                <div className="text-xs text-ink-mute">
-                  {e.incurred_date}
-                  {e.vendor_name ? ` · ${e.vendor_name}` : ''}
-                </div>
-              </div>
-              <span className="font-mono text-xs font-semibold text-danger-600">
-                {formatMoney(e.amount, e.currency_code)}
-              </span>
-            </li>
-          ))}
-        </ul>
+                <span className="font-mono text-xs font-semibold text-danger-600">
+                  {formatMoney(e.amount, e.currency_code)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="overflow-hidden rounded-xl border border-line bg-white">
+            <TablePagination
+              {...meta}
+              pageSizeOptions={[10, 25, 50]}
+              onPageChange={pagination.setPage}
+              onPageSizeChange={pagination.setPageSize}
+            />
+          </div>
+        </div>
       )}
     </Panel>
   );

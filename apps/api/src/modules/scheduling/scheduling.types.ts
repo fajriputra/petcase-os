@@ -136,6 +136,7 @@ export interface LockAppointmentForBranchInTxQueryRow {
   branch_id: string;
   pet_id: string;
   status: string;
+  deposit_status: string;
   starts_at: Date;
   ends_at: Date;
   version: number;

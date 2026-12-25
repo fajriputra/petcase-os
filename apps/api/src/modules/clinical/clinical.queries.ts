@@ -357,7 +357,22 @@ export const LOAD_ENCOUNTER_DETAIL_IN_TX_SELECT_FILE_ASSETS_SQL = `
   ORDER BY created_at ASC
 `;
 
-export function buildListEncountersSELECTEncountersSql(whereClause: string): string {
+export function buildCountEncountersSql(whereClause: string): string {
+  return `SELECT COUNT(*)::int AS total
+         FROM encounters e
+         JOIN pets p ON p.id = e.pet_id AND p.organization_id = e.organization_id
+         LEFT JOIN users u ON u.id = e.author_user_id
+         LEFT JOIN pet_owners po
+           ON po.organization_id = p.organization_id AND po.pet_id = p.id
+          AND po.is_primary = true AND po.valid_until IS NULL
+         LEFT JOIN customers c ON c.id = po.customer_id AND c.organization_id = p.organization_id
+         WHERE ${whereClause}`;
+}
+
+export function buildListEncountersSELECTEncountersSql(
+  whereClause: string,
+  limitClause = 'LIMIT 100',
+): string {
   return `SELECT e.id, e.organization_id, e.branch_id, b.name AS branch_name,
                 e.pet_id, p.name AS pet_name, s.name AS species_name,
                 c.full_name AS owner_name, e.appointment_id, e.admission_id,
@@ -376,7 +391,7 @@ export function buildListEncountersSELECTEncountersSql(whereClause: string): str
          LEFT JOIN customers c ON c.id = po.customer_id AND c.organization_id = p.organization_id
          WHERE ${whereClause}
          ORDER BY e.occurred_at DESC
-         LIMIT 100`;
+         ${limitClause}`;
 }
 
 export function buildUpdateDraftUPDATEEncountersSql(setClause: string): string {

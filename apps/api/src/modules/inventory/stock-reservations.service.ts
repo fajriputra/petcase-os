@@ -6,11 +6,14 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { CreateStockReservationDto } from './stock-reservations.dto';
 import {
+  ADVISORY_LOCK_STOCK_RESERVATION_SQL,
   CREATE_SELECT_STOCK_BALANCES_SQL,
   INSERT_MANUAL_STOCK_RESERVATION_SQL,
   LIST_STOCK_RESERVATIONS_SQL,
+  LOCK_STOCK_BALANCES_FOR_RESERVATION_SQL,
   RELEASE_UPDATE_STOCK_RESERVATIONS_SQL,
   SELECT_STOCK_RESERVATION_VIEW_SQL,
+  SELECT_WAREHOUSE_FOR_RESERVATION_SQL,
 } from './stock-reservations.queries';
 import type {
   CreateQueryRow,
@@ -19,6 +22,7 @@ import type {
   StockReservationSource,
   StockReservationStatus,
   StockReservationView,
+  WarehouseBranchCheckRow,
 } from './stock-reservations.types';
 
 @Injectable()
@@ -47,14 +51,47 @@ export class StockReservationsService {
   ): Promise<StockReservationView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const whRes = await client.query<WarehouseBranchCheckRow>(
+        SELECT_WAREHOUSE_FOR_RESERVATION_SQL,
+        [dto.warehouse_id, orgId],
+      );
+      const wh = whRes.rows[0];
+      if (!wh) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Gudang tidak ditemukan atau tidak aktif.',
+        });
+      }
+      if (wh.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'WAREHOUSE_BRANCH_MISMATCH',
+          message: 'Gudang reservasi stok harus milik cabang aktif.',
+        });
+      }
+
+      // Kunci serialisasi per kombinasi (org, warehouse, variant) dan kunci baris saldo FOR UPDATE
+      await client.query(ADVISORY_LOCK_STOCK_RESERVATION_SQL, [
+        orgId,
+        dto.warehouse_id,
+        dto.product_variant_id,
+      ]);
+      await client.query(LOCK_STOCK_BALANCES_FOR_RESERVATION_SQL, [
+        orgId,
+        dto.warehouse_id,
+        dto.product_variant_id,
+      ]);
+
       const availRes = await client.query<CreateQueryRow>(CREATE_SELECT_STOCK_BALANCES_SQL, [
         orgId,
         dto.warehouse_id,
         dto.product_variant_id,
         dto.quantity,
       ]);
-      const net = Number(availRes.rows[0]?.net_available ?? -1);
-      if (net < 0) {
+      const avail = availRes.rows[0];
+      if (!avail || avail.is_insufficient) {
         throw new DomainException({
           status: HttpStatus.UNPROCESSABLE_ENTITY,
           code: 'BUSINESS_RULE_VIOLATION',

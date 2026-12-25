@@ -53,7 +53,7 @@ export class NotificationsController {
 
   @Post('notifications/send-in-app')
   @RouteScope('ORG_WIDE')
-  @RequirePermission('notifications.read')
+  @RequirePermission('org.branch.manage')
   sendInApp(
     @CurrentAuth() auth: AuthContext,
     @Body() dto: SendInAppNotificationDto,

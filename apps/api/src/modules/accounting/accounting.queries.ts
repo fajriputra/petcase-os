@@ -129,6 +129,8 @@ export const REVERSE_JOURNAL_UPDATE_GL_JOURNAL_ENTRIES_SQL = `UPDATE gl_journal_
              updated_at = NOW()
          WHERE id = $1 AND organization_id = $2`;
 
+export const AUTO_POST_ADVISORY_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('gl-autopost:' || $1))`;
+
 export const AUTO_POST_INVOICES_SELECT_GL_ACCOUNTS_SQL = `SELECT id, code FROM gl_accounts
          WHERE organization_id = $1 AND code IN ('1101', '1103', '2102', '4101', '5201')`;
 
@@ -141,11 +143,35 @@ export const AUTO_POST_INVOICES_SELECT_INVOICES_SQL = `SELECT
            i.grand_total::numeric(20,4)::text AS grand_total,
            i.tax_total::numeric(20,4)::text AS tax_total,
            (i.grand_total - i.tax_total)::numeric(20,4)::text AS net_revenue,
+           CASE
+             WHEN i.status = 'PAID'::"InvoiceStatus" THEN i.grand_total::numeric(20,4)
+             WHEN i.status = 'PARTIALLY_PAID'::"InvoiceStatus" THEN LEAST(GREATEST(i.amount_paid, 0), i.grand_total)::numeric(20,4)
+             ELSE 0::numeric(20,4)
+           END::text AS cash_debit,
+           CASE
+             WHEN i.status = 'PAID'::"InvoiceStatus" THEN 0::numeric(20,4)
+             WHEN i.status = 'PARTIALLY_PAID'::"InvoiceStatus" THEN (i.grand_total - LEAST(GREATEST(i.amount_paid, 0), i.grand_total))::numeric(20,4)
+             ELSE i.grand_total::numeric(20,4)
+           END::text AS ar_debit,
+           (
+             CASE
+               WHEN i.status = 'PAID'::"InvoiceStatus" THEN i.grand_total
+               WHEN i.status = 'PARTIALLY_PAID'::"InvoiceStatus" THEN LEAST(GREATEST(i.amount_paid, 0), i.grand_total)
+               ELSE 0
+             END > 0
+           ) AS has_cash_debit,
+           (
+             CASE
+               WHEN i.status = 'PAID'::"InvoiceStatus" THEN 0
+               WHEN i.status = 'PARTIALLY_PAID'::"InvoiceStatus" THEN (i.grand_total - LEAST(GREATEST(i.amount_paid, 0), i.grand_total))
+               ELSE i.grand_total
+             END > 0
+           ) AS has_ar_debit,
            (i.tax_total > 0) AS has_tax,
            ((i.grand_total - i.tax_total) > 0) AS has_revenue
          FROM invoices i
          WHERE i.organization_id = $1
-           AND i.status IN ('PAID', 'ISSUED')
+           AND i.status IN ('PAID', 'PARTIALLY_PAID', 'ISSUED')
            AND i.grand_total > 0
            AND NOT EXISTS (
              SELECT 1 FROM gl_journal_entries ge
@@ -157,12 +183,12 @@ export const AUTO_POST_INVOICES_SELECT_INVOICES_SQL = `SELECT
          LIMIT 200`;
 
 export const AUTO_POST_INVOICES_INSERT_GL_JOURNAL_ENTRIES_SQL = `INSERT INTO gl_journal_entries (
-             id, organization_id, branch_id, entry_number, entry_date, description,
+             id, organization_id, branch_id, period_id, entry_number, entry_date, description,
              source_type, source_id, status, total_debit, total_credit,
              created_by_user_id, posted_by_user_id, posted_at, created_at, updated_at
            )
            VALUES (
-             gen_random_uuid(), $1, $2, $3, $4::date, $5,
+             gen_random_uuid(), $1, $2, $9, $3, $4::date, $5,
              'INVOICE', $6, 'POSTED'::"GlJournalStatus", $7::numeric(20,4), $7::numeric(20,4),
              $8, $8, NOW(), NOW(), NOW()
            )
@@ -178,9 +204,14 @@ export const AUTO_POST_INVOICES_INSERT_GL_JOURNAL_LINES_2_SQL = `INSERT INTO gl_
              )
              VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 0, $6::numeric(20,4))`;
 
-export const AUTO_POST_INVOICES_SELECT_EXPENSES_SQL = `SELECT e.id, e.branch_id, e.category, e.description,
+export const AUTO_POST_INVOICES_SELECT_EXPENSES_SQL = `SELECT e.id, e.branch_id, e.coa_account_id, ga.id AS resolved_coa_account_id,
+                e.category, e.description,
                 e.amount::numeric(20,4)::text AS amount, e.incurred_date
          FROM expenses e
+         LEFT JOIN gl_accounts ga
+           ON ga.id = e.coa_account_id
+          AND ga.organization_id = e.organization_id
+          AND ga.is_active = true
          WHERE e.organization_id = $1
            AND e.amount > 0
            AND NOT EXISTS (
@@ -193,12 +224,12 @@ export const AUTO_POST_INVOICES_SELECT_EXPENSES_SQL = `SELECT e.id, e.branch_id,
          LIMIT 200`;
 
 export const AUTO_POST_INVOICES_INSERT_GL_JOURNAL_ENTRIES_2_SQL = `INSERT INTO gl_journal_entries (
-             id, organization_id, branch_id, entry_number, entry_date, description,
+             id, organization_id, branch_id, period_id, entry_number, entry_date, description,
              source_type, source_id, status, total_debit, total_credit,
              created_by_user_id, posted_by_user_id, posted_at, created_at, updated_at
            )
            VALUES (
-             gen_random_uuid(), $1, $2, $3, $4::date, $5,
+             gen_random_uuid(), $1, $2, $9, $3, $4::date, $5,
              'EXPENSE', $6, 'POSTED'::"GlJournalStatus", $7::numeric(20,4), $7::numeric(20,4),
              $8, $8, NOW(), NOW(), NOW()
            )
@@ -352,6 +383,7 @@ export const LIST_EFAKTUR_SELECT_TAX_EFAKTUR_EXPORTS_SQL = `SELECT id, organizat
 export const CREATE_EFAKTUR_SELECT_INVOICES_SQL = `SELECT
              i.id,
              i.branch_id,
+             i.status::text AS status,
              c.full_name AS customer_name,
              to_char(COALESCE(i.issued_at, i.created_at), 'YYYY-MM') AS tax_period,
              CASE
@@ -410,10 +442,19 @@ export const SEED_DEFAULT_ACCOUNTS_IN_TX_INSERT_GL_ACCOUNTS_SQL = `INSERT INTO g
          ON CONFLICT (organization_id, code) DO NOTHING
          RETURNING id`;
 
-export const ASSERT_PERIOD_OPEN_FOR_DATE_IN_TX_SELECT_GL_PERIODS_SQL = `SELECT id, status::text AS status
+export const ASSERT_PERIOD_OPEN_FOR_DATE_IN_TX_SELECT_GL_PERIODS_SQL = `SELECT id, status::text AS status,
+                ($3::date >= starts_on AND $3::date <= ends_on) AS date_in_range
          FROM gl_periods
          WHERE id = $1 AND organization_id = $2
          LIMIT 1`;
+
+export const ASSERT_PERIOD_CLOSED_COVERING_DATE_SQL = `SELECT id, status::text AS status
+       FROM gl_periods
+       WHERE organization_id = $1
+         AND starts_on <= $2::date
+         AND ends_on >= $2::date
+         AND status <> 'OPEN'::"GlPeriodStatus"
+       LIMIT 1`;
 
 export const ASSERT_PERIOD_OPEN_FOR_DATE_IN_TX_SELECT_GL_PERIODS_2_SQL = `SELECT id, status::text AS status
        FROM gl_periods

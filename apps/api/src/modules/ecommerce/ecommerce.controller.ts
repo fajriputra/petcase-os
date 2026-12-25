@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
@@ -58,7 +68,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   deleteGalleryPhoto(
     @CurrentAuth() auth: AuthContext,
-    @Param('photoId') photoId: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.showcase.deleteGalleryPhoto(auth, photoId, meta.correlationId);
@@ -67,8 +77,19 @@ export class EcommerceController {
   @Get('orders')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('ecommerce.read')
-  listOrders(@CurrentAuth() auth: AuthContext) {
-    return this.ecommerce.listStorefrontOrders(auth);
+  listOrders(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.ecommerce.listStorefrontOrders(auth, {
+      q,
+      status,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('orders/:id/advance-status')
@@ -76,7 +97,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   advanceOrder(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AdvanceStorefrontOrderDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -88,7 +109,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   dispatchCourier(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DispatchCourierDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -98,8 +119,19 @@ export class EcommerceController {
   @Get('online-bookings')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('ecommerce.read')
-  listOnlineBookings(@CurrentAuth() auth: AuthContext) {
-    return this.ecommerce.listOnlineBookings(auth);
+  listOnlineBookings(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.ecommerce.listOnlineBookings(auth, {
+      q,
+      status,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('online-bookings/:id/confirm')
@@ -107,7 +139,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   confirmOnlineBooking(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.ecommerce.decideOnlineBooking(auth, id, 'CONFIRMED', null, meta.correlationId);
@@ -118,7 +150,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   rejectOnlineBooking(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RejectPublicBookingDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -130,7 +162,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   convertOnlineBooking(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.ecommerce.convertOnlineBookingToAppointment(auth, id, meta.correlationId);
@@ -139,8 +171,17 @@ export class EcommerceController {
   @Get('reviews')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('ecommerce.read')
-  listReviews(@CurrentAuth() auth: AuthContext) {
-    return this.ecommerce.listBranchReviews(auth);
+  listReviews(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.ecommerce.listBranchReviews(auth, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('reviews/:id/reply')
@@ -148,7 +189,7 @@ export class EcommerceController {
   @RequirePermission('ecommerce.manage')
   replyReview(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReplyBranchReviewDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {

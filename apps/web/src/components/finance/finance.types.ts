@@ -80,6 +80,7 @@ export interface CartRow {
   name: string;
   price: string;
   qty: number;
+  maxStock?: number | null;
 }
 
 export interface CompletedSaleReceipt {
@@ -110,6 +111,13 @@ export interface ExpensesPanelProps {
   orgId: string;
   branchId: string | undefined;
   canManage: boolean;
+}
+
+export interface InvoicesPanelProps {
+  orgId: string;
+  branchId: string | undefined;
+  canManage: boolean;
+  canVoid: boolean;
 }
 
 export interface PosPaymentOption {

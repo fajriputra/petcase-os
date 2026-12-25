@@ -114,3 +114,83 @@ export interface PortalBookingItem {
   status: string;
   rejection_reason: string | null;
 }
+
+export interface PortalOrdersBookingsTabProps {
+  enabled: boolean;
+}
+
+export interface PortalDashboardPayload {
+  profile: { full_name: string; email: string; phone: string | null };
+  summary: {
+    linked_clinics_count: number;
+    pets_count: number;
+    upcoming_bookings_count: number;
+    recent_orders_count: number;
+    unread_chat_count: number;
+  };
+}
+
+export interface PortalPetSummaryItem {
+  id: string;
+  name: string;
+  species_name: string;
+  breed_name: string | null;
+  organization_name: string;
+  latest_weight_kg: string | null;
+  vaccinations_count: number;
+}
+
+export interface PortalGroomingLiveItem {
+  id: string;
+  pet_name: string;
+  service_name: string;
+  branch_name: string;
+  status: string;
+  scheduled_starts_at: string;
+  checklist_progress: {
+    progress_percent: number;
+    completed_items: number;
+    total_items: number;
+  };
+}
+
+export interface PortalBoardingPhotoItem {
+  reservation_id: string;
+  pet_name: string;
+  branch_name: string;
+  status: string;
+  daily_logs: Array<{
+    id: string;
+    log_date: string;
+    appetite_notes: string | null;
+    activity_notes: string | null;
+  }>;
+  photos: Array<{ id: string; caption: string | null; original_filename: string }>;
+}
+
+export interface PortalChatThreadItem {
+  id: string;
+  subject: string;
+  thread_type: string;
+  status: string;
+  branch_name: string | null;
+  last_message_preview: string | null;
+  last_message_at: string;
+}
+
+export interface PortalChatMessageItem {
+  id: string;
+  sender_role: string;
+  sender_name: string;
+  body: string;
+  attachment_url?: string | null;
+  created_at: string;
+}
+
+export interface PortalLiveTabProps {
+  enabled: boolean;
+}
+
+export interface PortalChatTabProps {
+  enabled: boolean;
+}

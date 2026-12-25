@@ -1,6 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { formatDateOnly, toIso, toIsoOrNull } from '../../common/utils/format.util';
 import { getPgErrorInfo as getPgConstraint } from '../../common/utils/pg-error.util';
@@ -29,6 +35,7 @@ import type {
   BoardingDailyLogView,
   BoardingDepositInfo,
   BoardingDepositMetaRow,
+  BoardingPhotoFileCheckRow,
   BoardingReservationView,
   BoardingRoomTierRow,
   BoardingRoomTierView,
@@ -46,6 +53,7 @@ import type {
   GetGroomingBookingInTxQueryRow,
   GroomingBookingView,
   GroomingChecklistView,
+  GroomingOverlapCheckRow,
   ListBoardingReservationsQueryRow,
   ListBoardingRoomsQueryRow,
   ListBoardingStaysQueryRow,
@@ -58,6 +66,7 @@ import {
   ADD_BOARDING_DAILY_LOG_SELECT_BOARDING_STAYS_SQL,
   ADD_GROOMING_CHECKLIST_INSERT_GROOMING_CHECKLISTS_SQL,
   ADD_GROOMING_CHECKLIST_SELECT_GROOMING_BOOKINGS_SQL,
+  CHECK_GROOMING_BOOKING_OVERLAP_SQL,
   CHECK_IN_BOARDING_RESERVATION_INSERT_BOARDING_STAYS_SQL,
   CHECK_IN_BOARDING_RESERVATION_SELECT_BOARDING_FACILITY_ROOMS_SQL,
   CHECK_IN_BOARDING_RESERVATION_SELECT_BOARDING_RESERVATIONS_SQL,
@@ -81,7 +90,9 @@ import {
   LIST_BOARDING_ROOM_TIERS_SQL,
   LIST_BOARDING_ROOMS_SELECT_BOARDING_FACILITY_ROOMS_SQL,
   LIST_BOARDING_STAYS_SELECT_BOARDING_DAILY_LOGS_SQL,
+  LOCK_GROOMING_BOOKING_BRANCH_SQL,
   MARK_BOARDING_PHOTO_SHARED_SQL,
+  SELECT_BOARDING_PHOTO_ASSET_FOR_SHARE_SQL,
   TRANSITION_GROOMING_STATUS_SELECT_GROOMING_BOOKINGS_SQL,
   TRANSITION_GROOMING_STATUS_UPDATE_GROOMING_BOOKINGS_SQL,
   UPDATE_BOARDING_RESERVATION_SELECT_BOARDING_RESERVATIONS_SQL,
@@ -120,8 +131,8 @@ export class PetServicesService {
 
   async listGroomingBookings(
     auth: AuthContext,
-    query: { status?: string; pet_id?: string },
-  ): Promise<GroomingBookingView[]> {
+    query: { status?: string; pet_id?: string; page?: string; page_size?: string },
+  ): Promise<GroomingBookingView[] | EnvelopedPayload<GroomingBookingView[]>> {
     const { orgId, branchId } = this.requireContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['gb.organization_id = $1', 'gb.branch_id = $2'];
@@ -135,12 +146,16 @@ export class PetServicesService {
         clauses.push(`gb.pet_id = $${params.length}`);
       }
 
-      const res = await client.query<ListGroomingBookingsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListGroomingBookingsQueryRow>(
+        client,
         buildListGroomingBookingsSELECTGroomingBookingsSql(clauses.join(' AND ')),
         params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         id: r.id,
         organization_id: r.organization_id,
         branch_id: r.branch_id,
@@ -161,6 +176,7 @@ export class PetServicesService {
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -179,7 +195,7 @@ export class PetServicesService {
       });
     }
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const created = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const custRes = await client.query<CreateGroomingBookingQueryRow>(
         CREATE_GROOMING_BOOKING_SELECT_CUSTOMERS_SQL,
         [dto.customer_id, orgId],
@@ -231,6 +247,33 @@ export class PetServicesService {
         }
       }
 
+      // Cek tabrakan waktu jadwal grooming untuk stasiun atau groomer yang sama
+      if (dto.station_resource_id || dto.groomer_user_id) {
+        await client.query(LOCK_GROOMING_BOOKING_BRANCH_SQL, [orgId, branchId]);
+        const overlapRes = await client.query<GroomingOverlapCheckRow>(
+          CHECK_GROOMING_BOOKING_OVERLAP_SQL,
+          [
+            orgId,
+            branchId,
+            dto.station_resource_id ?? null,
+            dto.groomer_user_id ?? null,
+            dto.scheduled_starts_at,
+            dto.scheduled_ends_at,
+          ],
+        );
+        const conflict = overlapRes.rows[0];
+        if (conflict) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            subCode: 'BOOKING_CONFLICT',
+            message: conflict.station_conflict
+              ? 'Stasiun grooming sudah terpesan pada rentang waktu yang dipilih.'
+              : 'Groomer yang dipilih sudah memiliki jadwal aktif pada rentang waktu tersebut.',
+          });
+        }
+      }
+
       const ins = await client.query<CreateGroomingBookingQueryRow>(
         CREATE_GROOMING_BOOKING_INSERT_GROOMING_BOOKINGS_SQL,
         [
@@ -259,34 +302,36 @@ export class PetServicesService {
         metadata: { pet_id: dto.pet_id, service_id: dto.service_id },
       });
 
-      const created = await this.getGroomingBookingInTx(client, orgId, bookingId);
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'grooming.updated',
-        title: `Booking Grooming Baru`,
-        message: `Antrean grooming untuk ${created.pet_name} telah dibuat.`,
-        invalidateKeys: ['grooming-bookings', 'dashboard'],
-      });
-      return created;
+      return this.getGroomingBookingInTx(client, orgId, branchId, bookingId);
     });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'grooming.updated',
+      title: `Booking Grooming Baru`,
+      message: `Antrean grooming untuk ${created.pet_name} telah dibuat.`,
+      invalidateKeys: ['grooming-bookings', 'dashboard'],
+    });
+    return created;
   }
 
   async getGroomingBooking(auth: AuthContext, bookingId: string): Promise<GroomingBookingView> {
-    const { orgId } = this.requireContext(auth);
+    const { orgId, branchId } = this.requireContext(auth);
     return this.prisma.withTenantTransaction(orgId, (client) =>
-      this.getGroomingBookingInTx(client, orgId, bookingId),
+      this.getGroomingBookingInTx(client, orgId, branchId, bookingId),
     );
   }
 
   private async getGroomingBookingInTx(
-    client: import('pg').PoolClient,
+    client: PoolClient,
     orgId: string,
+    branchId: string,
     bookingId: string,
   ): Promise<GroomingBookingView> {
     const res = await client.query<ListGroomingBookingsQueryRow>(
       GET_GROOMING_BOOKING_IN_TX_SELECT_GROOMING_BOOKINGS_SQL,
-      [bookingId, orgId],
+      [bookingId, orgId, branchId],
     );
 
     const row = res.rows[0];
@@ -341,7 +386,7 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<GroomingBookingView> {
     const { orgId, branchId } = this.requireContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const existing = await client.query<TransitionGroomingStatusQueryRow>(
         TRANSITION_GROOMING_STATUS_SELECT_GROOMING_BOOKINGS_SQL,
         [bookingId, orgId, branchId],
@@ -403,37 +448,39 @@ export class PetServicesService {
         });
       }
 
-      const updated = await this.getGroomingBookingInTx(client, orgId, bookingId);
+      const nextView = await this.getGroomingBookingInTx(client, orgId, branchId, bookingId);
 
-      if (dto.status === 'COMPLETED' && updated.customer_id) {
+      if (dto.status === 'COMPLETED' && nextView.customer_id) {
         const contact = await this.autoNotify.findCustomerContactInTx(client, {
           organizationId: orgId,
-          customerId: updated.customer_id,
-          petId: updated.pet_id,
+          customerId: nextView.customer_id,
+          petId: nextView.pet_id,
           branchId,
         });
         if (contact?.customer_phone) {
           await this.autoNotify.enqueueWhatsappInTx(client, {
             organizationId: orgId,
-            recipientCustomerId: updated.customer_id,
+            recipientCustomerId: nextView.customer_id,
             recipientPhone: contact.customer_phone,
-            subject: `Grooming ${updated.pet_name} Selesai`,
-            body: `Halo ${contact.customer_name ?? 'Pemilik Anabul'}, perawatan grooming untuk ${updated.pet_name} di ${contact.branch_name ?? 'cabang kami'} sudah SELESAI dan siap dijemput!`,
+            subject: `Grooming ${nextView.pet_name} Selesai`,
+            body: `Halo ${contact.customer_name ?? 'Pemilik Anabul'}, perawatan grooming untuk ${nextView.pet_name} di ${contact.branch_name ?? 'cabang kami'} sudah SELESAI dan siap dijemput!`,
             idempotencyKey: `auto:grooming-completed:${bookingId}`,
           });
         }
       }
 
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'grooming.updated',
-        title: `Grooming ${updated.pet_name}`,
-        message: `Status grooming diperbarui menjadi ${updated.status}.`,
-        invalidateKeys: ['grooming-bookings', 'dashboard'],
-      });
-      return updated;
+      return nextView;
     });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'grooming.updated',
+      title: `Grooming ${updated.pet_name}`,
+      message: `Status grooming diperbarui.`,
+      invalidateKeys: ['grooming-bookings', 'dashboard'],
+    });
+    return updated;
   }
 
   async addGroomingChecklist(
@@ -696,12 +743,13 @@ export class PetServicesService {
       const res = await client.query<DeleteBoardingRoomTierRow>(DELETE_BOARDING_ROOM_TIER_SQL, [
         tierId,
         orgId,
+        branchId,
       ]);
       if (!res.rows[0]) {
         throw new DomainException({
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
-          message: 'Tipe kamar kustom tidak ditemukan.',
+          message: 'Tipe kamar kustom tidak ditemukan pada cabang ini.',
         });
       }
       await this.audit.recordInTx(client, {
@@ -767,8 +815,8 @@ export class PetServicesService {
 
   async listBoardingReservations(
     auth: AuthContext,
-    query: { status?: string },
-  ): Promise<BoardingReservationView[]> {
+    query: { status?: string; page?: string; page_size?: string },
+  ): Promise<BoardingReservationView[] | EnvelopedPayload<BoardingReservationView[]>> {
     const { orgId, branchId } = this.requireContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['br.organization_id = $1', 'br.branch_id = $2'];
@@ -778,12 +826,16 @@ export class PetServicesService {
         clauses.push(`br.status = $${params.length}::"BoardingReservationStatus"`);
       }
 
-      const res = await client.query<ListBoardingReservationsQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListBoardingReservationsQueryRow>(
+        client,
         buildListBoardingReservationsSELECTBoardingReservationsSql(clauses.join(' AND ')),
         params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      const resIds = res.rows.map((r) => r.id);
+      const resIds = rows.map((r) => r.id);
       const depositByRes = new Map<string, BoardingDepositInfo>();
       if (resIds.length > 0) {
         const depRes = await client.query<BoardingDepositMetaRow>(FIND_BOARDING_DEPOSIT_META_SQL, [
@@ -795,7 +847,7 @@ export class PetServicesService {
         }
       }
 
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         deposit: depositByRes.get(r.id) ?? this.parseBoardingDepositMeta(null),
         planned_check_in: toIso(r.planned_check_in),
@@ -803,6 +855,7 @@ export class PetServicesService {
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -819,6 +872,16 @@ export class PetServicesService {
         subCode: 'INVALID_TIME_RANGE',
         message: 'Tanggal check-out rencana harus setelah tanggal check-in.',
       });
+    }
+    if (dto.require_deposit === true) {
+      const parsedDeposit = Number(dto.deposit_amount ?? 0);
+      if (!Number.isFinite(parsedDeposit) || parsedDeposit <= 0) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: 'Nominal uang muka wajib lebih besar dari nol jika uang muka diwajibkan.',
+        });
+      }
     }
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
@@ -1094,8 +1157,8 @@ export class PetServicesService {
 
   async listBoardingStays(
     auth: AuthContext,
-    query: { active_only?: string },
-  ): Promise<BoardingStayView[]> {
+    query: { active_only?: string; page?: string; page_size?: string },
+  ): Promise<BoardingStayView[] | EnvelopedPayload<BoardingStayView[]>> {
     const { orgId, branchId } = this.requireContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['bs.organization_id = $1', 'bs.branch_id = $2'];
@@ -1103,12 +1166,16 @@ export class PetServicesService {
         clauses.push('bs.checked_out_at IS NULL');
       }
 
-      const res = await client.query<ListBoardingStaysQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListBoardingStaysQueryRow>(
+        client,
         buildListBoardingStaysSELECTBoardingStaysSql(clauses.join(' AND ')),
         [orgId, branchId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      const stayIds = res.rows.map((r) => r.id);
+      const stayIds = rows.map((r) => r.id);
       const logsByStay = new Map<string, BoardingDailyLogView[]>();
       if (stayIds.length > 0) {
         const logRes = await client.query<ListBoardingStaysQueryRow2>(
@@ -1132,7 +1199,7 @@ export class PetServicesService {
         }
       }
 
-      return res.rows.map((s) => ({
+      const items = rows.map((s) => ({
         ...s,
         checked_in_at: toIso(s.checked_in_at),
         checked_out_at: toIsoOrNull(s.checked_out_at),
@@ -1140,6 +1207,7 @@ export class PetServicesService {
         updated_at: toIso(s.updated_at),
         daily_logs: logsByStay.get(s.id) ?? [],
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -1150,19 +1218,73 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<BoardingDailyLogView> {
     const { orgId, branchId } = this.requireContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const check = await client.query<BoardingStayPetRefRow>(
         ADD_BOARDING_DAILY_LOG_SELECT_BOARDING_STAYS_SQL,
         [stayId, orgId, branchId],
       );
-      if (check.rows.length === 0) {
+      const stay = check.rows[0];
+      if (!stay) {
         throw new DomainException({
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Sesi boarding tidak ditemukan.',
         });
       }
-      const stayPetId = check.rows[0]!.pet_id;
+      if (stay.checked_out_at !== null) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Tidak dapat menambahkan log harian pada sesi penitipan yang sudah check-out.',
+        });
+      }
+      const stayPetId = stay.pet_id;
+
+      if (dto.photo_file_asset_id) {
+        const fileRes = await client.query<BoardingPhotoFileCheckRow>(
+          SELECT_BOARDING_PHOTO_ASSET_FOR_SHARE_SQL,
+          [dto.photo_file_asset_id, orgId],
+        );
+        const file = fileRes.rows[0];
+        if (!file) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Berkas foto harian tidak ditemukan pada organisasi ini.',
+          });
+        }
+        if (file.upload_status !== 'READY') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Berkas foto belum siap (belum selesai diunggah atau sedang dikarantina).',
+          });
+        }
+        if (file.is_locked_by_finalized_record) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Berkas yang terkunci oleh rekam medis final tidak dapat dibagikan.',
+          });
+        }
+        const ownerType = file.owner_resource_type?.trim().toUpperCase() ?? '';
+        const allowedBoardingOwner =
+          ownerType === '' ||
+          ((ownerType === 'BOARDING_DAILY_LOG' ||
+            ownerType === 'BOARDING_STAY' ||
+            ownerType === 'BOARDING') &&
+            (!file.owner_resource_id || file.owner_resource_id === stayId)) ||
+          ((ownerType === 'PET_PHOTO' || ownerType === 'PET') &&
+            (!file.owner_resource_id || file.owner_resource_id === stayPetId));
+        if (!allowedBoardingOwner) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Berkas foto tidak dimiliki oleh sesi penitipan atau hewan ini.',
+          });
+        }
+      }
 
       const ins = await client.query<ListBoardingStaysQueryRow2>(
         ADD_BOARDING_DAILY_LOG_INSERT_BOARDING_DAILY_LOGS_SQL,
@@ -1208,21 +1330,22 @@ export class PetServicesService {
         },
       });
 
-      const result = {
+      return {
         ...row,
         log_date: formatDateOnly(row.log_date),
         created_at: toIso(row.created_at),
       };
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'boarding.updated',
-        title: 'Log Harian Pet Hotel Diperbarui',
-        message: 'Catatan & foto harian penitipan hewan baru saja ditambahkan.',
-        invalidateKeys: ['boarding-stays', 'boarding-rooms'],
-      });
-      return result;
     });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'boarding.updated',
+      title: 'Log Harian Pet Hotel Diperbarui',
+      message: 'Catatan & foto harian penitipan hewan baru saja ditambahkan.',
+      invalidateKeys: ['boarding-stays', 'boarding-rooms'],
+    });
+    return result;
   }
 
   async checkOutBoardingStay(
@@ -1292,67 +1415,82 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<BoardingDepositInfo> {
     const { orgId, branchId } = this.requireContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const existing = await client.query<CheckInBoardingReservationQueryRow>(
-        CHECK_IN_BOARDING_RESERVATION_SELECT_BOARDING_RESERVATIONS_SQL,
-        [reservationId, orgId, branchId],
-      );
-      if (!existing.rows[0]) {
-        throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Reservasi boarding tidak ditemukan.',
+    const { updated, paidNumeric } = await this.prisma.withTenantTransaction(
+      orgId,
+      async (client) => {
+        const existing = await client.query<CheckInBoardingReservationQueryRow>(
+          CHECK_IN_BOARDING_RESERVATION_SELECT_BOARDING_RESERVATIONS_SQL,
+          [reservationId, orgId, branchId],
+        );
+        const cur = existing.rows[0];
+        if (!cur) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Reservasi boarding tidak ditemukan.',
+          });
+        }
+        if (cur.status === 'CANCELLED' || cur.status === 'CHECKED_OUT' || cur.status === 'NO_SHOW') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message:
+              'Tidak dapat mengonfirmasi pembayaran uang muka untuk reservasi yang sudah dibatalkan atau selesai.',
+          });
+        }
+
+        const depRes = await client.query<BoardingDepositMetaRow>(FIND_BOARDING_DEPOSIT_META_SQL, [
+          orgId,
+          [reservationId],
+        ]);
+        const currentDep = this.parseBoardingDepositMeta(depRes.rows[0]?.metadata ?? null);
+        const paid = Number(dto.amount_paid);
+        const requiredNumeric = Number(currentDep.deposit_amount);
+        const nextPaid = Number(currentDep.deposit_paid_amount) + paid;
+        const isFullyPaid = !currentDep.require_deposit || nextPaid >= requiredNumeric;
+
+        const nextDeposit: BoardingDepositInfo = {
+          require_deposit: currentDep.require_deposit || requiredNumeric > 0,
+          deposit_amount: requiredNumeric > 0 ? currentDep.deposit_amount : paid.toFixed(4),
+          deposit_paid_amount: nextPaid.toFixed(4),
+          deposit_status: isFullyPaid ? 'PAID' : 'PENDING',
+          payment_method: dto.payment_method?.trim() || 'QRIS / Transfer',
+          paid_at: new Date().toISOString(),
+          reference_note: dto.reference_note?.trim() ?? null,
+        };
+
+        await client.query(UPSERT_BOARDING_DEPOSIT_META_SQL, [
+          orgId,
+          reservationId,
+          JSON.stringify(nextDeposit),
+        ]);
+
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorUserId: auth.userId,
+          action: 'boarding.deposit.confirmed',
+          resourceType: 'BoardingReservation',
+          resourceId: reservationId,
+          correlationId,
+          metadata: { amount_paid: dto.amount_paid, deposit_status: nextDeposit.deposit_status },
         });
-      }
 
-      const depRes = await client.query<BoardingDepositMetaRow>(FIND_BOARDING_DEPOSIT_META_SQL, [
-        orgId,
-        [reservationId],
-      ]);
-      const currentDep = this.parseBoardingDepositMeta(depRes.rows[0]?.metadata ?? null);
-      const paidNumeric = Number(dto.amount_paid);
-      const requiredNumeric = Number(currentDep.deposit_amount);
-      const nextPaid = Number(currentDep.deposit_paid_amount) + paidNumeric;
-      const isFullyPaid = !currentDep.require_deposit || nextPaid >= requiredNumeric;
+        return { updated: nextDeposit, paidNumeric: paid };
+      },
+    );
 
-      const updated: BoardingDepositInfo = {
-        require_deposit: currentDep.require_deposit || requiredNumeric > 0,
-        deposit_amount: requiredNumeric > 0 ? currentDep.deposit_amount : paidNumeric.toFixed(4),
-        deposit_paid_amount: nextPaid.toFixed(4),
-        deposit_status: isFullyPaid ? 'PAID' : 'PENDING',
-        payment_method: dto.payment_method?.trim() || 'QRIS / Transfer',
-        paid_at: new Date().toISOString(),
-        reference_note: dto.reference_note?.trim() ?? null,
-      };
-
-      await client.query(UPSERT_BOARDING_DEPOSIT_META_SQL, [
-        orgId,
-        reservationId,
-        JSON.stringify(updated),
-      ]);
-
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        branchId,
-        actorUserId: auth.userId,
-        action: 'boarding.deposit.confirmed',
-        resourceType: 'BoardingReservation',
-        resourceId: reservationId,
-        correlationId,
-        metadata: { amount_paid: dto.amount_paid, deposit_status: updated.deposit_status },
-      });
-
-      this.realtime.publishBranchEvent({
-        organizationId: orgId,
-        branchId,
-        eventType: 'boarding.updated',
-        title: 'DP Pet Hotel Dikonfirmasi',
-        message: `Pembayaran DP Rp ${paidNumeric.toLocaleString('id-ID')} telah dicatat.`,
-        invalidateKeys: ['boarding-reservations'],
-      });
-
-      return updated;
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'boarding.updated',
+      title: 'DP Pet Hotel Dikonfirmasi',
+      message: `Pembayaran DP Rp ${paidNumeric.toLocaleString('id-ID')} telah dicatat.`,
+      invalidateKeys: ['boarding-reservations'],
     });
+
+    return updated;
   }
 
   private parseBoardingDepositMeta(raw: Record<string, unknown> | null): BoardingDepositInfo {

@@ -1,13 +1,18 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Award, Building2, ExternalLink, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
+import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
+import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatEnumLabel, formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -21,13 +26,24 @@ import { PlatformFeaturedAdEditor } from './platform-featured-ad-editor';
 import { PlatformShell } from './platform-shell';
 
 export function PlatformTenantsView() {
+  const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [editing, setEditing] = useState<FeaturedAdDraft | null>(null);
+  const pagination = useServerPagination(5, debouncedSearch);
 
   const tenantsQuery = useQuery({
-    queryKey: ['platform', 'tenants'],
-    queryFn: async () => (await apiRequest<PlatformTenantItem[]>('/platform/tenants')).data,
+    queryKey: ['platform', 'tenants', debouncedSearch, pagination.page, pagination.pageSize],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const qs = new URLSearchParams({
+        page: String(pagination.page),
+        page_size: String(pagination.pageSize),
+      });
+      if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
+      return apiRequest<PlatformTenantItem[]>(`/platform/tenants?${qs.toString()}`);
+    },
     retry: false,
   });
 
@@ -50,17 +66,15 @@ export function PlatformTenantsView() {
     onError: (err) => toast.error(describeApiError(err, 'Gagal memperbarui Mitra Unggulan.')),
   });
 
-  const filtered = (tenantsQuery.data ?? []).filter((t) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      t.name.toLowerCase().includes(q) ||
-      t.slug.toLowerCase().includes(q) ||
-      t.branches.some(
-        (b) => b.name.toLowerCase().includes(q) || (b.city ?? '').toLowerCase().includes(q),
-      )
-    );
+  const rawTenants = tenantsQuery.data?.data ?? [];
+  const tenants = useMobileAccumulatedRows(rawTenants, {
+    page: pagination.page,
+    filterKey: debouncedSearch,
+    isMobile,
+    isPlaceholderData: tenantsQuery.isPlaceholderData,
+    getKey: (t) => t.id,
   });
+  const meta = pagination.resolveMeta(tenantsQuery.data?.meta, rawTenants.length);
 
   function openEditor(org: PlatformTenantItem, branch: PlatformTenantBranchItem) {
     setEditing({
@@ -103,24 +117,30 @@ export function PlatformTenantsView() {
           />
         </div>
 
-        {tenantsQuery.isLoading ? (
+        {tenantsQuery.isLoading && tenants.length === 0 ? (
           <Skeleton className="h-64 w-full" />
         ) : tenantsQuery.isError && !isMfaRequiredError(tenantsQuery.error) ? (
           <ErrorState error={tenantsQuery.error} onRetry={() => void tenantsQuery.refetch()} />
-        ) : filtered.length === 0 ? (
+        ) : tenants.length === 0 ? (
           <EmptyState
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
-            title="Belum ada bisnis terdaftar"
-            description="Bisnis yang mendaftar akan muncul otomatis di daftar ini."
+            title={debouncedSearch.trim() ? 'Bisnis tidak ditemukan' : 'Belum ada bisnis terdaftar'}
+            description={
+              debouncedSearch.trim()
+                ? 'Coba ubah kata kunci pencarian bisnis, slug, cabang, atau kota.'
+                : 'Bisnis yang mendaftar akan muncul otomatis di daftar ini.'
+            }
           />
         ) : (
           <div className="space-y-4">
-            {filtered.map((org) => (
+            {tenants.map((org) => (
               <div key={org.id} className="rounded-xl border border-line bg-paper/35 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-base font-semibold text-ink">{org.name}</h2>
+                      <h2 className="break-words font-display text-base font-semibold text-ink">
+                        {org.name}
+                      </h2>
                       <Badge tone="neutral">{formatEnumLabel(org.business_type)}</Badge>
                       {org.subscription_status && (
                         <Badge
@@ -150,11 +170,11 @@ export function PlatformTenantsView() {
                     {org.branches.map((br) => (
                       <div
                         key={br.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-white px-3 py-2.5 text-xs"
+                        className="flex flex-col gap-2.5 rounded-lg border border-line bg-white px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-ink">{br.name}</span>
+                            <span className="break-words font-semibold text-ink">{br.name}</span>
                             <span className="font-mono text-[11px] text-ink-mute">({br.code})</span>
                             {br.is_featured && (
                               <Badge tone="ochre">
@@ -164,13 +184,13 @@ export function PlatformTenantsView() {
                             )}
                             {br.is_listed && <Badge tone="forest">Publik</Badge>}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-ink-soft">
+                          <p className="mt-0.5 break-words text-[11px] text-ink-soft">
                             {[br.city, br.province].filter(Boolean).join(', ') ||
                               'Wilayah belum diisi'}
                             {br.featured_tagline ? ` · "${br.featured_tagline}"` : ''}
                           </p>
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           {br.is_listed && (
                             <Link
                               href={`/stores/${org.slug}/${br.code}`}
@@ -194,6 +214,23 @@ export function PlatformTenantsView() {
                 )}
               </div>
             ))}
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                currentPage={meta.currentPage}
+                totalPages={meta.totalPages}
+                totalItems={meta.totalItems}
+                pageSize={meta.pageSize}
+                pageSizeOptions={[5, 10, 25]}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+                mobileInfinite={{
+                  enabled: true,
+                  loadedCount: tenants.length,
+                  isLoadingMore: tenantsQuery.isFetching && pagination.page > 1,
+                  onLoadMore: () => pagination.setPage(pagination.page + 1),
+                }}
+              />
+            </div>
           </div>
         )}
       </Panel>

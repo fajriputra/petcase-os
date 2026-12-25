@@ -2,6 +2,12 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  paginateArray,
+  parsePaginationQuery,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { formatDateOnly } from '../../common/utils/format.util';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
@@ -93,6 +99,7 @@ import {
   UPDATE_OWNER_SELECT_CUSTOMERS_SQL,
   UPDATE_OWNER_SELECT_PET_OWNERS_SQL,
   UPDATE_OWNER_UPDATE_PET_OWNERS_SQL,
+  buildCountPetsSql,
   buildListSELECTPetAllergiesSql,
   buildUpdateAllergyUPDATEPetAllergiesSql,
   buildUpdateConditionUPDATEPetConditionsSql,
@@ -108,14 +115,21 @@ export class PatientsService {
     private readonly files: FilesService,
   ) {}
 
-  async list(auth: AuthContext, query: ListPetsQueryDto): Promise<PetListResponse> {
+  async list(
+    auth: AuthContext,
+    query: ListPetsQueryDto,
+  ): Promise<PetListResponse | EnvelopedPayload<PetListResponse>> {
     const orgId = auth.organizationId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
     const rawLimit = Number(query.limit ?? 25);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 25;
 
     let cursorCreatedAt: string | null = null;
     let cursorId: string | null = null;
-    if (query.cursor) {
+    if (query.cursor && !pag.requested) {
       try {
         const parsed = JSON.parse(Buffer.from(query.cursor, 'base64url').toString('utf8')) as {
           v?: string;
@@ -159,20 +173,8 @@ export class PatientsService {
         params.push(like);
         idx++;
       }
-      if (cursorCreatedAt && cursorId) {
-        conditions.push(`(p.created_at, p.id) < ($${idx++}::timestamptz, $${idx++}::uuid)`);
-        params.push(cursorCreatedAt, cursorId);
-      }
 
-      params.push(limit + 1);
-      const res = await client.query<ListQueryRow>(
-        buildListSELECTPetAllergiesSql(conditions.join(' AND '), idx),
-        params,
-      );
-
-      const hasMore = res.rows.length > limit;
-      const sliced = hasMore ? res.rows.slice(0, limit) : res.rows;
-      const items: PetSummaryView[] = sliced.map((r) => ({
+      const mapPetRow = (r: ListQueryRow): PetSummaryView => ({
         id: r.id,
         organization_id: r.organization_id,
         species_id: r.species_id,
@@ -200,7 +202,46 @@ export class PatientsService {
         primary_photo_file_asset_id: r.primary_photo_file_asset_id,
         created_at: r.created_at.toISOString(),
         updated_at: r.updated_at.toISOString(),
-      }));
+      });
+
+      if (pag.requested) {
+        const whereClause = conditions.join(' AND ');
+        const countRes = await client.query<{ total: number }>(
+          buildCountPetsSql(whereClause),
+          params,
+        );
+        const total = Number(countRes.rows[0]?.total ?? 0);
+        const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+        const safePage = Math.min(pag.page, totalPages);
+        const safeOffset = (safePage - 1) * pag.pageSize;
+
+        const res = await client.query<ListQueryRow>(
+          buildListSELECTPetAllergiesSql(whereClause, idx, idx + 1),
+          [...params, pag.pageSize, safeOffset],
+        );
+        const items = res.rows.map(mapPetRow);
+        return envelopedPaginated(
+          { items, next_cursor: null, has_more: safePage < totalPages },
+          safePage,
+          pag.pageSize,
+          total,
+        );
+      }
+
+      if (cursorCreatedAt && cursorId) {
+        conditions.push(`(p.created_at, p.id) < ($${idx++}::timestamptz, $${idx++}::uuid)`);
+        params.push(cursorCreatedAt, cursorId);
+      }
+
+      params.push(limit + 1);
+      const res = await client.query<ListQueryRow>(
+        buildListSELECTPetAllergiesSql(conditions.join(' AND '), idx),
+        params,
+      );
+
+      const hasMore = res.rows.length > limit;
+      const sliced = hasMore ? res.rows.slice(0, limit) : res.rows;
+      const items: PetSummaryView[] = sliced.map(mapPetRow);
 
       const last = items[items.length - 1];
       const nextCursor =
@@ -1347,10 +1388,18 @@ export class PatientsService {
     petId: string,
     query: PetTimelineQueryDto,
     meta?: { correlationId?: string; ipAddress?: string },
-  ): Promise<{ items: TimelineEntryView[] }> {
+  ): Promise<{ items: TimelineEntryView[] } | EnvelopedPayload<{ items: TimelineEntryView[] }>> {
     const orgId = auth.organizationId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 50,
+    });
     const rawLimit = Number(query.limit ?? 25);
-    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 25;
+    const limit = pag.requested
+      ? 200
+      : Number.isFinite(rawLimit)
+        ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100)
+        : 25;
 
     const requestedTypes = query.types
       ? query.types
@@ -1504,7 +1553,7 @@ export class PatientsService {
       }
 
       collected.sort((a, b) => (a.occurred_at < b.occurred_at ? 1 : -1));
-      return collected.slice(0, limit);
+      return pag.requested ? collected : collected.slice(0, limit);
     });
 
     if (!items) {
@@ -1513,6 +1562,15 @@ export class PatientsService {
         code: 'RESOURCE_NOT_FOUND',
         message: 'Pasien hewan tidak ditemukan.',
       });
+    }
+    if (pag.requested) {
+      const { slice, pagination } = paginateArray(items, pag.page, pag.pageSize);
+      return envelopedPaginated(
+        { items: slice },
+        pagination.page,
+        pagination.page_size,
+        pagination.total,
+      );
     }
     return { items };
   }

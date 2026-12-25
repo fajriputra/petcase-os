@@ -3,7 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Pool } from 'pg';
 import { SYSTEM_ROLE_TEMPLATES } from './seed-catalog.ts';
-import { DEMO_BUSINESSES, DEMO_PASSWORD, DEMO_PAWRENTS } from './seed-demo-data.ts';
+import {
+  buildDemoBranchShowcase,
+  DEMO_BUSINESSES,
+  DEMO_PASSWORD,
+  DEMO_PAWRENTS,
+  resolveDemoProductImageUrl,
+} from './seed-demo-data.ts';
 
 const rootEnvPath = path.resolve(process.cwd(), '../../.env');
 if (fs.existsSync(rootEnvPath)) {
@@ -369,31 +375,33 @@ async function runDemoSeed(): Promise<void> {
           ],
         );
 
-        // Slot Mitra Unggulan (Featured Ads)
-        if (br.isFeatured) {
-          await client.query(
-            `INSERT INTO external_references (
-               id, organization_id, provider, entity_type, entity_id,
-               external_id, metadata, created_at, updated_at
-             )
-             VALUES (
-               gen_random_uuid(), $1::uuid, 'PAWSNORA_SHOWCASE', 'BRANCH_SHOWCASE', $2::uuid,
-               $2::text, $3::jsonb, NOW(), NOW()
-             )
-             ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
-               metadata = COALESCE(external_references.metadata, '{}'::jsonb) || EXCLUDED.metadata,
-               updated_at = NOW()`,
-            [
-              orgId,
-              branchId,
-              JSON.stringify({
-                is_featured: true,
-                featured_tagline: br.featuredTagline ?? 'Mitra Unggulan Pawsnora',
-                featured_until: null,
-              }),
-            ],
-          );
-        }
+        // Galeri Foto, Video Profil, Sosmed & Slot Mitra Unggulan (PAWSNORA_SHOWCASE)
+        const showcaseSeed = buildDemoBranchShowcase(biz.slug, biz.businessType, br);
+        await client.query(
+          `INSERT INTO external_references (
+             id, organization_id, provider, entity_type, entity_id,
+             external_id, metadata, created_at, updated_at
+           )
+           VALUES (
+             gen_random_uuid(), $1::uuid, 'PAWSNORA_SHOWCASE', 'BRANCH_SHOWCASE', $2::uuid,
+             $2::text, $3::jsonb, NOW(), NOW()
+           )
+           ON CONFLICT (organization_id, provider, entity_type, external_id) DO UPDATE SET
+             metadata = EXCLUDED.metadata || COALESCE(external_references.metadata, '{}'::jsonb) ||
+               jsonb_build_object(
+                 'photos', CASE
+                   WHEN jsonb_typeof(external_references.metadata->'photos') = 'array'
+                     AND jsonb_array_length(external_references.metadata->'photos') > 0
+                   THEN external_references.metadata->'photos'
+                   ELSE EXCLUDED.metadata->'photos'
+                 END,
+                 'video_url', COALESCE(NULLIF(external_references.metadata->>'video_url', ''), EXCLUDED.metadata->>'video_url'),
+                 'is_featured', EXCLUDED.metadata->'is_featured',
+                 'featured_tagline', EXCLUDED.metadata->'featured_tagline'
+               ),
+             updated_at = NOW()`,
+          [orgId, branchId, JSON.stringify(showcaseSeed)],
+        );
       }
 
       // 5. Upsert Staf + Membership + Cakupan Cabang + Peran
@@ -557,20 +565,22 @@ async function runDemoSeed(): Promise<void> {
       }
 
       for (const prod of biz.products) {
+        const productImageUrl = resolveDemoProductImageUrl(prod);
         const pRes = await client.query<{ id: string }>(
           `INSERT INTO products (
-             id, organization_id, sku, name, kind, track_batch, track_expiry, is_active, created_at, updated_at
+             id, organization_id, sku, name, kind, image_url, track_batch, track_expiry, is_active, created_at, updated_at
            )
            VALUES (
-             gen_random_uuid(), $1, $2, $3, $4::"ProductKind",
-             $5, $5, true, NOW(), NOW()
+             gen_random_uuid(), $1, $2, $3, $4::"ProductKind", $5,
+             $6, $6, true, NOW(), NOW()
            )
            ON CONFLICT (organization_id, sku) DO UPDATE SET
              name = EXCLUDED.name,
+             image_url = COALESCE(NULLIF(products.image_url, ''), EXCLUDED.image_url),
              is_active = true,
              updated_at = NOW()
            RETURNING id`,
-          [orgId, prod.sku, prod.name, prod.kind, prod.kind === 'DRUG'],
+          [orgId, prod.sku, prod.name, prod.kind, productImageUrl, prod.kind === 'DRUG'],
         );
         const productId = pRes.rows[0]!.id;
 

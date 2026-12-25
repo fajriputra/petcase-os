@@ -12,13 +12,22 @@ export const PUBLISH_IN_TX_INSERT_OUTBOX_EVENTS_SQL = `INSERT INTO outbox_events
 
 export const RELAY_PENDING_BATCH_SELECT_ORGANIZATIONS_SQL = `SELECT id FROM organizations WHERE deleted_at IS NULL ORDER BY created_at ASC`;
 
-export const RELAY_PENDING_BATCH_SELECT_SKIP_SQL = `SELECT id, organization_id, branch_id, aggregate_type, aggregate_id,
-                    event_type, schema_version, payload, correlation_id, attempts
-             FROM outbox_events
-             WHERE organization_id = $1 AND status = 'PENDING' AND next_attempt_at <= NOW()
-             ORDER BY created_at ASC
-             FOR UPDATE SKIP LOCKED
-             LIMIT $2`;
+export const RELAY_PENDING_BATCH_SELECT_SKIP_SQL = `
+  WITH claimed AS (
+    SELECT id
+    FROM outbox_events
+    WHERE organization_id = $1 AND status = 'PENDING' AND next_attempt_at <= NOW()
+    ORDER BY created_at ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT $2
+  )
+  UPDATE outbox_events o
+  SET next_attempt_at = NOW() + INTERVAL '60 seconds'
+  FROM claimed
+  WHERE o.id = claimed.id AND o.organization_id = $1
+  RETURNING o.id, o.organization_id, o.branch_id, o.aggregate_type, o.aggregate_id,
+            o.event_type, o.schema_version, o.payload, o.correlation_id, o.attempts
+`;
 
 export const RELAY_PENDING_BATCH_UPDATE_OUTBOX_EVENTS_SQL = `UPDATE outbox_events
                  SET status = 'PUBLISHED', published_at = NOW(), last_error = NULL

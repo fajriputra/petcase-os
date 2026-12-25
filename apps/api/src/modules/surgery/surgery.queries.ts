@@ -144,10 +144,11 @@ export const ADD_ANESTHESIA_RECORD_INSERT_ANESTHESIA_RECORDS_SQL = `
 `;
 
 export const ADD_ANESTHESIA_OBSERVATION_SELECT_ANESTHESIA_RECORDS_SQL = `
-  SELECT ar.id, ar.finalized_at
+  SELECT ar.id, ar.finalized_at, s.status::text AS surgery_status
   FROM anesthesia_records ar
   JOIN surgeries s ON s.id = ar.surgery_id AND s.organization_id = ar.organization_id
   WHERE ar.id = $1 AND ar.organization_id = $2 AND s.branch_id = $3
+  FOR UPDATE OF s
 `;
 
 export const ADD_ANESTHESIA_OBSERVATION_INSERT_ANESTHESIA_OBSERVATIONS_SQL = `
@@ -171,6 +172,45 @@ export const ADD_SURGICAL_NOTE_INSERT_SURGICAL_NOTES_SQL = `
   VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, NOW(), NOW())
   RETURNING id, surgery_id, author_user_id, findings, procedure_steps,
             closure_notes, finalized_at, created_at
+`;
+
+export const RECORD_MATERIAL_USAGE_SELECT_WAREHOUSE_SQL = `
+  SELECT id, branch_id
+  FROM warehouses
+  WHERE id = $1 AND organization_id = $2 AND is_active = true AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const RECORD_MATERIAL_USAGE_SELECT_VARIANT_POLICY_SQL = `
+  SELECT pv.id, p.track_batch, p.track_expiry,
+         COALESCE(dp.is_controlled_substance, false) AS is_controlled
+  FROM product_variants pv
+  JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+  LEFT JOIN drug_profiles dp
+    ON dp.product_id = pv.product_id AND dp.organization_id = pv.organization_id
+  WHERE pv.id = $1 AND pv.organization_id = $2 AND pv.deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const RECORD_MATERIAL_USAGE_SELECT_BATCH_SAFETY_SQL = `
+  SELECT id, is_recalled,
+         (expires_at IS NOT NULL AND expires_at < CURRENT_DATE) AS is_expired
+  FROM product_batches
+  WHERE id = $1 AND organization_id = $2 AND warehouse_id = $3 AND product_variant_id = $4
+  LIMIT 1
+`;
+
+export const RECORD_MATERIAL_USAGE_INSERT_CONTROLLED_LOG_SQL = `
+  INSERT INTO controlled_medicine_logs (
+    id, organization_id, branch_id, warehouse_id, product_variant_id,
+    product_batch_id, action_type, quantity_delta, balance_after,
+    reference_type, reference_id, actor_user_id, occurred_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4,
+    $5, 'ADMINISTRATION', $6::numeric(20,6), $7::numeric(20,6),
+    'SURGERY', $8, $9, NOW()
+  )
 `;
 
 export const RECORD_MATERIAL_USAGE_INSERT_SURGERY_MATERIAL_USAGES_SQL = `

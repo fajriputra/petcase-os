@@ -20,16 +20,23 @@ export interface GeoCoords {
   lng: number;
 }
 
+export type LocationSource = 'gps' | 'manual' | null;
+
 interface PublicPreferencesState {
   coords: GeoCoords | null;
   gpsEnabled: boolean;
   gpsUpdatedAt: number | null;
+  locationSource: LocationSource;
+  locationLabel: string | null;
+  locationAccuracyM: number | null;
   discoverRadiusKm: string;
   productsRadiusKm: string;
   homeQuickFilter: HomeQuickFilter['id'];
   pricingAnnual: boolean;
   storefrontCarts: Record<string, StorefrontCartEntry[]>;
-  setCoords: (coords: GeoCoords) => void;
+  setCoords: (coords: GeoCoords, meta?: { accuracyM?: number | null; label?: string | null }) => void;
+  setManualLocation: (coords: GeoCoords, label: string) => void;
+  setLocationLabel: (label: string | null) => void;
   clearGps: () => void;
   setDiscoverRadiusKm: (radius: string) => void;
   setProductsRadiusKm: (radius: string) => void;
@@ -49,22 +56,53 @@ export const usePublicPreferencesStore = create<PublicPreferencesState>()(
       coords: null,
       gpsEnabled: false,
       gpsUpdatedAt: null,
+      locationSource: null,
+      locationLabel: null,
+      locationAccuracyM: null,
       discoverRadiusKm: '',
       productsRadiusKm: '15',
       homeQuickFilter: 'all',
       pricingAnnual: true,
       storefrontCarts: {},
-      setCoords: (coords) =>
+      setCoords: (coords, meta) =>
+        set((state) => {
+          const movedSignificantly =
+            !state.coords ||
+            state.locationSource === 'manual' ||
+            Math.abs(state.coords.lat - coords.lat) > 0.002 ||
+            Math.abs(state.coords.lng - coords.lng) > 0.002;
+          return {
+            coords,
+            gpsEnabled: true,
+            gpsUpdatedAt: Date.now(),
+            locationSource: 'gps',
+            locationAccuracyM: meta?.accuracyM ?? state.locationAccuracyM,
+            locationLabel:
+              meta?.label !== undefined
+                ? meta.label
+                : movedSignificantly
+                  ? null
+                  : state.locationLabel,
+          };
+        }),
+      setManualLocation: (coords, label) =>
         set({
           coords,
           gpsEnabled: true,
           gpsUpdatedAt: Date.now(),
+          locationSource: 'manual',
+          locationLabel: label,
+          locationAccuracyM: null,
         }),
+      setLocationLabel: (locationLabel) => set({ locationLabel }),
       clearGps: () =>
         set({
           coords: null,
           gpsEnabled: false,
           gpsUpdatedAt: null,
+          locationSource: null,
+          locationLabel: null,
+          locationAccuracyM: null,
         }),
       setDiscoverRadiusKm: (discoverRadiusKm) => set({ discoverRadiusKm }),
       setProductsRadiusKm: (productsRadiusKm) => set({ productsRadiusKm }),
@@ -91,6 +129,9 @@ export const usePublicPreferencesStore = create<PublicPreferencesState>()(
         coords: state.coords,
         gpsEnabled: state.gpsEnabled,
         gpsUpdatedAt: state.gpsUpdatedAt,
+        locationSource: state.locationSource,
+        locationLabel: state.locationLabel,
+        locationAccuracyM: state.locationAccuracyM,
         discoverRadiusKm: state.discoverRadiusKm,
         productsRadiusKm: state.productsRadiusKm,
         homeQuickFilter: state.homeQuickFilter,

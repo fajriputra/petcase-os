@@ -56,6 +56,7 @@ echo "    Ukuran arsip: ${DUMP_SIZE} (${DUMP_FILENAME})"
 
 echo "==> [2/3] Mengunggah arsip ke S3 bucket ${STORAGE_BUCKET}/${S3_KEY}..."
 docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" exec -T \
+  -w /app/apps/api \
   -e S3_BACKUP_KEY="${S3_KEY}" \
   -e S3_BACKUP_PREFIX="${S3_PREFIX}" \
   -e BACKUP_RETENTION_DAYS="${RETENTION_DAYS}" \
