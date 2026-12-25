@@ -38,3 +38,11 @@ export interface QuickCityPreset {
   readonly lat: number;
   readonly lng: number;
 }
+
+export interface LeafletTileLayerConfig {
+  readonly url: string;
+  readonly attribution: string;
+  readonly maxZoom: number;
+  readonly tileSize?: number;
+  readonly zoomOffset?: number;
+}

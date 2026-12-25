@@ -3,17 +3,13 @@
 import type * as LeafletNs from 'leaflet';
 import { LocateFixed, RotateCcw, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import {
-  DEFAULT_INDONESIA_CENTER,
-  DEFAULT_MAP_ZOOM,
-  LEAFLET_TILE_ATTRIBUTION,
-  LEAFLET_TILE_URL,
-} from '@/components/maps/map.constants';
+import { DEFAULT_INDONESIA_CENTER, DEFAULT_MAP_ZOOM } from '@/components/maps/map.constants';
 import {
   createBranchPinIcon,
   createClusterPinIcon,
   createUserPulseIcon,
 } from '@/components/maps/map-marker-icons.utils';
+import { resolveLeafletTileConfig } from '@/components/maps/map-tile.utils';
 import { loadLeaflet } from '@/lib/leaflet-loader';
 import type { BranchInteractiveMapCanvasProps } from './branch-interactive-map.types';
 import { clusterBranchesByZoom } from './branch-interactive-map.utils';
@@ -73,9 +69,12 @@ export function BranchInteractiveMapCanvas({
         scrollWheelZoom: false,
       });
 
-      L.tileLayer(LEAFLET_TILE_URL, {
-        attribution: LEAFLET_TILE_ATTRIBUTION,
-        maxZoom: 19,
+      const tileCfg = resolveLeafletTileConfig();
+      L.tileLayer(tileCfg.url, {
+        attribution: tileCfg.attribution,
+        maxZoom: tileCfg.maxZoom,
+        ...(tileCfg.tileSize ? { tileSize: tileCfg.tileSize } : {}),
+        ...(tileCfg.zoomOffset !== undefined ? { zoomOffset: tileCfg.zoomOffset } : {}),
       }).addTo(map);
 
       markersLayerRef.current = L.layerGroup().addTo(map);

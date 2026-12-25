@@ -9,10 +9,9 @@ import {
   DEFAULT_INDONESIA_CENTER,
   DEFAULT_MAP_ZOOM,
   DEFAULT_PIN_ZOOM,
-  LEAFLET_TILE_ATTRIBUTION,
-  LEAFLET_TILE_URL,
 } from './map.constants';
 import { createPickerPinIcon } from './map-marker-icons.utils';
+import { resolveLeafletTileConfig } from './map-tile.utils';
 
 /**
  * Kanvas peta interaktif Leaflet dengan pin yang dapat diklik atau diseret (draggable)
@@ -55,9 +54,12 @@ export function LocationPinPickerCanvas({
         scrollWheelZoom: false,
       });
 
-      L.tileLayer(LEAFLET_TILE_URL, {
-        attribution: LEAFLET_TILE_ATTRIBUTION,
-        maxZoom: 19,
+      const tileCfg = resolveLeafletTileConfig();
+      L.tileLayer(tileCfg.url, {
+        attribution: tileCfg.attribution,
+        maxZoom: tileCfg.maxZoom,
+        ...(tileCfg.tileSize ? { tileSize: tileCfg.tileSize } : {}),
+        ...(tileCfg.zoomOffset !== undefined ? { zoomOffset: tileCfg.zoomOffset } : {}),
       }).addTo(map);
 
       if (value) {
