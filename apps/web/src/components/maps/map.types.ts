@@ -46,3 +46,8 @@ export interface LeafletTileLayerConfig {
   readonly tileSize?: number;
   readonly zoomOffset?: number;
 }
+
+export interface LocationAbbreviationRule {
+  readonly pattern: RegExp;
+  readonly replacement: string;
+}

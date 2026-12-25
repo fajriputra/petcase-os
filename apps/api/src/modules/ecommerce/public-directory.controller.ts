@@ -106,9 +106,23 @@ export class PublicDirectoryController {
   @Get('geo/search')
   @PublicEndpoint()
   @PublicRateLimit({ keyPrefix: 'geo-search', limit: 40, windowSeconds: 60 })
-  searchGeo(@Query('q') q?: string, @Query('limit') limitRaw?: string) {
-    const limit = limitRaw ? Number(limitRaw) : 6;
-    return this.geocoding.searchLocations(q ?? '', Number.isFinite(limit) ? limit : 6);
+  searchGeo(
+    @Query('q') q?: string,
+    @Query('limit') limitRaw?: string,
+    @Query('lat') latRaw?: string,
+    @Query('lng') lngRaw?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    const limit = limitRaw ? Number(limitRaw) : 10;
+    const lat = latRaw !== undefined ? Number(latRaw) : NaN;
+    const lng = lngRaw !== undefined ? Number(lngRaw) : NaN;
+    const proximity =
+      Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined;
+    return this.geocoding.searchLocations(q ?? '', Number.isFinite(limit) ? limit : 10, proximity, {
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('products')

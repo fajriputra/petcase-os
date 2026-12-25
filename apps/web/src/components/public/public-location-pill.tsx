@@ -2,6 +2,7 @@
 
 import { ChevronDown, LocateFixed, MapPin } from 'lucide-react';
 import { useState } from 'react';
+import { shortenLocationLabel } from '@/components/maps/map-label.utils';
 import { cn } from '@/lib/cn';
 import { toast } from '@/stores/toast.store';
 import { PublicLocationPickerDialog } from './public-location-picker-dialog';
@@ -25,9 +26,10 @@ export function PublicLocationPill({
 }: PublicLocationPillProps) {
   const [open, setOpen] = useState(false);
 
-  const displayLabel = coords
+  const fullLabel = coords
     ? (locationLabel ?? `Area ${coords.lat.toFixed(2)}, ${coords.lng.toFixed(2)}`)
     : 'Pilih lokasi Anda';
+  const displayLabel = coords ? shortenLocationLabel(fullLabel) : fullLabel;
 
   const sourceHint = !coords
     ? 'Aktifkan GPS / pilih area'
@@ -42,9 +44,10 @@ export function PublicLocationPill({
       <div className={cn('inline-flex max-w-full flex-wrap items-center gap-2', className)}>
         <button
           type="button"
+          title={fullLabel}
           onClick={() => setOpen(true)}
           className={cn(
-            'touch-press inline-flex max-w-full items-center gap-2 rounded-full border px-3.5 py-2 text-left text-xs transition-colors',
+            'touch-press inline-flex max-w-full shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-left text-xs transition-colors',
             coords
               ? tone === 'emergency'
                 ? 'border-danger-500/40 bg-danger-50/70 text-danger-700 hover:bg-danger-50'
@@ -59,7 +62,9 @@ export function PublicLocationPill({
             )}
             aria-hidden="true"
           />
-          <span className="min-w-0 truncate font-semibold">{displayLabel}</span>
+          <span className="min-w-0 max-w-[155px] truncate font-semibold sm:max-w-[195px]">
+            {displayLabel}
+          </span>
           <span className="hidden shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-medium text-ink-soft sm:inline">
             {sourceHint}
           </span>

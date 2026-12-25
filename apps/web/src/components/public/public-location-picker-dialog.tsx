@@ -27,6 +27,7 @@ export function PublicLocationPickerDialog({
 }: PublicLocationPickerDialogProps) {
   const [draftPoint, setDraftPoint] = useState<GeoPoint | null>(coords);
   const [draftLabel, setDraftLabel] = useState<string>(locationLabel ?? '');
+  const [hasEditedDraft, setHasEditedDraft] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -34,10 +35,17 @@ export function PublicLocationPickerDialog({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setHasEditedDraft(false);
+      return;
+    }
     setDraftPoint(coords);
     setDraftLabel(locationLabel ?? '');
+    setHasEditedDraft(false);
   }, [open, coords, locationLabel]);
+
+  const activePoint = hasEditedDraft ? draftPoint : coords;
+  const activeLabel = hasEditedDraft ? draftLabel : (locationLabel ?? '');
 
   useEffect(() => {
     if (!open) return;
@@ -137,14 +145,18 @@ export function PublicLocationPickerDialog({
 
           {/* Pencarian Alamat & Pin Peta Manual */}
           <LocationPinPicker
-            value={draftPoint}
+            value={activePoint}
+            label={activeLabel}
             heightClassName="h-[220px] sm:h-[250px]"
             title="Cari Alamat atau Geser Pin Manual"
             description="Cocok bila GPS Wi-Fi laptop kurang akurat atau Anda ingin mencari klinik di sekitar rumah/kantor lain."
             onChange={(pt, resolved) => {
+              setHasEditedDraft(true);
               setDraftPoint(pt);
               if (resolved?.label) {
                 setDraftLabel(resolved.label);
+              } else {
+                setDraftLabel('');
               }
             }}
           />
@@ -174,13 +186,13 @@ export function PublicLocationPickerDialog({
             <Button
               type="button"
               size="sm"
-              disabled={!draftPoint}
+              disabled={!activePoint}
               onClick={() => {
-                if (!draftPoint) return;
+                if (!activePoint) return;
                 const finalLabel =
-                  draftLabel.trim() ||
-                  `Pin ${draftPoint.lat.toFixed(3)}, ${draftPoint.lng.toFixed(3)}`;
-                onConfirmManual(draftPoint, finalLabel);
+                  activeLabel.trim() ||
+                  `Pin ${activePoint.lat.toFixed(3)}, ${activePoint.lng.toFixed(3)}`;
+                onConfirmManual(activePoint, finalLabel);
                 onClose();
               }}
             >

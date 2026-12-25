@@ -52,6 +52,7 @@ export function BranchInteractiveMapCanvas({
     if (!container) return;
 
     let cancelled = false;
+    let invalidateTimer: number | null = null;
     void loadLeaflet().then((L) => {
       if (cancelled || !containerRef.current || mapRef.current) return;
       leafletRef.current = L;
@@ -65,8 +66,12 @@ export function BranchInteractiveMapCanvas({
       const map = L.map(containerRef.current, {
         center: [initLat, initLng],
         zoom: DEFAULT_MAP_ZOOM,
+        minZoom: 4,
+        maxZoom: 20,
         zoomControl: true,
-        scrollWheelZoom: false,
+        scrollWheelZoom: true,
+        touchZoom: true,
+        doubleClickZoom: true,
       });
 
       map.attributionControl?.setPrefix(false);
@@ -98,19 +103,29 @@ export function BranchInteractiveMapCanvas({
 
       mapRef.current = map;
       setMapReady(true);
-      window.setTimeout(() => map.invalidateSize(), 120);
+      invalidateTimer = window.setTimeout(() => {
+        if (!cancelled && mapRef.current === map && containerRef.current?.isConnected) {
+          map.invalidateSize();
+        }
+      }, 120);
     });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
-        mapRef.current?.invalidateSize();
+        if (!cancelled && mapRef.current && container.isConnected) {
+          mapRef.current.invalidateSize();
+        }
       });
       resizeObserver.observe(container);
     }
 
     return () => {
       cancelled = true;
+      if (invalidateTimer !== null) {
+        window.clearTimeout(invalidateTimer);
+        invalidateTimer = null;
+      }
       resizeObserver?.disconnect();
       if (mapRef.current) {
         mapRef.current.remove();
@@ -255,11 +270,11 @@ export function BranchInteractiveMapCanvas({
   };
 
   return (
-    <div className="relative h-[340px] w-full overflow-hidden rounded-xl border border-line bg-paper sm:h-[380px] lg:h-[430px]">
-      <div ref={containerRef} className="h-full w-full" />
+    <div className="relative isolate z-0 h-[340px] w-full overflow-hidden rounded-xl border border-line bg-paper sm:h-[380px] lg:h-[430px]">
+      <div ref={containerRef} className="relative z-0 h-full w-full" />
 
-      {/* Tombol mengambang "Cari di area peta ini" & "Reset Area" */}
-      <div className="pointer-events-none absolute left-12 right-3 top-3 z-[450] flex flex-wrap items-center justify-between gap-2">
+      {/* Tombol mengambang "Cari di area peta ini" & "Reset Area" (terkunci di dalam stacking context peta) */}
+      <div className="pointer-events-none absolute left-12 right-3 top-3 z-10 flex flex-wrap items-center justify-between gap-2">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           {onSearchArea && viewportMoved && (
             <button

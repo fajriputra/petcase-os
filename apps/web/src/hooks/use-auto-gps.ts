@@ -12,6 +12,13 @@ import { toast } from '@/stores/toast.store';
 const GPS_STALE_MS = 10 * 60 * 1000;
 const HIGH_ACCURACY_REFINE_THRESHOLD_M = 250;
 
+function isCoordinateFallbackLabel(label: string | null | undefined): boolean {
+  if (!label) return true;
+  const trimmed = label.trim();
+  if (!trimmed) return true;
+  return /^(?:(?:Koordinat|Pin)\s+)?-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$/i.test(trimmed);
+}
+
 function isCoarseTouchDevice(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(pointer: coarse)').matches;
@@ -84,8 +91,10 @@ export function useAutoGpsLocation() {
   }, [setCoords, refineHighAccuracySilent]);
 
   // Reverse-geocode otomatis bila koordinat aktif belum memiliki nama area yang terbaca manusia
+  // (termasuk memperbaiki otomatis label fallback lama seperti "Koordinat -6.232, 106.729")
   useEffect(() => {
-    if (!gpsEnabled || !coords || locationLabel) return;
+    if (!gpsEnabled || !coords) return;
+    if (!isCoordinateFallbackLabel(locationLabel)) return;
     const key = `${coords.lat.toFixed(3)}:${coords.lng.toFixed(3)}`;
     if (resolvingKeyRef.current === key) return;
     resolvingKeyRef.current = key;
@@ -95,7 +104,7 @@ export function useAutoGpsLocation() {
       `/public/geo/reverse?lat=${coords.lat}&lng=${coords.lng}`,
     )
       .then((res) => {
-        if (!cancelled && res.data?.label) {
+        if (!cancelled && res.data?.label && !isCoordinateFallbackLabel(res.data.label)) {
           setLocationLabel(res.data.label);
         }
       })

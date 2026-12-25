@@ -1,7 +1,7 @@
 'use client';
 
 import type * as LeafletNs from 'leaflet';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/cn';
 import { loadLeaflet } from '@/lib/leaflet-loader';
 import type { LocationPinPickerCanvasProps } from './location-pin-picker.types';
@@ -27,9 +27,12 @@ export function LocationPinPickerCanvas({
   const mapRef = useRef<LeafletNs.Map | null>(null);
   const markerRef = useRef<LeafletNs.Marker | null>(null);
   const leafletRef = useRef<typeof LeafletNs | null>(null);
+  const valueRef = useRef(value);
   const onSelectRef = useRef(onSelect);
   const disabledRef = useRef(disabled);
+  const [mapReady, setMapReady] = useState(false);
 
+  valueRef.current = value;
   onSelectRef.current = onSelect;
   disabledRef.current = disabled;
 
@@ -38,20 +41,26 @@ export function LocationPinPickerCanvas({
     if (!container) return;
 
     let cancelled = false;
+    let invalidateTimer: number | null = null;
 
     void loadLeaflet().then((L) => {
       if (cancelled || !containerRef.current || mapRef.current) return;
       leafletRef.current = L;
 
-      const initialLat = value?.lat ?? DEFAULT_INDONESIA_CENTER.lat;
-      const initialLng = value?.lng ?? DEFAULT_INDONESIA_CENTER.lng;
-      const initialZoom = value ? DEFAULT_PIN_ZOOM : DEFAULT_MAP_ZOOM;
+      const currentVal = valueRef.current;
+      const initialLat = currentVal?.lat ?? DEFAULT_INDONESIA_CENTER.lat;
+      const initialLng = currentVal?.lng ?? DEFAULT_INDONESIA_CENTER.lng;
+      const initialZoom = currentVal ? DEFAULT_PIN_ZOOM : DEFAULT_MAP_ZOOM;
 
       const map = L.map(containerRef.current, {
         center: [initialLat, initialLng],
         zoom: initialZoom,
+        minZoom: 4,
+        maxZoom: 20,
         zoomControl: true,
-        scrollWheelZoom: false,
+        scrollWheelZoom: true,
+        touchZoom: true,
+        doubleClickZoom: true,
       });
 
       map.attributionControl?.setPrefix(false);
@@ -64,8 +73,8 @@ export function LocationPinPickerCanvas({
         ...(tileCfg.zoomOffset !== undefined ? { zoomOffset: tileCfg.zoomOffset } : {}),
       }).addTo(map);
 
-      if (value) {
-        const marker = L.marker([value.lat, value.lng], {
+      if (currentVal) {
+        const marker = L.marker([currentVal.lat, currentVal.lng], {
           draggable: !disabledRef.current,
           icon: createPickerPinIcon(L),
         }).addTo(map);
@@ -89,32 +98,43 @@ export function LocationPinPickerCanvas({
       });
 
       mapRef.current = map;
+      setMapReady(true);
       // Pastikan dimensi tile selalu segar saat muncul di dalam modal/drawer
-      window.setTimeout(() => {
-        map.invalidateSize();
+      invalidateTimer = window.setTimeout(() => {
+        if (!cancelled && mapRef.current === map && containerRef.current?.isConnected) {
+          map.invalidateSize();
+        }
       }, 120);
     });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
-        mapRef.current?.invalidateSize();
+        if (!cancelled && mapRef.current && container.isConnected) {
+          mapRef.current.invalidateSize();
+        }
       });
       resizeObserver.observe(container);
     }
 
     return () => {
       cancelled = true;
+      if (invalidateTimer !== null) {
+        window.clearTimeout(invalidateTimer);
+        invalidateTimer = null;
+      }
       resizeObserver?.disconnect();
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
         markerRef.current = null;
       }
+      setMapReady(false);
     };
   }, []);
 
   useEffect(() => {
+    if (!mapReady) return;
     const map = mapRef.current;
     const L = leafletRef.current;
     if (!map || !L) return;
@@ -158,12 +178,12 @@ export function LocationPinPickerCanvas({
         duration: 0.45,
       });
     }
-  }, [value, disabled]);
+  }, [mapReady, value, disabled]);
 
   return (
     <div
       className={cn(
-        'relative w-full overflow-hidden rounded-xl border border-line bg-paper',
+        'relative isolate z-0 w-full overflow-hidden rounded-xl border border-line bg-paper',
         heightClassName,
       )}
     >

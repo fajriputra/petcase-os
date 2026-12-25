@@ -69,7 +69,7 @@ export function BranchInteractiveMap({
   const visibleBranches = mappable.slice(0, visibleCount);
 
   return (
-    <section className="rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
+    <section className="relative isolate z-0 rounded-2xl border border-line bg-white p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="font-mono text-xs uppercase tracking-[0.1em] text-forest-700">

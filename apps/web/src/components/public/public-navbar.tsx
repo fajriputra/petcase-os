@@ -49,7 +49,7 @@ export function PublicNavbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line/90 bg-paper/95 backdrop-blur-md transition-shadow print:hidden">
+      <header className="sticky top-0 z-40 border-b border-line/90 bg-paper/95 backdrop-blur-md transition-shadow print:hidden">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2.5 px-4 sm:px-6 lg:h-16">
           <Link href="/" className="touch-press shrink-0">
             <Wordmark />

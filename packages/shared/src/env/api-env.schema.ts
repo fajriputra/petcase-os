@@ -91,6 +91,9 @@ export const ApiEnvSchema = z.object({
   // Google Places API (New) untuk sinkronisasi Google Reviews per cabang (otomatis LIVE bila terisi)
   GOOGLE_PLACES_API_KEY: optionalNonEmptyString,
 
+  // MapTiler Geocoding Autocomplete (opsional — fallback otomatis ke Photon & Nominatim OSM)
+  MAPTILER_API_KEY: optionalNonEmptyString,
+
   // Pemindai Antivirus ClamAV TCP INSTREAM (opsional — aktifkan via docker compose --profile security up -d)
   CLAMAV_HOST: optionalNonEmptyString,
   CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),

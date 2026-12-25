@@ -1,8 +1,8 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Crosshair, Loader2, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -10,6 +10,7 @@ import { apiRequest } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import { LocationPinPickerCanvas } from './location-pin-picker-canvas';
 import type { LocationPinPickerProps } from './location-pin-picker.types';
+import { formatCompactLocationLabel } from './map-label.utils';
 import type { GeocodeSearchResult, GeoPoint, ReverseGeocodeResult } from './map.types';
 
 /**
@@ -18,6 +19,7 @@ import type { GeocodeSearchResult, GeoPoint, ReverseGeocodeResult } from './map.
  */
 export function LocationPinPicker({
   value,
+  label,
   onChange,
   disabled = false,
   suggestedAddressQuery,
@@ -30,11 +32,18 @@ export function LocationPinPicker({
   const [showDropdown, setShowDropdown] = useState(false);
   const [locating, setLocating] = useState(false);
   const [autoMatching, setAutoMatching] = useState(false);
-  const [resolvedLabel, setResolvedLabel] = useState<string | null>(null);
+  const [resolvingLabel, setResolvingLabel] = useState(false);
+  const [resolvedLabel, setResolvedLabel] = useState<string | null>(label?.trim() || null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const lastAutoResolvedRef = useRef<string>('');
 
   const debouncedSearch = useDebouncedValue(searchText, 350);
+
+  useEffect(() => {
+    if (label?.trim()) {
+      setResolvedLabel(label.trim());
+    }
+  }, [label]);
 
   // Tutup dropdown pencarian saat pengguna mengetuk luar kotak atau menekan Escape
   useEffect(() => {
@@ -55,7 +64,7 @@ export function LocationPinPicker({
     };
   }, [showDropdown]);
 
-  // Reverse-geocode otomatis saat komponen menerima koordinat tersimpan dari server (mis. Edit Cabang)
+  // Reverse-geocode otomatis saat komponen menerima koordinat tanpa label nama daerah yang jelas
   useEffect(() => {
     if (!value) {
       lastAutoResolvedRef.current = '';
@@ -66,31 +75,61 @@ export function LocationPinPicker({
     if (lastAutoResolvedRef.current === key) return;
     lastAutoResolvedRef.current = key;
 
+    const existing = label?.trim() ?? '';
+    const hasReadableLabel =
+      existing.length > 0 && !/^(?:(?:Koordinat|Pin)\s+)?-?\d+(?:\.\d+)?\s*,/i.test(existing);
+    if (hasReadableLabel) {
+      setResolvedLabel(existing);
+      return;
+    }
+
     let cancelled = false;
     void apiRequest<ReverseGeocodeResult>(`/public/geo/reverse?lat=${value.lat}&lng=${value.lng}`)
       .then((res) => {
-        if (!cancelled && res.data?.label) {
+        if (
+          !cancelled &&
+          res.data?.label &&
+          !/^(?:(?:Koordinat|Pin)\s+)?-?\d+(?:\.\d+)?\s*,/i.test(res.data.label.trim())
+        ) {
           setResolvedLabel(res.data.label);
         }
       })
       .catch(() => {
-        // pertahankan fallback teks koordinat
+        // pertahankan label yang sudah ada
       });
     return () => {
       cancelled = true;
     };
-  }, [value]);
+  }, [value, label]);
 
-  const searchQuery = useQuery({
-    queryKey: ['public', 'geo', 'search', debouncedSearch],
-    enabled: !disabled && debouncedSearch.trim().length >= 3,
+  const searchQuery = useInfiniteQuery({
+    queryKey: [
+      'public',
+      'geo',
+      'search',
+      debouncedSearch,
+      value ? `${value.lat.toFixed(2)}:${value.lng.toFixed(2)}` : 'id',
+    ],
+    enabled: !disabled && debouncedSearch.trim().length >= 2,
+    initialPageParam: 1,
     staleTime: 5 * 60_000,
-    queryFn: async () =>
-      (
-        await apiRequest<GeocodeSearchResult[]>(
-          `/public/geo/search?q=${encodeURIComponent(debouncedSearch.trim())}&limit=6`,
-        )
-      ).data,
+    queryFn: async ({ pageParam }) => {
+      const qs = new URLSearchParams({
+        q: debouncedSearch.trim(),
+        page: String(pageParam),
+        page_size: '10',
+      });
+      if (value) {
+        qs.set('lat', value.lat.toFixed(5));
+        qs.set('lng', value.lng.toFixed(5));
+      }
+      return apiRequest<GeocodeSearchResult[]>(`/public/geo/search?${qs.toString()}`);
+    },
+    getNextPageParam: (lastPage) => {
+      const page = lastPage.meta.page ?? 1;
+      const totalPages = lastPage.meta.total_pages ?? 1;
+      return page < totalPages ? page + 1 : undefined;
+    },
   });
 
   const resolvePoint = useCallback(
@@ -99,16 +138,21 @@ export function LocationPinPicker({
       onChange(point, null);
       if (presetLabel) {
         setResolvedLabel(presetLabel);
+        setResolvingLabel(false);
+      } else {
+        setResolvingLabel(true);
       }
       try {
         const res = await apiRequest<ReverseGeocodeResult>(
           `/public/geo/reverse?lat=${point.lat}&lng=${point.lng}`,
         );
-        const label = presetLabel ?? res.data.label;
-        setResolvedLabel(label);
-        onChange(point, { ...res.data, label });
+        const nextLabel = presetLabel ?? res.data.label;
+        setResolvedLabel(nextLabel);
+        onChange(point, { ...res.data, label: nextLabel });
       } catch {
         // tetap pertahankan koordinat yang sudah dipilih
+      } finally {
+        setResolvingLabel(false);
       }
     },
     [onChange],
@@ -158,7 +202,7 @@ export function LocationPinPicker({
         lat: Number(best.lat.toFixed(6)),
         lng: Number(best.lng.toFixed(6)),
       };
-      await resolvePoint(pt, `${best.label}${best.sublabel ? `, ${best.sublabel}` : ''}`);
+      await resolvePoint(pt, formatCompactLocationLabel(best));
       toast.success('Pin peta berhasil disesuaikan dengan alamat cabang.');
     } catch {
       toast.error('Gagal mencocokkan koordinat alamat saat ini.');
@@ -167,7 +211,21 @@ export function LocationPinPicker({
     }
   }, [suggestedAddressQuery, resolvePoint]);
 
-  const results = searchQuery.data ?? [];
+  const results = useMemo(
+    () => searchQuery.data?.pages.flatMap((p) => p.data) ?? [],
+    [searchQuery.data],
+  );
+
+  const handleDropdownScroll = useCallback(
+    (e: UIEvent<HTMLDivElement>) => {
+      if (!searchQuery.hasNextPage || searchQuery.isFetchingNextPage) return;
+      const el = e.currentTarget;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) {
+        void searchQuery.fetchNextPage();
+      }
+    },
+    [searchQuery],
+  );
 
   return (
     <div className="space-y-3 rounded-xl border border-line bg-paper/40 p-4">
@@ -193,7 +251,7 @@ export function LocationPinPicker({
       </div>
 
       {!disabled && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative z-20 flex flex-col gap-2 sm:flex-row sm:items-center">
           <div ref={searchBoxRef} className="relative flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
@@ -206,51 +264,98 @@ export function LocationPinPicker({
                 setSearchText(e.target.value);
                 setShowDropdown(true);
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && results.length > 0) {
+                  e.preventDefault();
+                  const first = results[0]!;
+                  setShowDropdown(false);
+                  setSearchText(first.label);
+                  void resolvePoint(
+                    { lat: Number(first.lat.toFixed(6)), lng: Number(first.lng.toFixed(6)) },
+                    formatCompactLocationLabel(first),
+                  );
+                }
+              }}
               placeholder="Cari nama jalan, komplek, kecamatan, atau landmark…"
-              className="pl-9 pr-8"
+              className="pl-9 pr-9"
             />
-            {searchQuery.isFetching && (
+            {searchQuery.isFetching ? (
               <Loader2
-                className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink-mute"
+                className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-ink-mute"
                 aria-hidden="true"
               />
-            )}
+            ) : searchText.length > 0 ? (
+              <button
+                type="button"
+                aria-label="Hapus pencarian alamat"
+                onClick={() => {
+                  setSearchText('');
+                  setShowDropdown(false);
+                }}
+                className="absolute right-2.5 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-ink-mute hover:bg-paper-deep hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
 
-            {showDropdown && debouncedSearch.trim().length >= 3 && (
-              <div className="absolute left-0 right-0 top-full z-[500] mt-1 max-h-56 overflow-y-auto rounded-xl border border-line-strong bg-white p-1 shadow-lg">
-                {results.length === 0 && !searchQuery.isFetching ? (
-                  <p className="px-3 py-2 text-xs text-ink-mute">
-                    Lokasi tidak ditemukan. Coba kata kunci kecamatan atau jalan utama.
+            {showDropdown && searchText.trim().length >= 2 && (
+              <div
+                onScroll={handleDropdownScroll}
+                className="absolute left-0 right-0 top-full z-[1100] mt-1 max-h-60 overflow-y-auto rounded-xl border border-line-strong bg-white p-1 shadow-xl"
+              >
+                {(searchQuery.isLoading ||
+                  (searchQuery.isFetching && !searchQuery.isFetchingNextPage && results.length === 0) ||
+                  searchText.trim() !== debouncedSearch.trim()) ? (
+                  <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-ink-mute">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-forest-700" aria-hidden="true" />
+                    <span>Mencari lokasi…</span>
+                  </div>
+                ) : searchQuery.isError ? (
+                  <p className="px-3 py-2.5 text-xs text-danger-600">
+                    Gagal memuat saran lokasi. Coba lagi sebentar.
+                  </p>
+                ) : results.length === 0 ? (
+                  <p className="px-3 py-2.5 text-xs text-ink-mute">
+                    Lokasi tidak ditemukan. Coba kata kunci nama jalan, perumahan, atau kecamatan.
                   </p>
                 ) : (
-                  results.map((item, idx) => (
-                    <button
-                      key={`${item.lat}-${item.lng}-${idx}`}
-                      type="button"
-                      onClick={() => {
-                        setShowDropdown(false);
-                        setSearchText(item.label);
-                        void resolvePoint(
-                          { lat: Number(item.lat.toFixed(6)), lng: Number(item.lng.toFixed(6)) },
-                          item.sublabel ? `${item.label}, ${item.sublabel}` : item.label,
-                        );
-                      }}
-                      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-forest-50/70"
-                    >
-                      <MapPin
-                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-700"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-semibold text-ink">
-                          {item.label}
+                  <>
+                    {results.map((item, idx) => (
+                      <button
+                        key={`${item.lat}-${item.lng}-${idx}`}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setShowDropdown(false);
+                          setSearchText(item.label);
+                          void resolvePoint(
+                            { lat: Number(item.lat.toFixed(6)), lng: Number(item.lng.toFixed(6)) },
+                            formatCompactLocationLabel(item),
+                          );
+                        }}
+                        className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-forest-50/70"
+                      >
+                        <MapPin
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-700"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-ink">
+                            {item.label}
+                          </span>
+                          <span className="block truncate text-[11px] text-ink-mute">
+                            {item.sublabel}
+                          </span>
                         </span>
-                        <span className="block truncate text-[11px] text-ink-mute">
-                          {item.sublabel}
-                        </span>
-                      </span>
-                    </button>
-                  ))
+                      </button>
+                    ))}
+                    {searchQuery.isFetchingNextPage && (
+                      <div className="flex items-center justify-center gap-1.5 py-2 text-[11px] text-ink-mute">
+                        <Loader2 className="h-3 w-3 animate-spin text-forest-700" aria-hidden="true" />
+                        <span>Memuat lokasi lainnya…</span>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -295,7 +400,9 @@ export function LocationPinPicker({
           <MapPin className="h-3.5 w-3.5 shrink-0 text-forest-700" aria-hidden="true" />
           <span className="truncate font-medium">
             {value
-              ? (resolvedLabel ?? 'Titik koordinat aktif di peta')
+              ? resolvingLabel
+                ? 'Mendeteksi nama lokasi…'
+                : (resolvedLabel ?? (label?.trim() || 'Titik koordinat aktif di peta'))
               : 'Belum ada titik peta yang dipilih'}
           </span>
         </div>

@@ -17,7 +17,7 @@ export function BranchMapPreviewCard({ branch, onClose }: BranchMapPreviewCardPr
   const approxDistance = formatApproxDistanceKm(branch.distance_km);
 
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-3 right-3 z-[450] rounded-xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur-sm sm:max-w-sm">
+    <div className="pointer-events-auto absolute bottom-3 left-3 right-3 z-10 rounded-xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur-sm sm:max-w-sm">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-[11px] font-medium text-ink-mute">{branch.org_name}</p>

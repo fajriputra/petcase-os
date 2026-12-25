@@ -43,3 +43,44 @@ export interface NominatimResponseItem {
   name?: string;
   address?: NominatimAddressPayload;
 }
+
+export interface MapTilerContextItem {
+  id?: string;
+  text?: string;
+  text_id?: string;
+}
+
+export interface MapTilerFeature {
+  text?: string;
+  text_id?: string;
+  place_name?: string;
+  place_name_id?: string;
+  center?: [number, number];
+  context?: MapTilerContextItem[];
+}
+
+export interface MapTilerGeocodingResponse {
+  features?: MapTilerFeature[];
+}
+
+export interface PhotonFeatureProperties {
+  name?: string;
+  street?: string;
+  housenumber?: string;
+  district?: string;
+  locality?: string;
+  city?: string;
+  county?: string;
+  state?: string;
+  postcode?: string;
+  countrycode?: string;
+}
+
+export interface PhotonFeature {
+  geometry?: { coordinates?: [number, number] };
+  properties?: PhotonFeatureProperties;
+}
+
+export interface PhotonFeatureCollection {
+  features?: PhotonFeature[];
+}
