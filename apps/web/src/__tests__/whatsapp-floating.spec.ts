@@ -21,15 +21,41 @@ describe('whatsapp-floating-button.utils', () => {
     expect(resolveAdminWhatsappDigits('', '+62 813-2222-3333')).toBe('6281322223333');
   });
 
-  it('membuat tautan wa.me dengan pesan kontekstual & menyembunyikan pada /platform dan /pos', () => {
+  it('membuat tautan wa.me dengan pesan kontekstual & menyembunyikan pada rute non-publik', () => {
     expect(buildAdminWhatsappHref('6281199887766', '/')).toContain(
       'https://wa.me/6281199887766?text=',
     );
-    expect(buildAdminWhatsappHref('6281199887766', '/org/klinik/dashboard')).toContain(
-      'dashboard%20bisnis',
-    );
-    expect(shouldHideFloatingWhatsapp('/platform')).toBe(true);
+    expect(buildAdminWhatsappHref('6281199887766', '/emergency')).toContain('IGD');
+
+    // Harus disembunyikan pada dashboard bisnis, CMS, auth, toko cabang, portal & alur akun
+    expect(shouldHideFloatingWhatsapp('/org/klinik/dashboard')).toBe(true);
     expect(shouldHideFloatingWhatsapp('/org/klinik/pos')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/platform')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/platform/cms')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/auth/login')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/auth/register')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/auth/forgot-password')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/auth/reset-password')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/auth/verify-email')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/stores/klinik-nusantara/MAIN')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/portal')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/onboarding')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/select-org')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/app')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/me/security')).toBe(true);
+    expect(shouldHideFloatingWhatsapp('/account-deletion')).toBe(true);
+
+    // Harus tetap tampil pada halaman publik & edukasi Pawsnora
+    expect(shouldHideFloatingWhatsapp('/')).toBe(false);
     expect(shouldHideFloatingWhatsapp('/discover')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/discover/jakarta-selatan')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/discover/products')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/emergency')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/guides')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/guides/tips-vaksin-kucing')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/help')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/about')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/privacy')).toBe(false);
+    expect(shouldHideFloatingWhatsapp('/terms')).toBe(false);
   });
 });

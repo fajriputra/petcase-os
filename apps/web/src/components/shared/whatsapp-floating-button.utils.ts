@@ -1,4 +1,7 @@
-const PLACEHOLDER_WA_DIGITS = new Set(['6281200000000', '6281234567890']);
+import {
+  FLOATING_WHATSAPP_EXCLUDED_PREFIXES,
+  PLACEHOLDER_WA_DIGITS,
+} from './whatsapp-floating-button.constants';
 
 export function normalizeIndonesianWhatsappNumber(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -29,14 +32,17 @@ export function resolveAdminWhatsappDigits(
 }
 
 export function buildAdminWhatsappHref(phoneDigits: string, pathname?: string | null): string {
-  const isWorkspace = Boolean(pathname && pathname.startsWith('/org/'));
-  const message = isWorkspace
-    ? 'Halo Admin Pawsnora, saya pengguna dashboard bisnis Pawsnora dan membutuhkan bantuan.'
+  const isEmergency = Boolean(pathname && pathname.startsWith('/emergency'));
+  const message = isEmergency
+    ? 'Halo Admin Pawsnora, saya membutuhkan informasi mengenai layanan atau mitra IGD 24 jam di Pawsnora.'
     : 'Halo Admin Pawsnora, saya ingin bertanya mengenai layanan Pawsnora.';
   return `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}`;
 }
 
 export function shouldHideFloatingWhatsapp(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
-  return pathname.startsWith('/platform') || pathname.includes('/pos');
+  const normalized = pathname.toLowerCase();
+  return FLOATING_WHATSAPP_EXCLUDED_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
 }

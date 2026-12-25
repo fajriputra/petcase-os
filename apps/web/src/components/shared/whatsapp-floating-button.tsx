@@ -13,13 +13,15 @@ import {
 
 export function WhatsappFloatingButton({ className }: WhatsappFloatingButtonProps) {
   const pathname = usePathname();
-  const siteConfig = usePublicSiteConfig();
+  const isHidden = shouldHideFloatingWhatsapp(pathname);
+  const envWa = getWebEnv().NEXT_PUBLIC_ADMIN_WHATSAPP_NUMBER;
+  const hasEnvWa = Boolean(resolveAdminWhatsappDigits(envWa, null));
+  const siteConfig = usePublicSiteConfig(!isHidden && !hasEnvWa);
 
-  if (shouldHideFloatingWhatsapp(pathname)) {
+  if (isHidden) {
     return null;
   }
 
-  const envWa = getWebEnv().NEXT_PUBLIC_ADMIN_WHATSAPP_NUMBER;
   const siteWa = siteConfig.data?.site_profile?.support_whatsapp;
   const phoneDigits = resolveAdminWhatsappDigits(envWa, siteWa);
 

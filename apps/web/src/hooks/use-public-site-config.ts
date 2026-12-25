@@ -7,9 +7,10 @@ import type {
 } from '@/components/platform/platform-console.types';
 import { apiRequest } from '@/lib/api-client';
 
-export function usePublicSiteConfig() {
+export function usePublicSiteConfig(enabled = true) {
   return useQuery({
     queryKey: ['public', 'site-config'],
+    enabled,
     staleTime: 5 * 60 * 1000,
     retry: false,
     queryFn: async () =>
