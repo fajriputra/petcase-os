@@ -63,9 +63,35 @@ export class PrivacyAccountService {
     );
     const user = userRes.rows[0];
 
-    // Selalu kembalikan respons netral agar tidak membocorkan eksistensi email (anti-enumerasi)
-    if (!user || !user.is_active) {
-      return { sent: true, expires_in_seconds: OTP_TTL_MINUTES * 60 };
+    if (!user) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message:
+          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
+      });
+    }
+
+    if (!user.is_active) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
+      });
+    }
+
+    const mfaCheck = await this.prisma.queryGlobal<{ id: string }>(
+      `SELECT id FROM mfa_factors WHERE user_id = $1 AND is_verified = true LIMIT 1`,
+      [user.id],
+    );
+    if (mfaCheck.rows[0] || user.principal_type === 'PLATFORM_ADMIN') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'MFA_REQUIRED',
+        message:
+          'Akun ini dilindungi MFA TOTP. Silakan masuk menggunakan kata sandi dan kode autentikator.',
+      });
     }
 
     const code = String(crypto.randomInt(100_000, 1_000_000));

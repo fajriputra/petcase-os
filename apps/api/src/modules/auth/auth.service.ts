@@ -629,13 +629,20 @@ export class AuthService {
       [email],
     );
     const user = userRes.rows[0];
-    if (user) {
-      void this.accountEmail.sendPasswordReset(user.id, user.email).catch(() => undefined);
+    if (!user) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message:
+          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
+      });
     }
-    // Selalu kembalikan respons generik anti-enumerasi
+
+    void this.accountEmail.sendPasswordReset(user.id, user.email).catch(() => undefined);
+
     return {
       accepted: true,
-      message: 'Jika email terdaftar, instruksi pengaturan ulang kata sandi telah dikirim.',
+      message: 'Tautan pengaturan ulang kata sandi telah dikirim ke email Anda.',
     };
   }
 

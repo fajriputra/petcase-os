@@ -46,9 +46,9 @@ export default function ForgotPasswordPage() {
           Periksa email Anda
         </h1>
         <p className="mt-2 text-[15px] text-ink-soft">
-          Jika alamat <span className="font-mono text-sm text-ink">{form.values.email}</span>{' '}
-          terdaftar, kami telah mengirim tautan untuk mengatur ulang kata sandi. Tautan berlaku 30
-          menit.
+          Kami telah mengirim tautan pengaturan ulang kata sandi ke{' '}
+          <span className="font-mono text-sm text-ink">{form.values.email}</span>. Periksa kotak
+          masuk atau folder spam Anda. Tautan berlaku 30 menit.
         </p>
         <Link
           href="/auth/login"

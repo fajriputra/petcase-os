@@ -228,9 +228,15 @@ export class PlatformCmsService {
     const rawAbout = (byKey.get('about_content') ?? {}) as Partial<PlatformAboutConfig>;
     const rawHelp = (byKey.get('help_guides') ?? {}) as Partial<PlatformHelpGuidesConfig>;
     const rawFaqs = byKey.get('home_faqs');
+    const envAdminWa = process.env['ADMIN_WHATSAPP_NUMBER']?.trim();
+    const mergedSiteProfile: PlatformSiteProfileConfig = {
+      ...FALLBACK_SITE_PROFILE,
+      ...rawProfile,
+      ...(envAdminWa ? { support_whatsapp: envAdminWa } : {}),
+    };
 
     return {
-      site_profile: { ...FALLBACK_SITE_PROFILE, ...rawProfile },
+      site_profile: mergedSiteProfile,
       about_content: { ...FALLBACK_ABOUT_CONFIG, ...rawAbout },
       help_guides: {
         headline: rawHelp.headline ?? FALLBACK_HELP_CONFIG.headline,

@@ -69,7 +69,10 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
       {!otpSent ? (
         <form
           noValidate
-          onSubmit={reqForm.handleSubmit((v) => requestMutation.mutate(v.email))}
+          onSubmit={reqForm.handleSubmit((v) => {
+            setErrorText(null);
+            requestMutation.mutate(v.email);
+          })}
           className="space-y-4"
         >
           <TextField

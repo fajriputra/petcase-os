@@ -16,6 +16,7 @@ export interface RequestEmailOtpQueryRow {
   id: string;
   email: string;
   full_name: string;
+  principal_type: PrincipalType;
   is_active: boolean;
 }
 

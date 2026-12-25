@@ -9,6 +9,7 @@ export const WebEnvSchema = z.object({
     .string()
     .url('NEXT_PUBLIC_API_BASE_URL wajib berupa URL API yang valid')
     .default('http://localhost:3001/api/v1'),
+  NEXT_PUBLIC_ADMIN_WHATSAPP_NUMBER: z.string().optional().default(''),
 });
 
 export type WebEnv = z.infer<typeof WebEnvSchema>;
