@@ -54,6 +54,8 @@ export function LocationPinPickerCanvas({
         scrollWheelZoom: false,
       });
 
+      map.attributionControl?.setPrefix(false);
+
       const tileCfg = resolveLeafletTileConfig();
       L.tileLayer(tileCfg.url, {
         attribution: tileCfg.attribution,
@@ -166,11 +168,6 @@ export function LocationPinPickerCanvas({
       )}
     >
       <div ref={containerRef} className="h-full w-full" />
-      {!disabled && (
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-[400] rounded-lg bg-white/95 px-2.5 py-1 text-[11px] font-medium text-ink shadow-xs backdrop-blur-xs">
-          Ketuk peta atau seret pin untuk menyetel titik lokasi persis
-        </div>
-      )}
     </div>
   );
 }

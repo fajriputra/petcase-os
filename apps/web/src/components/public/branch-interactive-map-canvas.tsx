@@ -69,6 +69,8 @@ export function BranchInteractiveMapCanvas({
         scrollWheelZoom: false,
       });
 
+      map.attributionControl?.setPrefix(false);
+
       const tileCfg = resolveLeafletTileConfig();
       L.tileLayer(tileCfg.url, {
         attribution: tileCfg.attribution,
