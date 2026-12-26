@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarClock, CheckCircle2, PackageCheck, Star, Truck } from 'lucide-react';
+import { CalendarClock, CalendarPlus, CheckCircle2, PackageCheck, Star, Truck } from 'lucide-react';
 import { useState } from 'react';
 import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
 import { apiRequest } from '@/lib/api-client';
+import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
 import { PortalReviewModal, type PortalReviewTarget } from './portal-review-modal';
 import type {
@@ -195,33 +196,54 @@ export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProp
                     {bk.rejection_reason && (
                       <p className="mt-1.5 text-danger-700">Catatan: {bk.rejection_reason}</p>
                     )}
-                    {canReview && (
-                      <div className="mt-2.5 flex justify-end border-t border-line/70 pt-2.5">
-                        {alreadyReviewed ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-700">
-                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Ulasan terkirim
-                          </span>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            iconLeft={<Star className="h-3.5 w-3.5 text-warn-500" />}
-                            onClick={() =>
-                              setReviewTarget({
-                                org_slug: bk.organization_slug!,
-                                branch_code: bk.branch_code!,
-                                branch_name: bk.branch_name ?? bk.organization_name,
-                                verified_source_type: 'ONLINE_BOOKING',
-                                source_reference: bk.booking_code,
-                                subtitle: `Booking ${bk.service_name_snapshot} (${bk.pet_name})`,
-                              })
-                            }
+                    {(bk.status !== 'REJECTED' || canReview) && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-line/70 pt-2.5">
+                        {bk.status !== 'REJECTED' ? (
+                          <a
+                            href={buildGoogleCalendarUrl({
+                              title: `${bk.service_name_snapshot}: ${bk.pet_name} (${bk.branch_name ?? bk.organization_name})`,
+                              startsAt: bk.requested_start_at,
+                              location: [bk.branch_name, bk.organization_name]
+                                .filter(Boolean)
+                                .join(' — '),
+                              details: `Kode Booking: ${bk.booking_code} · Layanan: ${bk.service_name_snapshot} untuk ${bk.pet_name}`,
+                            })}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-300 bg-white px-2.5 text-[11px] font-medium text-forest-800 hover:bg-forest-50"
                           >
-                            Beri Ulasan ★
-                          </Button>
+                            <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>+ Google Calendar</span>
+                          </a>
+                        ) : (
+                          <span />
                         )}
+                        {canReview &&
+                          (alreadyReviewed ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-700">
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Ulasan terkirim
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              iconLeft={<Star className="h-3.5 w-3.5 text-warn-500" />}
+                              onClick={() =>
+                                setReviewTarget({
+                                  org_slug: bk.organization_slug!,
+                                  branch_code: bk.branch_code!,
+                                  branch_name: bk.branch_name ?? bk.organization_name,
+                                  verified_source_type: 'ONLINE_BOOKING',
+                                  source_reference: bk.booking_code,
+                                  subtitle: `Booking ${bk.service_name_snapshot} (${bk.pet_name})`,
+                                })
+                              }
+                            >
+                              Beri Ulasan ★
+                            </Button>
+                          ))}
                       </div>
                     )}
                   </div>

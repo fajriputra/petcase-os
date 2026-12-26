@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CalendarCheck2 } from 'lucide-react';
+import { CalendarCheck2, CalendarPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { Alert, EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -102,8 +103,29 @@ export function BranchStorefrontBookingTab({
     <div className="space-y-4">
       {createdBooking && (
         <Alert tone="ok">
-          Kode booking Anda: <strong className="font-mono">{createdBooking.booking_code}</strong>.
-          Tim resepsionis {profile.branch_name} akan segera mengonfirmasi jadwal Anda.
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span>
+              Kode booking Anda:{' '}
+              <strong className="font-mono">{createdBooking.booking_code}</strong>. Tim resepsionis{' '}
+              {profile.branch_name} akan segera mengonfirmasi jadwal Anda.
+            </span>
+            <a
+              href={buildGoogleCalendarUrl({
+                title: `Booking ${createdBooking.service_name_snapshot}: ${createdBooking.pet_name} (${profile.branch_name})`,
+                startsAt: createdBooking.requested_start_at,
+                location: [profile.branch_name, profile.address, profile.city]
+                  .filter(Boolean)
+                  .join(', '),
+                details: `Kode Booking: ${createdBooking.booking_code} · Layanan: ${createdBooking.service_name_snapshot} untuk ${createdBooking.pet_name}`,
+              })}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3 text-xs font-semibold text-white hover:bg-forest-800"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Simpan ke Google Calendar</span>
+            </a>
+          </div>
         </Alert>
       )}
 

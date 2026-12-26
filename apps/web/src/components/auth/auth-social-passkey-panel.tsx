@@ -76,7 +76,7 @@ export function AuthSocialPasskeyPanel({
         return res.data;
       }
 
-      throw new Error('Integrasi Google OAuth belum dikonfigurasi pada server ini.');
+      throw new Error('Masuk dengan Google belum diaktifkan saat ini.');
     },
     onSuccess: (data) => {
       if (!data) return;
@@ -106,7 +106,7 @@ export function AuthSocialPasskeyPanel({
       ).data;
 
       if (!browserSupportsWebAuthn()) {
-        throw new Error('Peramban atau perangkat Anda belum mendukung Passkey WebAuthn.');
+        throw new Error('Peramban atau perangkat Anda belum mendukung login dengan Passkey.');
       }
 
       const assertion = await startAuthentication({

@@ -12,6 +12,7 @@ import { HealthModule } from './health/health.module';
 import { AccountingModule } from './modules/accounting/accounting.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CalendarModule } from './modules/calendar/calendar.module';
 import { CatalogsModule } from './modules/catalogs/catalogs.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { ClinicalModule } from './modules/clinical/clinical.module';
@@ -67,6 +68,7 @@ import { StorageModule } from './storage/storage.module';
     RealtimeModule,
     FilesModule,
     NotificationsModule,
+    CalendarModule,
     OrganizationsModule,
     CatalogsModule,
     RbacModule,

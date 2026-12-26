@@ -73,7 +73,7 @@ export function SubscriptionInvoiceHistoryPanel({ orgId }: SubscriptionInvoiceHi
           compact
           icon={<FileText className="h-5 w-5" aria-hidden="true" />}
           title="Belum ada riwayat tagihan langganan"
-          description="Tagihan dan kuitansi PDF otomatis tercatat di sini setelah Anda menerbitkan checkout langganan Midtrans."
+          description="Tagihan dan kuitansi PDF otomatis tercatat di sini setelah Anda menerbitkan pembayaran langganan."
         />
       ) : (
         <div className="overflow-hidden rounded-xl border border-line bg-white">

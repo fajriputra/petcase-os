@@ -241,7 +241,7 @@ export function IndonesiaRegionFields({
           {value.biteshipAreaId && (
             <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-forest-700">
               <MapPin className="h-3 w-3" aria-hidden="true" />
-              <span>Area Biteship terhubung (Kode Pos {value.postalCode || '-'})</span>
+              <span>Area pengiriman terverifikasi (Kode Pos {value.postalCode || '-'})</span>
             </p>
           )}
         </Field>

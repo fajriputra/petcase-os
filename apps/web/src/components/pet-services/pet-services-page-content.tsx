@@ -1,5 +1,7 @@
 'use client';
 
+import { CalendarPlus } from 'lucide-react';
+import Link from 'next/link';
 import { TabAccessDenied } from '@/components/layout/tab-access-denied';
 import { BoardingPanel } from '@/components/pet-services/boarding-panel';
 import { GroomingBoardPanel } from '@/components/pet-services/grooming-board-panel';
@@ -30,7 +32,16 @@ export function PetServicesPageContent({
 
   return (
     <div className="space-y-6">
-      <TabBar tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <TabBar tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} />
+        <Link
+          href="/me/security#sinkron-kalender"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
+        >
+          <CalendarPlus className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
+          <span>Sinkron Kalender</span>
+        </Link>
+      </div>
       {activeTab === 'grooming' && (
         <GroomingBoardPanel
           orgId={orgId}

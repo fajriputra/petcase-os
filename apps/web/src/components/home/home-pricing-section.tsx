@@ -234,9 +234,9 @@ export function HomePricingSection() {
           })}
         </div>
 
-        {/* Metode Pembayaran Midtrans Aktif */}
+        {/* Metode Pembayaran yang Didukung */}
         <div className="mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-paper/45 px-4 py-3 text-xs text-ink-soft">
-          <span className="font-semibold text-ink">Metode Pembayaran Midtrans:</span>
+          <span className="font-semibold text-ink">Metode Pembayaran yang Didukung:</span>
           {paymentMethodBadges.map((method) => (
             <span
               key={method}

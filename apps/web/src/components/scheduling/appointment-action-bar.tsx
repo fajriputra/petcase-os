@@ -1,8 +1,10 @@
 ﻿'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { CalendarPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
+import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { toast } from '@/stores/toast.store';
 import type { AppointmentItem } from './scheduling.types';
 
@@ -51,13 +53,36 @@ export function AppointmentActionBar({
     },
   });
 
-  if (!canManage) return null;
   const st = appointment.status;
   const busy = runAction.isPending;
+  const serviceSummary =
+    appointment.services.map((s) => s.service_name).join(', ') ||
+    appointment.reason ||
+    'Janji Temu Klinik';
+  const showCalendarQuickAdd = st === 'PENDING' || st === 'CONFIRMED';
+
+  if (!canManage && !showCalendarQuickAdd) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {st === 'PENDING' && (
+      {showCalendarQuickAdd && (
+        <a
+          href={buildGoogleCalendarUrl({
+            title: `${serviceSummary}: ${appointment.pet_name}`,
+            startsAt: appointment.starts_at,
+            endsAt: appointment.ends_at,
+            details: `Pasien: ${appointment.pet_name}${appointment.owner_name ? ` (Pemilik: ${appointment.owner_name})` : ''} · Layanan: ${serviceSummary}`,
+          })}
+          target="_blank"
+          rel="noreferrer"
+          title="Tambahkan jadwal ini ke Google Calendar"
+          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-line bg-white px-2 text-xs font-medium text-forest-800 hover:bg-forest-50"
+        >
+          <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Kalender</span>
+        </a>
+      )}
+      {canManage && st === 'PENDING' && (
         <Button
           size="sm"
           variant="secondary"
@@ -69,7 +94,7 @@ export function AppointmentActionBar({
           Konfirmasi
         </Button>
       )}
-      {(st === 'PENDING' || st === 'CONFIRMED') && (
+      {canManage && (st === 'PENDING' || st === 'CONFIRMED') && (
         <Button
           size="sm"
           disabled={busy}
@@ -87,7 +112,7 @@ export function AppointmentActionBar({
           Check-in + Antrean
         </Button>
       )}
-      {(st === 'CHECKED_IN' || st === 'IN_PROGRESS') && (
+      {canManage && (st === 'CHECKED_IN' || st === 'IN_PROGRESS') && (
         <Button
           size="sm"
           disabled={busy}
@@ -98,7 +123,7 @@ export function AppointmentActionBar({
           Selesaikan
         </Button>
       )}
-      {(st === 'PENDING' || st === 'CONFIRMED') && (
+      {canManage && (st === 'PENDING' || st === 'CONFIRMED') && (
         <Button
           size="sm"
           variant="ghost"

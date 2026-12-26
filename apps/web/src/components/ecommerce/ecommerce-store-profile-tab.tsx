@@ -318,7 +318,7 @@ export function EcommerceStoreProfileTab({
                 Kurir pengiriman yang didukung cabang ini
               </legend>
               {courierCatalogQuery.data?.biteship_live ? (
-                <Badge tone="ok">Kurir Pihak Ketiga Terhubung Biteship Live</Badge>
+                <Badge tone="ok">Kurir Pihak Ketiga Terhubung (Tarif Otomatis)</Badge>
               ) : (
                 <Badge tone="neutral">Pilih kurir aktif (internal / pihak ketiga)</Badge>
               )}
@@ -330,7 +330,7 @@ export function EcommerceStoreProfileTab({
                   ? courierCatalogQuery.data.couriers.map((item) => ({
                       value: item.provider,
                       label: item.service_label,
-                      desc: `${item.eta_label}${item.live_from_biteship ? ' · Biteship Live' : ''}`,
+                      desc: `${item.eta_label}${item.live_from_biteship ? ' · Tarif Otomatis' : ''}`,
                     }))
                   : SUPPORTED_COURIER_CHOICES.filter(
                       (c) => c.value !== 'SELF_PICKUP' && c.value !== 'BRANCH_DRIVER',

@@ -1,3 +1,5 @@
+import type { MailIcalEvent } from '../../common/mail/mail.service';
+
 export interface EnqueueDeliveryRow {
   id: string;
 }
@@ -19,6 +21,9 @@ export interface TransactionalEmailParams {
   body: string;
   actionLabel?: string;
   actionUrl?: string;
+  secondaryActionLabel?: string;
+  secondaryActionUrl?: string;
+  icalEvent?: MailIcalEvent;
 }
 
 export interface AutoNotifyCustomerContactRow {

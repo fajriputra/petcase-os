@@ -133,7 +133,7 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
 
         <div className="rounded-xl border border-line bg-paper/40 p-4">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-forest-800">
-            Wilayah Administratif &amp; Area Kurir Biteship
+            Wilayah Administratif &amp; Area Pengiriman
           </p>
           <IndonesiaRegionFields idPrefix="br-new" value={region} onChange={setRegion} />
         </div>

@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { CalendarClock, Plus, Search } from 'lucide-react';
+import { CalendarClock, CalendarPlus, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { DataTable } from '@/components/data-table';
@@ -189,15 +189,24 @@ export function AppointmentsPageContent({
           </Select>
         </div>
 
-        {canManage && branchId && (
+        <div className="flex flex-wrap items-center gap-2">
           <Link
-            href={`/org/${orgSlug}/appointments/new`}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+            href="/me/security#sinkron-kalender"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-sm font-medium text-ink transition-colors hover:bg-paper-deep"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Buat janji temu
+            <CalendarPlus className="h-4 w-4 text-forest-700" aria-hidden="true" />
+            <span>Sinkron Kalender</span>
           </Link>
-        )}
+          {canManage && branchId && (
+            <Link
+              href={`/org/${orgSlug}/appointments/new`}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Buat janji temu
+            </Link>
+          )}
+        </div>
       </div>
 
       <Panel flush>

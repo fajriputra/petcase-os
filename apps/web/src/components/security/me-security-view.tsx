@@ -10,6 +10,7 @@ import { ArrowLeft, Fingerprint, KeyRound, ShieldAlert, ShieldCheck, Trash2 } fr
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PublicNavbar } from '@/components/public/public-navbar';
+import { CalendarSyncPanel } from '@/components/shared/calendar-sync-panel';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
@@ -54,7 +55,7 @@ export function MeSecurityView() {
     onSuccess: (res) => {
       setMfaDraft(res.data);
       toast.success(
-        'QR Code & kunci autentikator TOTP berhasil dibuat. Pindai lalu masukkan kode 6 digit.',
+        'QR Code & kunci aplikasi autentikator berhasil dibuat. Pindai lalu masukkan kode 6 digit.',
       );
     },
     onError: (e: Error) => toast.error(e.message),
@@ -64,7 +65,7 @@ export function MeSecurityView() {
     mutationFn: () =>
       apiRequest('/me/mfa/confirm', { method: 'POST', body: { code: totpCode.trim() } }),
     onSuccess: () => {
-      toast.success('Verifikasi dua langkah (MFA TOTP) aktif & sesi langsung terverifikasi.');
+      toast.success('Verifikasi dua langkah (MFA) aktif & sesi langsung terverifikasi.');
       setMfaDraft(null);
       setTotpCode('');
       void qc.invalidateQueries({ queryKey: ['auth', 'me'] });
@@ -147,8 +148,8 @@ export function MeSecurityView() {
             </div>
             <h1 className="font-display text-2xl text-ink">Masuk untuk Mengelola Keamanan Akun</h1>
             <p className="mt-2 text-sm text-ink-soft">
-              Sesi Anda belum aktif atau telah berakhir. Masuk terlebih dahulu untuk mengelola MFA
-              TOTP, Passkey biometrik, dan hak privasi akun Anda.
+              Sesi Anda belum aktif atau telah berakhir. Masuk terlebih dahulu untuk mengelola
+              verifikasi dua langkah (MFA), Passkey biometrik, dan hak privasi akun Anda.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <Link
@@ -192,16 +193,17 @@ export function MeSecurityView() {
                   Profil Keamanan & Akses Akun
                 </h1>
                 <p className="mt-1 text-sm text-ink-soft">
-                  Kelola autentikasi dua langkah (TOTP), Passkey biometrik, dan hak privasi UU PDP.
+                  Kelola verifikasi dua langkah (MFA), Passkey biometrik, sinkronisasi kalender, dan
+                  hak privasi UU PDP.
                 </p>
               </div>
               <Badge tone={profile.mfa_enabled ? 'ok' : 'warn'}>
-                {profile.mfa_enabled ? 'MFA TOTP Aktif' : 'MFA Belum Aktif'}
+                {profile.mfa_enabled ? 'Verifikasi 2 Langkah Aktif' : 'MFA Belum Aktif'}
               </Badge>
             </div>
 
             <Panel
-              title="Autentikasi Dua Langkah (TOTP)"
+              title="Verifikasi Dua Langkah (Aplikasi Autentikator)"
               description="Lindungi akun Anda dengan kode 6 digit dari aplikasi Google Authenticator atau Authy."
             >
               <div className="space-y-4">
@@ -229,7 +231,7 @@ export function MeSecurityView() {
                     onClick={() => enrollMfaMutation.mutate()}
                     iconLeft={<KeyRound className="h-4 w-4" />}
                   >
-                    {profile.mfa_enabled ? 'Atur Ulang TOTP' : 'Aktifkan MFA TOTP'}
+                    {profile.mfa_enabled ? 'Atur Ulang Autentikator' : 'Aktifkan Verifikasi 2 Langkah'}
                   </Button>
                 </div>
 
@@ -310,6 +312,11 @@ export function MeSecurityView() {
                 )}
               </div>
             </Panel>
+
+            <CalendarSyncPanel
+              audience={profile?.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'staff'}
+              returnPath="/me/security"
+            />
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-5">
               <div>

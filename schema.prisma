@@ -847,6 +847,8 @@ model User {
   identities               UserIdentity[]
   sessions                 UserSession[]
   deviceTokens             UserDeviceToken[]
+  calendarConnection       UserCalendarConnection?
+  calendarEventLinks       CalendarEventLink[]
   passwordResetTokens      PasswordResetToken[]
   mfaFactors               MfaFactor[]
   memberships              Membership[]
@@ -5667,4 +5669,47 @@ model IndonesiaRegion {
   @@index([level, parentCode, name])
   @@index([postalCode])
   @@map("indonesia_regions")
+}
+
+model UserCalendarConnection {
+  id                         String    @id @default(uuid()) @db.Uuid
+  userId                     String    @unique @db.Uuid @map("user_id")
+  feedToken                  String    @unique @map("feed_token")
+  googleConnected            Boolean   @default(false) @map("google_connected")
+  googleEmail                String?   @map("google_email")
+  googleCalendarId           String    @default("primary") @map("google_calendar_id")
+  googleAccessTokenEncrypted String?   @map("google_access_token_encrypted")
+  googleRefreshTokenEncrypted String?  @map("google_refresh_token_encrypted")
+  googleTokenExpiresAt       DateTime? @db.Timestamptz(6) @map("google_token_expires_at")
+  googleScopes               String?   @map("google_scopes")
+  syncEnabled                Boolean   @default(true) @map("sync_enabled")
+  lastSyncedAt               DateTime? @db.Timestamptz(6) @map("last_synced_at")
+  lastSyncError              String?   @map("last_sync_error")
+  createdAt                  DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([googleConnected, syncEnabled])
+  @@map("user_calendar_connections")
+}
+
+model CalendarEventLink {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid @map("user_id")
+  organizationId   String?  @db.Uuid @map("organization_id")
+  entityType       String   @map("entity_type")
+  entityId         String   @db.Uuid @map("entity_id")
+  googleCalendarId String   @default("primary") @map("google_calendar_id")
+  googleEventId    String   @map("google_event_id")
+  eventSequence    Int      @default(0) @map("event_sequence")
+  lastSyncedAt     DateTime @default(now()) @db.Timestamptz(6) @map("last_synced_at")
+  createdAt        DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@map("calendar_event_links")
 }

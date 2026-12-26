@@ -1,15 +1,17 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileCheck2, HeartHandshake, Link2 } from 'lucide-react';
+import { CalendarPlus, FileCheck2, HeartHandshake, Link2 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { CalendarSyncPanel } from '@/components/shared/calendar-sync-panel';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { usePortalRealtime } from '@/hooks/use-portal-realtime';
 import { apiRequest, describeApiError, hasBrowserSessionHint } from '@/lib/api-client';
+import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -217,6 +219,7 @@ export function PortalAuthenticatedDashboard() {
               )}
             </Panel>
           </div>
+          <CalendarSyncPanel audience="pet_parent" returnPath="/portal" />
         </div>
       )}
 
@@ -252,13 +255,31 @@ export function PortalAuthenticatedDashboard() {
                           {passportQuery.data.vaccinations.map((v) => (
                             <div
                               key={v.id}
-                              className="rounded-lg border border-line bg-paper/40 p-3 text-xs"
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-paper/40 p-3 text-xs"
                             >
-                              <p className="font-semibold text-ink">{v.vaccine_name}</p>
-                              <p className="text-ink-soft">
-                                Tanggal: {formatDateTime(v.administered_at)} · Booster:{' '}
-                                {v.next_due_date ?? '—'}
-                              </p>
+                              <div>
+                                <p className="font-semibold text-ink">{v.vaccine_name}</p>
+                                <p className="text-ink-soft">
+                                  Tanggal: {formatDateTime(v.administered_at)} · Booster:{' '}
+                                  {v.next_due_date ?? '—'}
+                                </p>
+                              </div>
+                              {v.next_due_date && (
+                                <a
+                                  href={buildGoogleCalendarUrl({
+                                    title: `Booster Vaksin ${v.vaccine_name}: ${passportQuery.data.pet.name}`,
+                                    startsAt: v.next_due_date,
+                                    allDay: true,
+                                    details: `Pengingat jadwal booster vaksin ${v.vaccine_name} untuk anabul ${passportQuery.data.pet.name} (Pawsnora).`,
+                                  })}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-forest-300 bg-white px-2.5 text-[11px] font-medium text-forest-800 hover:bg-forest-50"
+                                >
+                                  <CalendarPlus className="h-3 w-3" aria-hidden="true" />
+                                  <span>+ Google Calendar</span>
+                                </a>
+                              )}
                             </div>
                           ))}
                         </div>

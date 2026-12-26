@@ -16,6 +16,11 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import { AuditService } from '../audit/audit.service';
+import { CalendarSyncService } from '../calendar/calendar-sync.service';
+import {
+  buildGoogleCalendarTemplateUrl,
+  buildIcsInvite,
+} from '../calendar/ics-builder.util';
 import { InventoryService } from '../inventory/inventory.service';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -202,6 +207,7 @@ export class EcommerceService {
     private readonly storage: StorageService,
     private readonly showcase: BranchShowcaseService,
     private readonly cache: AuthCacheService,
+    private readonly calendarSync: CalendarSyncService,
   ) {}
 
   listPublicCourierCatalog() {
@@ -691,11 +697,48 @@ export class EcommerceService {
       },
     );
 
+    const bookingStartsAt = new Date(dto.requested_start_at);
+    const bookingEndsAt = new Date(bookingStartsAt.getTime() + 60 * 60 * 1000);
+    const bookingLocation = [profile.branch_name, profile.address, profile.city]
+      .filter((v): v is string => Boolean(v && v.trim()))
+      .join(', ');
+    const bookingTitle = `Booking ${dto.service_name.trim()}: ${dto.pet_name.trim()} (${profile.branch_name})`;
+    const bookingIcs = buildIcsInvite({
+      method: 'REQUEST',
+      event: {
+        uid: `public_booking-${bookingView.view.id}@pawsnora.com`,
+        summary: bookingTitle,
+        description: `Kode Booking: ${bookingCode} · Layanan: ${dto.service_name.trim()} · Anabul: ${dto.pet_name.trim()} · Menunggu konfirmasi cabang.`,
+        location: bookingLocation,
+        startsAt: bookingStartsAt,
+        endsAt: bookingEndsAt,
+        status: 'TENTATIVE',
+        sequence: 0,
+        attendeeEmail: dto.customer_email?.trim() || undefined,
+        attendeeName: dto.customer_name.trim(),
+        url: `${this.autoNotify.webBaseUrl}/portal`,
+      },
+    });
+    const bookingGoogleCalUrl = buildGoogleCalendarTemplateUrl({
+      title: bookingTitle,
+      startsAt: bookingStartsAt,
+      endsAt: bookingEndsAt,
+      details: `Kode Booking: ${bookingCode} · Layanan: ${dto.service_name.trim()} untuk ${dto.pet_name.trim()}`,
+      location: bookingLocation,
+    });
+
     this.autoNotify.sendCustomerEmailBestEffort({
       to: dto.customer_email,
       subject: `Permintaan Booking ${bookingCode} Diterima — ${profile.branch_name}`,
       heading: `Booking ${bookingCode} sedang diproses`,
-      body: `Halo ${dto.customer_name.trim()}, permintaan booking ${dto.service_name.trim()} untuk ${dto.pet_name.trim()} di ${profile.branch_name} telah diterima dan sedang ditinjau oleh staf cabang.`,
+      body: `Halo ${dto.customer_name.trim()}, permintaan booking ${dto.service_name.trim()} untuk ${dto.pet_name.trim()} di ${profile.branch_name} telah diterima dan sedang ditinjau oleh staf cabang. Lampiran kalender (.ics) sudah disertakan agar Anda tidak lupa jadwalnya.`,
+      secondaryActionLabel: 'Tambahkan ke Google Calendar',
+      secondaryActionUrl: bookingGoogleCalUrl,
+      icalEvent: {
+        method: 'REQUEST',
+        content: bookingIcs,
+        filename: `pawsnora-booking-${bookingCode}.ics`,
+      },
     });
     if (bookingView.branchTarget?.admin_email) {
       this.autoNotify.sendBusinessEmailBestEffort({
@@ -2657,7 +2700,7 @@ export class EcommerceService {
     correlationId: string,
   ): Promise<ConvertBookingResultView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const converted = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const bookingRes = await client.query<Record<string, unknown>>(
         CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PUBLIC_BOOKING_REQUESTS_SQL,
         [orgId, bookingId],
@@ -2804,6 +2847,9 @@ export class EcommerceService {
         pet_id: petId,
       };
     });
+
+    this.calendarSync.dispatchAppointmentBestEffort(orgId, converted.appointment_id, 'UPSERT');
+    return converted;
   }
 
   async getBranchPublicProfile(auth: AuthContext): Promise<PublicDirectoryBranchView | null> {
@@ -3225,11 +3271,46 @@ export class EcommerceService {
       },
     );
 
+    const decisionStarts = new Date(bookingView.requested_start_at);
+    const decisionEnds = new Date(decisionStarts.getTime() + 60 * 60 * 1000);
+    const decisionTitle = `Booking ${bookingView.service_name_snapshot}: ${bookingView.pet_name}`;
+    const decisionIcs = buildIcsInvite({
+      method: status === 'CONFIRMED' ? 'REQUEST' : 'CANCEL',
+      event: {
+        uid: `public_booking-${bookingView.id}@pawsnora.com`,
+        summary: decisionTitle,
+        description: decisionMsg,
+        startsAt: decisionStarts,
+        endsAt: decisionEnds,
+        status: status === 'CONFIRMED' ? 'CONFIRMED' : 'CANCELLED',
+        sequence: status === 'CONFIRMED' ? 1 : 2,
+        attendeeEmail: bookingView.customer_email ?? undefined,
+        attendeeName: bookingView.customer_name,
+        url: `${this.autoNotify.webBaseUrl}/portal`,
+      },
+    });
+    const decisionGoogleCalUrl =
+      status === 'CONFIRMED'
+        ? buildGoogleCalendarTemplateUrl({
+            title: decisionTitle,
+            startsAt: decisionStarts,
+            endsAt: decisionEnds,
+            details: decisionMsg,
+          })
+        : undefined;
+
     this.autoNotify.sendCustomerEmailBestEffort({
       to: bookingView.customer_email,
       subject: `Status Booking ${bookingView.booking_code}: ${status === 'CONFIRMED' ? 'Dikonfirmasi' : 'Ditolak'}`,
       heading: `Booking ${bookingView.booking_code} ${status === 'CONFIRMED' ? 'Telah Dikonfirmasi' : 'Ditolak'}`,
       body: decisionMsg,
+      secondaryActionLabel: decisionGoogleCalUrl ? 'Tambahkan ke Google Calendar' : undefined,
+      secondaryActionUrl: decisionGoogleCalUrl,
+      icalEvent: {
+        method: status === 'CONFIRMED' ? 'REQUEST' : 'CANCEL',
+        content: decisionIcs,
+        filename: `pawsnora-booking-${bookingView.booking_code}.ics`,
+      },
     });
     this.realtime.publishBranchEvent({
       organizationId: orgId,

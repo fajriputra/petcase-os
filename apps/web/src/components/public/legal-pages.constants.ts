@@ -31,27 +31,27 @@ export const PRIVACY_POLICY_SECTIONS: readonly LegalSectionItem[] = [
   },
   {
     id: 'keamanan-isolasi',
-    title: '3. Isolasi Multi-Tenant & Keamanan Teknis',
+    title: '3. Isolasi Data Bisnis & Perlindungan Keamanan',
     paragraphs: [
-      'Kami menerapkan perlindungan teknis berlapis untuk menjaga kerahasiaan dan integritas data Anda:',
+      'Kami menerapkan perlindungan keamanan berlapis untuk menjaga kerahasiaan dan integritas data Anda:',
     ],
     bullets: [
-      'Isolasi data per organisasi bisnis secara ketat di tingkat basis data (PostgreSQL Row-Level Security) dan kontrol akses berbasis peran per cabang.',
-      'Enkripsi kata sandi menggunakan Argon2id, enkripsi kredensial integrasi menggunakan AES-256-GCM, dukungan MFA TOTP & Passkey, serta transmisi penuh melalui HTTPS/HSTS.',
-      'Penyimpanan berkas privat & arsip cadangan (backup) terenkripsi AES-256, penyamaran data kontak pada halaman pelacakan publik, serta pencatatan log audit akses.',
+      'Isolasi data yang ketat antar organisasi bisnis serta pembatasan hak akses staf berbasis peran per cabang.',
+      'Enkripsi kata sandi dan kredensial berstandar industri, dukungan verifikasi dua langkah (MFA) & Passkey, serta koneksi penuh melalui HTTPS.',
+      'Penyimpanan berkas privat dan arsip cadangan (backup) terenkripsi, penyamaran data kontak pada halaman pelacakan publik, serta pencatatan log audit akses.',
     ],
   },
   {
     id: 'pihak-ketiga',
-    title: '4. Infrastruktur, Mitra Pihak Ketiga & Pemrosesan Lintas Negara',
+    title: '4. Infrastruktur Cloud, Mitra Layanan & Pemrosesan Lintas Negara',
     paragraphs: [
-      'Untuk menjalankan fitur pembayaran, pengiriman, email transaksional, dan ketersediaan server yang andal, Pawsnora bekerja sama dengan penyedia layanan infrastruktur & integrasi tepercaya sesuai kebutuhan fitur yang digunakan:',
-      'Sebagian infrastruktur server dan penyimpanan terenkripsi Pawsnora beroperasi pada pusat data cloud Amazon Web Services (AWS) wilayah Asia-Pasifik (Sydney, Australia) yang tunduk pada standar pelindungan data dan keamanan internasional setara sesuai prinsip Pasal 56 UU PDP. Dengan menggunakan layanan Pawsnora, Anda menyetujui pemrosesan data pada infrastruktur tersebut.',
+      'Untuk menghadirkan layanan pembayaran, pengiriman, email notifikasi, dan keandalan sistem, Pawsnora bekerja sama dengan mitra penyedia layanan tepercaya sesuai fitur yang Anda gunakan:',
+      'Sebagian infrastruktur server dan penyimpanan terenkripsi Pawsnora beroperasi pada pusat data cloud bereputasi internasional di wilayah Asia-Pasifik yang menerapkan standar keamanan dan pelindungan data setara sesuai prinsip Pasal 56 UU PDP. Dengan menggunakan layanan Pawsnora, Anda menyetujui pemrosesan data pada infrastruktur tersebut.',
     ],
     bullets: [
-      'Pembayaran: Midtrans / Xendit (hanya memproses data yang diperlukan untuk menerbitkan QRIS, Virtual Account, atau e-wallet).',
-      'Pengiriman kurir: Biteship beserta mitra kurir pengiriman yang Anda pilih saat checkout.',
-      'Komunikasi & masuk akun: Resend (email verifikasi & notifikasi), Google OAuth (bila memilih masuk dengan Google), serta kanal WhatsApp yang diaktifkan cabang.',
+      'Pembayaran: penyedia gerbang pembayaran resmi berizin (hanya memproses data yang diperlukan untuk menerbitkan QRIS, Virtual Account, dompet digital, atau metode bayar lain).',
+      'Pengiriman kurir: penyedia agregator logistik beserta mitra kurir pengiriman yang Anda pilih saat checkout.',
+      'Komunikasi & akses akun: penyedia layanan email transaksional, layanan akun Google (bila Anda memilih masuk atau sinkronisasi kalender dengan Google), serta kanal WhatsApp yang diaktifkan cabang.',
     ],
   },
   {
@@ -77,6 +77,14 @@ export const PRIVACY_POLICY_SECTIONS: readonly LegalSectionItem[] = [
       'Apabila terjadi insiden kegagalan pelindungan data pribadi yang berdampak pada data Anda, Pawsnora berkomitmen melakukan penanganan segera dan menyampaikan pemberitahuan tertulis sesuai ketentuan batas waktu yang diatur dalam UU PDP.',
     ],
   },
+  {
+    id: 'google-calendar-api',
+    title: '8. Penggunaan Layanan Google & Sinkronisasi Kalender (Google Limited Use)',
+    paragraphs: [
+      'Apabila Anda secara sukarela menghubungkan akun Google Calendar dengan Pawsnora, akses tersebut hanya digunakan untuk membuat, memperbarui, atau menghapus jadwal layanan hewan Anda (janji temu klinik, grooming, pet hotel, booster vaksin, dan operasi) beserta pengingat otomatis.',
+      'Penggunaan dan pengalihan informasi yang diterima Pawsnora dari Google API sepenuhnya mematuhi Google API Services User Data Policy, termasuk persyaratan Limited Use. Pawsnora tidak pernah membaca jadwal pribadi Anda di luar jadwal yang dibuat oleh Pawsnora, tidak menjual data kalender, dan tidak menggunakannya untuk iklan atau pelatihan model AI. Anda dapat memutus koneksi Google Calendar kapan saja dari menu Pengaturan Akun atau Portal Anabul.',
+    ],
+  },
 ];
 
 export const TERMS_OF_SERVICE_UPDATED_LABEL = 'Berlaku efektif Desember 2026';
@@ -93,14 +101,14 @@ export const TERMS_OF_SERVICE_SECTIONS: readonly LegalSectionItem[] = [
     id: 'akun-keamanan',
     title: '2. Pendaftaran Akun & Keamanan Akses',
     paragraphs: [
-      'Pengguna bertanggung jawab menjaga kerahasiaan kata sandi, perangkat terautentikasi, dan izin peran (RBAC) staf di organisasinya. Pemilik bisnis dianjurkan mengaktifkan verifikasi dua langkah (MFA) atau Passkey serta hanya memberikan akses cabang sesuai tugas masing-masing staf.',
+      'Pengguna bertanggung jawab menjaga kerahasiaan kata sandi, perangkat terautentikasi, dan pembagian peran staf di organisasinya. Pemilik bisnis dianjurkan mengaktifkan verifikasi dua langkah (MFA) atau Passkey serta hanya memberikan akses cabang sesuai tugas masing-masing staf.',
     ],
   },
   {
     id: 'langganan-billing',
-    title: '3. Langganan SaaS, Uji Coba Gratis & Perubahan Paket',
+    title: '3. Langganan, Uji Coba Gratis & Perubahan Paket',
     paragraphs: [
-      'Akun bisnis baru berhak atas fasilitas uji coba gratis 14 hari (berlaku 1 kali per akun untuk bisnis pertama) tanpa kartu kredit. Perpanjangan dan pembayaran paket diproses melalui Midtrans.',
+      'Akun bisnis baru berhak atas fasilitas uji coba gratis 14 hari (berlaku 1 kali per akun bisnis) tanpa kartu kredit. Perpanjangan dan pembayaran paket diproses melalui metode pembayaran resmi yang tersedia di halaman Langganan.',
     ],
     bullets: [
       'Upgrade paket langsung membuka modul dan kuota cabang/staf baru setelah pembayaran terverifikasi.',
@@ -125,7 +133,7 @@ export const TERMS_OF_SERVICE_SECTIONS: readonly LegalSectionItem[] = [
     bullets: [
       'Mitra Bisnis bertindak sebagai Pengendali Data atas data pelanggan dan hewan yang dikelola di ruang kerjanya, serta bertanggung jawab memperoleh dasar pemrosesan/persetujuan yang sah dari pelanggannya.',
       'Pawsnora bertindak sebagai Prosesor Data yang memproses data tersebut semata-mata untuk menyediakan layanan, menjaga isolasi multi-tenant, menerapkan pengamanan teknis berlapis, dan tidak memperjualbelikan data pelanggan mitra kepada pihak mana pun.',
-      'Akses diagnostik teknis oleh tim pengelola platform hanya dimungkinkan melalui mekanisme izin berbatas waktu (break-glass grant) yang tercatat di log audit dan tanpa menampilkan isi catatan klinis sensitif.',
+      'Akses dukungan teknis oleh tim pengelola platform hanya dimungkinkan melalui izin resmi berbatas waktu yang tercatat di log audit dan tanpa menampilkan isi catatan klinis sensitif.',
     ],
   },
   {

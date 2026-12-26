@@ -13,6 +13,7 @@ import { sha256Hex } from '../../common/security/crypto.util';
 import { formatDateOnly } from '../../common/utils/format.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { CalendarSyncService } from '../calendar/calendar-sync.service';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import type {
   AddEncounterDiagnosisDto,
@@ -127,6 +128,7 @@ export class ClinicalService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly autoNotify: AutoNotificationService,
+    private readonly calendarSync: CalendarSyncService,
   ) {}
 
   async listEncounters(
@@ -1088,7 +1090,7 @@ export class ClinicalService {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const created = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const petRes = await client.query<CreateEncounterQueryRow>(CREATE_ENCOUNTER_SELECT_PETS_SQL, [
         dto.pet_id,
         orgId,
@@ -1151,6 +1153,11 @@ export class ClinicalService {
         notes: r.notes,
       };
     });
+
+    if (created.next_due_date) {
+      this.calendarSync.dispatchVaccinationBestEffort(orgId, created.id);
+    }
+    return created;
   }
 
   async createConsent(

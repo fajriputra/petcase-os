@@ -280,7 +280,7 @@ export function SubscriptionCheckoutPanel({
   return (
     <Panel
       title="Checkout Langganan Pawsnora"
-      description="Pembayaran langganan diproses otomatis melalui Midtrans. Pilih paket, siklus tagihan, dan metode pembayaran yang Anda inginkan."
+      description="Pembayaran langganan diproses otomatis secara real-time. Pilih paket, siklus tagihan, dan metode pembayaran yang Anda inginkan."
     >
       <div className="grid gap-4 md:grid-cols-3">
         <Field label="Paket Pilihan" htmlFor="chk-plan">
@@ -311,7 +311,7 @@ export function SubscriptionCheckoutPanel({
             value={method}
             options={methodOptions}
             loading={optionsQuery.isLoading}
-            placeholder="Pilih metode Midtrans…"
+            placeholder="Pilih metode pembayaran…"
             searchPlaceholder="Cari QRIS, VA bank, e-wallet…"
             onChange={(e) => setMethod(e.target.value)}
           />
@@ -323,8 +323,8 @@ export function SubscriptionCheckoutPanel({
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" />
           <p className="leading-relaxed">
             {hasSelectionChanged
-              ? 'Pilihan paket, siklus, atau metode pembayaran berubah. Klik tombol di bawah untuk membatalkan tagihan sebelumnya di Midtrans secara otomatis dan menerbitkan instruksi pembayaran yang baru.'
-              : 'Anda dapat mengganti paket, siklus, atau metode pembayaran kapan saja sebelum melunasi. Tagihan sebelumnya akan otomatis dibatalkan di Midtrans saat tagihan baru diterbitkan.'}
+              ? 'Pilihan paket, siklus, atau metode pembayaran berubah. Klik tombol di bawah untuk membatalkan tagihan sebelumnya secara otomatis dan menerbitkan instruksi pembayaran yang baru.'
+              : 'Anda dapat mengganti paket, siklus, atau metode pembayaran kapan saja sebelum melunasi. Tagihan sebelumnya akan otomatis dibatalkan saat tagihan baru diterbitkan.'}
           </p>
         </div>
       )}

@@ -33,7 +33,7 @@ export const AUTH_SHELL_CONFIGS: Readonly<Record<AuthShellVariant, AuthShellConf
       },
       {
         badge: 'Keamanan Modern',
-        title: 'Google, Passkey, OTP & MFA TOTP',
+        title: 'Google, Passkey, OTP & Verifikasi 2 Langkah',
         body: 'Dilindungi isolasi data per cabang, hak akses peran ketat, dan kepatuhan UU PDP.',
       },
     ],
@@ -53,8 +53,8 @@ export const AUTH_SHELL_CONFIGS: Readonly<Record<AuthShellVariant, AuthShellConf
       },
       {
         badge: 'Klinis & Farmasi',
-        title: 'SOAP Immutable, Lab & Stok FEFO',
-        body: 'Rekam medis terkunci pasca-finalisasi, racikan obat, dan kontrol batch kedaluwarsa.',
+        title: 'Rekam Medis Terkunci, Lab & Stok FEFO',
+        body: 'Catatan medis terkunci pasca-finalisasi, racikan obat, dan kontrol batch kedaluwarsa.',
       },
       {
         badge: 'Keuangan & Analitik',

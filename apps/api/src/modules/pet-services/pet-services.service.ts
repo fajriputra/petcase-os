@@ -12,6 +12,7 @@ import { formatDateOnly, toIso, toIsoOrNull } from '../../common/utils/format.ut
 import { getPgErrorInfo as getPgConstraint } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { CalendarSyncService } from '../calendar/calendar-sync.service';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import {
@@ -112,6 +113,7 @@ export class PetServicesService {
     private readonly outbox: OutboxService,
     private readonly realtime: RealtimeService,
     private readonly autoNotify: AutoNotificationService,
+    private readonly calendarSync: CalendarSyncService,
   ) {}
 
   private requireContext(auth: AuthContext): { orgId: string; branchId: string } {
@@ -305,6 +307,7 @@ export class PetServicesService {
       return this.getGroomingBookingInTx(client, orgId, branchId, bookingId);
     });
 
+    this.calendarSync.dispatchGroomingBestEffort(orgId, created.id, 'UPSERT');
     this.realtime.publishBranchEvent({
       organizationId: orgId,
       branchId,
@@ -484,6 +487,9 @@ export class PetServicesService {
 
     if (groomingEmail) {
       this.autoNotify.sendCustomerEmailBestEffort(groomingEmail);
+    }
+    if (dto.status === 'CANCELLED') {
+      this.calendarSync.dispatchGroomingBestEffort(orgId, bookingId, 'CANCEL');
     }
 
     this.realtime.publishBranchEvent({
@@ -898,7 +904,7 @@ export class PetServicesService {
       }
     }
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const createdReservation = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const checkPet = await client.query<CreateGroomingBookingQueryRow>(
         CREATE_GROOMING_BOOKING_SELECT_PETS_SQL,
         [dto.pet_id, orgId],
@@ -972,6 +978,9 @@ export class PetServicesService {
         updated_at: toIso(row.updated_at),
       };
     });
+
+    this.calendarSync.dispatchBoardingBestEffort(orgId, createdReservation.id, 'UPSERT');
+    return createdReservation;
   }
 
   async updateBoardingReservation(
@@ -981,7 +990,7 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<BoardingReservationView> {
     const { orgId, branchId } = this.requireContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const updatedReservation = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const existing = await client.query<TransitionGroomingStatusQueryRow>(
         UPDATE_BOARDING_RESERVATION_SELECT_BOARDING_RESERVATIONS_SQL,
         [reservationId, orgId, branchId],
@@ -1047,6 +1056,13 @@ export class PetServicesService {
         updated_at: toIso(row.updated_at),
       };
     });
+
+    if (dto.status === 'CANCELLED') {
+      this.calendarSync.dispatchBoardingBestEffort(orgId, reservationId, 'CANCEL');
+    } else if (dto.planned_check_in || dto.planned_check_out) {
+      this.calendarSync.dispatchBoardingBestEffort(orgId, reservationId, 'UPSERT');
+    }
+    return updatedReservation;
   }
 
   async checkInBoardingReservation(

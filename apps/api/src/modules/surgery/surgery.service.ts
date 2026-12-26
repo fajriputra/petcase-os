@@ -12,6 +12,7 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { toIso, toIsoOrNull } from '../../common/utils/format.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { CalendarSyncService } from '../calendar/calendar-sync.service';
 import { InventoryService } from '../inventory/inventory.service';
 import type {
   CreateAnesthesiaObservationDto,
@@ -96,6 +97,7 @@ export class SurgeryService {
     private readonly idempotency: IdempotencyService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly calendarSync: CalendarSyncService,
   ) {}
 
   private requireOrgBranch(auth: AuthContext): { orgId: string; branchId: string } {
@@ -164,7 +166,7 @@ export class SurgeryService {
     correlationId: string,
   ): Promise<SurgeryView> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const created = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const petRes = await client.query<CreateSurgeryQueryRow>(CREATE_SURGERY_SELECT_PETS_SQL, [
         dto.pet_id,
         orgId,
@@ -205,6 +207,11 @@ export class SurgeryService {
 
       return this.getSurgeryInTx(client, orgId, surgeryId);
     });
+
+    if (created.scheduled_at) {
+      this.calendarSync.dispatchSurgeryBestEffort(orgId, created.id, 'UPSERT');
+    }
+    return created;
   }
 
   async getSurgery(
@@ -365,7 +372,7 @@ export class SurgeryService {
     correlationId: string,
   ): Promise<SurgeryTeamMemberView[]> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const teamMembers = await this.prisma.withTenantTransaction(orgId, async (client) => {
       await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
       await client.query(SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL, [orgId, surgeryId]);
 
@@ -394,6 +401,9 @@ export class SurgeryService {
 
       return inserted;
     });
+
+    this.calendarSync.dispatchSurgeryBestEffort(orgId, surgeryId, 'UPSERT');
+    return teamMembers;
   }
 
   async addChecklist(
@@ -888,7 +898,7 @@ export class SurgeryService {
     correlationId: string,
   ): Promise<SurgeryView> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const cancelled = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
       if (cur.version !== dto.version) {
         throw new DomainException({
@@ -921,5 +931,8 @@ export class SurgeryService {
 
       return this.getSurgeryInTx(client, orgId, surgeryId);
     });
+
+    this.calendarSync.dispatchSurgeryBestEffort(orgId, surgeryId, 'CANCEL');
+    return cancelled;
   }
 }

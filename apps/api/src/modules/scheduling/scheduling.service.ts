@@ -13,6 +13,7 @@ import { formatDateOnly } from '../../common/utils/format.util';
 import { isPgExclusionViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { CalendarSyncService } from '../calendar/calendar-sync.service';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { QUEUE_PREFIX_MAP } from './scheduling.constants';
@@ -88,6 +89,7 @@ export class SchedulingService {
     private readonly audit: AuditService,
     private readonly realtime: RealtimeService,
     private readonly autoNotify: AutoNotificationService,
+    private readonly calendarSync: CalendarSyncService,
   ) {}
 
   async listAppointments(
@@ -352,6 +354,7 @@ export class SchedulingService {
       message: `Janji temu baru untuk ${created.pet_name} telah masuk.`,
       invalidateKeys: ['appointments', 'dashboard', 'queues'],
     });
+    this.calendarSync.dispatchAppointmentBestEffort(orgId, created.id, 'UPSERT');
     return created;
   }
 
@@ -651,6 +654,7 @@ export class SchedulingService {
       });
     });
 
+    this.calendarSync.dispatchAppointmentBestEffort(orgId, appointmentId, 'UPSERT');
     return this.getAppointmentById(auth, appointmentId, correlationId);
   }
 
@@ -732,6 +736,7 @@ export class SchedulingService {
       });
     });
 
+    this.calendarSync.dispatchAppointmentBestEffort(orgId, appointmentId, 'CANCEL');
     return this.getAppointmentById(auth, appointmentId, correlationId);
   }
 

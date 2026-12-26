@@ -310,7 +310,7 @@ export function SubscriptionPageContent({
                                   .getElementById('subscription-checkout-section')
                                   ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                                 toast.info(
-                                  `Paket ${p.name} dipilih. Selesaikan pembayaran di panel checkout Midtrans di bawah untuk aktivasi otomatis.`,
+                                  `Paket ${p.name} dipilih. Selesaikan pembayaran di panel checkout di bawah untuk aktivasi otomatis.`,
                                 );
                               } else {
                                 setDowngradeMode('IMMEDIATE');

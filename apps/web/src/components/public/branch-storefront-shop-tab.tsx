@@ -671,7 +671,7 @@ export function BranchStorefrontShopTab({
                   ? `Estimasi tiba: ${estimatedEta}${
                       quoteQuery.data?.mode === 'LIVE' ||
                       activeCourierObj.source === 'BITESHIP_LIVE'
-                        ? ' · Tarif & kurir live Biteship'
+                        ? ' · Tarif kurir otomatis'
                         : ''
                     }`
                   : undefined
@@ -781,7 +781,7 @@ export function BranchStorefrontShopTab({
                 <div className="flex justify-between text-ink-soft">
                   <span>
                     Ongkos kirim{' '}
-                    {quoteQuery.data?.mode === 'LIVE' ? '(Live Biteship)' : '(Estimasi)'}
+                    {quoteQuery.data?.mode === 'LIVE' ? '(Tarif Otomatis)' : '(Estimasi)'}
                   </span>
                   <span className="font-mono text-ink">
                     {estimatedShipping === 0 ? 'Gratis' : formatMoney(String(estimatedShipping))}

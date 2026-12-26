@@ -74,6 +74,9 @@ export const ApiEnvSchema = z.object({
   GOOGLE_CLIENT_ID: optionalNonEmptyString,
   GOOGLE_CLIENT_SECRET: optionalNonEmptyString,
   GOOGLE_REDIRECT_URI: optionalUrl,
+  // Tahap 2: aktifkan setelah verifikasi Sensitive Scope `calendar.events` di Google Cloud disetujui
+  GOOGLE_CALENDAR_SYNC_ENABLED: booleanFromEnv.default(false),
+  GOOGLE_CALENDAR_REDIRECT_URI: optionalUrl,
 
   // Passkey / WebAuthn (otomatis menggunakan domain produksi bila diisi)
   WEBAUTHN_RP_ID: optionalNonEmptyString,

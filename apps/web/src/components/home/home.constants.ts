@@ -498,14 +498,14 @@ export const HOME_TRUST_CARDS: readonly HomeTrustCard[] = [
     badge: 'Anti-Bentrok',
     title: 'Kunci Slot Jadwal, Kamar & Stok Reservasi',
     description:
-      'Constraint tingkat database mencegah jadwal tumpang tindih, dobel booking kamar hotel, maupun stok minus saat transaksi bersamaan.',
+      'Perlindungan otomatis mencegah jadwal tumpang tindih, dobel booking kamar hotel, maupun stok minus saat transaksi bersamaan.',
     icon: CalendarCheck2,
   },
   {
     badge: 'Keamanan & UU PDP',
-    title: 'Isolasi Tenant RLS, 2FA/Passkey & Privasi',
+    title: 'Isolasi Data Bisnis, MFA/Passkey & Privasi',
     description:
-      'Setiap bisnis terisolasi ketat hingga lapisan database PostgreSQL RLS, dilengkapi 9 peran per cabang, MFA, Passkey & hak hapus akun UU PDP.',
+      'Setiap bisnis terisolasi ketat, dilengkapi 9 peran staf per cabang, verifikasi dua langkah (MFA), Passkey & hak hapus akun UU PDP.',
     icon: ShieldCheck,
   },
   {
@@ -727,7 +727,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     id: 'security',
     question: 'Bagaimana keamanan data antar-bisnis dan kepatuhan UU PDP?',
     answer:
-      'Pawsnora menerapkan isolasi data per organisasi hingga tingkat baris database (PostgreSQL RLS), otorisasi RBAC 9 peran per cabang, dukungan MFA TOTP & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
+      'Pawsnora menerapkan isolasi data yang ketat antar organisasi bisnis, pengaturan hak akses 9 peran staf per cabang, verifikasi dua langkah (MFA) & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
   },
 ];
 

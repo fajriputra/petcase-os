@@ -118,6 +118,9 @@ export class AutoNotificationService {
         body: params.body,
         actionLabel: params.actionLabel ?? 'Buka Portal Anabul',
         actionUrl: params.actionUrl ?? `${this.mail.webBaseUrl}/portal`,
+        secondaryActionLabel: params.secondaryActionLabel,
+        secondaryActionUrl: params.secondaryActionUrl,
+        icalEvent: params.icalEvent,
         footnote: 'Notifikasi otomatis dari Pawsnora.',
       })
       .catch(() => undefined);
@@ -134,6 +137,9 @@ export class AutoNotificationService {
         body: params.body,
         actionLabel: params.actionLabel ?? 'Buka Dashboard Bisnis',
         actionUrl: params.actionUrl ?? `${this.mail.webBaseUrl}/select-org`,
+        secondaryActionLabel: params.secondaryActionLabel,
+        secondaryActionUrl: params.secondaryActionUrl,
+        icalEvent: params.icalEvent,
         footnote: 'Notifikasi operasional otomatis dari Pawsnora.',
       })
       .catch(() => undefined);
