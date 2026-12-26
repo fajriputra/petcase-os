@@ -224,6 +224,7 @@ export interface PublicBookingItem {
   species_label: string;
   requested_start_at: string;
   notes: string | null;
+  voucher_code?: string | null;
   status: PublicBookingStatus;
   rejection_reason: string | null;
   created_at: string;
@@ -277,6 +278,9 @@ export interface StorefrontOrder {
   shipping_address: string | null;
   shipping_fee: string;
   subtotal_amount: string;
+  voucher_id?: string | null;
+  voucher_code?: string | null;
+  discount_amount?: string;
   total_amount: string;
   tracking_number: string | null;
   notes: string | null;
@@ -342,9 +346,25 @@ export interface DiscoverActiveCitiesSectionProps {
   activeCategorySlug?: string;
 }
 
+export interface PublicVoucherValidationResult {
+  valid: boolean;
+  voucher_id: string | null;
+  code: string;
+  name: string | null;
+  discount_type: 'PERCENTAGE' | 'FIXED_AMOUNT' | null;
+  discount_value: string | null;
+  discount_amount: string;
+  min_order_amount: string | null;
+  shortfall_amount: string;
+  reason: string | null;
+}
+
 export interface BranchStorefrontShopTabProps {
   profile: PublicDirectoryBranch;
   products: PublicProductItem[];
+  promos?: PublicPromoVoucher[];
+  selectedPromoCode?: string;
+  onSelectPromoCode?: (code: string) => void;
   checkoutOptions?: PublicBranchCheckoutOptions;
 }
 
@@ -357,6 +377,8 @@ export interface StorefrontOrderCreatedCardProps {
 export interface BranchStorefrontBookingTabProps {
   profile: PublicDirectoryBranch;
   services: PublicServiceItem[];
+  selectedPromoCode?: string;
+  onSelectPromoCode?: (code: string) => void;
 }
 
 export interface PublicSpeciesOptionItem {

@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
-  userCanCreateOrganization,
-  userHasPriorOrganization,
+  getOrganizationCreationStatus,
 } from '../../common/auth/account-policy';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
@@ -22,6 +21,7 @@ import type {
   UpdateOrganizationDto,
 } from './organizations.dto';
 import {
+  CHECK_USER_HAS_MEMBERSHIP_SQL,
   CREATE_BRANCH_INSERT_BRANCHES_SQL,
   CREATE_BRANCH_SELECT_BRANCHES_2_SQL,
   CREATE_BRANCH_SELECT_BRANCHES_SQL,
@@ -45,6 +45,7 @@ import {
   LIST_BRANCHES_EXPLICIT_SQL,
   LIST_DEPARTMENTS_SELECT_DEPARTMENTS_SQL,
   LIST_HOLIDAYS_SELECT_BRANCH_HOLIDAYS_SQL,
+  LOCK_USER_FOR_ORG_CREATION_SQL,
   OVERVIEW_APPOINTMENTS_TODAY_BY_BRANCH_SQL,
   OVERVIEW_COUNT_ACTIVE_STAFF_SQL,
   OVERVIEW_COUNT_ACTIVE_WEBHOOKS_SQL,
@@ -57,6 +58,7 @@ import {
   OVERVIEW_OPEN_INVOICES_BY_BRANCH_SQL,
   OVERVIEW_REVENUE_30D_BY_BRANCH_SQL,
   REPLACE_OPERATING_HOURS_INSERT_BRANCH_OPERATING_HOURS_SQL,
+  SET_AUTH_USER_SCOPE_SQL,
   SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL,
   SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL,
   UPDATE_BRANCH_SELECT_BRANCHES_SQL,
@@ -113,16 +115,28 @@ export class OrganizationsService {
   async createOrganization(auth: AuthContext, dto: CreateOrganizationDto, correlationId?: string) {
     const slug = dto.slug.trim().toLowerCase();
 
-    if (!(await userCanCreateOrganization(this.prisma, auth.userId))) {
+    if (auth.principalType === 'PORTAL_CUSTOMER') {
       throw new DomainException({
         status: HttpStatus.FORBIDDEN,
         code: 'FORBIDDEN',
         subCode: 'ORGANIZATION_CREATION_NOT_ALLOWED',
         message:
-          'Hanya pemilik bisnis yang dapat membuat bisnis baru. Akun staf tidak memiliki izin ini.',
+          'Akun pemilik anabul tidak dapat membuat bisnis. Silakan daftar menggunakan akun Pemilik Bisnis.',
       });
     }
-    const grantTrial = !(await userHasPriorOrganization(this.prisma, auth.userId));
+
+    const creationStatus = await getOrganizationCreationStatus(this.prisma, auth.userId);
+    if (creationStatus !== 'ALLOWED') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'ORGANIZATION_CREATION_NOT_ALLOWED',
+        message:
+          creationStatus === 'ALREADY_OWNS_ORG'
+            ? 'Akun Anda sudah memiliki bisnis terdaftar. Untuk menambah lokasi baru atau memperluas layanan, gunakan menu Cabang atau Ganti Paket di dalam ruang kerja bisnis Anda.'
+            : 'Hanya pemilik bisnis baru yang dapat membuat bisnis. Akun staf tidak memiliki izin ini.',
+      });
+    }
     const countryCode = (dto.country_code ?? 'ID').toUpperCase();
     const locale = dto.locale ?? 'id-ID';
     const timezone = dto.timezone ?? 'Asia/Jakarta';
@@ -130,6 +144,24 @@ export class OrganizationsService {
     const defaultBranchName = dto.default_branch_name?.trim() || 'Cabang Utama';
 
     return this.prisma.withGlobalTransaction(async (client) => {
+      // Kunci baris pengguna + verifikasi ulang di dalam transaksi agar double-submit paralel tetap 1 akun = 1 bisnis
+      await client.query(LOCK_USER_FOR_ORG_CREATION_SQL, [auth.userId]);
+      await client.query(SET_AUTH_USER_SCOPE_SQL, [auth.userId]);
+      const existingMembership = await client.query<CreateOrganizationQueryRow>(
+        CHECK_USER_HAS_MEMBERSHIP_SQL,
+        [auth.userId],
+      );
+      await client.query(SET_AUTH_USER_SCOPE_SQL, ['']);
+      if (existingMembership.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'ORGANIZATION_CREATION_NOT_ALLOWED',
+          message:
+            'Akun Anda sudah memiliki bisnis terdaftar. Untuk menambah lokasi baru atau memperluas layanan, gunakan menu Cabang atau Ganti Paket di dalam ruang kerja bisnis Anda.',
+        });
+      }
+
       const slugCheck = await client.query<CreateOrganizationQueryRow>(
         CREATE_ORGANIZATION_SELECT_ORGANIZATIONS_SQL,
         [slug],
@@ -199,13 +231,13 @@ export class OrganizationsService {
         ownerRoleId,
       ]);
 
-      // Delegasikan provisioning langganan (TRIALING 14 hari khusus bisnis pertama, atau PAST_DUE untuk bisnis tambahan)
+      // Delegasikan provisioning langganan (TRIALING 14 hari untuk bisnis tunggal akun pemilik)
       const sub = await this.subscriptionsService.provisionInitialSubscriptionInTx(
         client,
         org.id,
         dto.business_type,
         dto.plan_code,
-        grantTrial,
+        true,
       );
 
       await this.audit.recordInTx(client, {

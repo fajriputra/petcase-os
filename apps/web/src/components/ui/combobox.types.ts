@@ -26,6 +26,8 @@ export interface ComboboxProps {
   hasMore?: boolean;
   /** Dipanggil otomatis ketika pengguna menggulir sampai akhir daftar opsi. */
   onLoadMore?: () => void;
+  /** Callback saat popover daftar pilihan dibuka/ditutup (untuk lazy-loading data server). */
+  onOpenChange?: (open: boolean) => void;
   className?: string;
   popoverClassName?: string;
   'aria-label'?: string;

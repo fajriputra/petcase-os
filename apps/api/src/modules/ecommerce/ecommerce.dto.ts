@@ -195,6 +195,11 @@ export class PublicBookingCreateDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  voucher_code?: string;
 }
 
 export class StorefrontCheckoutItemDto {
@@ -290,6 +295,11 @@ export class CreatePublicStorefrontOrderDto {
   notes?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  voucher_code?: string;
+
+  @IsOptional()
   @IsIn(['QRIS_DYNAMIC', 'QRIS_STATIC', 'PAY_ON_DELIVERY'])
   payment_method?: 'QRIS_DYNAMIC' | 'QRIS_STATIC' | 'PAY_ON_DELIVERY';
 
@@ -299,6 +309,31 @@ export class CreatePublicStorefrontOrderDto {
   @ValidateNested({ each: true })
   @Type(() => StorefrontCheckoutItemDto)
   items!: StorefrontCheckoutItemDto[];
+}
+
+export class ValidatePublicStorefrontVoucherDto {
+  @IsString()
+  @IsNotEmpty()
+  org_slug!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  branch_code!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  voucher_code!: string;
+
+  @Matches(/^\d+(?:\.\d{1,4})?$/, {
+    message: 'Subtotal belanja harus berupa angka non-negatif.',
+  })
+  subtotal_amount!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  customer_phone?: string;
 }
 
 export class AdvanceStorefrontOrderDto {

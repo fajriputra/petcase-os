@@ -23,5 +23,13 @@ export interface OnboardingAdvancedFieldsProps {
 export interface OnboardingFormProps {
   email?: string;
   emailVerifiedAt?: string | null;
-  trialEligible?: boolean;
+}
+
+export type OnboardingBlockedReason = 'already_owns_org' | 'portal' | 'staff';
+
+export interface OnboardingAccessBlockedStateProps {
+  reason: OnboardingBlockedReason;
+  existingOrgName?: string;
+  dashboardHref?: string;
+  subscriptionHref?: string;
 }

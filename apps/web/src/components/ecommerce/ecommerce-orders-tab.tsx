@@ -202,6 +202,11 @@ export function EcommerceOrdersTab({ orgId, branchId, canManage }: EcommerceOrde
                       <p className="font-mono text-base font-semibold text-ink">
                         {formatMoney(order.total_amount)}
                       </p>
+                      {order.voucher_code && Number(order.discount_amount ?? 0) > 0 && (
+                        <p className="font-mono text-[11px] font-medium text-forest-700">
+                          Promo {order.voucher_code} (-{formatMoney(order.discount_amount ?? '0')})
+                        </p>
+                      )}
                       <p className="text-xs text-ink-mute">
                         Ongkir {formatMoney(order.shipping_fee)} · {order.items.length} produk
                       </p>

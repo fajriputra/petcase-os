@@ -21,6 +21,7 @@ import {
   CreatePublicStorefrontOrderDto,
   PublicBookingCreateDto,
   UploadStorefrontPaymentProofDto,
+  ValidatePublicStorefrontVoucherDto,
 } from './ecommerce.dto';
 import { EcommerceService } from './ecommerce.service';
 import type { BiteshipWebhookPayload } from './ecommerce.types';
@@ -161,15 +162,27 @@ export class PublicDirectoryController {
 
   @Get('regions/indonesia')
   @PublicEndpoint()
-  @PublicRateLimit({ keyPrefix: 'public-regions-id', limit: 60, windowSeconds: 60 })
+  @PublicRateLimit({ keyPrefix: 'public-regions-id', limit: 120, windowSeconds: 60 })
   listIndonesiaRegions(
     @Query('level') level?: string,
     @Query('province') province?: string,
     @Query('city') city?: string,
     @Query('district') district?: string,
+    @Query('subdistrict') subdistrict?: string,
     @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.ecommerce.getIndonesiaRegions({ level, province, city, district, q });
+    return this.ecommerce.getIndonesiaRegions({
+      level,
+      province,
+      city,
+      district,
+      subdistrict,
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('species')
@@ -296,6 +309,14 @@ export class PublicDirectoryController {
   @PublicRateLimit({ keyPrefix: 'public-booking-lookup', limit: 30, windowSeconds: 60 })
   lookupBooking(@Param('bookingCode') bookingCode: string) {
     return this.ecommerce.lookupPublicBooking(bookingCode);
+  }
+
+  @Post('storefront/voucher/validate')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-voucher-validate', limit: 30, windowSeconds: 60 })
+  @HttpCode(HttpStatus.OK)
+  validateStorefrontVoucher(@Body() dto: ValidatePublicStorefrontVoucherDto) {
+    return this.ecommerce.validatePublicStorefrontVoucher(dto);
   }
 
   @Post('storefront/orders')

@@ -176,7 +176,13 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
     expect(orgRes.body.data.subscription.status).toBe('TRIALING');
     expect(orgRes.body.data.subscription.trial_granted).toBe(true);
 
-    // 0a. Anti-abuse uji coba gratis: bisnis kedua milik akun yang sama tidak lagi mendapat trial gratis 14 hari
+    // 0a. Kebijakan 1 Akun Pemilik = 1 Bisnis: pembuatan bisnis kedua wajib ditolak 403 & /me menandai can_create_organization = false
+    const meAfterOrgRes = await request(httpServer())
+      .get('/api/v1/me')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(200);
+    expect(meAfterOrgRes.body.data.can_create_organization).toBe(false);
+
     const secondOrgRes = await request(httpServer())
       .post('/api/v1/organizations')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -187,10 +193,8 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
         plan_code: 'CLINIC_PRO',
         default_branch_name: 'Cabang Kedua',
       })
-      .expect(201);
-    createdOrgIds.push(secondOrgRes.body.data.organization.id as string);
-    expect(secondOrgRes.body.data.subscription.trial_granted).toBe(false);
-    expect(secondOrgRes.body.data.subscription.status).toBe('PAST_DUE');
+      .expect(403);
+    expect(secondOrgRes.body.error.sub_code).toBe('ORGANIZATION_CREATION_NOT_ALLOWED');
 
     // /me/organizations menyertakan ringkasan subscription untuk banner dashboard
     const myOrgsRes = await request(httpServer())

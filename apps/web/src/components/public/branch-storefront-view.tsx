@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Award,
+  Check,
   ChevronRight,
   Clock,
   Copy,
@@ -61,12 +62,19 @@ export function BranchStorefrontView({
   const [activeTab, setActiveTab] = useState<StorefrontTabId>(() =>
     resolveTabFromParam(searchParams.get('tab')),
   );
+  const [selectedPromoCode, setSelectedPromoCode] = useState<string>(() =>
+    (searchParams.get('promo') ?? '').trim().toUpperCase(),
+  );
   const [galleryOpen, setGalleryOpen] = useState(false);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab');
     if (paramTab === 'booking' || paramTab === 'reviews' || paramTab === 'shop') {
       setActiveTab(paramTab);
+    }
+    const paramPromo = (searchParams.get('promo') ?? '').trim().toUpperCase();
+    if (paramPromo) {
+      setSelectedPromoCode(paramPromo);
     }
   }, [searchParams]);
 
@@ -80,8 +88,22 @@ export function BranchStorefrontView({
   function copyPromoCode(code: string) {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       void navigator.clipboard.writeText(code);
-      toast.success(`Kode promo ${code} disalin! Gunakan saat belanja atau di kasir.`);
+      toast.success(`Kode promo ${code} disalin (bisa juga ditunjukkan di kasir).`);
     }
+  }
+
+  function applyPromoCode(code: string) {
+    const normalized = code.trim().toUpperCase();
+    setSelectedPromoCode(normalized);
+    if (activeTab === 'reviews') {
+      setActiveTab(profile?.accepts_ecommerce ? 'shop' : 'booking');
+    }
+    toast.success(`Promo ${normalized} dipasang ke form pesanan.`);
+    window.setTimeout(() => {
+      document
+        .getElementById('storefront-checkout-panel')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 120);
   }
 
   const detail = query.data;
@@ -352,36 +374,69 @@ export function BranchStorefrontView({
             {/* Etalase Promo & Voucher Aktif Cabang */}
             {(detail.promos ?? []).length > 0 && (
               <section className="rounded-2xl border border-forest-200 bg-forest-50/60 p-5">
-                <div className="flex items-center gap-2 text-sm font-semibold text-forest-900">
-                  <Tag className="h-4 w-4 text-forest-700" aria-hidden="true" />
-                  <h2>Promo & Voucher Aktif di Cabang Ini</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-forest-900">
+                    <Tag className="h-4 w-4 text-forest-700" aria-hidden="true" />
+                    <h2>Promo &amp; Voucher Aktif di Cabang Ini</h2>
+                  </div>
+                  <span className="text-[11px] text-ink-soft">
+                    Klik <strong>Pakai</strong> untuk langsung menerapkan ke pesanan online
+                  </span>
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {(detail.promos ?? []).map((promo) => (
-                    <div
-                      key={promo.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-forest-200 bg-white p-3.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{promo.name}</p>
-                        <p className="mt-0.5 text-xs font-medium text-forest-700">
-                          {promo.discount_type === 'PERCENT'
-                            ? `Diskon ${Number(promo.discount_value)}%`
-                            : `Potongan ${formatMoney(promo.discount_value)}`}
-                          {Number(promo.min_order_amount ?? 0) > 0 &&
-                            ` · Min. ${formatMoney(promo.min_order_amount ?? '0')}`}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => copyPromoCode(promo.code)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-forest-700 bg-forest-50 px-2.5 py-1.5 font-mono text-xs font-semibold text-forest-800 hover:bg-forest-100"
+                  {(detail.promos ?? []).map((promo) => {
+                    const isApplied = selectedPromoCode === promo.code.toUpperCase();
+                    return (
+                      <div
+                        key={promo.id}
+                        className={cn(
+                          'flex items-center justify-between gap-3 rounded-xl border bg-white p-3.5 transition-colors',
+                          isApplied
+                            ? 'border-forest-700 ring-1 ring-forest-600/25'
+                            : 'border-forest-200',
+                        )}
                       >
-                        <span>{promo.code}</span>
-                        <Copy className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-ink">{promo.name}</p>
+                          <p className="mt-0.5 text-xs font-medium text-forest-700">
+                            {promo.discount_type === 'PERCENTAGE' ||
+                            promo.discount_type === 'PERCENT'
+                              ? `Diskon ${Number(promo.discount_value)}%`
+                              : `Potongan ${formatMoney(promo.discount_value)}`}
+                            {Number(promo.min_order_amount ?? 0) > 0 &&
+                              ` · Min. ${formatMoney(promo.min_order_amount ?? '0')}`}
+                          </p>
+                          <p className="mt-1 font-mono text-[11px] text-ink-mute">{promo.code}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isApplied ? setSelectedPromoCode('') : applyPromoCode(promo.code)
+                            }
+                            className={cn(
+                              'touch-press inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                              isApplied
+                                ? 'bg-forest-700 text-white hover:bg-forest-800'
+                                : 'border border-forest-700 bg-forest-50 text-forest-800 hover:bg-forest-100',
+                            )}
+                          >
+                            {isApplied && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                            <span>{isApplied ? 'Dipakai' : 'Pakai'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyPromoCode(promo.code)}
+                            title={`Salin kode ${promo.code}`}
+                            aria-label={`Salin kode ${promo.code}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-paper/50 text-ink-mute hover:bg-paper-deep hover:text-ink"
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -396,11 +451,19 @@ export function BranchStorefrontView({
                   <BranchStorefrontShopTab
                     profile={profile}
                     products={detail.products}
+                    promos={detail.promos ?? []}
+                    selectedPromoCode={selectedPromoCode}
+                    onSelectPromoCode={setSelectedPromoCode}
                     checkoutOptions={detail.checkout_options}
                   />
                 )}
                 {activeTab === 'booking' && (
-                  <BranchStorefrontBookingTab profile={profile} services={detail.services} />
+                  <BranchStorefrontBookingTab
+                    profile={profile}
+                    services={detail.services}
+                    selectedPromoCode={selectedPromoCode}
+                    onSelectPromoCode={setSelectedPromoCode}
+                  />
                 )}
                 {activeTab === 'reviews' && (
                   <BranchStorefrontReviewsTab profile={profile} reviews={detail.reviews} />

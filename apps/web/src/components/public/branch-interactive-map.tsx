@@ -1,6 +1,6 @@
 'use client';
 
-import { ExternalLink, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/cn';
 import { BranchInteractiveMapCanvas } from './branch-interactive-map-canvas';
@@ -62,9 +62,6 @@ export function BranchInteractiveMap({
   if (mappable.length === 0 && !hasActiveAreaFilter) return null;
 
   const active = mappable.find((b) => b.id === selectedId) ?? mappable[0] ?? null;
-  const gmapsUrl = active
-    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${Number(active.latitude)},${Number(active.longitude)}`)}`
-    : null;
 
   const visibleBranches = mappable.slice(0, visibleCount);
 
@@ -102,7 +99,7 @@ export function BranchInteractiveMap({
               Cabang
             </span>
           </div>
-          {gmapsUrl && (
+          {/* {gmapsUrl && (
             <a
               href={gmapsUrl}
               target="_blank"
@@ -112,7 +109,7 @@ export function BranchInteractiveMap({
               <span>Rute Google Maps</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
-          )}
+          )} */}
         </div>
       </div>
 

@@ -1644,5 +1644,19 @@ export class SubscriptionsService {
         'subscription-invoices',
       ],
     });
+
+    if (params.ownerContact?.email && (status === 'EXPIRED' || status === 'DENY')) {
+      void this.mail
+        .sendActionEmail({
+          to: params.ownerContact.email,
+          subject: `${info.title} — Langganan Pawsnora`,
+          heading: `${info.title} untuk ${params.ownerContact.organization_name}`,
+          body: `Halo ${params.ownerContact.full_name}, ${info.message}`,
+          actionLabel: 'Buka Halaman Langganan',
+          actionUrl: `${this.mail.webBaseUrl}/select-org`,
+          footnote: 'Email ini dikirim otomatis oleh sistem penagihan Pawsnora.',
+        })
+        .catch(() => undefined);
+    }
   }
 }

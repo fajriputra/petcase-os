@@ -15,6 +15,7 @@ import { StorageService } from '../../storage/storage.service';
 import { AuditService } from '../audit/audit.service';
 import { detectMimeFromMagicBytes } from '../files/files.constants';
 import { stripImageMetadata } from '../files/image-sanitizer.util';
+import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import type {
   CreatePortalChatThreadDto,
@@ -67,6 +68,7 @@ export class ChatService {
     private readonly realtime: RealtimeService,
     private readonly storage: StorageService,
     private readonly config: AppConfigService,
+    private readonly autoNotify: AutoNotificationService,
   ) {}
 
   async listPortalThreads(
@@ -213,6 +215,15 @@ export class ChatService {
       },
     );
 
+    const createdThread = this.mapThreadRow(threadRow);
+    await this.notifyBranchIncomingChat(
+      target.organization_id,
+      target.branch_id,
+      createdThread.id,
+      user.full_name,
+      true,
+    );
+
     this.realtime.publishBranchEvent({
       organizationId: target.organization_id,
       branchId: target.branch_id,
@@ -223,7 +234,7 @@ export class ChatService {
     });
 
     return {
-      thread: this.mapThreadRow(threadRow),
+      thread: createdThread,
       messages: [this.mapMessageRow(messageRow)],
     };
   }
@@ -347,15 +358,71 @@ export class ChatService {
       },
     );
 
+    // Notifikasi cabang via In-App, WA & Email (dibatasi 1x/30 menit per thread, tanpa memuat isi klinis/PII mentah)
+    await this.notifyBranchIncomingChat(organizationId, branchId, threadId, user.full_name, false);
+
     this.realtime.publishBranchEvent({
       organizationId,
       branchId,
       eventType: 'chat.message.received',
       title: 'Pesan Chat Baru',
-      message: `${user.full_name}: ${dto.body.trim().slice(0, 80)}`,
+      message: `${user.full_name} mengirim pesan baru.`,
       invalidateKeys: ['chat-threads', 'chat-messages'],
     });
     return messageView;
+  }
+
+  private async notifyBranchIncomingChat(
+    organizationId: string,
+    branchId: string,
+    threadId: string,
+    senderName: string,
+    isNewThread: boolean,
+  ): Promise<void> {
+    const chatWindowBucket = Math.floor(Date.now() / 1_800_000);
+    await this.prisma
+      .withTenantTransaction(organizationId, async (client) => {
+        const target = await this.autoNotify.findBranchNotifyTargetInTx(
+          client,
+          organizationId,
+          branchId,
+        );
+        if (!target) return null;
+        const label = isNewThread ? 'Percakapan chat baru' : 'Pesan chat baru';
+        const msg = `${label} dari ${senderName} di ${target.branch_name}. Buka menu Chat & Konsultasi di Dashboard Bisnis untuk membaca dan membalas.`;
+        let insertedInApp = false;
+        if (target.admin_user_id) {
+          insertedInApp = await this.autoNotify.enqueueInAppInTx(client, {
+            organizationId,
+            recipientUserId: target.admin_user_id,
+            subject: `${label} — ${senderName}`,
+            body: msg,
+            idempotencyKey: `auto:chat-in-inapp:${threadId}:${chatWindowBucket}`,
+          });
+        }
+        const insertedWa = await this.autoNotify.enqueueWhatsappInTx(client, {
+          organizationId,
+          recipientUserId: target.admin_user_id,
+          recipientPhone: target.admin_phone ?? target.branch_phone,
+          subject: `${label} — ${senderName}`,
+          body: msg,
+          idempotencyKey: `auto:chat-in-wa:${threadId}:${chatWindowBucket}`,
+        });
+        return (insertedInApp || insertedWa) && target.admin_email
+          ? {
+              to: target.admin_email,
+              subject: `${label} dari ${senderName} — ${target.branch_name}`,
+              heading: `${label} dari pemilik anabul (${senderName})`,
+              body: `Ada pesan baru dari ${senderName} di ${target.branch_name}. Demi menjaga privasi konsultasi, silakan buka Dashboard Bisnis Pawsnora untuk membaca dan membalas.`,
+              actionLabel: 'Buka Chat & Konsultasi',
+              actionUrl: `${this.autoNotify.webBaseUrl}/org/${target.organization_slug}/chat`,
+            }
+          : null;
+      })
+      .then((emailJob) => {
+        if (emailJob) this.autoNotify.sendBusinessEmailBestEffort(emailJob);
+      })
+      .catch(() => undefined);
   }
 
   async listStaffThreads(
@@ -461,7 +528,8 @@ export class ChatService {
             ? 'VETERINARIAN'
             : 'STAFF';
 
-    const { messageView, portalUserId } = await this.prisma.withTenantTransaction(
+    const { messageView, portalUserId, customerReplyEmail } =
+      await this.prisma.withTenantTransaction(
       orgId,
       async (client) => {
         const threadRes = await client.query<Record<string, unknown>>(
@@ -514,13 +582,99 @@ export class ChatService {
           metadata: { sender_role: senderRole, message_id: String(row.id) },
         });
 
+        const replyBucket = Math.floor(Date.now() / 1_800_000);
+        const customerId = threadRow.customer_id ? String(threadRow.customer_id) : null;
+        const targetPortalUserId = threadRow.portal_user_id
+          ? String(threadRow.portal_user_id)
+          : null;
+        let customerReplyEmail: {
+          to: string;
+          subject: string;
+          heading: string;
+          body: string;
+        } | null = null;
+
+        let recipientName = 'Pemilik Anabul';
+        let recipientPhone: string | null = null;
+        let recipientEmail: string | null = null;
+        let branchLabel = threadRow.branch_name ? String(threadRow.branch_name) : 'cabang kami';
+
+        if (customerId) {
+          const contact = await this.autoNotify.findCustomerContactInTx(client, {
+            organizationId: orgId,
+            customerId,
+            branchId,
+          });
+          if (contact) {
+            recipientName = contact.customer_name ?? recipientName;
+            recipientPhone = contact.customer_phone;
+            recipientEmail = contact.customer_email;
+            branchLabel = contact.branch_name ?? branchLabel;
+          }
+        }
+        if ((!recipientPhone || !recipientEmail) && targetPortalUserId) {
+          const portalUserRes = await client.query<{
+            full_name: string;
+            email: string;
+            phone: string | null;
+          }>(`SELECT full_name, email, phone FROM users WHERE id = $1 LIMIT 1`, [
+            targetPortalUserId,
+          ]);
+          const pu = portalUserRes.rows[0];
+          if (pu) {
+            recipientName = recipientName === 'Pemilik Anabul' ? pu.full_name : recipientName;
+            recipientPhone = recipientPhone ?? pu.phone;
+            recipientEmail = recipientEmail ?? pu.email;
+          }
+        }
+
+        if (recipientPhone || recipientEmail) {
+          // Pesan aman tanpa isi teks mentah (melindungi privasi chat telemedicine & PII)
+          const msg = `Halo ${recipientName}, ${auth.fullName} dari ${branchLabel} telah membalas percakapan Anda. Buka Portal Anabul Pawsnora untuk membaca dan melanjutkan percakapan.`;
+          const waInserted = recipientPhone
+            ? await this.autoNotify.enqueueWhatsappInTx(client, {
+                organizationId: orgId,
+                recipientCustomerId: customerId,
+                recipientUserId: targetPortalUserId,
+                recipientPhone,
+                subject: `Balasan Chat dari ${branchLabel}`,
+                body: msg,
+                idempotencyKey: `auto:chat-reply-wa:${threadId}:${replyBucket}`,
+              })
+            : false;
+
+          // Throttle email secara atomik via In-App delivery marker (1x/30 menit meski tanpa nomor HP)
+          let emailAllowed = waInserted;
+          if (!waInserted && recipientEmail && targetPortalUserId) {
+            emailAllowed = await this.autoNotify.enqueueInAppInTx(client, {
+              organizationId: orgId,
+              recipientUserId: targetPortalUserId,
+              subject: `Balasan Chat dari ${branchLabel}`,
+              body: msg,
+              idempotencyKey: `auto:chat-reply-email-gate:${threadId}:${replyBucket}`,
+            });
+          }
+          if (recipientEmail && emailAllowed) {
+            customerReplyEmail = {
+              to: recipientEmail,
+              subject: `Balasan Pesan dari ${branchLabel} — Pawsnora`,
+              heading: `${auth.fullName} membalas pesan Anda`,
+              body: msg,
+            };
+          }
+        }
+
         return {
           messageView: this.mapMessageRow(row),
-          portalUserId: threadRow.portal_user_id ? String(threadRow.portal_user_id) : null,
+          portalUserId: targetPortalUserId,
+          customerReplyEmail,
         };
       },
     );
 
+    if (customerReplyEmail) {
+      this.autoNotify.sendCustomerEmailBestEffort(customerReplyEmail);
+    }
     if (portalUserId) {
       this.realtime.publishPortalEvent({
         userId: portalUserId,

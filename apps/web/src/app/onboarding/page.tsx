@@ -6,7 +6,8 @@ import { Suspense, useEffect } from 'react';
 import { OnboardingAccessBlockedState } from '@/components/onboarding/onboarding-access-blocked-state';
 import { OnboardingForm } from '@/components/onboarding/onboarding-form';
 import { OnboardingLoadingState } from '@/components/onboarding/onboarding-loading-state';
-import type { CurrentUser } from '@/components/workspace-shell';
+import type { OnboardingBlockedReason } from '@/components/onboarding/onboarding.types';
+import type { CurrentUser, MyOrganizationSummary } from '@/components/workspace-shell';
 import { ApiClientError, apiRequest } from '@/lib/api-client';
 
 export default function OnboardingPage() {
@@ -18,6 +19,18 @@ export default function OnboardingPage() {
     queryFn: async () => (await apiRequest<CurrentUser>('/me')).data,
   });
 
+  const needsOrgCheck = Boolean(
+    meQuery.data &&
+      !meQuery.data.can_create_organization &&
+      meQuery.data.principal_type !== 'PORTAL_CUSTOMER',
+  );
+
+  const orgsQuery = useQuery({
+    queryKey: ['me', 'organizations'],
+    enabled: needsOrgCheck,
+    queryFn: async () => (await apiRequest<MyOrganizationSummary[]>('/me/organizations')).data,
+  });
+
   useEffect(() => {
     if (meQuery.error instanceof ApiClientError && meQuery.error.isUnauthenticated) {
       queryClient.clear();
@@ -25,12 +38,34 @@ export default function OnboardingPage() {
     }
   }, [meQuery.error, queryClient, router]);
 
-  if (meQuery.isLoading) {
+  if (meQuery.isLoading || (needsOrgCheck && orgsQuery.isLoading)) {
     return <OnboardingLoadingState />;
   }
 
   if (meQuery.data && !meQuery.data.can_create_organization) {
-    return <OnboardingAccessBlockedState />;
+    if (meQuery.data.principal_type === 'PORTAL_CUSTOMER') {
+      return <OnboardingAccessBlockedState reason="portal" />;
+    }
+
+    const orgs = orgsQuery.data ?? [];
+    const ownedOrg = orgs.find((o) => o.roles.some((r) => r.role_code === 'ORG_OWNER'));
+    const targetOrg = ownedOrg ?? orgs[0];
+    const firstBranch = targetOrg?.branches[0];
+    const branchSuffix = firstBranch ? `?branch=${encodeURIComponent(firstBranch.code)}` : '';
+    const reason: OnboardingBlockedReason = ownedOrg ? 'already_owns_org' : 'staff';
+
+    return (
+      <OnboardingAccessBlockedState
+        reason={reason}
+        existingOrgName={targetOrg?.name}
+        dashboardHref={
+          targetOrg ? `/org/${targetOrg.slug}/dashboard${branchSuffix}` : '/select-org?chosen=1'
+        }
+        subscriptionHref={
+          ownedOrg ? `/org/${ownedOrg.slug}/settings/subscription${branchSuffix}` : undefined
+        }
+      />
+    );
   }
 
   return (
@@ -38,7 +73,6 @@ export default function OnboardingPage() {
       <OnboardingForm
         email={meQuery.data?.email}
         emailVerifiedAt={meQuery.data?.email_verified_at}
-        trialEligible={meQuery.data?.trial_eligible ?? true}
       />
     </Suspense>
   );

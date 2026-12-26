@@ -938,8 +938,7 @@ export class AuthService {
       u.principal_type === 'PORTAL_CUSTOMER'
         ? false
         : await userCanCreateOrganization(this.prisma, auth.userId);
-    const trialEligible =
-      canCreateOrg && !(await userHasPriorOrganization(this.prisma, auth.userId));
+    const trialEligible = canCreateOrg;
 
     return {
       id: u.id,

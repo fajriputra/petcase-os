@@ -71,7 +71,7 @@ export function HomePromosSection({ coords }: { coords: { lat: number; lng: numb
                     <h3 className="mt-0.5 text-sm font-semibold text-ink">{promo.name}</h3>
                   </div>
                   <span className="shrink-0 rounded-full bg-forest-50 px-2.5 py-0.5 text-xs font-bold text-forest-800">
-                    {promo.discount_type === 'PERCENT'
+                    {promo.discount_type === 'PERCENTAGE' || promo.discount_type === 'PERCENT'
                       ? `${Number(promo.discount_value)}% OFF`
                       : formatMoney(promo.discount_value)}
                   </span>
@@ -99,8 +99,8 @@ export function HomePromosSection({ coords }: { coords: { lat: number; lng: numb
                   <Copy className="h-3 w-3" aria-hidden="true" />
                 </button>
                 <Link
-                  href={`/stores/${promo.org_slug}/${promo.branch_code}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-forest-700 hover:underline"
+                  href={`/stores/${promo.org_slug}/${promo.branch_code}?promo=${encodeURIComponent(promo.code)}`}
+                  className="inline-flex items-center gap-1 rounded-lg bg-forest-700 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-forest-800"
                 >
                   <span>Pakai di Toko</span>
                   <ArrowRight className="h-3 w-3" aria-hidden="true" />

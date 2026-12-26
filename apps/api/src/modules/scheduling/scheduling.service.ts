@@ -951,11 +951,19 @@ export class SchedulingService {
         });
       }
       if (!allowedByTarget[target].includes(cur.status)) {
+        const queueLabel: Record<string, string> = {
+          WAITING: 'Menunggu',
+          CALLED: 'Dipanggil',
+          IN_SERVICE: 'Sedang Dilayani',
+          COMPLETED: 'Selesai',
+          SKIPPED: 'Dilewati',
+          CANCELLED: 'Dibatalkan',
+        };
         throw new DomainException({
           status: HttpStatus.UNPROCESSABLE_ENTITY,
           code: 'BUSINESS_RULE_VIOLATION',
           subCode: 'INVALID_STATE_TRANSITION',
-          message: `Tiket berstatus ${cur.status} tidak dapat dipindahkan ke ${target}.`,
+          message: `Tiket berstatus "${queueLabel[cur.status] ?? cur.status}" tidak dapat dipindahkan ke "${queueLabel[target] ?? target}".`,
         });
       }
 

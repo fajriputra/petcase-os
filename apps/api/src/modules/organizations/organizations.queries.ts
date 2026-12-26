@@ -1,3 +1,9 @@
+export const LOCK_USER_FOR_ORG_CREATION_SQL = `SELECT id FROM users WHERE id = $1 FOR UPDATE`;
+
+export const SET_AUTH_USER_SCOPE_SQL = `SELECT set_config('app.auth_user_id', $1, true)`;
+
+export const CHECK_USER_HAS_MEMBERSHIP_SQL = `SELECT id FROM memberships WHERE user_id = $1 LIMIT 1`;
+
 export const CREATE_ORGANIZATION_SELECT_ORGANIZATIONS_SQL = `SELECT id FROM organizations WHERE slug = $1 LIMIT 1`;
 
 export const CREATE_ORGANIZATION_INSERT_ORGANIZATIONS_SQL = `
@@ -259,12 +265,12 @@ export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
       phone = COALESCE($5, phone),
       latitude = COALESCE($6::numeric, latitude),
       longitude = COALESCE($7::numeric, longitude),
-      province_code = COALESCE($14, province_code),
-      city_code = COALESCE($15, city_code),
-      district_code = COALESCE($16, district_code),
-      village_code = COALESCE($17, village_code),
-      postal_code = COALESCE($18, postal_code),
-      biteship_area_id = COALESCE($19, biteship_area_id),
+      province_code = CASE WHEN $14::text IS NOT NULL THEN NULLIF($14::text, '') ELSE province_code END,
+      city_code = CASE WHEN $15::text IS NOT NULL THEN NULLIF($15::text, '') ELSE city_code END,
+      district_code = CASE WHEN $16::text IS NOT NULL THEN NULLIF($16::text, '') ELSE district_code END,
+      village_code = CASE WHEN $17::text IS NOT NULL THEN NULLIF($17::text, '') ELSE village_code END,
+      postal_code = CASE WHEN $18::text IS NOT NULL THEN NULLIF($18::text, '') ELSE postal_code END,
+      biteship_area_id = CASE WHEN $19::text IS NOT NULL THEN NULLIF($19::text, '') ELSE biteship_area_id END,
       timezone = COALESCE($8, timezone),
       is_24_hours = COALESCE($9, is_24_hours),
       is_emergency_ready = COALESCE($10, is_emergency_ready),
@@ -284,12 +290,12 @@ export const SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL = `
   SET branch_name = COALESCE($3, branch_name),
       address = COALESCE($4, address),
       phone = COALESCE($5, phone),
-      province = COALESCE($6, province),
-      city = COALESCE($7, city),
-      district = COALESCE($8, district),
-      subdistrict = COALESCE($9, subdistrict),
-      postal_code = COALESCE($10, postal_code),
-      biteship_area_id = COALESCE($11, biteship_area_id),
+      province = CASE WHEN $6::text IS NOT NULL THEN NULLIF($6::text, '') ELSE province END,
+      city = CASE WHEN $7::text IS NOT NULL THEN NULLIF($7::text, '') ELSE city END,
+      district = CASE WHEN $8::text IS NOT NULL THEN NULLIF($8::text, '') ELSE district END,
+      subdistrict = CASE WHEN $9::text IS NOT NULL THEN NULLIF($9::text, '') ELSE subdistrict END,
+      postal_code = CASE WHEN $10::text IS NOT NULL THEN NULLIF($10::text, '') ELSE postal_code END,
+      biteship_area_id = CASE WHEN $11::text IS NOT NULL THEN NULLIF($11::text, '') ELSE biteship_area_id END,
       latitude = COALESCE($12::numeric, latitude),
       longitude = COALESCE($13::numeric, longitude),
       is_24_hours = COALESCE($14, is_24_hours),

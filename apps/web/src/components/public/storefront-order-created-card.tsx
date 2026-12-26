@@ -17,7 +17,15 @@ export function StorefrontOrderCreatedCard({
     <div className="space-y-3 rounded-2xl border border-forest-700/25 bg-white p-4 shadow-sm">
       <Alert tone="ok">
         Pesanan <strong>{order.order_number}</strong> berhasil dibuat! Total{' '}
-        <strong>{formatMoney(order.total_amount)}</strong>.
+        <strong>{formatMoney(order.total_amount)}</strong>
+        {order.voucher_code && Number(order.discount_amount ?? 0) > 0 && (
+          <>
+            {' '}
+            (hemat <strong>{formatMoney(order.discount_amount ?? '0')}</strong> dengan promo{' '}
+            <strong className="font-mono">{order.voucher_code}</strong>)
+          </>
+        )}
+        .
       </Alert>
       {liveStatus === 'PAID' ? (
         <div className="flex items-center gap-2 rounded-xl bg-forest-50 p-3 text-sm font-medium text-forest-800">

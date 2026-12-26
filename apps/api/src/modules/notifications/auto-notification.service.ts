@@ -4,9 +4,12 @@ import { MailService } from '../../common/mail/mail.service';
 import {
   ENQUEUE_IN_APP_DELIVERY_SQL,
   ENQUEUE_WHATSAPP_DELIVERY_SQL,
+  FIND_BRANCH_NOTIFY_TARGET_SQL,
   FIND_CUSTOMER_CONTACT_BY_ID_SQL,
+  FIND_PET_PRIMARY_OWNER_CONTACT_SQL,
 } from './auto-notification.queries';
 import type {
+  AutoNotifyBranchTargetRow,
   AutoNotifyCustomerContactRow,
   EnqueueDeliveryRow,
   EnqueueWhatsappParams,
@@ -77,6 +80,33 @@ export class AutoNotificationService {
     return res.rows[0] ?? null;
   }
 
+  async findPetPrimaryOwnerContactInTx(
+    client: PoolClient,
+    params: {
+      organizationId: string;
+      petId: string;
+      branchId?: string | null;
+    },
+  ): Promise<AutoNotifyCustomerContactRow | null> {
+    const res = await client.query<AutoNotifyCustomerContactRow>(
+      FIND_PET_PRIMARY_OWNER_CONTACT_SQL,
+      [params.organizationId, params.petId, params.branchId ?? null],
+    );
+    return res.rows[0] ?? null;
+  }
+
+  async findBranchNotifyTargetInTx(
+    client: PoolClient,
+    organizationId: string,
+    branchId?: string | null,
+  ): Promise<AutoNotifyBranchTargetRow | null> {
+    const res = await client.query<AutoNotifyBranchTargetRow>(FIND_BRANCH_NOTIFY_TARGET_SQL, [
+      organizationId,
+      branchId ?? null,
+    ]);
+    return res.rows[0] ?? null;
+  }
+
   sendCustomerEmailBestEffort(params: TransactionalEmailParams): void {
     const email = params.to?.trim();
     if (!email || !email.includes('@')) return;
@@ -93,11 +123,33 @@ export class AutoNotificationService {
       .catch(() => undefined);
   }
 
+  sendBusinessEmailBestEffort(params: TransactionalEmailParams): void {
+    const email = params.to?.trim();
+    if (!email || !email.includes('@')) return;
+    void this.mail
+      .sendActionEmail({
+        to: email,
+        subject: params.subject,
+        heading: params.heading,
+        body: params.body,
+        actionLabel: params.actionLabel ?? 'Buka Dashboard Bisnis',
+        actionUrl: params.actionUrl ?? `${this.mail.webBaseUrl}/select-org`,
+        footnote: 'Notifikasi operasional otomatis dari Pawsnora.',
+      })
+      .catch(() => undefined);
+  }
+
+  get webBaseUrl(): string {
+    return this.mail.webBaseUrl;
+  }
+
   private normalizeIndonesianPhone(raw: string | null | undefined): string | null {
     if (!raw) return null;
     const digits = raw.replace(/[^\d]/g, '');
     if (digits.length < 8) return null;
+    if (digits.startsWith('0062')) return `62${digits.slice(4)}`;
     if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+    if (digits.startsWith('8')) return `62${digits}`;
     return digits;
   }
 }

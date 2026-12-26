@@ -547,7 +547,7 @@ export function buildListInvoicesSELECTInvoicesSql(
 }
 
 export const FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL = `
-  SELECT er.id, er.entity_id AS order_id, so.order_number, so.status::text AS order_status
+  SELECT er.id, er.entity_id AS order_id, so.order_number, so.status::text AS order_status, so.voucher_id
   FROM external_references er
   JOIN storefront_orders so
     ON so.id = er.entity_id AND so.organization_id = er.organization_id
@@ -555,6 +555,7 @@ export const FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL = `
     AND er.entity_type = 'STOREFRONT_ORDER_PAYMENT'
     AND (er.external_id = $2 OR ('PCORD-' || so.order_number) = $2)
   LIMIT 1
+  FOR UPDATE OF so
 `;
 
 export const MARK_STOREFRONT_ORDER_PAID_BY_WEBHOOK_SQL = `
@@ -607,6 +608,13 @@ export const CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL = `
   SET status = 'CANCELLED'::"StorefrontOrderStatus",
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2 AND status = 'PENDING_PAYMENT'::"StorefrontOrderStatus"
+  RETURNING id, voucher_id
+`;
+
+export const DECREMENT_STOREFRONT_VOUCHER_USAGE_BY_WEBHOOK_SQL = `
+  UPDATE promo_vouchers
+  SET usage_count = GREATEST(0, usage_count - 1), updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
 `;
 
 export const RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL = `

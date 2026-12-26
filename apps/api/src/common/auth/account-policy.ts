@@ -10,6 +10,8 @@ import {
   USER_CAN_CREATE_ORGANIZATION_SELECT_MEMBERSHIP_ROLES_SQL,
 } from './account-policy.queries';
 
+export type OrganizationCreationStatus = 'ALLOWED' | 'ALREADY_OWNS_ORG' | 'STAFF_ACCOUNT';
+
 /**
  * Kebijakan akun lintas modul (tanpa perubahan skema).
  */
@@ -24,16 +26,15 @@ export async function isEmailVerified(prisma: PrismaService, userId: string): Pr
 }
 
 /**
- * Hanya pemilik yang boleh membuat bisnis:
- * - akun yang mendaftar sendiri (belum pernah memiliki keanggotaan mana pun), atau
- * - akun yang memegang peran ORG_OWNER di minimal satu bisnis.
- * Staf yang ditambahkan lewat undangan (dokter, resepsionis, dsb.) tidak diizinkan,
- * termasuk bila keanggotaannya kemudian dinonaktifkan.
+ * Mengecek kelayakan pembuatan bisnis dengan kebijakan 1 Akun Pemilik = 1 Bisnis:
+ * - Hanya akun yang belum pernah memiliki keanggotaan bisnis mana pun yang berstatus `ALLOWED`.
+ * - Pemilik yang sudah memiliki bisnis (`ALREADY_OWNS_ORG`) diarahkan menambah cabang atau mengganti paket.
+ * - Staf undangan (`STAFF_ACCOUNT`) tidak diizinkan membuat bisnis sendiri.
  */
-export async function userCanCreateOrganization(
+export async function getOrganizationCreationStatus(
   prisma: PrismaService,
   userId: string,
-): Promise<boolean> {
+): Promise<OrganizationCreationStatus> {
   const memberships = await prisma.withSystemAuthTransaction(userId, async (client) => {
     const res = await client.query<UserCanCreateOrganizationQueryRow>(
       USER_CAN_CREATE_ORGANIZATION_SELECT_MEMBERSHIPS_SQL,
@@ -43,7 +44,7 @@ export async function userCanCreateOrganization(
   });
 
   if (memberships.length === 0) {
-    return true;
+    return 'ALLOWED';
   }
 
   for (const m of memberships) {
@@ -55,15 +56,25 @@ export async function userCanCreateOrganization(
       return res.rows.length > 0;
     });
     if (isOwner) {
-      return true;
+      return 'ALREADY_OWNS_ORG';
     }
   }
-  return false;
+  return 'STAFF_ACCOUNT';
 }
 
 /**
- * Mengembalikan true jika akun pengguna sudah pernah memiliki keanggotaan bisnis sebelumnya
- * (dipakai untuk membatasi uji coba gratis 14 hari hanya 1x per akun pemilik bisnis baru).
+ * Kebijakan 1 Akun Pemilik = 1 Bisnis:
+ * hanya akun baru yang belum pernah memiliki keanggotaan bisnis mana pun yang boleh membuat bisnis.
+ */
+export async function userCanCreateOrganization(
+  prisma: PrismaService,
+  userId: string,
+): Promise<boolean> {
+  return !(await userHasPriorOrganization(prisma, userId));
+}
+
+/**
+ * Mengembalikan true jika akun pengguna sudah pernah memiliki keanggotaan bisnis sebelumnya.
  */
 export async function userHasPriorOrganization(
   prisma: PrismaService,

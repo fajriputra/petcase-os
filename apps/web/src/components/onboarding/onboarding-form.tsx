@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useMemo, useState } from 'react';
 import type { PublicPlanApiItem } from '@/components/home/home.types';
+import { INDONESIA_REGION_PAGE_SIZE } from '@/components/shared/indonesia-region-fields.constants';
+import { useIndonesiaRegionInfinite } from '@/components/shared/use-indonesia-region-infinite';
 import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
@@ -26,7 +28,6 @@ import { useZodForm } from '@/lib/forms/use-zod-form';
 import {
   clearTrialIntent,
   loadTrialIntent,
-  normalizeTrialBillingInterval,
   normalizeTrialPlanCode,
   type TrialPlanCode,
 } from '@/lib/trial-intent';
@@ -42,11 +43,7 @@ import {
 } from './onboarding.constants';
 import type { OnboardingFormProps } from './onboarding.types';
 
-export function OnboardingForm({
-  email,
-  emailVerifiedAt,
-  trialEligible = true,
-}: OnboardingFormProps) {
+export function OnboardingForm({ email, emailVerifiedAt }: OnboardingFormProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -54,8 +51,6 @@ export function OnboardingForm({
   const savedIntent = loadTrialIntent();
   const initialRequestedPlan =
     normalizeTrialPlanCode(searchParams.get('plan')) ?? savedIntent.planCode;
-  const preferredBilling =
-    normalizeTrialBillingInterval(searchParams.get('billing')) ?? savedIntent.billingInterval;
 
   const initialBusinessType =
     (initialRequestedPlan ? ONBOARDING_PLAN_TO_BUSINESS_TYPE[initialRequestedPlan] : undefined) ??
@@ -74,6 +69,7 @@ export function OnboardingForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
+  const [cityOpen, setCityOpen] = useState(false);
 
   const form = useZodForm(onboardingSchema, {
     ...ONBOARDING_INITIAL_VALUES,
@@ -87,18 +83,25 @@ export function OnboardingForm({
     queryFn: async () => (await apiRequest<PublicPlanApiItem[]>('/subscriptions/plans')).data,
   });
 
-  const indonesiaCitiesQuery = useQuery({
-    queryKey: ['public', 'regions', 'indonesia', 'cities'],
-    staleTime: 30 * 60 * 1000,
-    queryFn: async () =>
-      (await apiRequest<{ items: string[] }>('/public/regions/indonesia?level=cities')).data.items,
+  const indonesiaCitiesFeed = useIndonesiaRegionInfinite<string>({
+    level: 'cities',
+    enabled: cityOpen,
   });
 
   const cityOptions = useMemo(() => {
-    const set = new Set<string>(indonesiaCitiesQuery.data ?? []);
-    if (form.values.city) set.add(form.values.city);
-    return Array.from(set).map((c) => ({ value: c, label: c }));
-  }, [indonesiaCitiesQuery.data, form.values.city]);
+    const seen = new Set<string>();
+    const out: Array<{ value: string; label: string }> = [];
+    if (!indonesiaCitiesFeed.search && form.values.city) {
+      seen.add(form.values.city);
+      out.push({ value: form.values.city, label: form.values.city });
+    }
+    for (const cityName of indonesiaCitiesFeed.items) {
+      if (seen.has(cityName)) continue;
+      seen.add(cityName);
+      out.push({ value: cityName, label: cityName });
+    }
+    return out;
+  }, [indonesiaCitiesFeed.items, indonesiaCitiesFeed.search, form.values.city]);
 
   const trialPlanCards = useMemo(() => {
     const byCode = new Map((plansQuery.data ?? []).map((p) => [p.code, p]));
@@ -152,23 +155,12 @@ export function OnboardingForm({
     onSuccess: (res) => {
       clearTrialIntent();
       queryClient.clear();
-      const trialGranted = res.data.subscription?.trial_granted !== false;
       const slug = res.data.organization.slug;
       const branchCode = res.data.default_branch.code;
-
-      if (trialGranted) {
-        toast.success(
-          `Bisnis siap digunakan! Uji coba gratis 14 hari paket ${activeTrialPlan.name} sudah aktif.`,
-        );
-        router.replace(`/org/${slug}/dashboard?branch=${encodeURIComponent(branchCode)}`);
-      } else {
-        toast.info(
-          'Bisnis tambahan berhasil dibuat. Selesaikan pembayaran di halaman Langganan untuk aktivasi penuh.',
-        );
-        const params = new URLSearchParams({ branch: branchCode, plan: selectedPlanCode });
-        if (preferredBilling) params.set('billing', preferredBilling);
-        router.replace(`/org/${slug}/settings/subscription?${params.toString()}`);
-      }
+      toast.success(
+        `Bisnis siap digunakan! Uji coba gratis 14 hari paket ${activeTrialPlan.name} sudah aktif.`,
+      );
+      router.replace(`/org/${slug}/dashboard?branch=${encodeURIComponent(branchCode)}`);
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.status === 409) {
@@ -244,10 +236,10 @@ export function OnboardingForm({
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
           <Wordmark />
           <Link
-            href="/select-org?chosen=1"
+            href="/"
             className="text-sm text-ink-soft underline-offset-4 hover:text-ink hover:underline"
           >
-            Daftar bisnis
+            Kembali ke beranda
           </Link>
         </div>
       </header>
@@ -267,16 +259,6 @@ export function OnboardingForm({
               Kami telah mengirim tautan verifikasi ke{' '}
               <span className="font-mono text-xs">{email}</span>. Anda bisa lanjut membuat bisnis
               sekarang dan memverifikasi email nanti.
-            </Alert>
-          </div>
-        )}
-
-        {!trialEligible && (
-          <div className="mt-4">
-            <Alert tone="info">
-              Uji coba gratis 14 hari berlaku 1x untuk bisnis pertama per akun. Bisnis tambahan ini
-              tetap bisa langsung dibuat, lalu Anda akan diarahkan untuk mengaktifkan paket melalui
-              Checkout Midtrans.
             </Alert>
           </div>
         )}
@@ -330,16 +312,11 @@ export function OnboardingForm({
 
           <fieldset className="space-y-2.5">
             <legend className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
-              <span>
-                2. Pilih paket{' '}
-                {trialEligible ? 'uji coba gratis 14 hari' : 'langganan bisnis tambahan'}
-              </span>
-              {trialEligible && (
-                <Badge tone="forest">
-                  <Sparkles className="mr-1 h-3 w-3" aria-hidden="true" />
-                  Tanpa kartu kredit
-                </Badge>
-              )}
+              <span>2. Pilih paket uji coba gratis 14 hari</span>
+              <Badge tone="forest">
+                <Sparkles className="mr-1 h-3 w-3" aria-hidden="true" />
+                Tanpa kartu kredit
+              </Badge>
             </legend>
             <div className="grid gap-3 md:grid-cols-3">
               {trialPlanCards.map((plan) => {
@@ -412,10 +389,17 @@ export function OnboardingForm({
               >
                 <Combobox
                   id="onb-city"
+                  pageSize={INDONESIA_REGION_PAGE_SIZE}
                   placeholder="Pilih kota operasional (mis. Jakarta Selatan, Bandung)…"
-                  searchPlaceholder="Cari kota / kabupaten di Indonesia…"
+                  searchPlaceholder="Cari dari 514 kota / kabupaten di Indonesia…"
+                  emptyText="Kota / kabupaten tidak ditemukan."
                   value={form.values.city}
                   options={cityOptions}
+                  loading={indonesiaCitiesFeed.loading}
+                  hasMore={indonesiaCitiesFeed.hasMore}
+                  onOpenChange={setCityOpen}
+                  onSearchChange={indonesiaCitiesFeed.handleSearchChange}
+                  onLoadMore={indonesiaCitiesFeed.loadMore}
                   onValueChange={(nextCity) => handleCityChange(nextCity)}
                 />
               </Field>
@@ -483,18 +467,9 @@ export function OnboardingForm({
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
             <p className="text-xs text-ink-mute">
-              {trialEligible ? (
-                <>
-                  Uji coba gratis 14 hari paket{' '}
-                  <strong className="text-ink">{activeTrialPlan.name}</strong> · Dapat upgrade atau
-                  downgrade kapan saja.
-                </>
-              ) : (
-                <>
-                  Paket awal dipilih: <strong className="text-ink">{activeTrialPlan.name}</strong> ·
-                  Aktivasi melalui Checkout Midtrans setelah bisnis dibuat.
-                </>
-              )}
+              Uji coba gratis 14 hari paket{' '}
+              <strong className="text-ink">{activeTrialPlan.name}</strong> · Dapat tambah cabang,
+              upgrade, atau downgrade kapan saja.
             </p>
             <Button
               type="submit"
@@ -503,9 +478,7 @@ export function OnboardingForm({
               loadingText="Menyiapkan ruang kerja…"
               iconRight={<ArrowRight className="h-4 w-4" />}
             >
-              {trialEligible
-                ? 'Buat bisnis & mulai uji coba 14 hari'
-                : 'Buat bisnis & lanjut bayar'}
+              Buat bisnis &amp; mulai uji coba 14 hari
             </Button>
           </div>
         </form>

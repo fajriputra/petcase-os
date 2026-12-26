@@ -165,6 +165,7 @@ export function EcommerceOnlineBookingsTab({
                     >
                       {PUBLIC_BOOKING_STATUS_LABELS[bk.status]}
                     </Badge>
+                    {bk.voucher_code && <Badge tone="forest">Promo: {bk.voucher_code}</Badge>}
                   </div>
                   <p className="mt-1 font-medium text-ink">
                     {bk.service_name_snapshot} — {bk.pet_name} ({bk.species_label})

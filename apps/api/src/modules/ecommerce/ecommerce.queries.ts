@@ -347,12 +347,12 @@ export const INSERT_PUBLIC_BOOKING_SQL = `
   INSERT INTO public_booking_requests (
     id, organization_id, branch_id, booking_code, service_id, service_name_snapshot,
     customer_name, customer_phone, customer_email, pet_name, species_label,
-    requested_start_at, notes, status, created_at, updated_at
+    requested_start_at, notes, voucher_code, status, created_at, updated_at
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
-    $11, $12, 'PENDING', NOW(), NOW()
+    $11, $12, $13, 'PENDING', NOW(), NOW()
   )
   RETURNING *
 `;
@@ -456,7 +456,7 @@ export const INSERT_STOREFRONT_ORDER_SQL = `
     shipping_address, destination_province, destination_city,
     destination_district, destination_subdistrict,
     destination_postal_code, destination_biteship_area_id,
-    shipping_fee, subtotal_amount, total_amount,
+    shipping_fee, subtotal_amount, voucher_id, voucher_code, discount_amount, total_amount,
     notes, created_at, updated_at
   )
   VALUES (
@@ -466,7 +466,7 @@ export const INSERT_STOREFRONT_ORDER_SQL = `
     $9, $14, $15,
     $16, $17,
     $18, $19,
-    $10::numeric, $11::numeric, $12::numeric,
+    $10::numeric, $11::numeric, $20::uuid, $21, $22::numeric, $12::numeric,
     $13, NOW(), NOW()
   )
   RETURNING *
@@ -664,7 +664,92 @@ export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_SQL = `SELECT ($1::nu
                   ($3::numeric(20,4) + ($1::numeric(20,4) * $2::numeric(20,4)))::numeric(20,4)::text AS running_subtotal`;
 
 export const CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_RECORDS_2_SQL = `SELECT ($1::numeric(20,4) + $2::numeric(20,4))::numeric(20,4)::text AS shipping_fee,
-                ($3::numeric(20,4) + $1::numeric(20,4) + $2::numeric(20,4))::numeric(20,4)::text AS total_amount`;
+                (GREATEST(0::numeric(20,4), $3::numeric(20,4) - $4::numeric(20,4)) + $1::numeric(20,4) + $2::numeric(20,4))::numeric(20,4)::text AS total_amount`;
+
+export const SELECT_STOREFRONT_VOUCHER_READ_SQL = `
+  SELECT
+    id, branch_id, code, name, discount_type::text AS discount_type,
+    discount_value::text AS discount_value,
+    max_discount_amount::text AS max_discount_amount,
+    min_order_amount::text AS min_order_amount,
+    usage_limit_total, usage_limit_per_customer, usage_count, is_active,
+    (NOW() >= starts_at AND NOW() <= ends_at) AS within_window
+  FROM promo_vouchers
+  WHERE organization_id = $1 AND UPPER(code) = $2
+  LIMIT 1
+`;
+
+export const SELECT_STOREFRONT_VOUCHER_LOCK_SQL = `
+  SELECT
+    id, branch_id, code, name, discount_type::text AS discount_type,
+    discount_value::text AS discount_value,
+    max_discount_amount::text AS max_discount_amount,
+    min_order_amount::text AS min_order_amount,
+    usage_limit_total, usage_limit_per_customer, usage_count, is_active,
+    (NOW() >= starts_at AND NOW() <= ends_at) AS within_window
+  FROM promo_vouchers
+  WHERE organization_id = $1 AND UPPER(code) = $2
+  LIMIT 1
+  FOR UPDATE
+`;
+
+export const COUNT_STOREFRONT_VOUCHER_USES_BY_PHONE_SQL = `
+  SELECT COUNT(*)::int AS cnt
+  FROM storefront_orders
+  WHERE organization_id = $1
+    AND voucher_id = $2
+    AND status <> 'CANCELLED'::"StorefrontOrderStatus"
+    AND regexp_replace(
+          regexp_replace(
+            regexp_replace(customer_phone, '[^0-9]', '', 'g'),
+            '^(0062|62|0)', '62'
+          ),
+          '^8', '628'
+        ) = regexp_replace(
+          regexp_replace(
+            regexp_replace($3, '[^0-9]', '', 'g'),
+            '^(0062|62|0)', '62'
+          ),
+          '^8', '628'
+        )
+`;
+
+export const CALCULATE_STOREFRONT_VOUCHER_DISCOUNT_SQL = `
+  SELECT
+    ($2::numeric IS NULL OR $1::numeric >= $2::numeric) AS meets_min,
+    GREATEST(0::numeric(20,4), COALESCE($2::numeric, 0::numeric) - $1::numeric)::numeric(20,4)::text AS shortfall,
+    CASE
+      WHEN $3 IN ('PERCENTAGE', 'PERCENT') THEN
+        LEAST(
+          $1::numeric,
+          LEAST(
+            ROUND(($1::numeric * $4::numeric) / 100.0, 0),
+            COALESCE($5::numeric, $1::numeric)
+          )
+        )::numeric(20,4)::text
+      ELSE
+        LEAST($1::numeric, $4::numeric)::numeric(20,4)::text
+    END AS discount
+`;
+
+export const MARK_ZERO_TOTAL_STOREFRONT_ORDER_PAID_SQL = `
+  UPDATE storefront_orders
+  SET status = 'PAID'::"StorefrontOrderStatus", updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+  RETURNING *
+`;
+
+export const INCREMENT_PROMO_VOUCHER_USAGE_SQL = `
+  UPDATE promo_vouchers
+  SET usage_count = usage_count + 1, updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+`;
+
+export const DECREMENT_PROMO_VOUCHER_USAGE_SQL = `
+  UPDATE promo_vouchers
+  SET usage_count = GREATEST(0, usage_count - 1), updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+`;
 
 export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PUBLIC_BOOKING_REQUESTS_SQL = `SELECT * FROM public_booking_requests WHERE organization_id = $1 AND id = $2 FOR UPDATE`;
 

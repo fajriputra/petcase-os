@@ -44,6 +44,7 @@ export function Combobox({
   loading = false,
   hasMore = false,
   onLoadMore,
+  onOpenChange,
   className,
   popoverClassName,
   'aria-label': ariaLabel,
@@ -55,31 +56,37 @@ export function Combobox({
   const [open, setOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [visibleCount, setVisibleCount] = useState(pageSize);
-  const [selectedLabelCache, setSelectedLabelCache] = useState<string | null>(null);
+  const [selectedCache, setSelectedCache] = useState<{ value: string; label: string } | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const didMountSearchRef = useRef(false);
 
   const isServerSearch = Boolean(onSearchChange);
   const debouncedSearch = useDebouncedValue(searchText, searchDebounceMs);
+  const onSearchChangeRef = useRef(onSearchChange);
+  onSearchChangeRef.current = onSearchChange;
 
   // Kirim kata kunci pencarian ber-debounce ke API ketika mode pencarian server aktif
   useEffect(() => {
-    if (!onSearchChange) return;
+    const callback = onSearchChangeRef.current;
+    if (!callback) return;
     if (!didMountSearchRef.current) {
       didMountSearchRef.current = true;
       return;
     }
-    onSearchChange(debouncedSearch.trim());
+    callback(debouncedSearch.trim());
     setVisibleCount(pageSize);
-  }, [debouncedSearch, onSearchChange, pageSize]);
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  }, [debouncedSearch, pageSize]);
 
   const selectedOption = options.find((opt) => opt.value === value);
   useEffect(() => {
     if (selectedOption && value !== '') {
-      setSelectedLabelCache(selectedOption.label);
+      setSelectedCache({ value, label: selectedOption.label });
     } else if (value === '') {
-      setSelectedLabelCache(null);
+      setSelectedCache(null);
     }
   }, [selectedOption, value]);
 
@@ -134,15 +141,17 @@ export function Combobox({
     filteredOptions.length,
   ]);
 
-  const displayLabel = selectedOption?.label ?? (value ? selectedLabelCache : null) ?? placeholder;
+  const cachedLabel = selectedCache && selectedCache.value === value ? selectedCache.label : null;
+  const displayLabel = selectedOption?.label ?? (value ? cachedLabel : null) ?? placeholder;
   const isPlaceholderShown =
-    (!selectedOption && !selectedLabelCache) ||
+    (!selectedOption && !cachedLabel) ||
     (value === '' && displayLabel.trim().toLowerCase().startsWith('pilih'));
   const isInvalid = Boolean(invalid || ariaInvalid);
   const hasOptions = hasSelectableOptions(options) || isServerSearch || loading;
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
+    onOpenChange?.(nextOpen);
     if (!nextOpen) {
       setSearchText('');
       onBlur?.();
@@ -150,9 +159,10 @@ export function Combobox({
   };
 
   const handleSelect = (nextValue: string, nextLabel: string) => {
-    if (nextValue) setSelectedLabelCache(nextLabel);
+    if (nextValue) setSelectedCache({ value: nextValue, label: nextLabel });
     onValueChange?.(nextValue);
     setOpen(false);
+    onOpenChange?.(false);
     setSearchText('');
     onBlur?.();
   };

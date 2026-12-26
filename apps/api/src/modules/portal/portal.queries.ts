@@ -60,7 +60,7 @@ export const PORTAL_LIST_BOOKINGS_SQL = `
   SELECT pbr.id, pbr.organization_id, pbr.branch_id, pbr.booking_code,
          pbr.service_id, pbr.service_name_snapshot, pbr.customer_name,
          pbr.customer_phone, pbr.customer_email, pbr.pet_name, pbr.species_label,
-         pbr.requested_start_at, pbr.notes, pbr.status::text AS status,
+         pbr.requested_start_at, pbr.notes, pbr.voucher_code, pbr.status::text AS status,
          pbr.rejection_reason, pbr.converted_appointment_id, pbr.created_at,
          o.name AS organization_name, o.slug AS organization_slug
   FROM public_booking_requests pbr
@@ -75,6 +75,7 @@ export const PORTAL_LIST_ORDERS_SQL = `
          so.status::text AS status, so.delivery_method::text AS delivery_method,
          so.courier_provider::text AS courier_provider, so.shipping_address,
          so.shipping_fee::text AS shipping_fee, so.subtotal_amount::text AS subtotal_amount,
+         so.voucher_code, so.discount_amount::text AS discount_amount,
          so.total_amount::text AS total_amount, so.tracking_number, so.notes,
          so.created_at, so.updated_at,
          o.name AS organization_name, o.slug AS organization_slug

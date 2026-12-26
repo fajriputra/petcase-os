@@ -30,6 +30,17 @@ export interface AutoNotifyCustomerContactRow {
   branch_name: string | null;
 }
 
+export interface AutoNotifyBranchTargetRow {
+  organization_name: string;
+  organization_slug: string;
+  branch_name: string;
+  branch_phone: string | null;
+  admin_user_id: string | null;
+  admin_name: string | null;
+  admin_email: string | null;
+  admin_phone: string | null;
+}
+
 export interface ScheduledReminderCandidateRow {
   ref_id: string;
   customer_id: string | null;

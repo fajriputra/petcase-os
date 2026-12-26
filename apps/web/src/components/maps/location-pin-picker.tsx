@@ -1,7 +1,7 @@
 'use client';
 
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Crosshair, Loader2, MapPin, Search, Sparkles, X } from 'lucide-react';
+import { Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
@@ -22,7 +22,7 @@ export function LocationPinPicker({
   label,
   onChange,
   disabled = false,
-  suggestedAddressQuery,
+  suggestedAddressQuery: _suggestedAddressQuery,
   heightClassName,
   allowClear = false,
   title = 'Titik Koordinat Peta (GPS & Kurir Instan)',
@@ -31,7 +31,6 @@ export function LocationPinPicker({
   const [searchText, setSearchText] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [autoMatching, setAutoMatching] = useState(false);
   const [resolvingLabel, setResolvingLabel] = useState(false);
   const [resolvedLabel, setResolvedLabel] = useState<string | null>(label?.trim() || null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
@@ -182,34 +181,34 @@ export function LocationPinPicker({
     );
   }, [resolvePoint]);
 
-  const handleMatchFromAddress = useCallback(async () => {
-    const query = (suggestedAddressQuery ?? '').trim();
-    if (query.length < 3) {
-      toast.error('Isi alamat jalan atau pilih kota/kecamatan terlebih dahulu.');
-      return;
-    }
-    setAutoMatching(true);
-    try {
-      const res = await apiRequest<GeocodeSearchResult[]>(
-        `/public/geo/search?q=${encodeURIComponent(query)}&limit=1`,
-      );
-      const best = res.data[0];
-      if (!best) {
-        toast.error('Alamat belum ditemukan otomatis. Coba cari patokan terdekat di kolom peta.');
-        return;
-      }
-      const pt: GeoPoint = {
-        lat: Number(best.lat.toFixed(6)),
-        lng: Number(best.lng.toFixed(6)),
-      };
-      await resolvePoint(pt, formatCompactLocationLabel(best));
-      toast.success('Pin peta berhasil disesuaikan dengan alamat cabang.');
-    } catch {
-      toast.error('Gagal mencocokkan koordinat alamat saat ini.');
-    } finally {
-      setAutoMatching(false);
-    }
-  }, [suggestedAddressQuery, resolvePoint]);
+  // const handleMatchFromAddress = useCallback(async () => {
+  //   const query = (suggestedAddressQuery ?? '').trim();
+  //   if (query.length < 3) {
+  //     toast.error('Isi alamat jalan atau pilih kota/kecamatan terlebih dahulu.');
+  //     return;
+  //   }
+  //   setAutoMatching(true);
+  //   try {
+  //     const res = await apiRequest<GeocodeSearchResult[]>(  
+  //       `/public/geo/search?q=${encodeURIComponent(query)}&limit=1`,
+  //     );
+  //     const best = res.data[0];
+  //     if (!best) {
+  //       toast.error('Alamat belum ditemukan otomatis. Coba cari patokan terdekat di kolom peta.');
+  //       return;
+  //     }
+  //     const pt: GeoPoint = {
+  //       lat: Number(best.lat.toFixed(6)),
+  //       lng: Number(best.lng.toFixed(6)),
+  //     };
+  //     await resolvePoint(pt, formatCompactLocationLabel(best));
+  //     toast.success('Pin peta berhasil disesuaikan dengan alamat cabang.');
+  //   } catch {
+  //     toast.error('Gagal mencocokkan koordinat alamat saat ini.');
+  //   } finally {
+  //     setAutoMatching(false);
+  //   }
+  // }, [suggestedAddressQuery, resolvePoint]);
 
   const results = useMemo(
     () => searchQuery.data?.pages.flatMap((p) => p.data) ?? [],
@@ -362,7 +361,7 @@ export function LocationPinPicker({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {suggestedAddressQuery !== undefined && (
+            {/* {suggestedAddressQuery !== undefined && (
               <Button
                 type="button"
                 size="sm"
@@ -373,7 +372,7 @@ export function LocationPinPicker({
               >
                 Cocokkan Alamat
               </Button>
-            )}
+            )} */}
             <Button
               type="button"
               size="sm"

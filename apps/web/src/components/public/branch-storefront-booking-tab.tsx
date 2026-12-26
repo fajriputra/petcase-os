@@ -21,11 +21,26 @@ import type {
   PublicSpeciesOptionItem,
 } from './public.types';
 
-export function BranchStorefrontBookingTab({ profile, services }: BranchStorefrontBookingTabProps) {
+export function BranchStorefrontBookingTab({
+  profile,
+  services,
+  selectedPromoCode,
+  onSelectPromoCode,
+}: BranchStorefrontBookingTabProps) {
   const [createdBooking, setCreatedBooking] = useState<PublicBookingItem | null>(null);
+  const [localPromoCode, setLocalPromoCode] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const form = useZodForm(publicBookingSchema, PUBLIC_BOOKING_INITIAL);
+  const promoCode = (selectedPromoCode ?? localPromoCode).trim().toUpperCase();
+  const handlePromoChange = (next: string) => {
+    const clean = next.toUpperCase();
+    if (onSelectPromoCode) {
+      onSelectPromoCode(clean);
+    } else {
+      setLocalPromoCode(clean);
+    }
+  };
 
   const speciesQuery = useQuery({
     queryKey: ['public', 'species'],
@@ -58,12 +73,14 @@ export function BranchStorefrontBookingTab({ profile, services }: BranchStorefro
           species_label: values.species_label,
           requested_start_at: new Date(values.requested_start_at).toISOString(),
           notes: values.notes || undefined,
+          voucher_code: promoCode || undefined,
         },
       });
     },
     onSuccess: (res) => {
       setCreatedBooking(res.data);
       form.reset(PUBLIC_BOOKING_INITIAL);
+      handlePromoChange('');
       setConsentAccepted(false);
       setConsentError(null);
       toast.success(`Permintaan booking ${res.data.booking_code} berhasil dikirim!`);
@@ -227,6 +244,20 @@ export function BranchStorefrontBookingTab({ profile, services }: BranchStorefro
               />
             </Field>
           </div>
+
+          <Field
+            label="Kode promo / voucher kunjungan (opsional)"
+            htmlFor="bk-voucher"
+            hint="Jika Anda memiliki kode promo cabang, masukkan di sini agar diterapkan staf saat pembayaran."
+          >
+            <Input
+              id="bk-voucher"
+              placeholder="Contoh: VAKSIN15"
+              className="font-mono uppercase"
+              value={promoCode}
+              onChange={(e) => handlePromoChange(e.target.value)}
+            />
+          </Field>
 
           <Field label="Keluhan atau catatan tambahan (opsional)" htmlFor="bk-notes">
             <Textarea

@@ -797,6 +797,7 @@ export class PortalService {
         species_label: String(row.species_label),
         requested_start_at: new Date(String(row.requested_start_at)).toISOString(),
         notes: row.notes ? String(row.notes) : null,
+        voucher_code: row.voucher_code ? String(row.voucher_code) : null,
         status: String(row.status),
         rejection_reason: row.rejection_reason ? String(row.rejection_reason) : null,
         converted_appointment_id: row.converted_appointment_id
@@ -916,6 +917,8 @@ export class PortalService {
         shipping_address: row.shipping_address ? String(row.shipping_address) : null,
         shipping_fee: String(row.shipping_fee),
         subtotal_amount: String(row.subtotal_amount),
+        voucher_code: row.voucher_code ? String(row.voucher_code) : null,
+        discount_amount: String(row.discount_amount ?? '0.0000'),
         total_amount: String(row.total_amount),
         tracking_number: row.tracking_number ? String(row.tracking_number) : null,
         notes: row.notes ? String(row.notes) : null,

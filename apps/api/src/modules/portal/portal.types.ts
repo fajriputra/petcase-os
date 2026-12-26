@@ -39,6 +39,7 @@ export interface PortalBookingItemView {
   species_label: string;
   requested_start_at: string;
   notes: string | null;
+  voucher_code: string | null;
   status: string;
   rejection_reason: string | null;
   converted_appointment_id: string | null;
@@ -81,6 +82,8 @@ export interface PortalOrderView {
   shipping_address: string | null;
   shipping_fee: string;
   subtotal_amount: string;
+  voucher_code: string | null;
+  discount_amount: string;
   total_amount: string;
   tracking_number: string | null;
   notes: string | null;

@@ -35,16 +35,21 @@ import type {
   CourierQuoteResult,
   DeliveryMethod,
   PublicProductItem,
+  PublicVoucherValidationResult,
   StorefrontOrder,
   StorefrontOrderPaymentInstruction,
   StorefrontPaymentMethod,
 } from './public.types';
 import { StorefrontProductCard } from './branch-storefront-product-card';
 import { StorefrontOrderCreatedCard } from './storefront-order-created-card';
+import { StorefrontPromoSelector } from './storefront-promo-selector';
 
 export function BranchStorefrontShopTab({
   profile,
   products,
+  promos = [],
+  selectedPromoCode,
+  onSelectPromoCode,
   checkoutOptions,
 }: BranchStorefrontShopTabProps) {
   const isMobile = useIsMobile();
@@ -63,6 +68,16 @@ export function BranchStorefrontShopTab({
   const [destRegion, setDestRegion] = useState<IndonesiaRegionValue>({
     ...EMPTY_INDONESIA_REGION,
   });
+  const [localPromoCode, setLocalPromoCode] = useState('');
+  const activePromoCode = (selectedPromoCode ?? localPromoCode).trim().toUpperCase();
+  const handlePromoCodeChange = (next: string) => {
+    const clean = next.trim().toUpperCase();
+    if (onSelectPromoCode) {
+      onSelectPromoCode(clean);
+    } else {
+      setLocalPromoCode(clean);
+    }
+  };
 
   const productFilterKey = `${debouncedProductSearch.trim()}|${inStockOnly ? '1' : '0'}`;
   const productPagination = useServerPagination(6, productFilterKey);
@@ -165,7 +180,39 @@ export function BranchStorefrontShopTab({
     paymentMethods.find((p) => p.method === form.values.payment_method) ?? paymentMethods[0]!;
 
   const debouncedPostalCode = useDebouncedValue(destRegion.postalCode, 350);
+  const debouncedPhone = useDebouncedValue(form.values.customer_phone, 400);
   const totalCartQty = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const subtotalAmount = cart.reduce(
+    (sum, item) => sum + Number(item.sell_price) * item.quantity,
+    0,
+  );
+
+  const voucherValidationQuery = useQuery({
+    queryKey: [
+      'public',
+      'storefront-voucher-validate',
+      profile.org_slug,
+      profile.branch_code,
+      activePromoCode,
+      subtotalAmount.toFixed(2),
+      debouncedPhone.trim(),
+    ],
+    enabled: Boolean(activePromoCode && subtotalAmount > 0),
+    staleTime: 30_000,
+    queryFn: async () =>
+      (
+        await apiRequest<PublicVoucherValidationResult>('/public/storefront/voucher/validate', {
+          method: 'POST',
+          body: {
+            org_slug: profile.org_slug,
+            branch_code: profile.branch_code,
+            voucher_code: activePromoCode,
+            subtotal_amount: subtotalAmount.toFixed(4),
+            customer_phone: debouncedPhone.trim() || undefined,
+          },
+        })
+      ).data,
+  });
 
   const quoteQuery = useQuery({
     queryKey: [
@@ -228,6 +275,8 @@ export function BranchStorefrontShopTab({
           destination_latitude: coords?.lat,
           destination_longitude: coords?.lng,
           notes: values.notes || undefined,
+          voucher_code:
+            activePromoCode && voucherValidationQuery.data?.valid ? activePromoCode : undefined,
           items: cart.map((c) => ({
             product_variant_id: c.variant_id,
             quantity: String(c.quantity),
@@ -237,6 +286,7 @@ export function BranchStorefrontShopTab({
     onSuccess: (res) => {
       setCreatedOrder(res.data);
       clearBranchCart(branchKey);
+      handlePromoCodeChange('');
       setConsentAccepted(false);
       setConsentError(null);
       form.reset({
@@ -268,6 +318,13 @@ export function BranchStorefrontShopTab({
       ).data,
   });
 
+  const stockMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) map.set(p.variant_id, parseAvailableStock(p.available_stock));
+    for (const p of pagedProducts) map.set(p.variant_id, parseAvailableStock(p.available_stock));
+    return map;
+  }, [products, pagedProducts]);
+
   if (!profile.accepts_ecommerce) {
     return (
       <EmptyState
@@ -277,13 +334,6 @@ export function BranchStorefrontShopTab({
       />
     );
   }
-
-  const stockMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of products) map.set(p.variant_id, parseAvailableStock(p.available_stock));
-    for (const p of pagedProducts) map.set(p.variant_id, parseAvailableStock(p.available_stock));
-    return map;
-  }, [products, pagedProducts]);
 
   function addToCart(product: PublicProductItem) {
     const maxStock = parseAvailableStock(product.available_stock);
@@ -340,16 +390,17 @@ export function BranchStorefrontShopTab({
   const livePaymentInstruction =
     paymentStatusQuery.data?.payment_instruction ?? createdOrder?.payment_instruction ?? null;
 
-  const subtotalAmount = cart.reduce(
-    (sum, item) => sum + Number(item.sell_price) * item.quantity,
-    0,
-  );
+  const validatedDiscountAmount =
+    activePromoCode && voucherValidationQuery.data?.valid
+      ? Number(voucherValidationQuery.data.discount_amount ?? 0)
+      : 0;
   const estimatedShipping =
     form.values.delivery_method === 'PICKUP'
       ? 0
       : Number(quoteQuery.data?.total_shipping_fee ?? activeCourierObj?.estimated_fee ?? 0);
   const estimatedEta = quoteQuery.data?.eta_label ?? activeCourierObj?.eta_label ?? '';
-  const estimatedGrandTotal = subtotalAmount + estimatedShipping;
+  const estimatedGrandTotal =
+    Math.max(0, subtotalAmount - validatedDiscountAmount) + estimatedShipping;
 
   const deliverySelectOptions = deliveryMethods.map((d) => ({
     value: d.method,
@@ -461,7 +512,7 @@ export function BranchStorefrontShopTab({
         )}
       </Panel>
 
-      <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
+      <div id="storefront-checkout-panel" className="space-y-4 lg:sticky lg:top-20 lg:self-start">
         {createdOrder && (
           <StorefrontOrderCreatedCard
             order={createdOrder}
@@ -522,6 +573,19 @@ export function BranchStorefrontShopTab({
                 toast.error('Tambahkan minimal satu produk ke keranjang.');
                 return;
               }
+              if (activePromoCode) {
+                if (voucherValidationQuery.isFetching) {
+                  toast.info('Sedang memverifikasi promo, tunggu sebentar lalu coba lagi.');
+                  return;
+                }
+                if (!voucherValidationQuery.data?.valid) {
+                  toast.error(
+                    voucherValidationQuery.data?.reason ??
+                      'Kode promo belum memenuhi syarat. Hapus promo atau tambahkan produk terlebih dahulu.',
+                  );
+                  return;
+                }
+              }
               if (!consentAccepted) {
                 setConsentError(
                   'Centang persetujuan pemrosesan data & ketentuan layanan sebelum membuat pesanan.',
@@ -559,6 +623,21 @@ export function BranchStorefrontShopTab({
                 invalid={Boolean(form.errors.customer_phone)}
                 value={form.values.customer_phone}
                 onChange={(e) => form.setValue('customer_phone', e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Email penerima (opsional)"
+              htmlFor="sf-email"
+              hint="Untuk menerima konfirmasi & update resi otomatis via email."
+              error={form.errors.customer_email}
+            >
+              <Input
+                id="sf-email"
+                type="email"
+                placeholder="contoh@email.com"
+                invalid={Boolean(form.errors.customer_email)}
+                value={form.values.customer_email}
+                onChange={(e) => form.setValue('customer_email', e.target.value)}
               />
             </Field>
 
@@ -675,12 +754,30 @@ export function BranchStorefrontShopTab({
               />
             </Field>
 
+            <StorefrontPromoSelector
+              promos={promos}
+              appliedCode={activePromoCode}
+              subtotalAmount={subtotalAmount}
+              validation={voucherValidationQuery.data ?? null}
+              validating={voucherValidationQuery.isFetching}
+              onApplyCode={handlePromoCodeChange}
+              onClearCode={() => handlePromoCodeChange('')}
+            />
+
             {cart.length > 0 && (
               <div className="space-y-1.5 rounded-xl border border-line bg-paper/45 p-3.5 text-xs">
                 <div className="flex justify-between text-ink-soft">
                   <span>Subtotal produk</span>
                   <span className="font-mono text-ink">{formatMoney(String(subtotalAmount))}</span>
                 </div>
+                {validatedDiscountAmount > 0 && (
+                  <div className="flex justify-between text-forest-700">
+                    <span>Diskon promo ({activePromoCode})</span>
+                    <span className="font-mono font-semibold">
+                      -{formatMoney(String(validatedDiscountAmount))}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-ink-soft">
                   <span>
                     Ongkos kirim{' '}

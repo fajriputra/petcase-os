@@ -290,6 +290,7 @@ export interface PublicBookingView {
   species_label: string;
   requested_start_at: string;
   notes: string | null;
+  voucher_code: string | null;
   status: PublicBookingStatus;
   rejection_reason: string | null;
   created_at: string;
@@ -351,6 +352,9 @@ export interface StorefrontOrderView {
   shipping_address: string | null;
   shipping_fee: string;
   subtotal_amount: string;
+  voucher_id: string | null;
+  voucher_code: string | null;
+  discount_amount: string;
   total_amount: string;
   tracking_number: string | null;
   notes: string | null;
@@ -379,6 +383,41 @@ export interface CreatePublicStorefrontOrderQueryRow {
 export interface CreatePublicStorefrontOrderQueryRow2 {
   line_total: string;
   running_subtotal: string;
+}
+
+export interface StorefrontPromoVoucherRow {
+  id: string;
+  branch_id: string | null;
+  code: string;
+  name: string;
+  discount_type: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  discount_value: string;
+  max_discount_amount: string | null;
+  min_order_amount: string | null;
+  usage_limit_total: number | null;
+  usage_limit_per_customer: number | null;
+  usage_count: number;
+  is_active: boolean;
+  within_window: boolean;
+}
+
+export interface StorefrontVoucherCalcRow {
+  meets_min: boolean;
+  discount: string;
+  shortfall: string;
+}
+
+export interface PublicVoucherValidationView {
+  valid: boolean;
+  voucher_id: string | null;
+  code: string;
+  name: string | null;
+  discount_type: 'PERCENTAGE' | 'FIXED_AMOUNT' | null;
+  discount_value: string | null;
+  discount_amount: string;
+  min_order_amount: string | null;
+  shortfall_amount: string;
+  reason: string | null;
 }
 
 export interface CreatePublicStorefrontOrderQueryRow3 {
@@ -435,4 +474,22 @@ export interface BiteshipWebhookPayload {
 
 export interface OrgIdRow {
   id: string;
+}
+
+export interface IndonesiaPostalCodeItem {
+  postal_code: string;
+  label: string;
+  subdistrict: string;
+  district: string;
+  city: string;
+  province: string;
+}
+
+export interface IndonesiaPostalCodeRow {
+  postal_code: string;
+  subdistrict: string;
+  district: string;
+  city: string;
+  province: string;
+  subdistrict_count: number;
 }

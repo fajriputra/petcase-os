@@ -4829,6 +4829,7 @@ model PublicBookingRequest {
   speciesLabel           String              @map("species_label")
   requestedStartAt       DateTime            @db.Timestamptz(6) @map("requested_start_at")
   notes                  String?
+  voucherCode            String?             @map("voucher_code")
   status                 PublicBookingStatus @default(PENDING)
   rejectionReason        String?             @map("rejection_reason")
   convertedAppointmentId String?             @db.Uuid @map("converted_appointment_id")
@@ -4862,8 +4863,11 @@ model StorefrontOrder {
   destinationPostalCode     String?               @map("destination_postal_code")
   destinationBiteshipAreaId String?               @map("destination_biteship_area_id")
   shippingFee               Decimal               @default(0) @db.Decimal(20, 4) @map("shipping_fee")
-  subtotalAmount  Decimal               @db.Decimal(20, 4) @map("subtotal_amount")
-  totalAmount     Decimal               @db.Decimal(20, 4) @map("total_amount")
+  subtotalAmount            Decimal               @db.Decimal(20, 4) @map("subtotal_amount")
+  voucherId                 String?               @db.Uuid @map("voucher_id")
+  voucherCode               String?               @map("voucher_code")
+  discountAmount            Decimal               @default(0) @db.Decimal(20, 4) @map("discount_amount")
+  totalAmount               Decimal               @db.Decimal(20, 4) @map("total_amount")
   trackingNumber  String?               @map("tracking_number")
   notes           String?
   createdAt       DateTime              @default(now()) @db.Timestamptz(6) @map("created_at")
@@ -5650,4 +5654,17 @@ model UserDeviceToken {
   @@unique([userId, pushToken])
   @@index([userId, isActive, lastSeenAt])
   @@map("user_device_tokens")
+}
+
+model IndonesiaRegion {
+  code       String  @id
+  level      Int     @db.SmallInt
+  parentCode String? @map("parent_code")
+  name       String
+  postalCode String? @map("postal_code")
+  searchPath String  @map("search_path")
+
+  @@index([level, parentCode, name])
+  @@index([postalCode])
+  @@map("indonesia_regions")
 }

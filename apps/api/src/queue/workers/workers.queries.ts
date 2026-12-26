@@ -110,6 +110,56 @@ export const COUNT_ALL_PENDING_WHATSAPP_SQL = `
     AND status = 'PENDING'::"DeliveryStatus"
 `;
 
+/**
+ * Antrean non-transaksional (pengingat jadwal, vaksin, re-engagement, pengingat langganan, kampanye)
+ * yang ditunda pada jam tenang 21:00–08:00 WIB.
+ */
+export const COUNT_DEFERRED_QUIET_WHATSAPP_SQL = `
+  SELECT count(*)::int AS count
+  FROM notification_deliveries
+  WHERE organization_id = $1
+    AND channel = 'WHATSAPP'::"NotificationChannel"
+    AND status = 'PENDING'::"DeliveryStatus"
+    AND (
+      idempotency_key LIKE 'auto:appt-reminder:%'
+      OR idempotency_key LIKE 'auto:vac-reminder:%'
+      OR idempotency_key LIKE 'auto:reengage:%'
+      OR idempotency_key LIKE 'reengage:%'
+      OR idempotency_key LIKE 'sub-rem-wa:%'
+      OR idempotency_key LIKE 'camp:%'
+    )
+`;
+
+export const LIST_PENDING_URGENT_WHATSAPP_DELIVERIES_SQL = `
+  WITH claimed AS (
+    SELECT id
+    FROM notification_deliveries
+    WHERE organization_id = $1
+      AND channel = 'WHATSAPP'::"NotificationChannel"
+      AND status = 'PENDING'::"DeliveryStatus"
+      AND updated_at <= NOW()
+      AND (
+        idempotency_key IS NULL
+        OR (
+          idempotency_key NOT LIKE 'auto:appt-reminder:%'
+          AND idempotency_key NOT LIKE 'auto:vac-reminder:%'
+          AND idempotency_key NOT LIKE 'auto:reengage:%'
+          AND idempotency_key NOT LIKE 'reengage:%'
+          AND idempotency_key NOT LIKE 'sub-rem-wa:%'
+          AND idempotency_key NOT LIKE 'camp:%'
+        )
+      )
+    ORDER BY created_at ASC
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+  )
+  UPDATE notification_deliveries nd
+  SET updated_at = NOW() + INTERVAL '2 minutes'
+  FROM claimed
+  WHERE nd.id = claimed.id AND nd.organization_id = $1
+  RETURNING nd.id, nd.organization_id, nd.destination, nd.subject, nd.rendered_body
+`;
+
 export const FIND_ACTIVE_WHATSAPP_CHANNEL_SQL = `
   SELECT
     c.id,
@@ -333,7 +383,7 @@ export const LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL = `
 `;
 
 export const LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL = `
-  SELECT so.id, so.order_number
+  SELECT so.id, so.order_number, so.customer_name, so.customer_phone, so.customer_email, so.voucher_id
   FROM storefront_orders so
   LEFT JOIN LATERAL (
     SELECT metadata
@@ -352,6 +402,43 @@ export const LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL = `
   ORDER BY so.created_at ASC
   LIMIT 50
   FOR UPDATE OF so SKIP LOCKED
+`;
+
+export const DECREMENT_EXPIRED_ORDER_VOUCHER_USAGE_SQL = `
+  UPDATE promo_vouchers
+  SET usage_count = GREATEST(0, usage_count - 1), updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
+`;
+
+export const SUMMARIZE_ORG_INVENTORY_ALERTS_SQL = `
+  WITH low_stock AS (
+    SELECT pv.id
+    FROM product_variants pv
+    LEFT JOIN stock_balances sb
+      ON sb.organization_id = pv.organization_id AND sb.product_variant_id = pv.id
+    WHERE pv.organization_id = $1
+      AND pv.is_active = true
+      AND pv.deleted_at IS NULL
+      AND pv.reorder_level IS NOT NULL
+      AND pv.reorder_level > 0
+    GROUP BY pv.id, pv.reorder_level
+    HAVING COALESCE(SUM(sb.quantity_on_hand - sb.quantity_reserved), 0) <= pv.reorder_level
+  ),
+  expiring AS (
+    SELECT pb.id
+    FROM product_batches pb
+    JOIN stock_balances sb
+      ON sb.organization_id = pb.organization_id AND sb.batch_id = pb.id
+    WHERE pb.organization_id = $1
+      AND pb.is_recalled = false
+      AND pb.expires_at IS NOT NULL
+      AND pb.expires_at <= CURRENT_DATE + INTERVAL '30 days'
+    GROUP BY pb.id
+    HAVING COALESCE(SUM(sb.quantity_on_hand), 0) > 0
+  )
+  SELECT
+    (SELECT COUNT(*)::int FROM low_stock) AS low_stock_count,
+    (SELECT COUNT(*)::int FROM expiring) AS expiring_batch_count
 `;
 
 export const CANCEL_EXPIRED_STOREFRONT_ORDER_SQL = `

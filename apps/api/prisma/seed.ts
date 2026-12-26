@@ -11,6 +11,7 @@ import {
   SEED_SPECIES_AND_BREEDS,
 } from './seed-catalog.ts';
 import { DEFAULT_CMS_ARTICLES, DEFAULT_PLATFORM_SITE_SETTINGS } from './seed-platform-defaults.ts';
+import { seedIndonesiaRegions } from './seed-regions.ts';
 
 const rootEnvPath = path.resolve(process.cwd(), '../../.env');
 if (fs.existsSync(rootEnvPath)) {
@@ -304,6 +305,8 @@ async function runSeed(): Promise<void> {
       }
     }
 
+    const regionsResult = await seedIndonesiaRegions(client);
+
     await client.query('COMMIT');
 
     console.log(
@@ -319,6 +322,8 @@ async function runSeed(): Promise<void> {
           plan_entitlements: entitlementCount,
           cms_articles_seeded: DEFAULT_CMS_ARTICLES.length,
           site_settings_seeded: Object.keys(DEFAULT_PLATFORM_SITE_SETTINGS).length,
+          indonesia_regions_rows: regionsResult.totalRows,
+          indonesia_regions_skipped: regionsResult.skipped,
           platform_admin_email: platformAdminEmail,
         },
         null,

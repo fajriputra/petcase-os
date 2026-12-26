@@ -13,6 +13,7 @@ import { sha256Hex } from '../../common/security/crypto.util';
 import { formatDateOnly } from '../../common/utils/format.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { AutoNotificationService } from '../notifications/auto-notification.service';
 import type {
   AddEncounterDiagnosisDto,
   AddObservationDto,
@@ -125,6 +126,7 @@ export class ClinicalService {
     private readonly idempotency: IdempotencyService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly autoNotify: AutoNotificationService,
   ) {}
 
   async listEncounters(
@@ -769,6 +771,7 @@ export class ClinicalService {
       });
     }
 
+    let clinicalEmail: { to: string; subject: string; heading: string; body: string } | null = null;
     const res = await this.prisma.withTenantTransaction(orgId, async (client) => {
       return this.idempotency.executeInTenantTx<EncounterDetailView>(client, {
         organizationId: orgId,
@@ -825,11 +828,44 @@ export class ClinicalService {
             },
           });
 
+          const ownerContact = await this.autoNotify.findPetPrimaryOwnerContactInTx(client, {
+            organizationId: orgId,
+            petId: enc.pet_id,
+            branchId,
+          });
+          if (ownerContact) {
+            const petLabel = ownerContact.pet_name ?? 'anabul Anda';
+            const branchLabel = ownerContact.branch_name ?? 'klinik kami';
+            const msg = `Halo ${ownerContact.customer_name ?? 'Pemilik Anabul'}, kunjungan pemeriksaan klinis untuk ${petLabel} di ${branchLabel} telah selesai. Ringkasan kunjungan dan instruksi perawatan dapat dilihat di Portal Anabul Pawsnora.`;
+            if (ownerContact.customer_phone) {
+              await this.autoNotify.enqueueWhatsappInTx(client, {
+                organizationId: orgId,
+                recipientCustomerId: ownerContact.customer_id,
+                recipientPhone: ownerContact.customer_phone,
+                subject: `Ringkasan Kunjungan ${petLabel}`,
+                body: msg,
+                idempotencyKey: `auto:clinical-finalized:${encounterId}`,
+              });
+            }
+            if (ownerContact.customer_email) {
+              clinicalEmail = {
+                to: ownerContact.customer_email,
+                subject: `Ringkasan Kunjungan Klinis ${petLabel} — ${branchLabel}`,
+                heading: `Ringkasan pemeriksaan ${petLabel} sudah tersedia`,
+                body: msg,
+              };
+            }
+          }
+
           const loaded = await this.loadEncounterDetailInTx(client, orgId, encounterId);
           return loaded!;
         },
       });
     });
+
+    if (clinicalEmail) {
+      this.autoNotify.sendCustomerEmailBestEffort(clinicalEmail);
+    }
 
     return res.body;
   }

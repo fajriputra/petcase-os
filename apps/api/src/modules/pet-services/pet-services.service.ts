@@ -386,6 +386,7 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<GroomingBookingView> {
     const { orgId, branchId } = this.requireContext(auth);
+    let groomingEmail: { to: string; subject: string; heading: string; body: string } | null = null;
     const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const existing = await client.query<TransitionGroomingStatusQueryRow>(
         TRANSITION_GROOMING_STATUS_SELECT_GROOMING_BOOKINGS_SQL,
@@ -457,20 +458,33 @@ export class PetServicesService {
           petId: nextView.pet_id,
           branchId,
         });
+        const msg = `Halo ${contact?.customer_name ?? 'Pemilik Anabul'}, perawatan grooming untuk ${nextView.pet_name} di ${contact?.branch_name ?? 'cabang kami'} sudah selesai dan siap dijemput!`;
         if (contact?.customer_phone) {
           await this.autoNotify.enqueueWhatsappInTx(client, {
             organizationId: orgId,
             recipientCustomerId: nextView.customer_id,
             recipientPhone: contact.customer_phone,
             subject: `Grooming ${nextView.pet_name} Selesai`,
-            body: `Halo ${contact.customer_name ?? 'Pemilik Anabul'}, perawatan grooming untuk ${nextView.pet_name} di ${contact.branch_name ?? 'cabang kami'} sudah SELESAI dan siap dijemput!`,
+            body: msg,
             idempotencyKey: `auto:grooming-completed:${bookingId}`,
           });
+        }
+        if (contact?.customer_email) {
+          groomingEmail = {
+            to: contact.customer_email,
+            subject: `Grooming ${nextView.pet_name} Selesai — ${contact.branch_name ?? 'Pawsnora'}`,
+            heading: `${nextView.pet_name} sudah selesai grooming`,
+            body: msg,
+          };
         }
       }
 
       return nextView;
     });
+
+    if (groomingEmail) {
+      this.autoNotify.sendCustomerEmailBestEffort(groomingEmail);
+    }
 
     this.realtime.publishBranchEvent({
       organizationId: orgId,
@@ -1042,7 +1056,8 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<BoardingStayView> {
     const { orgId, branchId } = this.requireContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    let checkInEmail: { to: string; subject: string; heading: string; body: string } | null = null;
+    const stayView = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const existing = await client.query<CheckInBoardingReservationQueryRow>(
         CHECK_IN_BOARDING_RESERVATION_SELECT_BOARDING_RESERVATIONS_SQL,
         [reservationId, orgId, branchId],
@@ -1130,6 +1145,35 @@ export class PetServicesService {
           metadata: { reservation_id: reservationId, room_id: room.id },
         });
 
+        const ownerContact = await this.autoNotify.findPetPrimaryOwnerContactInTx(client, {
+          organizationId: orgId,
+          petId: cur.pet_id,
+          branchId,
+        });
+        if (ownerContact) {
+          const petLabel = ownerContact.pet_name ?? 'anabul Anda';
+          const branchLabel = ownerContact.branch_name ?? 'cabang kami';
+          const msg = `Halo ${ownerContact.customer_name ?? 'Pemilik Anabul'}, ${petLabel} telah resmi check-in Pet Hotel / Penitipan di ${branchLabel} (Kamar ${room.name}). Anda dapat memantau laporan perawatan harian melalui Portal Anabul.`;
+          if (ownerContact.customer_phone) {
+            await this.autoNotify.enqueueWhatsappInTx(client, {
+              organizationId: orgId,
+              recipientCustomerId: ownerContact.customer_id,
+              recipientPhone: ownerContact.customer_phone,
+              subject: `Check-In Pet Hotel ${petLabel}`,
+              body: msg,
+              idempotencyKey: `auto:hotel-checkin:${stay.id}`,
+            });
+          }
+          if (ownerContact.customer_email) {
+            checkInEmail = {
+              to: ownerContact.customer_email,
+              subject: `Check-In Pet Hotel ${petLabel} — ${branchLabel}`,
+              heading: `${petLabel} sudah check-in di ${branchLabel}`,
+              body: msg,
+            };
+          }
+        }
+
         return {
           ...stay,
           room_code: room.code,
@@ -1153,6 +1197,11 @@ export class PetServicesService {
         throw err;
       }
     });
+
+    if (checkInEmail) {
+      this.autoNotify.sendCustomerEmailBestEffort(checkInEmail);
+    }
+    return stayView;
   }
 
   async listBoardingStays(
@@ -1354,7 +1403,7 @@ export class PetServicesService {
     correlationId: string,
   ): Promise<BoardingStayView> {
     const { orgId, branchId } = this.requireContext(auth);
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const checkedOut = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const existing = await client.query<CheckOutBoardingStayQueryRow>(
         CHECK_OUT_BOARDING_STAY_SELECT_BOARDING_STAYS_SQL,
         [stayId, orgId, branchId],
@@ -1398,14 +1447,52 @@ export class PetServicesService {
       });
 
       const stay = upd.rows[0]!;
+      const ownerContact = await this.autoNotify.findPetPrimaryOwnerContactInTx(client, {
+        organizationId: orgId,
+        petId: stay.pet_id,
+        branchId,
+      });
+      let checkOutEmail: { to: string; subject: string; heading: string; body: string } | null =
+        null;
+      if (ownerContact) {
+        const petLabel = ownerContact.pet_name ?? 'anabul Anda';
+        const branchLabel = ownerContact.branch_name ?? 'cabang kami';
+        const msg = `Halo ${ownerContact.customer_name ?? 'Pemilik Anabul'}, sesi Pet Hotel / Penitipan untuk ${petLabel} di ${branchLabel} telah selesai (check-out). Terima kasih telah mempercayakan perawatan anabul Anda bersama kami!`;
+        if (ownerContact.customer_phone) {
+          await this.autoNotify.enqueueWhatsappInTx(client, {
+            organizationId: orgId,
+            recipientCustomerId: ownerContact.customer_id,
+            recipientPhone: ownerContact.customer_phone,
+            subject: `Check-Out Pet Hotel ${petLabel}`,
+            body: msg,
+            idempotencyKey: `auto:hotel-checkout:${stayId}`,
+          });
+        }
+        if (ownerContact.customer_email) {
+          checkOutEmail = {
+            to: ownerContact.customer_email,
+            subject: `Check-Out Pet Hotel ${petLabel} — ${branchLabel}`,
+            heading: `Sesi Pet Hotel ${petLabel} telah selesai`,
+            body: msg,
+          };
+        }
+      }
       return {
-        ...stay,
-        checked_in_at: toIso(stay.checked_in_at),
-        checked_out_at: toIsoOrNull(stay.checked_out_at),
-        created_at: toIso(stay.created_at),
-        updated_at: toIso(stay.updated_at),
+        view: {
+          ...stay,
+          checked_in_at: toIso(stay.checked_in_at),
+          checked_out_at: toIsoOrNull(stay.checked_out_at),
+          created_at: toIso(stay.created_at),
+          updated_at: toIso(stay.updated_at),
+        },
+        checkOutEmail,
       };
     });
+
+    if (checkedOut.checkOutEmail) {
+      this.autoNotify.sendCustomerEmailBestEffort(checkedOut.checkOutEmail);
+    }
+    return checkedOut.view;
   }
 
   async confirmBoardingDeposit(

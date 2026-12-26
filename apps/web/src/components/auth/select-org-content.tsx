@@ -110,8 +110,8 @@ export function SelectOrgContent() {
             </h1>
             <p className="mt-1.5 text-[15px] text-ink-soft">
               {canCreateOrg
-                ? 'Masuk ke ruang kerja cabang Anda atau buat bisnis baru.'
-                : 'Pilih ruang kerja bisnis tempat Anda bertugas.'}
+                ? 'Siapkan bisnis pertama Anda untuk mulai menggunakan Pawsnora.'
+                : 'Pilih ruang kerja bisnis yang ingin Anda buka.'}
             </p>
           </div>
           {canCreateOrg && (
@@ -120,7 +120,7 @@ export function SelectOrgContent() {
               className="inline-flex h-10 items-center gap-2 rounded-md bg-forest-700 px-4 text-sm font-medium text-white hover:bg-forest-800"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Buat bisnis baru</span>
+              <span>Siapkan bisnis Anda</span>
             </Link>
           )}
         </div>

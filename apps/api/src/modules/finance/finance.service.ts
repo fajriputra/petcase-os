@@ -21,6 +21,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import type { StockMovementLineInput } from '../inventory/inventory.types';
+import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import {
   CASH_SESSION_DOC_TYPE,
@@ -126,6 +127,7 @@ import {
   CREATE_REFUND_SELECT_REFUNDS_SQL,
   FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL,
   CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL,
+  DECREMENT_STOREFRONT_VOUCHER_USAGE_BY_WEBHOOK_SQL,
   FIND_ORG_ACTIVE_GATEWAY_CREDENTIALS_SQL,
   FIND_ORG_BY_SLUG_FOR_WEBHOOK_SQL,
   FIND_POS_BRANCH_STATIC_QRIS_SQL,
@@ -177,6 +179,7 @@ export class FinanceService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
+    private readonly autoNotify: AutoNotificationService,
   ) {}
 
   // ==================== CASH SESSIONS ====================
@@ -1335,16 +1338,27 @@ export class FinanceService {
               ]);
             }
           } else if (normalizedStatus === 'FAILED' && ord.order_status === 'PENDING_PAYMENT') {
-            await client.query(CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL, [ord.order_id, org.id]);
-            await client.query(RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL, [
-              org.id,
-              ord.order_id,
-            ]);
-            await client.query(INSERT_STOREFRONT_CANCELLED_TRACKING_EVENT_SQL, [
-              org.id,
-              ord.order_id,
-              `Pembayaran QRIS pesanan ${ord.order_number} kedaluwarsa atau dibatalkan; reservasi stok dilepaskan otomatis.`,
-            ]);
+            const cancelRes = await client.query<{ id: string; voucher_id: string | null }>(
+              CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL,
+              [ord.order_id, org.id],
+            );
+            if (cancelRes.rows[0]) {
+              await client.query(RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL, [
+                org.id,
+                ord.order_id,
+              ]);
+              if (cancelRes.rows[0].voucher_id) {
+                await client.query(DECREMENT_STOREFRONT_VOUCHER_USAGE_BY_WEBHOOK_SQL, [
+                  org.id,
+                  cancelRes.rows[0].voucher_id,
+                ]);
+              }
+              await client.query(INSERT_STOREFRONT_CANCELLED_TRACKING_EVENT_SQL, [
+                org.id,
+                ord.order_id,
+                `Pembayaran QRIS pesanan ${ord.order_number} kedaluwarsa atau dibatalkan; reservasi stok dilepaskan otomatis.`,
+              ]);
+            }
           }
 
           return {
@@ -1628,6 +1642,16 @@ export class FinanceService {
   ): Promise<SaleView> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
+
+    let posReceiptEmail: {
+      to: string;
+      saleCode: string;
+      customerName: string;
+      branchName: string;
+      grandTotal: string;
+      discountTotal: string;
+      itemCount: number;
+    } | null = null;
 
     const exec = await this.prisma.withTenantTransaction(orgId, async (client) => {
       return this.idempotency.executeInTenantTx<SaleView>(client, {
@@ -1928,6 +1952,46 @@ export class FinanceService {
             payload: { sale_id: sale.id, invoice_id: invoiceId, grand_total: grandTotal },
           });
 
+          // 7. Kirim Struk Digital (E-Receipt) otomatis ke WA & Email bila pelanggan tertaut
+          if (dto.customer_id) {
+            const custContact = await this.autoNotify.findCustomerContactInTx(client, {
+              organizationId: orgId,
+              customerId: dto.customer_id,
+              branchId,
+            });
+            if (custContact) {
+              const branchLabel = custContact.branch_name ?? 'cabang kami';
+              const totalRp = Math.round(Number(grandTotal)).toLocaleString('id-ID');
+              const discNum = Number(discountTotal);
+              const discPart =
+                discNum > 0
+                  ? ` (termasuk diskon Rp ${Math.round(discNum).toLocaleString('id-ID')})`
+                  : '';
+              const receiptMsg = `Halo ${custContact.customer_name ?? 'Pelanggan'}, terima kasih telah bertransaksi di ${branchLabel}! Struk digital ${saleSeq.formattedCode}: ${saleLinesOut.length} item, total bayar Rp ${totalRp}${discPart}. Riwayat transaksi dapat dilihat di Portal Anabul.`;
+              if (custContact.customer_phone) {
+                await this.autoNotify.enqueueWhatsappInTx(client, {
+                  organizationId: orgId,
+                  recipientCustomerId: dto.customer_id,
+                  recipientPhone: custContact.customer_phone,
+                  subject: `Struk Digital ${saleSeq.formattedCode}`,
+                  body: receiptMsg,
+                  idempotencyKey: `auto:pos-receipt:${sale.id}`,
+                });
+              }
+              if (custContact.customer_email) {
+                posReceiptEmail = {
+                  to: custContact.customer_email,
+                  saleCode: saleSeq.formattedCode,
+                  customerName: custContact.customer_name ?? 'Pelanggan',
+                  branchName: branchLabel,
+                  grandTotal,
+                  discountTotal,
+                  itemCount: saleLinesOut.length,
+                };
+              }
+            }
+          }
+
           return {
             id: sale.id,
             branch_id: branchId,
@@ -1949,6 +2013,30 @@ export class FinanceService {
         },
       });
     });
+
+    if (posReceiptEmail) {
+      const rec = posReceiptEmail as {
+        to: string;
+        saleCode: string;
+        customerName: string;
+        branchName: string;
+        grandTotal: string;
+        discountTotal: string;
+        itemCount: number;
+      };
+      const totalRp = Math.round(Number(rec.grandTotal)).toLocaleString('id-ID');
+      const discNum = Number(rec.discountTotal);
+      const discPart =
+        discNum > 0
+          ? ` (termasuk potongan diskon Rp ${Math.round(discNum).toLocaleString('id-ID')})`
+          : '';
+      this.autoNotify.sendCustomerEmailBestEffort({
+        to: rec.to,
+        subject: `Struk Digital ${rec.saleCode} — ${rec.branchName}`,
+        heading: `Pembayaran ${rec.saleCode} telah diterima`,
+        body: `Halo ${rec.customerName}, terima kasih atas kunjungan Anda di ${rec.branchName}. Transaksi ${rec.saleCode} (${rec.itemCount} item) dengan total Rp ${totalRp}${discPart} telah lunas.`,
+      });
+    }
 
     return exec.body;
   }
