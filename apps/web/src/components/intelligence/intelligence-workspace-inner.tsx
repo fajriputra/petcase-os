@@ -37,6 +37,22 @@ export function IntelligenceWorkspaceInner({
   const [ediSupplierId, setEdiSupplierId] = useState('');
   const [ediDocNum, setEdiDocNum] = useState('');
 
+  const aiStatusQuery = useQuery({
+    queryKey: ['intelligence', orgId, branchId, 'ai-status'],
+    enabled: Boolean(branchId) && tab === 'ai',
+    staleTime: 60_000,
+    queryFn: async () =>
+      (
+        await apiRequest<{ configured: boolean; mode: 'AI_GENERATIVE' | 'CONTROLLED_TEMPLATE' }>(
+          '/intelligence/ai/status',
+          {
+            organizationId: orgId,
+            branchId,
+          },
+        )
+      ).data,
+  });
+
   const aiQuery = useQuery({
     queryKey: ['intelligence', orgId, branchId, 'ai'],
     enabled: Boolean(branchId) && tab === 'ai',
@@ -182,6 +198,13 @@ export function IntelligenceWorkspaceInner({
         <Panel
           title="Asisten AI Klinis & Admin Terkendali"
           description="Seluruh draf diberi tanda air wajib verifikasi dokter hewan/staf dan terekam di jejak audit permanen."
+          actions={
+            aiStatusQuery.data ? (
+              <Badge tone={aiStatusQuery.data.configured ? 'ok' : 'neutral'}>
+                {aiStatusQuery.data.configured ? 'AI Generatif Aktif' : 'Mode Template Terkendali'}
+              </Badge>
+            ) : undefined
+          }
         >
           {canManage && (
             <div className="mb-5 space-y-3 rounded-xl border border-line bg-paper/35 p-4">
@@ -240,6 +263,13 @@ export function IntelligenceWorkspaceInner({
                       >
                         {formatEnumLabel(log.review_status)}
                       </Badge>
+                      {log.model_label && (
+                        <Badge tone={log.model_label.startsWith('gemini-') ? 'ok' : 'neutral'}>
+                          {log.model_label.startsWith('gemini-')
+                            ? 'AI Generatif'
+                            : 'Template Terkendali'}
+                        </Badge>
+                      )}
                     </div>
                     <span className="text-xs text-ink-mute">{formatDateTime(log.created_at)}</span>
                   </div>

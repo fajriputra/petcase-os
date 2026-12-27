@@ -5,6 +5,7 @@ import { DomainException } from '../../common/exceptions/domain.exception';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { GeminiAssistClient } from './gemini-assist.client';
 import type {
   ComputeDemandForecastDto,
   CreateAiDraftDto,
@@ -36,60 +37,21 @@ import {
   REVIEW_AI_DRAFT_UPDATE_AI_ASSIST_LOGS_SQL,
 } from './intelligence.queries';
 
-function buildControlledDraft(kind: AiAssistKind, inputSummary: string): string {
-  const clean = inputSummary.trim();
-  const header = '[DRAF AI TERKENDALI — WAJIB VERIFIKASI DOKTER HEWAN / STAF SEBELUM DIGUNAKAN]';
-  switch (kind) {
-    case 'SOAP_DRAFT':
-      return [
-        header,
-        '',
-        'S (Subjective):',
-        `- Ringkasan keluhan berdasarkan catatan masuk: ${clean}`,
-        '',
-        'O (Objective):',
-        '- [Lengkapi suhu tubuh, berat badan, frekuensi nadi/napas, dan temuan pemeriksaan fisik dokter hewan]',
-        '',
-        'A (Assessment):',
-        '- [Diisi dokter hewan pemeriksa berdasarkan temuan klinis & hasil penunjang]',
-        '',
-        'P (Plan):',
-        '- [Tentukan rencana terapi, dosis obat terverifikasi, edukasi pemilik, serta jadwal kontrol]',
-      ].join('\n');
-    case 'DISCHARGE_SUMMARY':
-      return [
-        header,
-        '',
-        'Ringkasan Pulang Pasien:',
-        `- Kondisi & latar belakang kunjungan: ${clean}`,
-        '- Instruksi perawatan rumah: pastikan anabul cukup minum, istirahat di ruang tenang, dan ikuti jadwal obat sesuai resep resmi dokter hewan.',
-        '- Tanda bahaya: segera hubungi klinik IGD 24 jam bila muncul muntah berulang, lemas berat, atau sesak napas.',
-        '- Jadwal kontrol ulang: [Isi tanggal kontrol oleh dokter hewan].',
-      ].join('\n');
-    case 'ADMIN_REPLY':
-      return [
-        header,
-        '',
-        `Halo Kak, terima kasih telah menghubungi cabang kami terkait: "${clean}".`,
-        'Tim kami siap membantu pengecekan jadwal layanan / ketersediaan produk tersebut. Mohon konfirmasi nama anabul serta waktu kunjungan yang diinginkan agar dapat langsung kami bantu jadwalkan.',
-      ].join('\n');
-    case 'CLINICAL_SUMMARY':
-      return [
-        header,
-        '',
-        'Ikhtisar Kronologis Kasus:',
-        `- Pokok catatan klinis: ${clean}`,
-        '- Poin tindak lanjut: konfirmasi kelengkapan hasil lab, kepatuhan terapi, dan jadwal evaluasi berikutnya bersama dokter hewan penanggung jawab.',
-      ].join('\n');
-  }
-}
-
 @Injectable()
 export class IntelligenceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly gemini: GeminiAssistClient,
   ) {}
+
+  getAiStatus(): { configured: boolean; mode: 'AI_GENERATIVE' | 'CONTROLLED_TEMPLATE' } {
+    const configured = this.gemini.isConfigured();
+    return {
+      configured,
+      mode: configured ? 'AI_GENERATIVE' : 'CONTROLLED_TEMPLATE',
+    };
+  }
 
   async listAiLogs(auth: AuthContext): Promise<AiAssistLogView[]> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
@@ -112,8 +74,11 @@ export class IntelligenceService {
       .createHash('sha256')
       .update(`${dto.assist_kind}:${dto.input_summary.trim()}`)
       .digest('hex');
-    const draftOutput = buildControlledDraft(dto.assist_kind, dto.input_summary);
-    const modelLabel = process.env['AI_ASSIST_MODEL'] ?? 'petcare-controlled-template-v1';
+
+    // Panggil Gemini API DI LUAR transaksi PostgreSQL agar HTTP I/O tidak pernah menahan koneksi DB.
+    const generated = await this.gemini.generateDraft(dto.assist_kind, dto.input_summary);
+    const draftOutput = generated.text;
+    const modelLabel = generated.model;
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const res = await client.query<Record<string, unknown>>(
@@ -142,7 +107,12 @@ export class IntelligenceService {
         resourceId: String(row.id),
         outcome: 'SUCCESS',
         correlationId,
-        metadata: { assist_kind: dto.assist_kind, prompt_hash: promptHash },
+        metadata: {
+          assist_kind: dto.assist_kind,
+          prompt_hash: promptHash,
+          ai_source: generated.source,
+          model: modelLabel,
+        },
       });
       return this.mapAiLog(row);
     });

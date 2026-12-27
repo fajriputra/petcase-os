@@ -391,7 +391,7 @@ export const SEED_PLANS: readonly PlanSeed[] = [
     code: 'CLINIC_PRO',
     name: 'Klinik Hewan Pro',
     description:
-      'Paket lengkap untuk praktik & klinik dokter hewan hingga 3 cabang (SOAP, farmasi FEFO, pengadaan & webhook).',
+      'Paket lengkap untuk praktik & klinik dokter hewan hingga 3 cabang (SOAP, laboratorium, farmasi FEFO, pengadaan & webhook).',
     billingInterval: 'MONTHLY',
     currencyCode: 'IDR',
     priceAmount: '799000.0000',

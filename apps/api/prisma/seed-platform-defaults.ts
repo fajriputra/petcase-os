@@ -384,13 +384,13 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
       id: 'billing',
       question: 'Metode pembayaran apa saja yang didukung untuk langganan paket bisnis?',
       answer:
-        'Langganan SaaS diproses otomatis melalui Midtrans: mendukung QRIS Dinamis, GoPay, ShopeePay, Virtual Account 6 bank (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga), serta Alfamart dan Indomaret. Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis.',
+        'Kami mendukung QRIS Dinamis, GoPay, ShopeePay, Virtual Account 6 bank (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga), serta Alfamart dan Indomaret. Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis tanpa denda.',
     },
     {
       id: 'security',
       question: 'Bagaimana keamanan data antar-bisnis dan kepatuhan UU PDP?',
       answer:
-        'Pawsnora menerapkan isolasi data per organisasi hingga tingkat baris database (PostgreSQL RLS), otorisasi RBAC 9 peran per cabang, dukungan MFA TOTP & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
+        'Pawsnora menerapkan isolasi data yang ketat antar organisasi bisnis, pengaturan hak akses 9 peran staf per cabang, verifikasi dua langkah (MFA) & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
     },
   ],
   midtrans_payment_methods: {

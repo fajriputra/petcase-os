@@ -8,6 +8,7 @@ import {
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { PublicRateLimit } from '../../common/rate-limit/public-rate-limit.decorator';
 import {
   ComputeDemandForecastDto,
   CreateAiDraftDto,
@@ -21,6 +22,13 @@ import { IntelligenceService } from './intelligence.service';
 export class IntelligenceController {
   constructor(private readonly service: IntelligenceService) {}
 
+  @Get('ai/status')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('intelligence.read')
+  getAiStatus() {
+    return this.service.getAiStatus();
+  }
+
   @Get('ai/logs')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('intelligence.read')
@@ -31,6 +39,7 @@ export class IntelligenceController {
   @Post('ai/draft')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('intelligence.manage')
+  @PublicRateLimit({ keyPrefix: 'intelligence-ai-draft', limit: 20, windowSeconds: 300 })
   createAiDraft(
     @CurrentAuth() auth: AuthContext,
     @Body() dto: CreateAiDraftDto,

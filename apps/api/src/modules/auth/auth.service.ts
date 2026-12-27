@@ -1404,15 +1404,29 @@ export class AuthService {
           OAUTH_SELECT_USER_BY_EMAIL_SQL,
           [email],
         );
-        const emailMatch = byEmail.rows[0] ?? null;
-        if (emailMatch && emailMatch.principal_type === 'PLATFORM_ADMIN') {
+        existingUser = byEmail.rows[0] ?? null;
+      }
+
+      if (existingUser) {
+        if (existingUser.principal_type === 'PLATFORM_ADMIN') {
           throw new DomainException({
             status: HttpStatus.FORBIDDEN,
             code: 'FORBIDDEN',
             message: 'Akun Pemilik SaaS wajib masuk menggunakan kata sandi dan MFA TOTP.',
           });
         }
-        existingUser = emailMatch;
+        const mfaRes = await client.query<{ id: string }>(LOGIN_SELECT_MFA_FACTORS_SQL, [
+          existingUser.id,
+        ]);
+        if (mfaRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.FORBIDDEN,
+            code: 'FORBIDDEN',
+            subCode: 'MFA_REQUIRED',
+            message:
+              'Akun ini mengaktifkan verifikasi dua langkah (MFA). Silakan masuk dengan Email & Kata Sandi lalu masukkan kode 6 digit autentikator.',
+          });
+        }
       }
 
       if (!existingUser) {

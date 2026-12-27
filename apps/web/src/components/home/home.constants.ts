@@ -572,7 +572,7 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
     branchLimit: 'Hingga 3 Cabang',
     staffLimit: 'Hingga 25 Anggota Tim',
     features: [
-      'Seluruh fitur Starter + Rekam Medis SOAP terkunci & Buku Vaksin Digital',
+      'Seluruh fitur Starter + Rekam Medis SOAP terkunci, Buku Vaksin & Order Laboratorium',
       'Farmasi FEFO, obat racikan, kontrol kedaluwarsa & buku besar narkotika',
       'Pengadaan pemasok (PO, GRN, retur), transfer antar-cabang & webhook API',
       'Booking online 24/7, QRIS dinamis, chat cabang realtime & laporan BI',
@@ -591,7 +591,7 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
     staffLimit: 'Hingga 200 Anggota Tim',
     features: [
       'Seluruh fitur Klinik Pro + Rawat Inap Bangsal/ICU, IGD 24 Jam & Bedah 8-Langkah',
-      'Bank darah, monitor ICU lanjutan, order laboratorium & lampiran radiologi',
+      'Bank darah, monitor ICU lanjutan, lampiran radiologi & peralatan medis',
       'Akuntansi Buku Besar Double-Entry, Neraca, Laba Rugi & e-Faktur DJP',
       'Asisten AI terkendali, Demand Forecasting & EDI Pemasok multi-cabang',
     ],
@@ -649,7 +649,7 @@ export const HOME_PRICING_COMPARISON: readonly HomePricingComparisonRow[] = [
     enterprise: true,
   },
   {
-    feature: 'Rekam Medis SOAP, Vaksinasi & Persetujuan Tindakan',
+    feature: 'Rekam Medis SOAP, Vaksinasi, Persetujuan & Order Laboratorium',
     starter: false,
     professional: true,
     enterprise: true,
@@ -673,7 +673,7 @@ export const HOME_PRICING_COMPARISON: readonly HomePricingComparisonRow[] = [
     enterprise: true,
   },
   {
-    feature: 'Bank Darah, Lab & Radiologi, Akuntansi GL, e-Faktur & AI Terkendali',
+    feature: 'Bank Darah, Monitor ICU, Radiologi, Akuntansi GL, e-Faktur & Asisten AI',
     starter: false,
     professional: false,
     enterprise: true,
@@ -721,7 +721,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     id: 'billing',
     question: 'Metode pembayaran apa saja yang didukung untuk langganan paket bisnis?',
     answer:
-      'Kami mendukung QRIS, Virtual Account (BCA, Mandiri, BNI, BRI), dompet digital, kartu kredit melalui payment gateway, serta transfer bank manual. Upgrade atau perubahan paket dapat dilakukan kapan saja tanpa denda.',
+      'Kami mendukung QRIS Dinamis, GoPay, ShopeePay, Virtual Account 6 bank (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga), serta Alfamart dan Indomaret. Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis tanpa denda.',
   },
   {
     id: 'security',
