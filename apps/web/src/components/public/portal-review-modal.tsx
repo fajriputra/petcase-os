@@ -16,7 +16,7 @@ export interface PortalReviewTarget {
   org_slug: string;
   branch_code: string;
   branch_name: string;
-  verified_source_type: 'ONLINE_ORDER' | 'ONLINE_BOOKING' | 'CLINIC_VISIT';
+  verified_source_type: 'ONLINE_ORDER' | 'ONLINE_BOOKING' | 'CLINIC_VISIT' | 'POS_SALE';
   source_reference: string;
   subtitle: string;
 }
@@ -25,6 +25,7 @@ const SOURCE_LABELS: Readonly<Record<PortalReviewTarget['verified_source_type'],
   ONLINE_ORDER: 'Pembeli Terverifikasi',
   ONLINE_BOOKING: 'Booking Terverifikasi',
   CLINIC_VISIT: 'Kunjungan Klinik Terverifikasi',
+  POS_SALE: 'Transaksi Kasir Terverifikasi',
 };
 
 export function PortalReviewModal({

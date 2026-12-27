@@ -323,3 +323,40 @@ export const PORTAL_SELECT_PET_PHOTOS_BATCH_SQL = `
     AND fa.deleted_at IS NULL
   ORDER BY pp.is_primary DESC, pp.created_at DESC
 `;
+
+export const PORTAL_SELECT_POS_SALES_BY_CUSTOMERS_SQL = `
+  SELECT s.id, s.organization_id, s.branch_id, s.customer_id, s.invoice_id,
+         s.sale_number, s.status::text AS status, s.currency_code,
+         s.subtotal::text AS subtotal, s.discount_total::text AS discount_total,
+         s.tax_total::text AS tax_total, s.grand_total::text AS grand_total,
+         s.completed_at, s.created_at,
+         b.code AS branch_code, b.name AS branch_name
+  FROM sales s
+  LEFT JOIN branches b
+    ON b.id = s.branch_id AND b.organization_id = s.organization_id
+  WHERE s.organization_id = $1
+    AND s.customer_id = ANY($2::uuid[])
+    AND s.status <> 'DRAFT'::"SaleStatus"
+  ORDER BY COALESCE(s.completed_at, s.created_at) DESC
+  LIMIT 100
+`;
+
+export const PORTAL_SELECT_POS_SALE_LINES_BATCH_SQL = `
+  SELECT id, sale_id, description,
+         quantity::text AS quantity, unit_price::text AS unit_price,
+         discount_amount::text AS discount_amount, line_total::text AS line_total
+  FROM sale_lines
+  WHERE organization_id = $1 AND sale_id = ANY($2::uuid[])
+  ORDER BY created_at ASC
+`;
+
+export const PORTAL_SELECT_POS_SALE_PAYMENT_METHODS_BATCH_SQL = `
+  SELECT pa.invoice_id, p.payment_method::text AS payment_method
+  FROM payment_allocations pa
+  JOIN payments p
+    ON p.id = pa.payment_id AND p.organization_id = pa.organization_id
+  WHERE pa.organization_id = $1
+    AND pa.invoice_id = ANY($2::uuid[])
+    AND p.status = 'SUCCEEDED'::"PaymentStatus"
+  ORDER BY p.created_at ASC
+`;

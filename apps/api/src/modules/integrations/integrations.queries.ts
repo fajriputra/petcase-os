@@ -243,7 +243,7 @@ export const SELECT_REENGAGEMENT_CANDIDATES_SQL = `
         FROM sales s
         WHERE s.organization_id = c.organization_id
           AND s.customer_id = c.id
-          AND s.status <> 'CANCELLED'
+          AND s.status = 'COMPLETED'
       ) AS last_sale_at,
       v.pet_name AS upcoming_vaccine_pet_name,
       v.vaccine_name AS upcoming_vaccine_name,

@@ -1,6 +1,14 @@
 'use client';
 
-import { CalendarClock, CalendarPlus, CheckCircle2, PackageCheck, Star, Truck } from 'lucide-react';
+import {
+  CalendarClock,
+  CalendarPlus,
+  CheckCircle2,
+  PackageCheck,
+  ReceiptText,
+  Star,
+  Truck,
+} from 'lucide-react';
 import { useState } from 'react';
 import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
@@ -15,6 +23,7 @@ import type {
   PortalBookingItem,
   PortalOrderItem,
   PortalOrdersBookingsTabProps,
+  PortalPosSaleItem,
 } from './portal.types';
 
 export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProps) {
@@ -45,9 +54,22 @@ export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProp
     },
   });
 
+  const posSalesFeed = useServerInfiniteList<PortalPosSaleItem>({
+    queryKey: ['portal', 'me', 'pos-sales'],
+    enabled,
+    pageSize: 8,
+    fetchPage: async (page, pageSize) => {
+      const res = await apiRequest<PortalPosSaleItem[]>(
+        `/portal/me/pos-sales?page=${page}&page_size=${pageSize}`,
+      );
+      return { items: res.data ?? [], meta: res.meta };
+    },
+  });
+
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2">
         <Panel
           title={`Pesanan Toko Online (${ordersFeed.totalItems})`}
           description="Riwayat belanja produk, nomor resi kurir, status pengiriman, dan ulasan terverifikasi."
@@ -256,6 +278,135 @@ export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProp
                 totalLoaded={bookingsFeed.items.length}
                 totalItems={bookingsFeed.totalItems}
                 endLabel="Seluruh riwayat booking ditampilkan"
+              />
+            </div>
+          )}
+        </Panel>
+      </div>
+
+        <Panel
+          title={`Transaksi Langsung di Kasir Toko (POS) (${posSalesFeed.totalItems})`}
+          description="Riwayat belanja dan layanan yang dibayar langsung di meja kasir cabang menggunakan nomor HP atau Kartu Member QR Anda."
+        >
+          {posSalesFeed.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : posSalesFeed.items.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<ReceiptText className="h-5 w-5" aria-hidden="true" />}
+              title="Belum ada riwayat transaksi kasir POS"
+              description="Saat Anda berbelanja langsung di cabang dan menyebutkan nomor HP atau memindai Kartu Member QR, struk otomatis tersimpan di sini."
+            />
+          ) : (
+            <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
+              {posSalesFeed.items.map((sale) => {
+                const canReview = Boolean(
+                  sale.organization_slug && sale.branch_code && sale.status === 'COMPLETED',
+                );
+                const alreadyReviewed = Boolean(reviewedRefs[sale.sale_number]);
+                const discountNum = Number(sale.discount_total ?? 0);
+                return (
+                  <div
+                    key={sale.id}
+                    className="rounded-xl border border-line bg-paper/40 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-mono text-sm font-semibold text-ink">
+                          {sale.sale_number}
+                        </p>
+                        {sale.payment_methods.length > 0 && (
+                          <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-medium text-ink-soft ring-1 ring-line">
+                            {sale.payment_methods.map((m) => formatEnumLabel(m)).join(' + ')}
+                          </span>
+                        )}
+                      </div>
+                      <Badge
+                        tone={
+                          sale.status === 'COMPLETED'
+                            ? 'ok'
+                            : sale.status === 'VOIDED' || sale.status === 'REFUNDED'
+                              ? 'danger'
+                              : 'warn'
+                        }
+                      >
+                        {formatEnumLabel(sale.status)}
+                      </Badge>
+                    </div>
+
+                    <p className="mt-1 text-ink-soft">
+                      {sale.organization_name}
+                      {sale.branch_name ? ` · ${sale.branch_name}` : ''} ·{' '}
+                      <strong className="text-ink">{formatIdr(sale.grand_total)}</strong>
+                      {discountNum > 0 && (
+                        <span className="ml-1.5 text-forest-700">
+                          (Hemat {formatIdr(sale.discount_total)})
+                        </span>
+                      )}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-mute">
+                      {formatDateTime(sale.completed_at ?? sale.created_at)}
+                    </p>
+
+                    {sale.items.length > 0 && (
+                      <ul className="mt-2 space-y-1 border-t border-line/70 pt-2 text-[11.5px] text-ink-soft">
+                        {sale.items.slice(0, 5).map((line) => (
+                          <li key={line.id} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              {Number(line.quantity)}× {line.description}
+                            </span>
+                            <span className="shrink-0 font-mono text-ink">
+                              {formatIdr(line.line_total)}
+                            </span>
+                          </li>
+                        ))}
+                        {sale.items.length > 5 && (
+                          <li className="text-[11px] text-ink-mute">
+                            +{sale.items.length - 5} item lainnya
+                          </li>
+                        )}
+                      </ul>
+                    )}
+
+                    {canReview && (
+                      <div className="mt-2.5 flex justify-end border-t border-line/70 pt-2.5">
+                        {alreadyReviewed ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-700">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Ulasan terkirim
+                          </span>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            iconLeft={<Star className="h-3.5 w-3.5 text-warn-500" />}
+                            onClick={() =>
+                              setReviewTarget({
+                                org_slug: sale.organization_slug,
+                                branch_code: sale.branch_code!,
+                                branch_name: sale.branch_name ?? sale.organization_name,
+                                verified_source_type: 'POS_SALE',
+                                source_reference: sale.sale_number,
+                                subtitle: `Struk Kasir POS ${sale.sale_number} (${formatIdr(sale.grand_total)})`,
+                              })
+                            }
+                          >
+                            Beri Ulasan ★
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              <InfiniteScrollSentinel
+                hasNextPage={posSalesFeed.hasNextPage}
+                isFetchingNextPage={posSalesFeed.isFetchingNextPage}
+                onLoadMore={posSalesFeed.fetchNextPage}
+                totalLoaded={posSalesFeed.items.length}
+                totalItems={posSalesFeed.totalItems}
+                endLabel="Seluruh transaksi kasir POS ditampilkan"
               />
             </div>
           )}

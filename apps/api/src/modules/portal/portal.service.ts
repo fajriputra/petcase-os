@@ -40,6 +40,9 @@ import {
   PORTAL_SELECT_PET_VACCINATIONS_SQL,
   PORTAL_SELECT_PET_WEIGHT_HISTORY_SQL,
   PORTAL_SELECT_PETS_BY_CUSTOMERS_SQL,
+  PORTAL_SELECT_POS_SALE_LINES_BATCH_SQL,
+  PORTAL_SELECT_POS_SALE_PAYMENT_METHODS_BATCH_SQL,
+  PORTAL_SELECT_POS_SALES_BY_CUSTOMERS_SQL,
   PORTAL_SELECT_PRESCRIPTION_ITEMS_BATCH_SQL,
   PORTAL_SELECT_USER_PROFILE_SQL,
   PORTAL_UPDATE_USER_PHONE_SQL,
@@ -64,6 +67,8 @@ import type {
   PortalOrderTrackingEventView,
   PortalOrderView,
   PortalPetSummaryView,
+  PortalPosSaleLineView,
+  PortalPosSaleView,
   PortalPrescriptionItemView,
   PortalUserProfile,
 } from './portal.types';
@@ -105,6 +110,7 @@ export class PortalService {
     const pets = await this.loadPetsForLinkedClinics(linkedClinics);
     const { items: allBookings } = await this.listBookingsForProfile(profile);
     const { items: allOrders } = await this.listOrdersForProfile(profile);
+    const allPosSales = await this.loadPosSalesForLinkedClinics(linkedClinics);
 
     const nowMs = Date.now();
     const upcomingBookings = allBookings.filter(
@@ -123,6 +129,7 @@ export class PortalService {
         pets_count: pets.length,
         upcoming_bookings_count: upcomingBookings.length,
         recent_orders_count: allOrders.length,
+        recent_pos_sales_count: allPosSales.length,
         unread_chat_count: unreadChatCount,
       },
       linked_clinics: linkedClinics,
@@ -666,6 +673,121 @@ export class PortalService {
     const profile = await this.loadUserProfile(auth.userId);
     const { items, meta } = await this.listBookingsForProfile(profile, pagination);
     return wrapOptionalPagination(items, meta);
+  }
+
+  async listPosSales(
+    auth: AuthContext,
+    pagination?: { page?: string; page_size?: string },
+  ): Promise<PortalPosSaleView[] | EnvelopedPayload<PortalPosSaleView[]>> {
+    const profile = await this.loadUserProfile(auth.userId);
+    const linkedClinics = await this.loadLinkedClinics(profile);
+    const allSales = await this.loadPosSalesForLinkedClinics(linkedClinics);
+    const pag = parsePaginationQuery(pagination?.page, pagination?.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 50,
+    });
+    if (!pag.requested) {
+      return allSales;
+    }
+    const { slice, pagination: meta } = paginateArray(allSales, pag.page, pag.pageSize);
+    return envelopedPaginated(slice, meta.page, meta.page_size, meta.total);
+  }
+
+  private async loadPosSalesForLinkedClinics(
+    linkedClinics: PortalLinkedClinicView[],
+  ): Promise<PortalPosSaleView[]> {
+    const groups = this.groupByOrganization(linkedClinics);
+    const results: PortalPosSaleView[] = [];
+
+    for (const group of groups) {
+      const orgSales = await this.prisma.withTenantTransaction(
+        group.organizationId,
+        async (client) => {
+          const salesRes = await client.query<Record<string, unknown>>(
+            PORTAL_SELECT_POS_SALES_BY_CUSTOMERS_SQL,
+            [group.organizationId, group.customerIds],
+          );
+          if (salesRes.rows.length === 0) return [];
+
+          const saleIds = salesRes.rows.map((r) => String(r.id));
+          const invoiceIds = [
+            ...new Set(
+              salesRes.rows
+                .map((r) => (r.invoice_id ? String(r.invoice_id) : null))
+                .filter((id): id is string => Boolean(id)),
+            ),
+          ];
+
+          const linesRes = await client.query<Record<string, unknown>>(
+            PORTAL_SELECT_POS_SALE_LINES_BATCH_SQL,
+            [group.organizationId, saleIds],
+          );
+
+          const linesBySale = new Map<string, PortalPosSaleLineView[]>();
+          for (const row of linesRes.rows) {
+            const sId = String(row.sale_id);
+            const arr = linesBySale.get(sId) ?? [];
+            arr.push({
+              id: String(row.id),
+              description: String(row.description),
+              quantity: String(row.quantity),
+              unit_price: String(row.unit_price),
+              discount_amount: String(row.discount_amount ?? '0'),
+              line_total: String(row.line_total),
+            });
+            linesBySale.set(sId, arr);
+          }
+
+          const methodsByInvoice = new Map<string, string[]>();
+          if (invoiceIds.length > 0) {
+            const payRes = await client.query<Record<string, unknown>>(
+              PORTAL_SELECT_POS_SALE_PAYMENT_METHODS_BATCH_SQL,
+              [group.organizationId, invoiceIds],
+            );
+            for (const row of payRes.rows) {
+              const invId = String(row.invoice_id);
+              const method = String(row.payment_method);
+              const list = methodsByInvoice.get(invId) ?? [];
+              if (!list.includes(method)) list.push(method);
+              methodsByInvoice.set(invId, list);
+            }
+          }
+
+          return salesRes.rows.map((r): PortalPosSaleView => {
+            const saleId = String(r.id);
+            const invId = r.invoice_id ? String(r.invoice_id) : null;
+            return {
+              id: saleId,
+              organization_id: group.organizationId,
+              organization_name: group.organizationName,
+              organization_slug: group.organizationSlug,
+              branch_id: String(r.branch_id),
+              branch_code: r.branch_code ? String(r.branch_code) : null,
+              branch_name: r.branch_name ? String(r.branch_name) : null,
+              sale_number: String(r.sale_number),
+              status: String(r.status),
+              currency_code: String(r.currency_code ?? 'IDR'),
+              subtotal: String(r.subtotal ?? '0'),
+              discount_total: String(r.discount_total ?? '0'),
+              tax_total: String(r.tax_total ?? '0'),
+              grand_total: String(r.grand_total ?? '0'),
+              payment_methods: invId ? (methodsByInvoice.get(invId) ?? []) : [],
+              completed_at: r.completed_at ? new Date(String(r.completed_at)).toISOString() : null,
+              created_at: new Date(String(r.created_at)).toISOString(),
+              items: linesBySale.get(saleId) ?? [],
+            };
+          });
+        },
+      );
+      results.push(...orgSales);
+    }
+
+    results.sort(
+      (a, b) =>
+        new Date(b.completed_at ?? b.created_at).getTime() -
+        new Date(a.completed_at ?? a.created_at).getTime(),
+    );
+    return results;
   }
 
   private async loadUserProfile(userId: string): Promise<PortalUserProfile> {

@@ -115,6 +115,36 @@ export interface PortalBookingItem {
   rejection_reason: string | null;
 }
 
+export interface PortalPosSaleLineItem {
+  id: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  discount_amount: string;
+  line_total: string;
+}
+
+export interface PortalPosSaleItem {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
+  branch_id: string;
+  branch_code: string | null;
+  branch_name: string | null;
+  sale_number: string;
+  status: string;
+  currency_code: string;
+  subtotal: string;
+  discount_total: string;
+  tax_total: string;
+  grand_total: string;
+  payment_methods: string[];
+  completed_at: string | null;
+  created_at: string;
+  items: PortalPosSaleLineItem[];
+}
+
 export interface PortalOrdersBookingsTabProps {
   enabled: boolean;
 }
@@ -126,6 +156,7 @@ export interface PortalDashboardPayload {
     pets_count: number;
     upcoming_bookings_count: number;
     recent_orders_count: number;
+    recent_pos_sales_count?: number;
     unread_chat_count: number;
   };
 }

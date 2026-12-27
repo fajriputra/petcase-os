@@ -92,6 +92,15 @@ export class PortalController {
     return this.portal.listBookings(auth, { page, page_size: pageSize });
   }
 
+  @Get('pos-sales')
+  listPosSales(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listPosSales(auth, { page, page_size: pageSize });
+  }
+
   @Get('membership-cards')
   listMembershipCards(
     @CurrentAuth() auth: AuthContext,
