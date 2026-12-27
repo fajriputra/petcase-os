@@ -1,7 +1,11 @@
-import { Controller, type MessageEvent, Query, Sse } from '@nestjs/common';
+import { Controller, type MessageEvent, Query, Req, Sse, UseGuards } from '@nestjs/common';
 import type { Observable } from 'rxjs';
 import { CurrentAuth, PrincipalSurface, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
+import {
+  BranchStreamGuard,
+  type RequestWithVerifiedBranchStream,
+} from './branch-stream.guard';
 import { RealtimeService } from './realtime.service';
 
 @Controller('realtime')
@@ -10,12 +14,17 @@ export class RealtimeController {
 
   @Sse('branch-stream')
   @RouteScope('AUTH_ONLY')
+  @UseGuards(BranchStreamGuard)
   streamBranch(
-    @CurrentAuth() auth: AuthContext,
+    @Req() req: RequestWithVerifiedBranchStream,
     @Query('organization_id') organizationId: string,
     @Query('branch_id') branchId: string,
-  ): Promise<Observable<MessageEvent>> {
-    return this.realtime.streamForBranch(auth, organizationId ?? '', branchId ?? '');
+  ): Observable<MessageEvent> {
+    const verified = req.verifiedBranchStream;
+    return this.realtime.createVerifiedBranchStream(
+      verified?.organizationId ?? organizationId ?? '',
+      verified?.branchId ?? branchId ?? '',
+    );
   }
 
   @Sse('portal-stream')

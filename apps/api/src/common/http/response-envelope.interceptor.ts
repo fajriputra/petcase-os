@@ -4,6 +4,7 @@ import {
   Injectable,
   type NestInterceptor,
 } from '@nestjs/common';
+import { SSE_METADATA } from '@nestjs/common/constants';
 import { randomUUID } from 'node:crypto';
 import { map, type Observable } from 'rxjs';
 import type { RequestWithCorrelation } from '../middleware/correlation-id.middleware';
@@ -32,6 +33,10 @@ function isEnvelopedPayload(value: unknown): value is EnvelopedPayload {
 @Injectable()
 export class ResponseEnvelopeInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    // Jangan bungkus endpoint @Sse() agar NestJS SseStream tetap membaca field `type` & `data` asli.
+    if (Reflect.getMetadata(SSE_METADATA, context.getHandler())) {
+      return next.handle();
+    }
     const req = context.switchToHttp().getRequest<RequestWithCorrelation>();
     const requestId = req.correlationId ?? randomUUID();
 

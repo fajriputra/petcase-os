@@ -40,8 +40,12 @@ export class PortalController {
   }
 
   @Get('pets')
-  listPets(@CurrentAuth() auth: AuthContext) {
-    return this.portal.listPets(auth);
+  listPets(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listPets(auth, { page, page_size: pageSize });
   }
 
   @Get('pets/:petId/health-passport')
@@ -89,8 +93,12 @@ export class PortalController {
   }
 
   @Get('membership-cards')
-  listMembershipCards(@CurrentAuth() auth: AuthContext) {
-    return this.portal.listMembershipCards(auth);
+  listMembershipCards(
+    @CurrentAuth() auth: AuthContext,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.portal.listMembershipCards(auth, { page, page_size: pageSize });
   }
 
   @Post('reviews')

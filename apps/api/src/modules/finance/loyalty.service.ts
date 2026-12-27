@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { PrismaService } from '../../database/prisma.service';
@@ -102,7 +103,10 @@ export function resolveTierForPoints(
 
 @Injectable()
 export class LoyaltyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: AuthCacheService,
+  ) {}
 
   async listVouchers(auth: AuthContext): Promise<{ items: PromoVoucherView[] }> {
     const orgId = auth.organizationId as string;
@@ -123,13 +127,14 @@ export class LoyaltyService {
 
   async createVoucher(auth: AuthContext, dto: CreateVoucherDto): Promise<PromoVoucherView> {
     const orgId = auth.organizationId as string;
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const created = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const res = await client.query<ListVouchersQueryRow>(
         CREATE_VOUCHER_INSERT_PROMO_VOUCHERS_SQL,
         [
           orgId,
           dto.branch_id ?? null,
-          dto.code.trim().toUpperCase(),
+          // Pertahankan huruf besar/kecil kode sesuai yang ditentukan pemilik bisnis
+          dto.code.trim(),
           dto.name.trim(),
           dto.discount_type,
           dto.discount_value,
@@ -148,6 +153,8 @@ export class LoyaltyService {
         ends_at: r.ends_at.toISOString(),
       };
     });
+    await this.cache.deleteKey('public:promos:all:v1');
+    return created;
   }
 
   async validateVoucher(
@@ -179,7 +186,7 @@ export class LoyaltyService {
     const lockClause = lockForRedeem ? 'FOR UPDATE' : '';
     const res = await client.query<EvaluateVoucherInTxQueryRow>(
       buildEvaluateVoucherInTxSELECTPromoVouchersSql(lockClause),
-      [orgId, code.trim().toUpperCase()],
+      [orgId, code.trim()],
     );
     const v = res.rows[0];
     if (!v || !v.is_active || !v.within_window) {

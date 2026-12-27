@@ -675,7 +675,7 @@ export const SELECT_STOREFRONT_VOUCHER_READ_SQL = `
     usage_limit_total, usage_limit_per_customer, usage_count, is_active,
     (NOW() >= starts_at AND NOW() <= ends_at) AS within_window
   FROM promo_vouchers
-  WHERE organization_id = $1 AND UPPER(code) = $2
+  WHERE organization_id = $1 AND code = $2
   LIMIT 1
 `;
 
@@ -688,7 +688,7 @@ export const SELECT_STOREFRONT_VOUCHER_LOCK_SQL = `
     usage_limit_total, usage_limit_per_customer, usage_count, is_active,
     (NOW() >= starts_at AND NOW() <= ends_at) AS within_window
   FROM promo_vouchers
-  WHERE organization_id = $1 AND UPPER(code) = $2
+  WHERE organization_id = $1 AND code = $2
   LIMIT 1
   FOR UPDATE
 `;
@@ -904,7 +904,7 @@ export const SELECT_PUBLIC_ACTIVE_VOUCHERS_SQL = `
     AND ends_at >= NOW()
     AND (usage_limit_total IS NULL OR usage_count < usage_limit_total)
   ORDER BY created_at DESC
-  LIMIT 30`;
+  LIMIT 250`;
 
 export const VERIFY_REVIEW_STOREFRONT_ORDER_SQL = `
   SELECT id FROM storefront_orders

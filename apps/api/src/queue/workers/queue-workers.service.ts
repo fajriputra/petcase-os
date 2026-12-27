@@ -9,6 +9,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { detectMimeFromMagicBytes } from '../../modules/files/files.constants';
 import { assertSafeWebhookUrlWithDns } from '../../modules/integrations/ssrf-guard.util';
 import { AutoNotificationService } from '../../modules/notifications/auto-notification.service';
+import { RealtimeService } from '../../modules/realtime/realtime.service';
 import {
   ENQUEUE_IN_APP_DELIVERY_SQL,
   ENQUEUE_WHATSAPP_DELIVERY_SQL,
@@ -104,6 +105,7 @@ export class QueueWorkersService {
     private readonly cache: AuthCacheService,
     private readonly autoNotify: AutoNotificationService,
     private readonly mail: MailService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async handleDomainEventJob(jobName: string, payload: OutboxJobPayload): Promise<void> {
@@ -1047,6 +1049,7 @@ export class QueueWorkersService {
     for (const orgId of orgIds) {
       try {
         const expiredEmails: Array<{ to: string; orderNumber: string; customerName: string }> = [];
+        const expiredOrderNumbers: string[] = [];
         await this.prisma.withTenantTransaction(orgId, async (client) => {
           const candidates = await client.query<{
             id: string;
@@ -1089,10 +1092,19 @@ export class QueueWorkersService {
                 customerName: ord.customer_name,
               });
             }
+            expiredOrderNumbers.push(ord.order_number);
             summary.expired_orders += 1;
             summary.released_reservations += rel.rowCount ?? rel.rows.length;
           }
         });
+        for (const expiredNo of expiredOrderNumbers) {
+          this.realtime.publishPublicOrderPaymentEvent({
+            orderNumber: expiredNo,
+            orderStatus: 'CANCELLED',
+            paymentStatus: 'FAILED',
+            message: 'Batas waktu pembayaran pesanan telah berakhir.',
+          });
+        }
         for (const em of expiredEmails) {
           this.autoNotify.sendCustomerEmailBestEffort({
             to: em.to,

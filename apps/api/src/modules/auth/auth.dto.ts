@@ -80,6 +80,11 @@ export class GoogleOAuthCallbackDto {
   state?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  code_verifier?: string;
+
+  @IsOptional()
   @IsIn(['COOKIE', 'BEARER'])
   transport?: 'COOKIE' | 'BEARER';
 }

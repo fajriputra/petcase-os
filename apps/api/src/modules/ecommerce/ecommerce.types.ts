@@ -409,6 +409,7 @@ export interface StorefrontVoucherCalcRow {
 
 export interface PublicVoucherValidationView {
   valid: boolean;
+  exists?: boolean;
   voucher_id: string | null;
   code: string;
   name: string | null;

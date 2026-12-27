@@ -9,6 +9,7 @@ import { EcommerceService } from './ecommerce.service';
 import { GeocodingService } from './geocoding.service';
 import { GoogleReviewsSyncService } from './google-reviews-sync.service';
 import { PublicDirectoryController } from './public-directory.controller';
+import { PublicOrderPaymentStreamGuard } from './public-order-payment-stream.guard';
 
 @Module({
   imports: [InventoryModule, SubscriptionsModule, FilesModule],
@@ -19,6 +20,7 @@ import { PublicDirectoryController } from './public-directory.controller';
     CourierGatewayAdapterService,
     GeocodingService,
     GoogleReviewsSyncService,
+    PublicOrderPaymentStreamGuard,
   ],
   exports: [
     EcommerceService,
@@ -26,6 +28,7 @@ import { PublicDirectoryController } from './public-directory.controller';
     CourierGatewayAdapterService,
     GeocodingService,
     GoogleReviewsSyncService,
+    PublicOrderPaymentStreamGuard,
   ],
 })
 export class EcommerceModule {}

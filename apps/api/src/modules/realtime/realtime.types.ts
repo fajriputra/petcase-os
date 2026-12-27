@@ -8,6 +8,7 @@ export type RealtimeEventType =
   | 'ecommerce.order.created'
   | 'ecommerce.booking.created'
   | 'ecommerce.updated'
+  | 'storefront.order.payment_updated'
   | 'subscription.updated';
 
 export type RealtimeToastTone = 'ok' | 'danger' | 'info';
@@ -17,6 +18,9 @@ export interface RealtimeEventPayload {
   organization_id?: string;
   branch_id?: string;
   user_id?: string;
+  order_number?: string;
+  order_status?: string;
+  payment_status?: string;
   title?: string;
   message?: string;
   toast_tone?: RealtimeToastTone;

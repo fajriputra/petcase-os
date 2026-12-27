@@ -1139,21 +1139,38 @@ export class AuthService {
     };
   }
 
-  async getGoogleOAuthUrl(accountTypeRaw?: string): Promise<GoogleOAuthUrlResult> {
+  async getGoogleOAuthUrl(
+    accountTypeRaw?: string,
+    clientRaw?: string,
+    codeChallengeRaw?: string,
+  ): Promise<GoogleOAuthUrlResult> {
     const accountType: AccountTypeOption =
       accountTypeRaw === 'pet_parent' ? 'pet_parent' : 'business';
+    const clientKind: 'web' | 'mobile' = clientRaw === 'mobile' ? 'mobile' : 'web';
+    const isMobileClient = clientKind === 'mobile';
+    const codeChallenge =
+      codeChallengeRaw && /^[A-Za-z0-9_-]{43,128}$/.test(codeChallengeRaw.trim())
+        ? codeChallengeRaw.trim()
+        : undefined;
+    if (isMobileClient && !codeChallenge) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Parameter code_challenge PKCE (S256) wajib valid untuk login Google mobile.',
+      });
+    }
     const clientId = process.env.GOOGLE_CLIENT_ID?.trim() ?? '';
     const appOrigin =
       process.env.APP_PUBLIC_URL?.trim() || this.config.corsOrigins[0] || 'http://localhost:3000';
     const redirectUri =
       process.env.GOOGLE_REDIRECT_URI?.trim() ||
       `${appOrigin.replace(/\/$/, '')}/auth/google/callback`;
-    const state = generateOpaqueToken(24);
+    const state = isMobileClient ? `mob.${generateOpaqueToken(24)}` : generateOpaqueToken(24);
     const isNonProd = this.config.get('NODE_ENV') !== 'production';
 
     await this.setEphemeralJson<OAuthStatePayload>(
       `auth:oauth:google:state:${state}`,
-      { accountType, createdAt: Date.now() },
+      { accountType, client: clientKind, codeChallenge, createdAt: Date.now() },
       600,
     );
 
@@ -1200,15 +1217,39 @@ export class AuthService {
   }> {
     let accountType: AccountTypeOption = dto.account_type ?? 'business';
     let stateValid = false;
+    let storedState: OAuthStatePayload | null = null;
     if (dto.state) {
       const stateKey = `auth:oauth:google:state:${dto.state}`;
-      const storedState = await this.getEphemeralJson<OAuthStatePayload>(stateKey);
+      // Konsumsi atomik via Redis GETDEL agar state tidak bisa dipakai ulang (anti-replay)
+      storedState = await this.consumeEphemeralJson<OAuthStatePayload>(stateKey);
       if (storedState) {
         stateValid = true;
-        if (!dto.account_type) {
-          accountType = storedState.accountType;
+        // Selalu percayai accountType yang disimpan server saat inisiasi OAuth (bukan payload klien)
+        accountType = storedState.accountType;
+      }
+    }
+
+    const requestedTransport = dto.transport ?? 'COOKIE';
+    if (storedState) {
+      if (storedState.client === 'web' && requestedTransport === 'BEARER') {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: 'Sesi Google OAuth web tidak dapat ditukar menjadi token Bearer.',
+        });
+      }
+      if (storedState.client === 'mobile') {
+        const verifier = dto.code_verifier?.trim() ?? '';
+        const computedChallenge = verifier
+          ? crypto.createHash('sha256').update(verifier).digest('base64url')
+          : '';
+        if (!storedState.codeChallenge || !verifier || computedChallenge !== storedState.codeChallenge) {
+          throw new DomainException({
+            status: HttpStatus.UNAUTHORIZED,
+            code: 'UNAUTHENTICATED',
+            message: 'Verifikasi PKCE Google OAuth tidak cocok. Silakan ulangi login dari aplikasi.',
+          });
         }
-        await this.deleteEphemeral(stateKey);
       }
     }
 
@@ -1975,6 +2016,20 @@ export class AuthService {
       });
     }
     return { deleted: true, id: deviceId };
+  }
+
+  private async consumeEphemeralJson<T>(key: string): Promise<T | null> {
+    const fromRedis = await this.cache.consumeJson<T>(key);
+    if (fromRedis !== null) {
+      this.memoryEphemeralStore.delete(key);
+      return fromRedis;
+    }
+    const local = this.memoryEphemeralStore.get(key);
+    this.memoryEphemeralStore.delete(key);
+    if (!local || local.expiresAt <= Date.now()) {
+      return null;
+    }
+    return local.value as T;
   }
 
   private async deleteEphemeral(key: string): Promise<void> {

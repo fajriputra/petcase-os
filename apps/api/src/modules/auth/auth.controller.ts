@@ -160,8 +160,12 @@ export class AuthController {
   @Get('auth/oauth/google/url')
   @PublicEndpoint()
   @PublicRateLimit({ keyPrefix: 'auth-oauth-url', limit: 30, windowSeconds: 300 })
-  getGoogleOAuthUrl(@Query('account_type') accountType?: string) {
-    return this.authTransport.getGoogleOAuthUrl(accountType);
+  getGoogleOAuthUrl(
+    @Query('account_type') accountType?: string,
+    @Query('client') client?: string,
+    @Query('code_challenge') codeChallenge?: string,
+  ) {
+    return this.authTransport.getGoogleOAuthUrl(accountType, client, codeChallenge);
   }
 
   @Post('auth/oauth/google/callback')

@@ -16,6 +16,7 @@ export function GoogleOAuthCallbackView() {
   const queryClient = useQueryClient();
   const submittedRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [mobileHandoffUrl, setMobileHandoffUrl] = useState<string | null>(null);
 
   const callbackMutation = useMutation({
     mutationFn: (payload: { code: string; state?: string }) =>
@@ -53,8 +54,18 @@ export function GoogleOAuthCallbackView() {
   useEffect(() => {
     if (submittedRef.current) return;
     const oauthError = searchParams.get('error');
+    const code = searchParams.get('code');
+    const state = searchParams.get('state') ?? undefined;
+    const isMobileState = Boolean(state && /^mob\.[a-zA-Z0-9_-]{16,128}$/.test(state));
+
     if (oauthError) {
       submittedRef.current = true;
+      if (isMobileState) {
+        const deepLink = `pawsnora://auth/google-callback?error=${encodeURIComponent(oauthError)}&state=${encodeURIComponent(state!)}`;
+        setMobileHandoffUrl(deepLink);
+        window.location.href = deepLink;
+        return;
+      }
       setErrorMessage(
         oauthError === 'access_denied'
           ? 'Anda membatalkan otorisasi masuk melalui Google.'
@@ -63,11 +74,19 @@ export function GoogleOAuthCallbackView() {
       return;
     }
 
-    const code = searchParams.get('code');
-    const state = searchParams.get('state') ?? undefined;
     if (!code) {
       submittedRef.current = true;
       setErrorMessage('Kode otorisasi Google tidak ditemukan pada tautan callback.');
+      return;
+    }
+
+    // Jika otorisasi dimulai dari aplikasi mobile (state diawali mob.), teruskan ke deep link app
+    // agar single-use code ditukar langsung dengan sesi Bearer oleh Pawsnora Mobile.
+    if (isMobileState) {
+      submittedRef.current = true;
+      const deepLink = `pawsnora://auth/google-callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state!)}`;
+      setMobileHandoffUrl(deepLink);
+      window.location.href = deepLink;
       return;
     }
 
@@ -94,6 +113,24 @@ export function GoogleOAuthCallbackView() {
               >
                 Kembali ke Halaman Masuk
               </Link>
+            </div>
+          </div>
+        ) : mobileHandoffUrl ? (
+          <div className="space-y-3 py-4">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-forest-50 text-forest-700">
+              <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <h1 className="font-display text-xl text-ink">Mengembalikan ke Aplikasi Pawsnora…</h1>
+            <p className="text-sm text-ink-soft">
+              Jika aplikasi belum terbuka otomatis, ketuk tombol di bawah ini.
+            </p>
+            <div className="pt-2">
+              <a
+                href={mobileHandoffUrl}
+                className="inline-flex h-10 items-center rounded-lg bg-forest-700 px-4 text-sm font-semibold text-white hover:bg-forest-800"
+              >
+                Buka Aplikasi Pawsnora
+              </a>
             </div>
           </div>
         ) : callbackMutation.isSuccess ? (

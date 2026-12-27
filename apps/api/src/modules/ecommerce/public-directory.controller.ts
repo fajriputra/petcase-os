@@ -4,16 +4,22 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  type MessageEvent,
   Param,
   Post,
   Query,
+  Req,
   Res,
+  Sse,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import type { Observable } from 'rxjs';
 import { PublicEndpoint } from '../../common/auth/auth.decorators';
 import { PublicRateLimit } from '../../common/rate-limit/public-rate-limit.decorator';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { RealtimeService } from '../realtime/realtime.service';
 import { BranchShowcaseService } from './branch-showcase.service';
 import {
   CourierQuoteDto,
@@ -26,6 +32,10 @@ import {
 import { EcommerceService } from './ecommerce.service';
 import type { BiteshipWebhookPayload } from './ecommerce.types';
 import { GeocodingService } from './geocoding.service';
+import {
+  PublicOrderPaymentStreamGuard,
+  type RequestWithOrderPaymentSnapshot,
+} from './public-order-payment-stream.guard';
 
 @Controller('public')
 export class PublicDirectoryController {
@@ -33,6 +43,7 @@ export class PublicDirectoryController {
     private readonly ecommerce: EcommerceService,
     private readonly showcase: BranchShowcaseService,
     private readonly geocoding: GeocodingService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   @Get('discover')
@@ -198,8 +209,24 @@ export class PublicDirectoryController {
     @Query('city') city?: string,
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
+    @Query('org_slug') orgSlug?: string,
+    @Query('branch_code') branchCode?: string,
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.showcase.listPublicPromos({ city, lat, lng });
+    return this.showcase.listPublicPromos({
+      city,
+      lat,
+      lng,
+      org_slug: orgSlug,
+      branch_code: branchCode,
+      q,
+      limit,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('seo-index')
@@ -338,6 +365,22 @@ export class PublicDirectoryController {
   @PublicRateLimit({ keyPrefix: 'public-order-paystatus', limit: 60, windowSeconds: 60 })
   getStorefrontOrderPaymentStatus(@Param('orderNumber') orderNumber: string) {
     return this.ecommerce.getPublicOrderPaymentStatus(orderNumber);
+  }
+
+  @Sse('storefront/orders/:orderNumber/payment-stream')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-order-paystream', limit: 30, windowSeconds: 60 })
+  @UseGuards(PublicOrderPaymentStreamGuard)
+  streamStorefrontOrderPaymentStatus(
+    @Param('orderNumber') orderNumber: string,
+    @Req() req: RequestWithOrderPaymentSnapshot,
+    @RequestMeta() meta: RequestMetaContext,
+  ): Observable<MessageEvent> {
+    const snap = req.publicOrderPaymentSnapshot;
+    return this.realtime.streamForPublicOrderPayment(snap?.order_number ?? orderNumber, {
+      ipAddress: meta.ipAddress,
+      currentStatus: snap?.order_status,
+    });
   }
 
   @Post('storefront/orders/:orderNumber/payment-proof')

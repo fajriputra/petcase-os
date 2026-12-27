@@ -255,8 +255,8 @@ export class AuthTransportService {
     return this.authService.deleteDeviceToken(auth, deviceId);
   }
 
-  getGoogleOAuthUrl(accountType?: string) {
-    return this.authService.getGoogleOAuthUrl(accountType);
+  getGoogleOAuthUrl(accountType?: string, client?: string, codeChallenge?: string) {
+    return this.authService.getGoogleOAuthUrl(accountType, client, codeChallenge);
   }
 
   async handleGoogleOAuthCallback(

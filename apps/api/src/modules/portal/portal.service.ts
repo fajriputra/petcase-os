@@ -200,10 +200,22 @@ export class PortalService {
     };
   }
 
-  async listPets(auth: AuthContext): Promise<PortalPetSummaryView[]> {
+  async listPets(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<PortalPetSummaryView[] | EnvelopedPayload<PortalPetSummaryView[]>> {
     const profile = await this.loadUserProfile(auth.userId);
     const linkedClinics = await this.loadLinkedClinics(profile);
-    return this.loadPetsForLinkedClinics(linkedClinics);
+    const allPets = await this.loadPetsForLinkedClinics(linkedClinics);
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 50,
+    });
+    if (!pag.requested) {
+      return allPets;
+    }
+    const { slice, pagination } = paginateArray(allPets, pag.page, pag.pageSize);
+    return envelopedPaginated(slice, pagination.page, pagination.page_size, pagination.total);
   }
 
   async getPetHealthPassport(auth: AuthContext, petId: string): Promise<PortalHealthPassportView> {
@@ -981,10 +993,19 @@ export class PortalService {
     return [...map.values()];
   }
 
-  async listMembershipCards(auth: AuthContext): Promise<PortalMembershipCardView[]> {
+  async listMembershipCards(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<PortalMembershipCardView[] | EnvelopedPayload<PortalMembershipCardView[]>> {
     const profile = await this.loadUserProfile(auth.userId);
     const linkedClinics = await this.loadLinkedClinics(profile);
-    if (linkedClinics.length === 0) return [];
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 50,
+    });
+    if (linkedClinics.length === 0) {
+      return pag.requested ? envelopedPaginated([], 1, pag.pageSize, 0) : [];
+    }
 
     const uniqueOrgIds = [...new Set(linkedClinics.map((c) => c.organization_id))];
     const programByOrg = new Map<string, PortalLoyaltyProgramRow | null>();
@@ -999,7 +1020,7 @@ export class PortalService {
       programByOrg.set(orgId, prog);
     }
 
-    return linkedClinics.map((clinic) => {
+    const cards = linkedClinics.map((clinic) => {
       const prog = programByOrg.get(clinic.organization_id);
       const { tier, nextTier } = resolveTierForPoints(
         clinic.loyalty_points_balance,
@@ -1024,6 +1045,12 @@ export class PortalService {
           : null,
       };
     });
+
+    if (!pag.requested) {
+      return cards;
+    }
+    const { slice, pagination } = paginateArray(cards, pag.page, pag.pageSize);
+    return envelopedPaginated(slice, pagination.page, pagination.page_size, pagination.total);
   }
 
   async createVerifiedReview(auth: AuthContext, dto: CreatePortalReviewDto) {

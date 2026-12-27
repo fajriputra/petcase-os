@@ -2,7 +2,14 @@ import crypto from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
+import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  paginateArray,
+  parsePaginationQuery,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -33,6 +40,8 @@ import type {
 
 const MAX_GALLERY_PHOTOS = 12;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const GLOBAL_PUBLIC_PROMOS_CACHE_KEY = 'public:promos:all:v1';
+const GLOBAL_PUBLIC_PROMOS_TTL_SECONDS = 45;
 
 @Injectable()
 export class BranchShowcaseService {
@@ -42,6 +51,7 @@ export class BranchShowcaseService {
     private readonly config: AppConfigService,
     private readonly audit: AuditService,
     private readonly clamav: ClamavScannerService,
+    private readonly cache: AuthCacheService,
   ) {}
 
   parseShowcaseMeta(raw: Record<string, unknown> | null | undefined): BranchShowcaseMeta {
@@ -395,7 +405,13 @@ export class BranchShowcaseService {
     city?: string;
     lat?: string;
     lng?: string;
-  }): Promise<PublicPromoVoucherView[]> {
+    org_slug?: string;
+    branch_code?: string;
+    q?: string;
+    limit?: string;
+    page?: string;
+    page_size?: string;
+  }): Promise<PublicPromoVoucherView[] | EnvelopedPayload<PublicPromoVoucherView[]>> {
     const lat = query.lat ? Number(query.lat) : undefined;
     const lng = query.lng ? Number(query.lng) : undefined;
     const origin =
@@ -403,61 +419,128 @@ export class BranchShowcaseService {
         ? { lat, lng }
         : undefined;
     const cityFilter = query.city?.trim().toLowerCase();
+    const orgSlugFilter = query.org_slug?.trim().toLowerCase();
+    const branchCodeFilter = query.branch_code?.trim().toLowerCase();
+    const searchFilter = query.q?.trim().toLowerCase();
 
-    const rows = await this.prisma.withPublicDirectoryTransaction(async (client) => {
-      const res = await client.query<Record<string, unknown>>(SELECT_PUBLIC_BRANCHES_SQL);
-      return res.rows;
-    });
+    const isGlobalUnscoped = !orgSlugFilter && !branchCodeFilter;
+    let promos: PublicPromoVoucherView[] = [];
+    const cachedGlobal = isGlobalUnscoped
+      ? await this.cache.getJson<PublicPromoVoucherView[]>(GLOBAL_PUBLIC_PROMOS_CACHE_KEY)
+      : null;
 
-    let branches = rows.map((r) => mapDirectoryRow(r, origin));
-    if (cityFilter) {
-      branches = branches.filter((b) => (b.city ?? '').toLowerCase().includes(cityFilter));
-    }
-
-    const byOrg = new Map<string, PublicDirectoryBranchView[]>();
-    for (const b of branches) {
-      const list = byOrg.get(b.organization_id) ?? [];
-      list.push(b);
-      byOrg.set(b.organization_id, list);
-    }
-
-    const promos: PublicPromoVoucherView[] = [];
-    for (const [orgId, orgBranches] of byOrg.entries()) {
-      const vouchers = await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const res = await client.query<PublicPromoRow>(SELECT_PUBLIC_ACTIVE_VOUCHERS_SQL, [orgId]);
+    if (cachedGlobal) {
+      promos = cachedGlobal.map((item) => ({ ...item }));
+    } else {
+      const rows = await this.prisma.withPublicDirectoryTransaction(async (client) => {
+        const res = await client.query<Record<string, unknown>>(SELECT_PUBLIC_BRANCHES_SQL);
         return res.rows;
       });
-      for (const v of vouchers) {
-        const targetBranches = v.branch_id
-          ? orgBranches.filter((b) => b.branch_id === v.branch_id)
-          : orgBranches.slice(0, 1);
-        for (const b of targetBranches) {
-          promos.push({
-            id: `${v.id}-${b.branch_id}`,
-            code: v.code,
-            name: v.name,
-            discount_type: v.discount_type,
-            discount_value: v.discount_value,
-            min_order_amount: v.min_order_amount,
-            ends_at: v.ends_at.toISOString(),
-            organization_id: orgId,
-            org_slug: b.org_slug,
-            org_name: b.org_name,
-            branch_id: b.branch_id,
-            branch_code: b.branch_code,
-            branch_name: b.branch_name,
-            city: b.city,
-            business_type: b.business_type,
-            distance_km: b.distance_km,
-          });
+
+      let branches = rows.map((r) => mapDirectoryRow(r, isGlobalUnscoped ? undefined : origin));
+      if (orgSlugFilter) {
+        branches = branches.filter((b) => b.org_slug.toLowerCase() === orgSlugFilter);
+      }
+      if (branchCodeFilter) {
+        branches = branches.filter((b) => b.branch_code.toLowerCase() === branchCodeFilter);
+      }
+
+      const byOrg = new Map<string, PublicDirectoryBranchView[]>();
+      for (const b of branches) {
+        const list = byOrg.get(b.organization_id) ?? [];
+        list.push(b);
+        byOrg.set(b.organization_id, list);
+      }
+
+      for (const [orgId, orgBranches] of byOrg.entries()) {
+        const vouchers = await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const res = await client.query<PublicPromoRow>(SELECT_PUBLIC_ACTIVE_VOUCHERS_SQL, [orgId]);
+          return res.rows;
+        });
+        for (const v of vouchers) {
+          const targetBranches = v.branch_id
+            ? orgBranches.filter((b) => b.branch_id === v.branch_id)
+            : orgSlugFilter && branchCodeFilter
+              ? orgBranches
+              : orgBranches.slice(0, 1);
+          for (const b of targetBranches) {
+            promos.push({
+              id: `${v.id}-${b.branch_id}`,
+              code: v.code,
+              name: v.name,
+              discount_type: v.discount_type,
+              discount_value: v.discount_value,
+              min_order_amount: v.min_order_amount,
+              ends_at: v.ends_at.toISOString(),
+              organization_id: orgId,
+              org_slug: b.org_slug,
+              org_name: b.org_name,
+              branch_id: b.branch_id,
+              branch_code: b.branch_code,
+              branch_name: b.branch_name,
+              city: b.city,
+              business_type: b.business_type,
+              distance_km: b.distance_km,
+            });
+          }
         }
       }
+
+      if (isGlobalUnscoped) {
+        await this.cache.setJson(
+          GLOBAL_PUBLIC_PROMOS_CACHE_KEY,
+          promos,
+          GLOBAL_PUBLIC_PROMOS_TTL_SECONDS,
+        );
+      }
+    }
+
+    if (cityFilter) {
+      promos = promos.filter((p) => (p.city ?? '').toLowerCase().includes(cityFilter));
+    }
+
+    if (isGlobalUnscoped && origin) {
+      // Hitung jarak dari koordinat pengguna bila berasal dari cache global
+      const branchRows = await this.prisma.withPublicDirectoryTransaction(async (client) => {
+        const res = await client.query<Record<string, unknown>>(SELECT_PUBLIC_BRANCHES_SQL);
+        return res.rows;
+      });
+      const distByBranchId = new Map<string, number | null>();
+      for (const r of branchRows) {
+        const mapped = mapDirectoryRow(r, origin);
+        distByBranchId.set(mapped.branch_id, mapped.distance_km);
+      }
+      promos = promos.map((p) => ({
+        ...p,
+        distance_km: distByBranchId.get(p.branch_id) ?? p.distance_km,
+      }));
+    }
+
+    if (searchFilter) {
+      promos = promos.filter(
+        (p) =>
+          p.code.toLowerCase().includes(searchFilter) ||
+          p.name.toLowerCase().includes(searchFilter) ||
+          p.branch_name.toLowerCase().includes(searchFilter) ||
+          (p.city ?? '').toLowerCase().includes(searchFilter),
+      );
     }
 
     if (origin) {
       promos.sort((a, b) => (a.distance_km ?? 99999) - (b.distance_km ?? 99999));
     }
-    return promos.slice(0, 24);
+
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 12,
+      maxPageSize: 50,
+    });
+    if (pag.requested) {
+      const { slice, pagination } = paginateArray(promos, pag.page, pag.pageSize);
+      return envelopedPaginated(slice, pagination.page, pagination.page_size, pagination.total);
+    }
+
+    const legacyLimit = query.limit ? Math.max(1, Math.min(50, Number(query.limit) || 24)) : 24;
+    return promos.slice(0, legacyLimit);
   }
 
   async listBranchPublicPromosInTx(

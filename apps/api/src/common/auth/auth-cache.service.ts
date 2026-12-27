@@ -62,6 +62,22 @@ export class AuthCacheService {
     }
   }
 
+  /**
+   * Konsumsi atomik sekali pakai via Redis `GETDEL` (mencegah race condition TOCTOU pada OAuth state).
+   */
+  async consumeJson<T>(key: string): Promise<T | null> {
+    try {
+      const raw = await this.redis.cacheClient.getdel(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      const fallback = await this.getJson<T>(key);
+      if (fallback !== null) {
+        await this.deleteKey(key);
+      }
+      return fallback;
+    }
+  }
+
   async setJson(key: string, value: unknown, ttlSeconds = 60): Promise<void> {
     try {
       await this.redis.cacheClient.set(key, JSON.stringify(value), 'EX', ttlSeconds);

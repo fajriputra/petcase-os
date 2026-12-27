@@ -18,6 +18,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
 import { useServerPagination } from '@/hooks/use-server-pagination';
+import { useStorefrontOrderPaymentRealtime } from '@/hooks/use-storefront-order-payment-realtime';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
@@ -69,9 +70,10 @@ export function BranchStorefrontShopTab({
     ...EMPTY_INDONESIA_REGION,
   });
   const [localPromoCode, setLocalPromoCode] = useState('');
-  const activePromoCode = (selectedPromoCode ?? localPromoCode).trim().toUpperCase();
+  // Pertahankan huruf besar/kecil persis (strict case-sensitive: "ROMO15" != "romo15")
+  const activePromoCode = (selectedPromoCode ?? localPromoCode).trim();
   const handlePromoCodeChange = (next: string) => {
-    const clean = next.trim().toUpperCase();
+    const clean = next.trim();
     if (onSelectPromoCode) {
       onSelectPromoCode(clean);
     } else {
@@ -186,7 +188,9 @@ export function BranchStorefrontShopTab({
     (sum, item) => sum + Number(item.sell_price) * item.quantity,
     0,
   );
+  const debouncedSubtotalKey = useDebouncedValue(subtotalAmount.toFixed(2), 250);
 
+  // Validasi langsung ke BE kapan pun kode diisi (meski keranjang masih kosong) agar kode ngacak/salah huruf langsung ditolak!
   const voucherValidationQuery = useQuery({
     queryKey: [
       'public',
@@ -194,11 +198,11 @@ export function BranchStorefrontShopTab({
       profile.org_slug,
       profile.branch_code,
       activePromoCode,
-      subtotalAmount.toFixed(2),
+      debouncedSubtotalKey,
       debouncedPhone.trim(),
     ],
-    enabled: Boolean(activePromoCode && subtotalAmount > 0),
-    staleTime: 30_000,
+    enabled: Boolean(activePromoCode),
+    staleTime: 15_000,
     queryFn: async () =>
       (
         await apiRequest<PublicVoucherValidationResult>('/public/storefront/voucher/validate', {
@@ -207,7 +211,7 @@ export function BranchStorefrontShopTab({
             org_slug: profile.org_slug,
             branch_code: profile.branch_code,
             voucher_code: activePromoCode,
-            subtotal_amount: subtotalAmount.toFixed(4),
+            subtotal_amount: Number(debouncedSubtotalKey).toFixed(4),
             customer_phone: debouncedPhone.trim() || undefined,
           },
         })
@@ -305,7 +309,7 @@ export function BranchStorefrontShopTab({
     enabled: Boolean(createdOrder && createdOrder.status === 'PENDING_PAYMENT'),
     refetchInterval: (query) => {
       const st = query.state.data?.order_status;
-      return st && st !== 'PENDING_PAYMENT' ? false : 5000;
+      return st && st !== 'PENDING_PAYMENT' ? false : 20_000;
     },
     queryFn: async () =>
       (
@@ -317,6 +321,13 @@ export function BranchStorefrontShopTab({
         }>(`/public/storefront/orders/${createdOrder!.order_number}/payment-status`)
       ).data,
   });
+
+  // Tutup stream SSE segera begitu status live berubah dari PENDING_PAYMENT (mencegah kebocoran koneksi)
+  const isOrderPendingPayment = Boolean(
+    createdOrder &&
+      (paymentStatusQuery.data?.order_status ?? createdOrder.status) === 'PENDING_PAYMENT',
+  );
+  useStorefrontOrderPaymentRealtime(createdOrder?.order_number, isOrderPendingPayment);
 
   const stockMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -755,11 +766,15 @@ export function BranchStorefrontShopTab({
             </Field>
 
             <StorefrontPromoSelector
+              orgSlug={profile.org_slug}
+              branchCode={profile.branch_code}
               promos={promos}
               appliedCode={activePromoCode}
               subtotalAmount={subtotalAmount}
               validation={voucherValidationQuery.data ?? null}
               validating={voucherValidationQuery.isFetching}
+              validationError={voucherValidationQuery.isError}
+              onRetryValidation={() => void voucherValidationQuery.refetch()}
               onApplyCode={handlePromoCodeChange}
               onClearCode={() => handlePromoCodeChange('')}
             />

@@ -614,14 +614,12 @@ export class EcommerceService {
             });
           }
         }
-        const normalizedBookingVoucher = dto.voucher_code?.trim()
-          ? dto.voucher_code.trim().toUpperCase()
-          : null;
-        if (normalizedBookingVoucher) {
+        const exactBookingVoucher = dto.voucher_code?.trim() ? dto.voucher_code.trim() : null;
+        if (exactBookingVoucher) {
           const checkVoucher = await this.evaluateStorefrontVoucherInTx(client, {
             orgId: profile.organization_id,
             branchId: profile.branch_id,
-            code: normalizedBookingVoucher,
+            code: exactBookingVoucher,
             subtotal: '999999999',
             customerPhone: dto.customer_phone,
             lockForRedeem: false,
@@ -649,7 +647,7 @@ export class EcommerceService {
           dto.species_label.trim(),
           dto.requested_start_at,
           dto.notes?.trim() ?? null,
-          normalizedBookingVoucher,
+          exactBookingVoucher,
         ]);
         const row = res.rows[0];
         if (!row) {
@@ -674,7 +672,7 @@ export class EcommerceService {
           profile.branch_id,
         );
         if (branchTarget) {
-          const staffMsg = `Booking online baru ${bookingCode} di ${branchTarget.branch_name}: ${dto.customer_name.trim()} (${dto.customer_phone.trim()}) memesan ${dto.service_name.trim()} untuk ${dto.pet_name.trim()}${normalizedBookingVoucher ? ` · Kode promo: ${normalizedBookingVoucher}` : ''}.`;
+          const staffMsg = `Booking online baru ${bookingCode} di ${branchTarget.branch_name}: ${dto.customer_name.trim()} (${dto.customer_phone.trim()}) memesan ${dto.service_name.trim()} untuk ${dto.pet_name.trim()}${exactBookingVoucher ? ` · Kode promo: ${exactBookingVoucher}` : ''}.`;
           if (branchTarget.admin_user_id) {
             await this.autoNotify.enqueueInAppInTx(client, {
               organizationId: profile.organization_id,
@@ -797,43 +795,48 @@ export class EcommerceService {
       lockForRedeem: boolean;
     },
   ): Promise<PublicVoucherValidationView> {
-    const normalizedCode = params.code.trim().toUpperCase();
+    // Strict case-sensitive matching: "ROMO15" != "romo15"
+    const exactCode = params.code.trim();
     const sql = params.lockForRedeem
       ? SELECT_STOREFRONT_VOUCHER_LOCK_SQL
       : SELECT_STOREFRONT_VOUCHER_READ_SQL;
-    const res = await client.query<StorefrontPromoVoucherRow>(sql, [params.orgId, normalizedCode]);
+    const res = await client.query<StorefrontPromoVoucherRow>(sql, [params.orgId, exactCode]);
     const v = res.rows[0];
     if (!v || !v.is_active || !v.within_window) {
       return {
         valid: false,
+        exists: false,
         voucher_id: null,
-        code: normalizedCode,
+        code: exactCode,
         name: null,
         discount_type: null,
         discount_value: null,
         discount_amount: '0.0000',
         min_order_amount: null,
         shortfall_amount: '0.0000',
-        reason: 'Kode promo tidak ditemukan, nonaktif, atau sudah berakhir.',
+        reason: `Kode promo "${exactCode}" tidak ditemukan, nonaktif, atau sudah berakhir di cabang ini (perhatikan huruf besar/kecil).`,
       };
     }
     if (v.branch_id && v.branch_id !== params.branchId) {
+      // Jangan bocorkan metadata promo milik cabang lain
       return {
         valid: false,
-        voucher_id: v.id,
-        code: v.code,
-        name: v.name,
-        discount_type: v.discount_type,
-        discount_value: v.discount_value,
+        exists: false,
+        voucher_id: null,
+        code: exactCode,
+        name: null,
+        discount_type: null,
+        discount_value: null,
         discount_amount: '0.0000',
-        min_order_amount: v.min_order_amount,
+        min_order_amount: null,
         shortfall_amount: '0.0000',
-        reason: 'Kode promo ini hanya berlaku untuk cabang tertentu.',
+        reason: `Kode promo "${exactCode}" hanya berlaku di cabang lain, bukan cabang ini.`,
       };
     }
     if (v.usage_limit_total !== null && v.usage_count >= v.usage_limit_total) {
       return {
         valid: false,
+        exists: true,
         voucher_id: v.id,
         code: v.code,
         name: v.name,
@@ -853,6 +856,7 @@ export class EcommerceService {
       if ((usedRes.rows[0]?.cnt ?? 0) >= v.usage_limit_per_customer) {
         return {
           valid: false,
+          exists: true,
           voucher_id: v.id,
           code: v.code,
           name: v.name,
@@ -875,6 +879,7 @@ export class EcommerceService {
       const shortfallRp = Math.ceil(Number(calc.shortfall)).toLocaleString('id-ID');
       return {
         valid: false,
+        exists: true,
         voucher_id: v.id,
         code: v.code,
         name: v.name,
@@ -889,6 +894,7 @@ export class EcommerceService {
 
     return {
       valid: true,
+      exists: true,
       voucher_id: v.id,
       code: v.code,
       name: v.name,
@@ -3179,6 +3185,18 @@ export class EcommerceService {
       eventType: 'ecommerce.updated',
       invalidateKeys: ['ecommerce-orders'],
     });
+    // Hanya kirim event SSE publik untuk transisi pembayaran (PAID/CANCELLED) tanpa PII (tanpa nama/resi)
+    if (orderView.view.status === 'PAID' || orderView.view.status === 'CANCELLED') {
+      this.realtime.publishPublicOrderPaymentEvent({
+        orderNumber: orderView.view.order_number,
+        orderStatus: orderView.view.status,
+        paymentStatus: orderView.view.status === 'PAID' ? 'PAID' : 'FAILED',
+        message:
+          orderView.view.status === 'PAID'
+            ? `Pembayaran pesanan ${orderView.view.order_number} telah diverifikasi lunas.`
+            : `Pesanan ${orderView.view.order_number} telah dibatalkan.`,
+      });
+    }
     return orderView.view;
   }
 

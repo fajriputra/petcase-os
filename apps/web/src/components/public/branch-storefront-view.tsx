@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Award,
   Check,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageTransition } from '@/components/motion/page-transition';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
@@ -35,6 +36,7 @@ import { BranchMediaGalleryDrawer } from './branch-media-gallery-drawer';
 import { BranchStorefrontBookingTab } from './branch-storefront-booking-tab';
 import { BranchStorefrontReviewsTab } from './branch-storefront-reviews-tab';
 import { BranchStorefrontShopTab } from './branch-storefront-shop-tab';
+import { StorefrontPromosModal } from './storefront-promos-modal';
 import { buildGoogleMapsRouteUrl, normalizeSocialUrl } from './branch-storefront.utils';
 import {
   DAY_NAMES_ID,
@@ -62,17 +64,20 @@ export function BranchStorefrontView({
   const [activeTab, setActiveTab] = useState<StorefrontTabId>(() =>
     resolveTabFromParam(searchParams.get('tab')),
   );
+  // Pertahankan exact case dari URL ?promo= untuk validasi strict case-sensitive di BE
   const [selectedPromoCode, setSelectedPromoCode] = useState<string>(() =>
-    (searchParams.get('promo') ?? '').trim().toUpperCase(),
+    (searchParams.get('promo') ?? '').trim(),
   );
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [allPromosOpen, setAllPromosOpen] = useState(false);
+  const promoStripRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab');
     if (paramTab === 'booking' || paramTab === 'reviews' || paramTab === 'shop') {
       setActiveTab(paramTab);
     }
-    const paramPromo = (searchParams.get('promo') ?? '').trim().toUpperCase();
+    const paramPromo = (searchParams.get('promo') ?? '').trim();
     if (paramPromo) {
       setSelectedPromoCode(paramPromo);
     }
@@ -93,17 +98,21 @@ export function BranchStorefrontView({
   }
 
   function applyPromoCode(code: string) {
-    const normalized = code.trim().toUpperCase();
-    setSelectedPromoCode(normalized);
+    const exact = code.trim();
+    setSelectedPromoCode(exact);
     if (activeTab === 'reviews') {
       setActiveTab(profile?.accepts_ecommerce ? 'shop' : 'booking');
     }
-    toast.success(`Promo ${normalized} dipasang ke form pesanan.`);
+    toast.info(`Memeriksa kode promo ${exact} pada formulir pesanan…`);
     window.setTimeout(() => {
       document
         .getElementById('storefront-checkout-panel')
         ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, 120);
+  }
+
+  function scrollPromoStrip(dir: -1 | 1) {
+    promoStripRef.current?.scrollBy({ left: dir * 320, behavior: 'smooth' });
   }
 
   const detail = query.data;
@@ -371,26 +380,58 @@ export function BranchStorefrontView({
               />
             )}
 
-            {/* Etalase Promo & Voucher Aktif Cabang */}
+            {/* Etalase Promo & Voucher Aktif Cabang — 1 Baris Horizontal Carousel + Modal Search/Infinite Scroll */}
             {(detail.promos ?? []).length > 0 && (
               <section className="rounded-2xl border border-forest-200 bg-forest-50/60 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-semibold text-forest-900">
                     <Tag className="h-4 w-4 text-forest-700" aria-hidden="true" />
-                    <h2>Promo &amp; Voucher Aktif di Cabang Ini</h2>
+                    <h2>
+                      Promo &amp; Voucher Aktif di Cabang Ini ({(detail.promos ?? []).length})
+                    </h2>
                   </div>
-                  <span className="text-[11px] text-ink-soft">
-                    Klik <strong>Pakai</strong> untuk langsung menerapkan ke pesanan online
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {(detail.promos ?? []).length > 3 && (
+                      <div className="hidden items-center gap-1 sm:flex">
+                        <button
+                          type="button"
+                          onClick={() => scrollPromoStrip(-1)}
+                          aria-label="Geser promo ke kiri"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-forest-200 bg-white text-ink-soft hover:bg-paper-deep hover:text-ink"
+                        >
+                          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => scrollPromoStrip(1)}
+                          aria-label="Geser promo ke kanan"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-forest-200 bg-white text-ink-soft hover:bg-paper-deep hover:text-ink"
+                        >
+                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAllPromosOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-forest-700/30 bg-white px-2.5 py-1 text-xs font-semibold text-forest-800 hover:bg-forest-50"
+                    >
+                      <span>Lihat Semua</span>
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {(detail.promos ?? []).map((promo) => {
-                    const isApplied = selectedPromoCode === promo.code.toUpperCase();
+                <div
+                  ref={promoStripRef}
+                  className="mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1.5 [scrollbar-width:thin]"
+                >
+                  {(detail.promos ?? []).slice(0, 12).map((promo) => {
+                    const isApplied = selectedPromoCode === promo.code;
                     return (
                       <div
                         key={promo.id}
                         className={cn(
-                          'flex items-center justify-between gap-3 rounded-xl border bg-white p-3.5 transition-colors',
+                          'flex w-[285px] shrink-0 snap-start items-center justify-between gap-3 rounded-xl border bg-white p-3.5 transition-colors sm:w-[310px]',
                           isApplied
                             ? 'border-forest-700 ring-1 ring-forest-600/25'
                             : 'border-forest-200',
@@ -441,6 +482,17 @@ export function BranchStorefrontView({
               </section>
             )}
 
+            <StorefrontPromosModal
+              open={allPromosOpen}
+              onClose={() => setAllPromosOpen(false)}
+              title={`Promo Aktif · ${profile.branch_name}`}
+              subtitle="Cari kode atau nama promo — gulir ke bawah untuk memuat promo lainnya."
+              orgSlug={orgSlug}
+              branchCode={branchCode}
+              selectedPromoCode={selectedPromoCode}
+              onApplyPromo={applyPromoCode}
+            />
+
             <div className="sticky top-14 z-10 -mx-4 bg-paper/95 px-4 py-1.5 backdrop-blur-sm sm:static sm:mx-0 sm:bg-transparent sm:p-0">
               <TabBar tabs={STOREFRONT_TABS} activeTab={activeTab} onChange={setActiveTab} />
             </div>
@@ -461,6 +513,7 @@ export function BranchStorefrontView({
                   <BranchStorefrontBookingTab
                     profile={profile}
                     services={detail.services}
+                    promos={detail.promos ?? []}
                     selectedPromoCode={selectedPromoCode}
                     onSelectPromoCode={setSelectedPromoCode}
                   />

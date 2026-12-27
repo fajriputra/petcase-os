@@ -348,6 +348,7 @@ export interface DiscoverActiveCitiesSectionProps {
 
 export interface PublicVoucherValidationResult {
   valid: boolean;
+  exists?: boolean;
   voucher_id: string | null;
   code: string;
   name: string | null;
@@ -377,6 +378,7 @@ export interface StorefrontOrderCreatedCardProps {
 export interface BranchStorefrontBookingTabProps {
   profile: PublicDirectoryBranch;
   services: PublicServiceItem[];
+  promos?: PublicPromoVoucher[];
   selectedPromoCode?: string;
   onSelectPromoCode?: (code: string) => void;
 }

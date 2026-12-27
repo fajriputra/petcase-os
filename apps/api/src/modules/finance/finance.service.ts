@@ -22,6 +22,7 @@ import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import type { StockMovementLineInput } from '../inventory/inventory.types';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import {
   CASH_SESSION_DOC_TYPE,
@@ -180,6 +181,7 @@ export class FinanceService {
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
     private readonly autoNotify: AutoNotificationService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   // ==================== CASH SESSIONS ====================
@@ -1216,6 +1218,12 @@ export class FinanceService {
         planName?: string;
         ownerContact?: { email: string; full_name: string; organization_name: string } | null;
       } | null = null;
+      let postCommitOrderPaymentEvent: {
+        orderNumber: string;
+        orderStatus: string;
+        paymentStatus: string;
+        message: string;
+      } | null = null;
 
       const outcome = await this.prisma.withTenantTransaction(org.id, async (client) => {
         const dupRes = await client.query<OpenCashSessionQueryRow>(
@@ -1337,6 +1345,12 @@ export class FinanceService {
                 `Pembayaran QRIS untuk pesanan ${ord.order_number} berhasil diverifikasi otomatis.`,
               ]);
             }
+            postCommitOrderPaymentEvent = {
+              orderNumber: ord.order_number,
+              orderStatus: 'PAID',
+              paymentStatus: 'PAID',
+              message: `Pembayaran QRIS untuk pesanan ${ord.order_number} berhasil diverifikasi otomatis.`,
+            };
           } else if (normalizedStatus === 'FAILED' && ord.order_status === 'PENDING_PAYMENT') {
             const cancelRes = await client.query<{ id: string; voucher_id: string | null }>(
               CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL,
@@ -1358,6 +1372,12 @@ export class FinanceService {
                 ord.order_id,
                 `Pembayaran QRIS pesanan ${ord.order_number} kedaluwarsa atau dibatalkan; reservasi stok dilepaskan otomatis.`,
               ]);
+              postCommitOrderPaymentEvent = {
+                orderNumber: ord.order_number,
+                orderStatus: 'CANCELLED',
+                paymentStatus: 'FAILED',
+                message: `Pembayaran QRIS pesanan ${ord.order_number} kedaluwarsa atau dibatalkan.`,
+              };
             }
           }
 
@@ -1402,6 +1422,10 @@ export class FinanceService {
           provider_event_id: eventId,
         };
       });
+
+      if (postCommitOrderPaymentEvent) {
+        this.realtime.publishPublicOrderPaymentEvent(postCommitOrderPaymentEvent);
+      }
 
       if (postCommitSub) {
         await this.subscriptions.finalizeSettledSubscriptionPostCommit(postCommitSub);

@@ -9,6 +9,7 @@ import { Combobox } from '@/components/ui/combobox';
 import { Alert, EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { formatMoney } from '@/lib/format';
@@ -20,11 +21,14 @@ import type {
   BranchStorefrontBookingTabProps,
   PublicBookingItem,
   PublicSpeciesOptionItem,
+  PublicVoucherValidationResult,
 } from './public.types';
+import { StorefrontPromoSelector } from './storefront-promo-selector';
 
 export function BranchStorefrontBookingTab({
   profile,
   services,
+  promos = [],
   selectedPromoCode,
   onSelectPromoCode,
 }: BranchStorefrontBookingTabProps) {
@@ -33,15 +37,44 @@ export function BranchStorefrontBookingTab({
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const form = useZodForm(publicBookingSchema, PUBLIC_BOOKING_INITIAL);
-  const promoCode = (selectedPromoCode ?? localPromoCode).trim().toUpperCase();
+  const debouncedPhone = useDebouncedValue(form.values.customer_phone, 350);
+
+  // Pertahankan exact case untuk validasi strict case-sensitive di BE
+  const promoCode = (selectedPromoCode ?? localPromoCode).trim();
   const handlePromoChange = (next: string) => {
-    const clean = next.toUpperCase();
+    const clean = next.trim();
     if (onSelectPromoCode) {
       onSelectPromoCode(clean);
     } else {
       setLocalPromoCode(clean);
     }
   };
+
+  const voucherValidationQuery = useQuery({
+    queryKey: [
+      'public',
+      'booking-voucher-validate',
+      profile.org_slug,
+      profile.branch_code,
+      promoCode,
+      debouncedPhone.trim(),
+    ],
+    enabled: Boolean(promoCode),
+    staleTime: 15_000,
+    queryFn: async () =>
+      (
+        await apiRequest<PublicVoucherValidationResult>('/public/storefront/voucher/validate', {
+          method: 'POST',
+          body: {
+            org_slug: profile.org_slug,
+            branch_code: profile.branch_code,
+            voucher_code: promoCode,
+            subtotal_amount: '999999999',
+            customer_phone: debouncedPhone.trim() || undefined,
+          },
+        })
+      ).data,
+  });
 
   const speciesQuery = useQuery({
     queryKey: ['public', 'species'],
@@ -74,7 +107,8 @@ export function BranchStorefrontBookingTab({
           species_label: values.species_label,
           requested_start_at: new Date(values.requested_start_at).toISOString(),
           notes: values.notes || undefined,
-          voucher_code: promoCode || undefined,
+          voucher_code:
+            promoCode && voucherValidationQuery.data?.valid ? promoCode : undefined,
         },
       });
     },
@@ -136,6 +170,19 @@ export function BranchStorefrontBookingTab({
         <form
           noValidate
           onSubmit={form.handleSubmit((values) => {
+            if (promoCode) {
+              if (voucherValidationQuery.isFetching) {
+                toast.info('Sedang memverifikasi kode promo, tunggu sebentar lalu coba lagi.');
+                return;
+              }
+              if (!voucherValidationQuery.data?.valid) {
+                toast.error(
+                  voucherValidationQuery.data?.reason ??
+                    `Kode promo "${promoCode}" tidak valid di cabang ini.`,
+                );
+                return;
+              }
+            }
             if (!consentAccepted) {
               setConsentError(
                 'Centang persetujuan pemrosesan data & ketentuan layanan sebelum mengirim booking.',
@@ -267,19 +314,20 @@ export function BranchStorefrontBookingTab({
             </Field>
           </div>
 
-          <Field
-            label="Kode promo / voucher kunjungan (opsional)"
-            htmlFor="bk-voucher"
-            hint="Jika Anda memiliki kode promo cabang, masukkan di sini agar diterapkan staf saat pembayaran."
-          >
-            <Input
-              id="bk-voucher"
-              placeholder="Contoh: VAKSIN15"
-              className="font-mono uppercase"
-              value={promoCode}
-              onChange={(e) => handlePromoChange(e.target.value)}
-            />
-          </Field>
+          <StorefrontPromoSelector
+            orgSlug={profile.org_slug}
+            branchCode={profile.branch_code}
+            promos={promos}
+            appliedCode={promoCode}
+            subtotalAmount={0}
+            validation={voucherValidationQuery.data ?? null}
+            validating={voucherValidationQuery.isFetching}
+            validationError={voucherValidationQuery.isError}
+            onRetryValidation={() => void voucherValidationQuery.refetch()}
+            mode="booking"
+            onApplyCode={handlePromoChange}
+            onClearCode={() => handlePromoChange('')}
+          />
 
           <Field label="Keluhan atau catatan tambahan (opsional)" htmlFor="bk-notes">
             <Textarea

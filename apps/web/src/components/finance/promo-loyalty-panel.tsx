@@ -75,7 +75,7 @@ export function PromoLoyaltyPanel({
         method: 'POST',
         organizationId: orgId,
         body: {
-          code: v.code.trim().toUpperCase(),
+          code: v.code.trim(),
           name: v.name.trim(),
           branch_id: v.branch_id ? v.branch_id : undefined,
           discount_type: v.discount_type,
@@ -145,7 +145,13 @@ export function PromoLoyaltyPanel({
             className="mb-4 space-y-3 rounded-lg border border-line bg-paper-deep/40 p-3.5"
           >
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Kode voucher" htmlFor="v-code" required error={form.errors.code}>
+              <Field
+                label="Kode voucher"
+                htmlFor="v-code"
+                required
+                hint="Peka huruf besar/kecil (mis. PROMO15 ≠ promo15)"
+                error={form.errors.code}
+              >
                 <Input
                   id="v-code"
                   placeholder="PROMO10"

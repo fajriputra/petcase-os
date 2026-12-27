@@ -7,7 +7,19 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import Redis from 'ioredis';
-import { filter, interval, map, merge, Observable, Subject } from 'rxjs';
+import {
+  filter,
+  finalize,
+  interval,
+  map,
+  merge,
+  Observable,
+  of,
+  Subject,
+  takeUntil,
+  takeWhile,
+  timer,
+} from 'rxjs';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { AppConfigService } from '../../config/app-config.service';
@@ -22,6 +34,9 @@ import type {
 
 const REDIS_REALTIME_CHANNEL = 'petcare:realtime:events';
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PUBLIC_SSE_MAX_GLOBAL = 250;
+const PUBLIC_SSE_MAX_PER_IP = 5;
+const PUBLIC_SSE_TTL_MS = 30 * 60_000;
 
 @Injectable()
 export class RealtimeService implements OnModuleInit, OnModuleDestroy {
@@ -29,6 +44,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   private readonly localBus = new Subject<RealtimeEventPayload>();
   private pubClient: Redis | null = null;
   private subClient: Redis | null = null;
+  private publicSseGlobalCount = 0;
+  private readonly publicSseByIp = new Map<string, number>();
 
   constructor(
     private readonly config: AppConfigService,
@@ -115,11 +132,153 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     this.dispatch(payload);
   }
 
-  async streamForBranch(
+  publishPublicOrderPaymentEvent(params: {
+    orderNumber: string;
+    orderStatus: string;
+    paymentStatus: string;
+    message?: string;
+  }): void {
+    const cleanOrderNo = params.orderNumber.trim().toUpperCase();
+    if (!cleanOrderNo) return;
+    const payload: RealtimeEventPayload = {
+      event_type: 'storefront.order.payment_updated',
+      order_number: cleanOrderNo,
+      order_status: params.orderStatus,
+      payment_status: params.paymentStatus,
+      message: params.message,
+      invalidate_keys: ['storefront-payment-status'],
+      occurred_at: new Date().toISOString(),
+    };
+    this.dispatch(payload);
+  }
+
+  assertPublicSseCapacity(ipAddress?: string | null): void {
+    const ipKey = (ipAddress || 'unknown').trim() || 'unknown';
+    const currentIpCount = this.publicSseByIp.get(ipKey) ?? 0;
+    if (
+      this.publicSseGlobalCount >= PUBLIC_SSE_MAX_GLOBAL ||
+      currentIpCount >= PUBLIC_SSE_MAX_PER_IP
+    ) {
+      throw new DomainException({
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        code: 'RATE_LIMITED',
+        message: 'Terlalu banyak koneksi pemantauan pembayaran aktif. Silakan coba sesaat lagi.',
+      });
+    }
+  }
+
+  streamForPublicOrderPayment(
+    orderNumber: string,
+    opts?: { ipAddress?: string | null; currentStatus?: string | null },
+  ): Observable<MessageEvent> {
+    const cleanOrderNo = orderNumber.trim().toUpperCase();
+    if (!cleanOrderNo || cleanOrderNo.length > 64 || !/^[A-Z0-9-]+$/.test(cleanOrderNo)) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Nomor pesanan tidak valid untuk stream status pembayaran.',
+      });
+    }
+
+    // Jika status pesanan sudah final, kirim 1 snapshot status lalu tutup stream segera.
+    if (opts?.currentStatus && opts.currentStatus !== 'PENDING_PAYMENT') {
+      const terminalPaymentStatus = opts.currentStatus === 'CANCELLED' ? 'FAILED' : 'PAID';
+      return of<MessageEvent>({
+        type: 'payment_status',
+        data: {
+          order_number: cleanOrderNo,
+          order_status: opts.currentStatus,
+          payment_status: terminalPaymentStatus,
+          message: null,
+          occurred_at: new Date().toISOString(),
+        },
+      });
+    }
+
+    const ipKey = (opts?.ipAddress || 'unknown').trim() || 'unknown';
+    this.assertPublicSseCapacity(ipKey);
+    const currentIpCount = this.publicSseByIp.get(ipKey) ?? 0;
+
+    this.publicSseGlobalCount += 1;
+    this.publicSseByIp.set(ipKey, currentIpCount + 1);
+    let released = false;
+    const releaseSlot = () => {
+      if (released) return;
+      released = true;
+      this.publicSseGlobalCount = Math.max(0, this.publicSseGlobalCount - 1);
+      const prev = this.publicSseByIp.get(ipKey) ?? 1;
+      if (prev <= 1) {
+        this.publicSseByIp.delete(ipKey);
+      } else {
+        this.publicSseByIp.set(ipKey, prev - 1);
+      }
+    };
+
+    const terminalSignal$ = new Subject<void>();
+    const events$ = this.localBus.asObservable().pipe(
+      filter(
+        (evt) =>
+          evt.event_type === 'storefront.order.payment_updated' &&
+          evt.order_number === cleanOrderNo,
+      ),
+      map((evt): MessageEvent => {
+        const isTerminal = evt.order_status !== 'PENDING_PAYMENT';
+        if (isTerminal) {
+          queueMicrotask(() => {
+            terminalSignal$.next();
+            terminalSignal$.complete();
+          });
+        }
+        return {
+          type: 'payment_status',
+          data: {
+            order_number: evt.order_number,
+            order_status: evt.order_status,
+            payment_status: evt.payment_status,
+            message: evt.message ?? null,
+            occurred_at: evt.occurred_at,
+          },
+        };
+      }),
+      takeWhile((msg) => {
+        const data = msg.data as { order_status?: string };
+        return data.order_status === 'PENDING_PAYMENT';
+      }, true),
+    );
+
+    const initialSnapshot$ = of<MessageEvent>({
+      type: 'payment_status',
+      data: {
+        order_number: cleanOrderNo,
+        order_status: 'PENDING_PAYMENT',
+        payment_status: 'PENDING',
+        message: null,
+        occurred_at: new Date().toISOString(),
+      },
+    });
+
+    const heartbeat$ = interval(25_000).pipe(
+      takeUntil(terminalSignal$),
+      map((): MessageEvent => ({
+        type: 'keepalive',
+        data: { ts: new Date().toISOString() },
+      })),
+    );
+
+    return merge(initialSnapshot$, events$, heartbeat$).pipe(
+      takeUntil(timer(PUBLIC_SSE_TTL_MS)),
+      finalize(() => {
+        terminalSignal$.complete();
+        releaseSlot();
+      }),
+    );
+  }
+
+  async verifyBranchStreamAccess(
     auth: AuthContext,
     organizationId: string,
     branchId: string,
-  ): Promise<Observable<MessageEvent>> {
+  ): Promise<{ organizationId: string; branchId: string }> {
     const orgId = organizationId.trim();
     const brId = branchId.trim();
     if (!orgId || !brId || !UUID_REGEX.test(orgId) || !UUID_REGEX.test(brId)) {
@@ -150,6 +309,12 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    return { organizationId: orgId, branchId: brId };
+  }
+
+  createVerifiedBranchStream(organizationId: string, branchId: string): Observable<MessageEvent> {
+    const orgId = organizationId.trim();
+    const brId = branchId.trim();
     const events$ = this.localBus.asObservable().pipe(
       filter((evt) => evt.organization_id === orgId && (!evt.branch_id || evt.branch_id === brId)),
       map((evt): MessageEvent => ({
@@ -166,6 +331,15 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     );
 
     return merge(events$, heartbeat$);
+  }
+
+  async streamForBranch(
+    auth: AuthContext,
+    organizationId: string,
+    branchId: string,
+  ): Promise<Observable<MessageEvent>> {
+    const verified = await this.verifyBranchStreamAccess(auth, organizationId, branchId);
+    return this.createVerifiedBranchStream(verified.organizationId, verified.branchId);
   }
 
   streamForPortal(auth: AuthContext): Observable<MessageEvent> {

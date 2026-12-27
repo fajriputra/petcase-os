@@ -41,6 +41,8 @@ export interface GoogleOAuthUrlResult {
 
 export interface OAuthStatePayload {
   accountType: AccountTypeOption;
+  client: 'web' | 'mobile';
+  codeChallenge?: string;
   createdAt: number;
 }
 
