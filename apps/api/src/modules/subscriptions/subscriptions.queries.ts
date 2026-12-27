@@ -290,8 +290,13 @@ export const ACTIVATE_SINGLE_BRANCH_SQL = `
 
 export const DEACTIVATE_BRANCHES_BY_IDS_SQL = `
   UPDATE branches
-  SET is_active = false, updated_at = NOW()
+  SET is_active = false, is_public_listed = false, updated_at = NOW()
   WHERE organization_id = $1::uuid AND id = ANY($2::uuid[])`;
+
+export const UNLIST_PUBLIC_PROFILES_BY_BRANCH_IDS_SQL = `
+  UPDATE branch_public_profiles
+  SET is_listed = false, updated_at = NOW()
+  WHERE organization_id = $1::uuid AND branch_id = ANY($2::uuid[]) AND is_listed = true`;
 
 export const FIND_SUBSCRIPTION_CHECKOUT_STATUS_SQL = `
   SELECT er.external_id AS payment_reference,

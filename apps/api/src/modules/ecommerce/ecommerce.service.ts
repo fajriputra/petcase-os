@@ -121,6 +121,7 @@ import {
   SELECT_BRANCH_REVIEWS_PAGED_SQL,
   SELECT_BRANCH_REVIEWS_SQL,
   SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL,
+  SYNC_BRANCH_PUBLIC_LISTED_SQL,
   SELECT_BRANCH_STATIC_QRIS_KEY_SQL,
   SELECT_ORG_PAYMENT_CREDENTIALS_SQL,
   SELECT_PUBLIC_BOOKING_BY_CODE_SQL,
@@ -2892,6 +2893,14 @@ export class EcommerceService {
             message: 'Cabang tidak ditemukan.',
           });
         }
+        if (!snap.is_active && dto.is_listed) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message:
+              'Cabang ini sedang tidak aktif beroperasi. Aktifkan kembali cabang di menu Cabang sebelum menampilkannya di Direktori Publik.',
+          });
+        }
         const hoursRes = await client.query(SELECT_BRANCH_HOURS_SQL, [orgId, branchId]);
         const couriers = dto.supported_couriers?.length
           ? dto.supported_couriers
@@ -2928,6 +2937,8 @@ export class EcommerceService {
           snap.biteship_area_id ? String(snap.biteship_area_id) : null,
         ]);
 
+        await client.query(SYNC_BRANCH_PUBLIC_LISTED_SQL, [orgId, branchId, dto.is_listed]);
+
         // Kontrol slot Mitra Unggulan (is_featured / featured_tagline / featured_until)
         // dikelola eksklusif oleh Pemilik SaaS melalui Konsol /platform agar tidak bisa diaktifkan gratis oleh tenant.
         const showcaseMeta = await this.showcase.upsertShowcaseMetaInTx(client, orgId, branchId, {
@@ -2962,7 +2973,10 @@ export class EcommerceService {
         );
       })
       .then(async (view) => {
-        await this.cache.deleteKey(`org:${orgId}:public:products:v2:${branchId}`);
+        await Promise.all([
+          this.cache.deleteKey(`org:${orgId}:public:products:v2:${branchId}`),
+          this.cache.deleteKey('public:promos:all:v1'),
+        ]);
         return view;
       });
   }

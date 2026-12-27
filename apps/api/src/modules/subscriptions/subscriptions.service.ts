@@ -28,6 +28,7 @@ import {
   COUNT_ACTIVE_BRANCHES_SQL,
   COUNT_ACTIVE_STAFF_SQL,
   DEACTIVATE_BRANCHES_BY_IDS_SQL,
+  UNLIST_PUBLIC_PROFILES_BY_BRANCH_IDS_SQL,
   DELETE_SCHEDULED_PLAN_CHANGE_SQL,
   FIND_ACTIVE_PLAN_BY_CODE_SQL,
   FIND_ACTIVE_PLAN_FOR_CHECKOUT_SQL,
@@ -224,10 +225,9 @@ export class SubscriptionsService {
     const toDeactivate = activeBranches.filter((b) => !keptIds.has(b.id));
     if (toDeactivate.length === 0) return [];
 
-    await client.query(DEACTIVATE_BRANCHES_BY_IDS_SQL, [
-      organizationId,
-      toDeactivate.map((b) => b.id),
-    ]);
+    const toDeactivateIds = toDeactivate.map((b) => b.id);
+    await client.query(DEACTIVATE_BRANCHES_BY_IDS_SQL, [organizationId, toDeactivateIds]);
+    await client.query(UNLIST_PUBLIC_PROFILES_BY_BRANCH_IDS_SQL, [organizationId, toDeactivateIds]);
 
     await this.audit.recordInTx(client, {
       organizationId,
@@ -344,6 +344,7 @@ export class SubscriptionsService {
 
   async getCurrentSubscription(organizationId: string) {
     let appliedScheduled = false;
+    let scheduledDeactivatedBranches: DeactivatedBranchSummary[] = [];
     const payload = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const res = await client.query<SubscriptionWithPlanRow>(FIND_CURRENT_SUBSCRIPTION_SQL, [
         organizationId,
@@ -380,7 +381,11 @@ export class SubscriptionsService {
             organizationId,
             targetPlan.id,
           );
-          await this.enforceBranchQuotaForPlanInTx(client, organizationId, maxBranches);
+          scheduledDeactivatedBranches = await this.enforceBranchQuotaForPlanInTx(
+            client,
+            organizationId,
+            maxBranches,
+          );
           await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [organizationId, row.id]);
           appliedScheduled = true;
           scheduledChange = null;
@@ -423,6 +428,14 @@ export class SubscriptionsService {
 
     if (appliedScheduled) {
       await this.cache.invalidateOrgEntitlements(organizationId);
+      if (scheduledDeactivatedBranches.length > 0) {
+        await Promise.all([
+          this.cache.deleteKey('public:promos:all:v1'),
+          ...scheduledDeactivatedBranches.map((b) =>
+            this.cache.deleteKey(`org:${organizationId}:public:products:v2:${b.id}`),
+          ),
+        ]);
+      }
       this.realtime.publishBranchEvent({
         organizationId,
         eventType: 'subscription.updated',
@@ -743,6 +756,15 @@ export class SubscriptionsService {
 
     await this.cache.invalidateOrgEntitlements(organizationId);
     const body = result.body;
+    const deactivatedList = 'deactivated_branches' in body ? body.deactivated_branches : [];
+    if (Array.isArray(deactivatedList) && deactivatedList.length > 0) {
+      await Promise.all([
+        this.cache.deleteKey('public:promos:all:v1'),
+        ...deactivatedList.map((b) =>
+          this.cache.deleteKey(`org:${organizationId}:public:products:v2:${b.id}`),
+        ),
+      ]);
+    }
     this.realtime.publishBranchEvent({
       organizationId,
       eventType: 'subscription.updated',
@@ -1571,7 +1593,10 @@ export class SubscriptionsService {
     const status = params.terminalStatus ?? 'SETTLEMENT';
 
     if (status === 'SETTLEMENT') {
-      await this.cache.invalidateOrgEntitlements(params.organizationId);
+      await Promise.all([
+        this.cache.invalidateOrgEntitlements(params.organizationId),
+        this.cache.deleteKey('public:promos:all:v1'),
+      ]);
       this.realtime.publishBranchEvent({
         organizationId: params.organizationId,
         eventType: 'subscription.updated',

@@ -77,11 +77,18 @@ export const SELECT_BRANCH_SNAPSHOT_FOR_PROFILE_SQL = `
     b.latitude,
     b.longitude,
     b.is_24_hours,
-    b.is_emergency_ready
+    b.is_emergency_ready,
+    b.is_active
   FROM branches b
   JOIN organizations o ON o.id = b.organization_id
-  WHERE b.organization_id = $1 AND b.id = $2
+  WHERE b.organization_id = $1 AND b.id = $2 AND b.deleted_at IS NULL
   LIMIT 1
+`;
+
+export const SYNC_BRANCH_PUBLIC_LISTED_SQL = `
+  UPDATE branches
+  SET is_public_listed = $3, updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2
 `;
 
 export const SELECT_BRANCH_HOURS_SQL = `

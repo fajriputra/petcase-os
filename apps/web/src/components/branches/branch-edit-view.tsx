@@ -187,9 +187,13 @@ export function BranchEditView({
       toast.success('Profil cabang berhasil disimpan.');
       void queryClient.invalidateQueries({ queryKey: tenantQueryKey(orgId, null, 'branches') });
       void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, branchId, 'ecommerce-profile'),
+      });
+      void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, null, 'subscription-usage'),
       });
       void queryClient.invalidateQueries({ queryKey: ['me', 'organizations'] });
+      void queryClient.invalidateQueries({ queryKey: ['public'] });
     },
     onError: (err) => {
       setPendingDeactivate(null);
@@ -541,8 +545,9 @@ export function BranchEditView({
             description={
               <>
                 Cabang <strong>{branch.name}</strong> tidak lagi muncul sebagai cabang aktif di
-                pilihan ruang kerja. Riwayat data tetap aman dan cabang dapat diaktifkan kembali
-                kapan saja.
+                pilihan ruang kerja dan otomatis disembunyikan dari Direktori Publik, Beranda, Toko
+                Online, serta Booking Online. Riwayat data tetap aman dan cabang dapat diaktifkan
+                kembali kapan saja.
               </>
             }
             confirmLabel="Ya, nonaktifkan"

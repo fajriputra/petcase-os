@@ -113,6 +113,8 @@ export function EcommerceStoreProfileTab({
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, branchId ?? null, 'ecommerce-profile'),
       });
+      void queryClient.invalidateQueries({ queryKey: tenantQueryKey(orgId, null, 'branches') });
+      void queryClient.invalidateQueries({ queryKey: ['public'] });
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyimpan profil toko online.')),
   });

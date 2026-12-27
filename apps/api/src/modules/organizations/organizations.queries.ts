@@ -275,7 +275,10 @@ export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
       is_24_hours = COALESCE($9, is_24_hours),
       is_emergency_ready = COALESCE($10, is_emergency_ready),
       emergency_phone = COALESCE($11, emergency_phone),
-      is_public_listed = COALESCE($12, is_public_listed),
+      is_public_listed = CASE
+        WHEN COALESCE($13, is_active) = false THEN false
+        ELSE COALESCE($12, is_public_listed)
+      END,
       is_active = COALESCE($13, is_active),
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2
@@ -300,6 +303,7 @@ export const SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL = `
       longitude = COALESCE($13::numeric, longitude),
       is_24_hours = COALESCE($14, is_24_hours),
       is_emergency_ready = COALESCE($15, is_emergency_ready),
+      is_listed = COALESCE($16, is_listed),
       updated_at = NOW()
   WHERE organization_id = $1::uuid AND branch_id = $2::uuid
 `;

@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   getOrganizationCreationStatus,
 } from '../../common/auth/account-policy';
+import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { PrismaService } from '../../database/prisma.service';
@@ -110,6 +111,7 @@ export class OrganizationsService {
     private readonly subscriptionsService: SubscriptionsService,
     private readonly filesService: FilesService,
     private readonly audit: AuditService,
+    private readonly cache: AuthCacheService,
   ) {}
 
   async createOrganization(auth: AuthContext, dto: CreateOrganizationDto, correlationId?: string) {
@@ -483,7 +485,7 @@ export class OrganizationsService {
   ) {
     const organizationId = auth.organizationId as string;
 
-    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+    const updatedBranch = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const existingRes = await client.query<UpdateBranchExistingRow>(
         UPDATE_BRANCH_SELECT_BRANCHES_SQL,
         [branchId, organizationId],
@@ -545,6 +547,8 @@ export class OrganizationsService {
       }
 
       const effectiveIsActive = dto.is_primary === true ? true : (dto.is_active ?? null);
+      const nextIsPublicListed =
+        effectiveIsActive === false ? false : (dto.is_public_listed ?? null);
 
       const res = await client.query<UpdateBranchQueryRow>(UPDATE_BRANCH_UPDATE_BRANCHES_SQL, [
         branchId,
@@ -558,7 +562,7 @@ export class OrganizationsService {
         dto.is_24_hours ?? null,
         dto.is_emergency_ready ?? null,
         dto.emergency_phone?.trim() ?? null,
-        dto.is_public_listed ?? null,
+        nextIsPublicListed,
         effectiveIsActive,
         dto.province_code?.trim() ?? null,
         dto.city_code?.trim() ?? null,
@@ -584,6 +588,7 @@ export class OrganizationsService {
         dto.longitude ?? null,
         dto.is_24_hours ?? null,
         dto.is_emergency_ready ?? null,
+        nextIsPublicListed,
       ]);
 
       if (dto.is_primary === true) {
@@ -600,11 +605,23 @@ export class OrganizationsService {
         resourceType: 'Branch',
         resourceId: branchId,
         correlationId,
-        metadata: dto.is_primary ? { is_primary: true } : undefined,
+        metadata: {
+          ...(dto.is_primary ? { is_primary: true } : {}),
+          ...(effectiveIsActive === false ? { is_active: false, auto_unlisted_public: true } : {}),
+        },
       });
 
       return res.rows[0] ? { ...res.rows[0], is_primary: isPrimaryNow } : undefined;
     });
+
+    if (dto.is_active !== undefined || dto.is_public_listed !== undefined || dto.is_primary) {
+      await Promise.all([
+        this.cache.deleteKey('public:promos:all:v1'),
+        this.cache.deleteKey(`org:${organizationId}:public:products:v2:${branchId}`),
+      ]);
+    }
+
+    return updatedBranch;
   }
 
   async updateBranchStaticQris(
