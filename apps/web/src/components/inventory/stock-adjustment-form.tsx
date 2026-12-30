@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Field, Input, Select } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -424,8 +424,11 @@ export function StockAdjustmentForm({
                 : 'Gunakan angka positif untuk menambah dan negatif (mis. -2) untuk mengurangi.'
           }
         >
-          <Input
+          <DecimalUnitInput
             id="quantity_delta"
+            allowNegative
+            maxDecimals={4}
+            unit={stockSummary.baseUnit || selectedProductMeta?.baseUnit || undefined}
             placeholder={
               form.values.movement_type === 'OPENING'
                 ? 'Contoh: 25'
@@ -440,9 +443,9 @@ export function StockAdjustmentForm({
               negativeExceedsStock
             }
             value={form.values.quantity_delta}
-            onChange={(e) => {
+            onValueChange={(v) => {
               setRuleError(null);
-              form.setValue('quantity_delta', e.target.value);
+              form.setValue('quantity_delta', v);
             }}
             onBlur={() => form.blur('quantity_delta')}
           />

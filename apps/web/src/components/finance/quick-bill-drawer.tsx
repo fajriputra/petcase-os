@@ -25,7 +25,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Drawer } from '@/components/ui/drawer';
-import { CheckboxField, Field, Input } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CurrencyInput,
+  DecimalUnitInput,
+  Field,
+  Input,
+} from '@/components/ui/field';
 import { useCustomerCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -931,17 +937,15 @@ export function QuickBillDrawer({
                         >
                           Qty
                         </label>
-                        <Input
+                        <DecimalUnitInput
                           id={`${line.localId}-qty`}
-                          type="number"
-                          min="0.000001"
-                          step="any"
+                          maxDecimals={4}
                           disabled={!canIssueInvoice}
                           value={line.quantity}
-                          onChange={(e) =>
-                            handleUpdateLine(line.localId, 'quantity', e.target.value)
+                          onValueChange={(v) =>
+                            handleUpdateLine(line.localId, 'quantity', v)
                           }
-                          className="font-mono text-xs"
+                          className="text-xs"
                         />
                       </div>
                       <div className="sm:col-span-4">
@@ -951,17 +955,14 @@ export function QuickBillDrawer({
                         >
                           Harga Satuan (Rp)
                         </label>
-                        <Input
+                        <CurrencyInput
                           id={`${line.localId}-price`}
-                          type="number"
-                          min="0"
-                          step="any"
                           disabled={!canIssueInvoice}
                           value={line.unit_price}
-                          onChange={(e) =>
-                            handleUpdateLine(line.localId, 'unit_price', e.target.value)
+                          onValueChange={(v) =>
+                            handleUpdateLine(line.localId, 'unit_price', v)
                           }
-                          className="font-mono text-xs"
+                          className="text-xs"
                         />
                       </div>
                       <div className="sm:col-span-3">
@@ -971,17 +972,14 @@ export function QuickBillDrawer({
                         >
                           Diskon Baris (Rp)
                         </label>
-                        <Input
+                        <CurrencyInput
                           id={`${line.localId}-disc`}
-                          type="number"
-                          min="0"
-                          step="any"
                           disabled={!canIssueInvoice}
                           value={line.discount_amount}
-                          onChange={(e) =>
-                            handleUpdateLine(line.localId, 'discount_amount', e.target.value)
+                          onValueChange={(v) =>
+                            handleUpdateLine(line.localId, 'discount_amount', v)
                           }
-                          className="font-mono text-xs"
+                          className="text-xs"
                         />
                       </div>
                       <div className="flex flex-col justify-end sm:col-span-3 sm:text-right">

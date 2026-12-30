@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, Field, Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { formatIdr } from '@/lib/format';
@@ -441,25 +441,23 @@ export function JournalFormDrawer({
                   </div>
                   <div className="sm:col-span-3">
                     <Field label="Debit (Rp)" htmlFor={`jrn-debit-${idx}`}>
-                      <Input
+                      <CurrencyInput
                         id={`jrn-debit-${idx}`}
-                        inputMode="decimal"
                         value={row.debit}
-                        onChange={(e) => handleDebitChange(row.key, e.target.value)}
+                        onValueChange={(v) => handleDebitChange(row.key, v)}
                         placeholder="0"
-                        className="font-mono text-right"
+                        className="text-right"
                       />
                     </Field>
                   </div>
                   <div className="sm:col-span-3">
                     <Field label="Kredit (Rp)" htmlFor={`jrn-credit-${idx}`}>
-                      <Input
+                      <CurrencyInput
                         id={`jrn-credit-${idx}`}
-                        inputMode="decimal"
                         value={row.credit}
-                        onChange={(e) => handleCreditChange(row.key, e.target.value)}
+                        onValueChange={(v) => handleCreditChange(row.key, v)}
                         placeholder="0"
-                        className="font-mono text-right"
+                        className="text-right"
                       />
                     </Field>
                   </div>

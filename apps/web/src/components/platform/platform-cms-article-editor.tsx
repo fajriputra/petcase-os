@@ -1,26 +1,110 @@
 'use client';
 
-import { ImageIcon } from 'lucide-react';
-import { useState } from 'react';
-import { CheckboxField, Field, Input, Select, Textarea } from '@/components/ui/field';
-import { PlatformCmsArticleSectionsBuilder } from './platform-cms-article-sections-builder';
+import {
+  ArrowDown,
+  ArrowUp,
+  ImageIcon,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { RichTextEditor } from '@/components/rich-text/rich-text-editor';
+import { readFileAsDataUrl } from '@/components/rich-text/rich-text.utils';
+import { Button } from '@/components/ui/button';
+import {
+  CheckboxField,
+  CodeInput,
+  DecimalUnitInput,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from '@/components/ui/field';
+import { apiRequest, describeApiError } from '@/lib/api-client';
+import { toast } from '@/stores/toast.store';
 import {
   CMS_ARTICLE_BUSINESS_TYPE_OPTIONS,
   CMS_ARTICLE_CATEGORY_OPTIONS,
+  CMS_ARTICLE_SPECIES_OPTIONS,
 } from './platform-console.constants';
-import type { PlatformCmsArticleEditorProps } from './platform-console.types';
-
-const SAFE_COVER_PREVIEW_RE = /^(\/(?![/\\])[^\s\\]*|https:\/\/[^\s\\]+)$/i;
+import type {
+  ArticleSpeciesTag,
+  CmsArticleFaqDraft,
+  PlatformCmsArticleEditorProps,
+} from './platform-console.types';
+import { moveArrayItem, resolveArticleCoverPreviewUrl } from './platform-console.utils';
 
 export function PlatformCmsArticleEditor({
   form,
   errors,
   onChange,
 }: PlatformCmsArticleEditorProps) {
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+
   const coverUrl = form.coverImageUrl.trim();
-  const canPreviewCover =
-    Boolean(coverUrl) && failedCoverUrl !== coverUrl && SAFE_COVER_PREVIEW_RE.test(coverUrl);
+  const resolvedCoverPreview = resolveArticleCoverPreviewUrl(coverUrl);
+  const canPreviewCover = Boolean(resolvedCoverPreview) && failedCoverUrl !== coverUrl;
+
+  const categoryOptions = useMemo(() => {
+    const base = [...CMS_ARTICLE_CATEGORY_OPTIONS];
+    if (form.category && !base.some((c) => c.value === form.category)) {
+      return [{ value: form.category, label: form.category }, ...base];
+    }
+    return base;
+  }, [form.category]);
+
+  async function handleUploadCover(file: File | undefined) {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Format gambar sampul harus JPG, PNG, atau WebP.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Ukuran gambar sampul maksimal 5 MB.');
+      return;
+    }
+    setUploadingCover(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const res = await apiRequest<{ url: string; mime_type: string }>('/guides/media/upload', {
+        method: 'POST',
+        body: { data_url: dataUrl, purpose: 'COVER' },
+      });
+      setFailedCoverUrl(null);
+      onChange({ ...form, coverImageUrl: res.data.url });
+      toast.success('Foto sampul artikel berhasil diunggah.');
+    } catch (err) {
+      toast.error(describeApiError(err, 'Gagal mengunggah foto sampul artikel.'));
+    } finally {
+      setUploadingCover(false);
+      if (coverInputRef.current) coverInputRef.current.value = '';
+    }
+  }
+
+  function addFaq() {
+    onChange({
+      ...form,
+      faqs: [
+        ...form.faqs,
+        {
+          id: `faq-${Date.now()}-${form.faqs.length}`,
+          question: '',
+          answer: '',
+        },
+      ],
+    });
+  }
+
+  function updateFaq(idx: number, patch: Partial<CmsArticleFaqDraft>) {
+    onChange({
+      ...form,
+      faqs: form.faqs.map((f, i) => (i === idx ? { ...f, ...patch } : f)),
+    });
+  }
 
   return (
     <div className="space-y-5">
@@ -37,11 +121,13 @@ export function PlatformCmsArticleEditor({
           htmlFor="cms-slug"
           error={errors.slug}
         >
-          <Input
+          <CodeInput
+            mode="slug"
             id="cms-slug"
             placeholder="jadwal-vaksinasi-kucing-terbaru"
+            invalid={Boolean(errors.slug)}
             value={form.slug}
-            onChange={(e) => onChange({ ...form, slug: e.target.value.toLowerCase() })}
+            onValueChange={(v) => onChange({ ...form, slug: v })}
           />
         </Field>
       </div>
@@ -60,13 +146,23 @@ export function PlatformCmsArticleEditor({
         />
       </Field>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Kategori" htmlFor="cms-cat" error={errors.category}>
           <Select
             id="cms-cat"
             value={form.category}
-            options={[...CMS_ARTICLE_CATEGORY_OPTIONS]}
+            options={categoryOptions}
             onChange={(e) => onChange({ ...form, category: e.target.value })}
+          />
+        </Field>
+        <Field label="Target Spesies Hewan" htmlFor="cms-species" error={errors.speciesTag}>
+          <Select
+            id="cms-species"
+            value={form.speciesTag}
+            options={[...CMS_ARTICLE_SPECIES_OPTIONS]}
+            onChange={(e) =>
+              onChange({ ...form, speciesTag: e.target.value as ArticleSpeciesTag })
+            }
           />
         </Field>
         <Field label="Rekomendasi tipe mitra" htmlFor="cms-biz">
@@ -82,38 +178,78 @@ export function PlatformCmsArticleEditor({
           htmlFor="cms-min"
           error={errors.readingMinutes}
         >
-          <Input
+          <DecimalUnitInput
             id="cms-min"
-            type="number"
-            min={1}
-            max={60}
+            unit="mnt"
+            maxDecimals={0}
+            invalid={Boolean(errors.readingMinutes)}
             value={form.readingMinutes}
-            onChange={(e) => onChange({ ...form, readingMinutes: e.target.value })}
+            onValueChange={(v) => onChange({ ...form, readingMinutes: v })}
           />
         </Field>
       </div>
 
-      {/* URL Gambar Sampul + Live Thumbnail Preview */}
+      {/* URL Gambar Sampul + Unggah Foto Sampul + Live Thumbnail Preview */}
       <div className="space-y-2.5">
         <Field
-          label="URL Gambar Sampul (opsional)"
+          label="Foto Sampul Artikel (opsional)"
           htmlFor="cms-cover-url"
-          hint="Gunakan tautan https:// publik atau path lokal (/images/...) untuk thumbnail artikel."
+          hint="Unggah langsung (JPG/PNG/WebP maks 5 MB) atau tempel tautan https:// / path lokal."
           error={errors.coverImageUrl}
         >
-          <Input
-            id="cms-cover-url"
-            placeholder="https://cdn.pawsnora.id/guides/vaksinasi-kucing.webp"
-            value={form.coverImageUrl}
-            onChange={(e) => onChange({ ...form, coverImageUrl: e.target.value })}
-          />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Input
+              id="cms-cover-url"
+              placeholder="https://cdn.pawsnora.id/guides/vaksinasi-kucing.webp"
+              value={form.coverImageUrl}
+              onChange={(e) => {
+                setFailedCoverUrl(null);
+                onChange({ ...form, coverImageUrl: e.target.value });
+              }}
+              className="flex-1"
+            />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={uploadingCover}
+                loadingText="Mengunggah…"
+                iconLeft={<Upload className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => coverInputRef.current?.click()}
+              >
+                Unggah Foto Sampul
+              </Button>
+              {coverUrl && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label="Hapus foto sampul"
+                  onClick={() => {
+                    setFailedCoverUrl(null);
+                    onChange({ ...form, coverImageUrl: '' });
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => void handleUploadCover(e.target.files?.[0])}
+            />
+          </div>
         </Field>
         {coverUrl && (
           <div className="overflow-hidden rounded-xl border border-line bg-paper/45 p-2.5">
-            {canPreviewCover ? (
+            {canPreviewCover && resolvedCoverPreview ? (
               <div className="flex items-center gap-3">
                 <img
-                  src={coverUrl}
+                  src={resolvedCoverPreview}
                   alt={form.title || 'Pratinjau gambar sampul artikel'}
                   onError={() => setFailedCoverUrl(coverUrl)}
                   className="h-20 w-32 shrink-0 rounded-lg border border-line object-cover"
@@ -126,10 +262,32 @@ export function PlatformCmsArticleEditor({
             ) : (
               <div className="flex items-center gap-2 text-xs text-ink-mute">
                 <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Pratinjau gambar belum dapat dimuat. Pastikan URL https:// valid.</span>
+                <span>Pratinjau gambar belum dapat dimuat. Pastikan tautan gambar valid.</span>
               </div>
             )}
           </div>
+        )}
+      </div>
+
+      {/* Isi Artikel Rich Text */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-sm font-medium text-ink">
+            Isi Artikel Lengkap <span className="text-danger-600">*</span>
+          </label>
+          <span className="text-[11px] text-ink-mute">
+            Mendukung judul H2/H3, checklist, tabel, kutipan &amp; sisip foto
+          </span>
+        </div>
+        <RichTextEditor
+          valueJson={form.contentJson}
+          valueHtml={form.contentHtml}
+          onChange={({ json, html }) =>
+            onChange({ ...form, contentJson: json, contentHtml: html })
+          }
+        />
+        {errors.contentHtml && (
+          <p className="text-xs font-medium text-danger-600">{errors.contentHtml}</p>
         )}
       </div>
 
@@ -176,19 +334,21 @@ export function PlatformCmsArticleEditor({
           />
         </Field>
         <Field label="Slug Klinik Penulis" htmlFor="cms-auth-org">
-          <Input
+          <CodeInput
+            mode="slug"
             id="cms-auth-org"
             placeholder="klinik-nusantara"
             value={form.authorOrgSlug}
-            onChange={(e) => onChange({ ...form, authorOrgSlug: e.target.value })}
+            onValueChange={(v) => onChange({ ...form, authorOrgSlug: v })}
           />
         </Field>
         <Field label="Kode Cabang Penulis" htmlFor="cms-auth-br">
-          <Input
+          <CodeInput
+            mode="upper"
             id="cms-auth-br"
             placeholder="MAIN"
             value={form.authorBranchCode}
-            onChange={(e) => onChange({ ...form, authorBranchCode: e.target.value })}
+            onValueChange={(v) => onChange({ ...form, authorBranchCode: v })}
           />
         </Field>
       </div>
@@ -206,13 +366,120 @@ export function PlatformCmsArticleEditor({
         />
       </Field>
 
-      <PlatformCmsArticleSectionsBuilder
-        sections={form.sections}
-        faqs={form.faqs}
-        errors={errors}
-        onChangeSections={(sections) => onChange({ ...form, sections })}
-        onChangeFaqs={(faqs) => onChange({ ...form, faqs })}
-      />
+      {/* Mini FAQ Builder (Opsional untuk Schema SEO) */}
+      <div className="space-y-3 border-t border-line pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-ink">
+              FAQ Artikel Opsional ({form.faqs.length}/20)
+            </p>
+            <p className="text-xs text-ink-mute">
+              Ditampilkan di bagian bawah artikel &amp; otomatis terindeks sebagai FAQ Schema SEO.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={form.faqs.length >= 20}
+            iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={addFaq}
+          >
+            Tambah FAQ
+          </Button>
+        </div>
+
+        {errors.faqs && <p className="text-xs font-medium text-danger-600">{errors.faqs}</p>}
+
+        {form.faqs.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-line-strong bg-paper/30 px-3.5 py-3 text-xs text-ink-mute">
+            Belum ada FAQ khusus untuk artikel ini. Klik &ldquo;Tambah FAQ&rdquo; bila ingin
+            menambahkan tanya jawab singkat.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {form.faqs.map((faq, idx) => (
+              <div
+                key={faq.id}
+                className="space-y-2.5 rounded-xl border border-line bg-paper/40 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-forest-800">
+                    FAQ #{idx + 1}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={idx === 0}
+                      aria-label={`Pindahkan FAQ ${idx + 1} ke atas`}
+                      onClick={() =>
+                        onChange({ ...form, faqs: moveArrayItem(form.faqs, idx, idx - 1) })
+                      }
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={idx === form.faqs.length - 1}
+                      aria-label={`Pindahkan FAQ ${idx + 1} ke bawah`}
+                      onClick={() =>
+                        onChange({ ...form, faqs: moveArrayItem(form.faqs, idx, idx + 1) })
+                      }
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Hapus FAQ ${idx + 1}`}
+                      onClick={() =>
+                        onChange({
+                          ...form,
+                          faqs: form.faqs.filter((_, i) => i !== idx),
+                        })
+                      }
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-clay-600" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+                <Field
+                  label="Pertanyaan"
+                  htmlFor={`faq-q-${faq.id}`}
+                  required
+                  error={errors[`faqs.${idx}.question`]}
+                >
+                  <Input
+                    id={`faq-q-${faq.id}`}
+                    placeholder="Contoh: Bolehkah kucing dimandikan setelah vaksin?"
+                    value={faq.question}
+                    onChange={(e) => updateFaq(idx, { question: e.target.value })}
+                  />
+                </Field>
+                <Field
+                  label="Jawaban"
+                  htmlFor={`faq-a-${faq.id}`}
+                  required
+                  error={errors[`faqs.${idx}.answer`]}
+                >
+                  <Textarea
+                    id={`faq-a-${faq.id}`}
+                    rows={2}
+                    placeholder="Tulis jawaban ringkas & akurat…"
+                    value={faq.answer}
+                    onChange={(e) => updateFaq(idx, { answer: e.target.value })}
+                  />
+                </Field>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="border-t border-line pt-4">
         <CheckboxField

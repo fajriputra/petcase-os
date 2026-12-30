@@ -9,7 +9,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
@@ -373,14 +373,12 @@ export function PharmacyMarCreateDrawer({
           </Field>
           <Field label="Dosis & Satuan" htmlFor="mar-dose" required>
             <div className="flex gap-2">
-              <Input
+              <DecimalUnitInput
                 id="mar-dose"
-                type="number"
-                min="0.1"
-                step="0.1"
+                maxDecimals={4}
                 value={doseQty}
                 placeholder="1"
-                onChange={(e) => setDoseQty(e.target.value)}
+                onValueChange={setDoseQty}
               />
               <Input
                 value={doseUnit}
@@ -674,15 +672,13 @@ export function PharmacyMarEditDrawer({
             error={form.errors.dose_quantity ?? form.errors.dose_unit}
           >
             <div className="flex gap-2">
-              <Input
+              <DecimalUnitInput
                 id="mar-edit-dose"
-                type="number"
-                min="0.1"
-                step="any"
+                maxDecimals={4}
                 disabled={hasStockDeducted}
                 value={form.values.dose_quantity}
                 invalid={Boolean(form.errors.dose_quantity)}
-                onChange={(e) => form.setValue('dose_quantity', e.target.value)}
+                onValueChange={(v) => form.setValue('dose_quantity', v)}
                 onBlur={() => form.blur('dose_quantity')}
               />
               <Input

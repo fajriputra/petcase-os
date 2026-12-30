@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -135,6 +136,47 @@ export class StorageService implements OnModuleDestroy {
       }
       const bytes = await res.Body.transformToByteArray();
       return Buffer.from(bytes);
+    } catch {
+      return null;
+    }
+  }
+
+  async getObjectStream(
+    objectKey: string,
+    range?: string,
+  ): Promise<{
+    stream: Readable;
+    contentLength: number;
+    contentRange?: string;
+    contentType?: string;
+  } | null> {
+    try {
+      const res = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: objectKey,
+          ...(range ? { Range: range } : {}),
+        }),
+      );
+      if (!res.Body) {
+        return null;
+      }
+      const body = res.Body;
+      let stream: Readable;
+      if (body instanceof Readable) {
+        stream = body;
+      } else if (typeof (body as { pipe?: unknown }).pipe === 'function') {
+        stream = body as unknown as Readable;
+      } else {
+        const bytes = await body.transformToByteArray();
+        stream = Readable.from(Buffer.from(bytes));
+      }
+      return {
+        stream,
+        contentLength: Number(res.ContentLength ?? 0),
+        contentRange: res.ContentRange,
+        contentType: res.ContentType,
+      };
     } catch {
       return null;
     }

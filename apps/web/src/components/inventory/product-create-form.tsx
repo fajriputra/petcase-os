@@ -9,7 +9,7 @@ import type {
   UnitOfMeasureRow,
 } from '@/components/catalogs/catalogs.types';
 import { CheckboxField } from '@/components/ui/checkbox-field';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CodeInput, CurrencyInput, Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -186,12 +186,13 @@ export function ProductCreateForm({
           error={form.errors.sku}
           hint="Kosongkan agar sistem membuat SKU otomatis dari jenis & nama produk."
         >
-          <Input
+          <CodeInput
             id="sku"
+            mode="upper"
             placeholder="Otomatis dari jenis & nama produk"
             invalid={Boolean(form.errors.sku)}
             value={form.values.sku}
-            onChange={(e) => form.setValue('sku', e.target.value)}
+            onValueChange={(v) => form.setValue('sku', v)}
             onBlur={() => form.blur('sku')}
           />
         </Field>
@@ -282,12 +283,12 @@ export function ProductCreateForm({
           />
         </Field>
         <Field label="Harga jual (Rp)" htmlFor="sell_price" required error={form.errors.sell_price}>
-          <Input
+          <CurrencyInput
             id="sell_price"
             placeholder="85000"
             invalid={Boolean(form.errors.sell_price)}
             value={form.values.sell_price}
-            onChange={(e) => form.setValue('sell_price', e.target.value)}
+            onValueChange={(v) => form.setValue('sell_price', v)}
             onBlur={() => form.blur('sell_price')}
           />
         </Field>

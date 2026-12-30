@@ -6,7 +6,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import {
+  CurrencyInput,
+  DecimalUnitInput,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -353,17 +360,15 @@ export function PurchaseOrderDrawer({
                   </Field>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label="Jumlah Dipesan" htmlFor={`po-qty-${ln.key}`} required>
-                      <Input
+                      <DecimalUnitInput
                         id={`po-qty-${ln.key}`}
-                        type="number"
-                        min="0.01"
-                        step="any"
+                        maxDecimals={4}
                         value={ln.quantity_ordered}
-                        onChange={(e) =>
+                        onValueChange={(v) =>
                           setDraftLines((prev) =>
                             prev.map((item) =>
                               item.key === ln.key
-                                ? { ...item, quantity_ordered: e.target.value }
+                                ? { ...item, quantity_ordered: v }
                                 : item,
                             ),
                           )
@@ -375,16 +380,13 @@ export function PurchaseOrderDrawer({
                       htmlFor={`po-cost-${ln.key}`}
                       required
                     >
-                      <Input
+                      <CurrencyInput
                         id={`po-cost-${ln.key}`}
-                        type="number"
-                        min="0"
-                        step="any"
                         value={ln.unit_cost}
-                        onChange={(e) =>
+                        onValueChange={(v) =>
                           setDraftLines((prev) =>
                             prev.map((item) =>
-                              item.key === ln.key ? { ...item, unit_cost: e.target.value } : item,
+                              item.key === ln.key ? { ...item, unit_cost: v } : item,
                             ),
                           )
                         }

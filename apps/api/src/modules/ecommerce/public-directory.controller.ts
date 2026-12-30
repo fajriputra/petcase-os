@@ -238,12 +238,55 @@ export class PublicDirectoryController {
 
   @Get('media/:token')
   @PublicEndpoint()
-  async getPublicMedia(@Param('token') token: string, @Res() res: Response) {
-    const media = await this.showcase.readSignedPublicMedia(token);
+  @PublicRateLimit({ keyPrefix: 'public-media', limit: 240, windowSeconds: 60 })
+  async getPublicMedia(
+    @Param('token') token: string,
+    @Req() req: { headers?: Record<string, string | string[] | undefined> },
+    @Res() res: Response,
+  ) {
+    const rawRange = req.headers?.range;
+    const rangeHeader = Array.isArray(rawRange) ? rawRange[0] : rawRange;
+    const media = await this.showcase.openSignedPublicMediaStream(token, rangeHeader);
+
     res.setHeader('Content-Type', media.mimeType);
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
     res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-    res.send(media.buffer);
+    res.setHeader('Accept-Ranges', 'bytes');
+
+    if (media.status === 416) {
+      res.status(416);
+      res.setHeader('Content-Range', `bytes */${media.totalSize}`);
+      res.end();
+      return;
+    }
+
+    if (media.status === 206) {
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${media.start}-${media.end}/${media.totalSize}`);
+      res.setHeader('Content-Length', String(media.contentLength));
+    } else {
+      res.status(200);
+      res.setHeader('Content-Length', String(media.contentLength));
+    }
+
+    const stream = media.stream;
+    const cleanup = () => {
+      if (!stream.destroyed) {
+        stream.destroy();
+      }
+    };
+    res.on('close', cleanup);
+    stream.on('error', () => {
+      cleanup();
+      if (!res.headersSent) {
+        res.status(502).end();
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
+    stream.pipe(res);
   }
 
   @Get('couriers/catalog')

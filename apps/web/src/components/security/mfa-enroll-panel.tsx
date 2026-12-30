@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/field';
+import { CodeInput, Field } from '@/components/ui/field';
 import { QrCodeImage } from '@/components/ui/qr-code-image';
 import type { MfaEnrollPanelProps } from './security.types';
 
@@ -55,12 +55,14 @@ export function MfaEnrollPanel({
       <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-end">
         <div className="flex-1">
           <Field label="Langkah 2 — Masukkan Kode 6 Digit" htmlFor="totp-code">
-            <Input
+            <CodeInput
+              mode="otp"
               id="totp-code"
+              autoComplete="one-time-code"
               value={totpCode}
-              onChange={(e) => onCodeChange(e.target.value)}
+              onValueChange={onCodeChange}
               placeholder="Contoh: 123456"
-              maxLength={6}
+              className="placeholder:tracking-normal"
             />
           </Field>
         </div>

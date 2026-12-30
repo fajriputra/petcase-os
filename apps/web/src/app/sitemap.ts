@@ -33,6 +33,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.95,
     },
     {
+      url: toAbsoluteSiteUrl('/community'),
+      lastModified: now,
+      changeFrequency: 'daily',
+      priority: 0.9,
+    },
+    {
       url: toAbsoluteSiteUrl('/guides'),
       lastModified: now,
       changeFrequency: 'weekly',

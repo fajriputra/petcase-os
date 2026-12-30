@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { CodeInput, CurrencyInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { formatMoney } from '@/lib/format';
@@ -408,11 +408,12 @@ export function ProductEditDrawer({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="SKU Produk" htmlFor="edit-prod-sku" required error={form.errors.sku}>
-                <Input
+                <CodeInput
                   id="edit-prod-sku"
+                  mode="upper"
                   value={form.values.sku}
                   invalid={Boolean(form.errors.sku)}
-                  onChange={(e) => form.setValue('sku', e.target.value)}
+                  onValueChange={(v) => form.setValue('sku', v)}
                   onBlur={() => form.blur('sku')}
                 />
               </Field>
@@ -539,12 +540,13 @@ export function ProductEditDrawer({
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="SKU Varian (Opsional)" htmlFor="new-var-sku">
-                    <Input
+                    <CodeInput
                       id="new-var-sku"
+                      mode="upper"
                       placeholder="Otomatis dari SKU produk"
                       value={newVariantDraft.sku}
-                      onChange={(e) =>
-                        setNewVariantDraft((p) => ({ ...p, sku: e.target.value }))
+                      onValueChange={(v) =>
+                        setNewVariantDraft((p) => ({ ...p, sku: v }))
                       }
                     />
                   </Field>
@@ -607,14 +609,11 @@ export function ProductEditDrawer({
                     />
                   </Field>
                   <Field label="Harga Jual (Rp)" htmlFor="new-var-price" required>
-                    <Input
+                    <CurrencyInput
                       id="new-var-price"
-                      type="number"
-                      min="0"
-                      step="any"
                       value={newVariantDraft.sell_price}
-                      onChange={(e) =>
-                        setNewVariantDraft((p) => ({ ...p, sell_price: e.target.value }))
+                      onValueChange={(v) =>
+                        setNewVariantDraft((p) => ({ ...p, sell_price: v }))
                       }
                     />
                   </Field>
@@ -661,11 +660,12 @@ export function ProductEditDrawer({
                     >
                       <div className="grid gap-3 sm:grid-cols-2">
                         <Field label="SKU Varian" htmlFor={`ev-sku-${v.id}`} required>
-                          <Input
+                          <CodeInput
                             id={`ev-sku-${v.id}`}
+                            mode="upper"
                             value={variantDraft.sku}
-                            onChange={(e) =>
-                              setVariantDraft((p) => ({ ...p, sku: e.target.value }))
+                            onValueChange={(val) =>
+                              setVariantDraft((p) => ({ ...p, sku: val }))
                             }
                           />
                         </Field>
@@ -714,14 +714,11 @@ export function ProductEditDrawer({
                           />
                         </Field>
                         <Field label="Harga Jual (Rp)" htmlFor={`ev-price-${v.id}`} required>
-                          <Input
+                          <CurrencyInput
                             id={`ev-price-${v.id}`}
-                            type="number"
-                            min="0"
-                            step="any"
                             value={variantDraft.sell_price}
-                            onChange={(e) =>
-                              setVariantDraft((p) => ({ ...p, sell_price: e.target.value }))
+                            onValueChange={(val) =>
+                              setVariantDraft((p) => ({ ...p, sell_price: val }))
                             }
                           />
                         </Field>

@@ -4,7 +4,7 @@ import { ClipboardCheck, History, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState, ErrorState } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { CodeInput, DecimalUnitInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Badge } from '@/components/ui/panel';
 import { formatDateTime } from '@/lib/format';
 import { CALIBRATION_RESULT_OPTIONS } from './hospital-advanced.constants';
@@ -90,10 +90,11 @@ export function EquipmentFormDrawer({
                 : 'Kosongkan agar dibuat otomatis dari kategori alat (mis. EQ-VENT-001), atau isi nomor inventaris stiker klinik.'
             }
           >
-            <Input
+            <CodeInput
               id="eq-code"
+              mode="upper"
               value={state.assetCode}
-              onChange={(e) => onChange('assetCode', e.target.value)}
+              onValueChange={(v) => onChange('assetCode', v)}
               placeholder={editingEq ? 'Mis. EQ-VENT-001' : 'Otomatis jika dikosongkan'}
             />
           </Field>
@@ -133,13 +134,12 @@ export function EquipmentFormDrawer({
           </Field>
         </div>
         <Field label="Interval Kalibrasi (hari)" htmlFor="eq-interval" required>
-          <Input
+          <DecimalUnitInput
             id="eq-interval"
-            type="number"
-            min={7}
-            max={1825}
+            unit="hari"
+            maxDecimals={0}
             value={state.intervalDays}
-            onChange={(e) => onChange('intervalDays', e.target.value)}
+            onValueChange={(v) => onChange('intervalDays', v)}
             placeholder="180"
           />
         </Field>

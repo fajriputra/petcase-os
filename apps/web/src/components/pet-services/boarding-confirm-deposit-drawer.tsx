@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CurrencyInput, Field, Input, Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
@@ -219,12 +219,10 @@ export function BoardingConfirmDepositDrawer({
                 : 'Masukkan nominal uang muka yang diterima saat ini (harus lebih dari Rp 0).'
             }
           >
-            <Input
-              type="text"
-              inputMode="decimal"
+            <CurrencyInput
               value={form.values.amount_paid}
               hasError={Boolean(form.errors.amount_paid)}
-              onChange={(e) => form.setValue('amount_paid', e.target.value)}
+              onValueChange={(v) => form.setValue('amount_paid', v)}
               placeholder="Contoh: 100000"
             />
           </Field>

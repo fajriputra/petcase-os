@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { Field, Input, PhoneInput, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -146,12 +146,12 @@ export function CustomerForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nomor telepon / WhatsApp" htmlFor="cust-phone" error={form.errors.phone}>
-            <Input
+            <PhoneInput
               id="cust-phone"
               placeholder="0812xxxxxxxx"
               invalid={Boolean(form.errors.phone)}
               value={form.values.phone ?? ''}
-              onChange={(e) => form.setValue('phone', e.target.value)}
+              onValueChange={(v) => form.setValue('phone', v)}
               onBlur={() => form.touch('phone')}
             />
           </Field>

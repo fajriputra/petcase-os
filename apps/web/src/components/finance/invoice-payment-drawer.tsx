@@ -16,7 +16,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, Field, Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/format';
@@ -370,22 +370,22 @@ export function InvoicePaymentDrawer({
             }
           >
             <div className="flex items-center gap-2">
-              <Input
-                id="inv-payment-amount"
-                type="number"
-                min="0"
-                max={String(remaining)}
-                step="any"
-                placeholder={String(remaining)}
-                invalid={Boolean(touchedAmount && amountValidationError)}
-                value={amountInput}
-                onChange={(e) => {
-                  setAmountInput(e.target.value);
-                  setTouchedAmount(true);
-                }}
-                onBlur={() => setTouchedAmount(true)}
-                className="font-mono font-semibold"
-              />
+              <div className="min-w-0 flex-1">
+                <CurrencyInput
+                  id="inv-payment-amount"
+                  allowDecimal
+                  maxDecimals={4}
+                  placeholder={String(remaining)}
+                  invalid={Boolean(touchedAmount && amountValidationError)}
+                  value={amountInput}
+                  onValueChange={(v) => {
+                    setAmountInput(v);
+                    setTouchedAmount(true);
+                  }}
+                  onBlur={() => setTouchedAmount(true)}
+                  className="font-semibold"
+                />
+              </div>
               {isAmountEdited && (
                 <Button
                   type="button"
@@ -468,15 +468,13 @@ export function InvoicePaymentDrawer({
               </div>
 
               <Field label="Uang Diterima (Rp)" htmlFor="inv-payment-cash-received">
-                <Input
+                <CurrencyInput
                   id="inv-payment-cash-received"
-                  type="number"
-                  min="0"
-                  step="500"
+                  allowDecimal
+                  maxDecimals={4}
                   placeholder="Masukkan nominal uang tunai yang diterima…"
                   value={cashReceivedInput}
-                  onChange={(e) => setCashReceivedInput(e.target.value)}
-                  className="font-mono"
+                  onValueChange={(v) => setCashReceivedInput(v)}
                 />
               </Field>
 

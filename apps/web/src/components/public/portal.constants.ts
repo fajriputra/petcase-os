@@ -6,6 +6,7 @@ export const PORTAL_TABS = [
   { id: 'orders', label: 'Pesanan, Booking & Kasir' },
   { id: 'live', label: 'Grooming & Foto Pet Hotel Live' },
   { id: 'chat', label: 'Chat & Tele-Triage Cabang' },
+  { id: 'articles', label: 'Artikel Saya' },
 ] as const;
 
 export type PortalTabId = (typeof PORTAL_TABS)[number]['id'];

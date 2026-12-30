@@ -1,4 +1,4 @@
-import { BookOpen, Compass, HeartHandshake, ShoppingBag, Siren } from 'lucide-react';
+import { BookOpen, Compass, HeartHandshake, MessagesSquare, ShoppingBag, Siren } from 'lucide-react';
 import type { SelectOption } from '@/components/ui/select.types';
 import type {
   DeliveryMethod,
@@ -15,6 +15,7 @@ export const PUBLIC_HEADER_NAV_ITEMS: readonly PublicNavItem[] = [
   { href: '/discover/products', label: 'Belanja', icon: ShoppingBag },
   { href: '/emergency', label: 'IGD 24 Jam', icon: Siren, urgent: true },
   { href: '/guides', label: 'Panduan', icon: BookOpen },
+  { href: '/community', label: 'Komunitas', icon: MessagesSquare },
   { href: '/#pricing', label: 'Paket' },
   { href: '/#faq', label: 'FAQ' },
 ];
@@ -23,6 +24,7 @@ export const PUBLIC_NAV_ITEMS: readonly PublicNavItem[] = [
   { href: '/discover', label: 'Cari Petshop', icon: Compass },
   { href: '/discover/products', label: 'Belanja Produk', icon: ShoppingBag },
   { href: '/emergency', label: 'Darurat 24 Jam', icon: Siren, urgent: true },
+  { href: '/community', label: 'Komunitas Hewan', icon: MessagesSquare },
   { href: '/portal', label: 'Portal Anabul', icon: HeartHandshake },
 ];
 

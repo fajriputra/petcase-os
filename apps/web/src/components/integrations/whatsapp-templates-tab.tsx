@@ -8,7 +8,14 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
-import { CheckboxField, Field, Input, Select, Textarea } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -378,12 +385,12 @@ export function WhatsappTemplatesTab({ orgId }: { orgId: string }) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Kode templat" required>
-              <Input
+              <CodeInput
+                mode="upper"
                 value={code}
                 disabled={Boolean(editing)}
-                className="font-mono uppercase"
                 placeholder="APPT_REMINDER"
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                onValueChange={setCode}
               />
             </Field>
             <Field label="Kanal notifikasi" required>

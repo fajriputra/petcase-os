@@ -5,7 +5,13 @@ import { Calculator } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useMemo, useRef } from 'react';
 import { Alert } from '@/components/ui/feedback';
-import { CheckboxField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  FieldShell,
+  PercentInput,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -184,22 +190,31 @@ export function TaxRateCreateForm({
   const formBody = (
     <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-4">
       {isEdit && <Alert tone="info">{CATALOG_EDIT_POLICY_NOTICE.pricing}</Alert>}
-      <TextField
-        name="taxCode"
+      <FieldShell
+        id="taxCode"
         label="Kode pajak"
         optional={!isEdit}
-        placeholder={isEdit ? 'PPN_11' : 'Otomatis (mis. PJK-PPN-001)'}
+        error={form.errors.code}
         hint={
           isEdit
             ? undefined
             : 'Kosongkan untuk kode otomatis berformat PJK-XXX-001 dari nama pajak.'
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="taxCode"
+            name="taxCode"
+            placeholder={isEdit ? 'PPN_11' : 'Otomatis (mis. PJK-PPN-001)'}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="taxName"
         label="Nama pajak"
@@ -210,32 +225,49 @@ export function TaxRateCreateForm({
         onBlur={() => form.blur('name')}
       />
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          name="ratePercent"
+        <FieldShell
+          id="ratePercent"
           label="Persentase (%)"
-          inputMode="decimal"
-          placeholder="11.00"
-          hint="Nilai antara 0 hingga 100%."
-          className="font-mono"
-          value={form.values.ratePercent}
           error={form.errors.ratePercent}
-          onChange={(e) => form.setValue('ratePercent', e.target.value)}
-          onBlur={() => form.blur('ratePercent')}
-        />
-        <TextField
-          name="countryCode"
+          hint="Nilai antara 0 hingga 100%."
+        >
+          {(aria) => (
+            <PercentInput
+              id="ratePercent"
+              name="ratePercent"
+              placeholder="11.00"
+              value={form.values.ratePercent}
+              invalid={Boolean(form.errors.ratePercent)}
+              onValueChange={(v) => form.setValue('ratePercent', v)}
+              onBlur={() => form.blur('ratePercent')}
+              {...aria}
+            />
+          )}
+        </FieldShell>
+        <FieldShell
+          id="countryCode"
           label="Kode negara"
           optional
-          placeholder="ID"
-          className="font-mono uppercase"
-          value={form.values.countryCode}
           error={form.errors.countryCode}
-          onChange={(e) => {
-            countryTouchedRef.current = true;
-            form.setValue('countryCode', e.target.value.toUpperCase());
-          }}
-          onBlur={() => form.blur('countryCode')}
-        />
+        >
+          {(aria) => (
+            <CodeInput
+              mode="upper"
+              id="countryCode"
+              name="countryCode"
+              maxLength={8}
+              placeholder="ID"
+              value={form.values.countryCode}
+              invalid={Boolean(form.errors.countryCode)}
+              onValueChange={(v) => {
+                countryTouchedRef.current = true;
+                form.setValue('countryCode', v);
+              }}
+              onBlur={() => form.blur('countryCode')}
+              {...aria}
+            />
+          )}
+        </FieldShell>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField

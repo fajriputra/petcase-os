@@ -9,7 +9,14 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, ErrorState } from '@/components/ui/feedback';
-import { CheckboxField, Input, SelectField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  FieldShell,
+  Input,
+  SelectField,
+  TextField,
+} from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -119,22 +126,31 @@ function ObservationTypeForm({
   return (
     <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-4">
       {isEdit && <Alert tone="info">{CATALOG_EDIT_POLICY_NOTICE.diagnosis}</Alert>}
-      <TextField
-        name="obsCode"
+      <FieldShell
+        id="obsCode"
         label="Kode observasi"
         optional={!isEdit}
-        placeholder={isEdit ? 'TEMP_C' : 'Otomatis (mis. OBS-SHU-001)'}
+        error={form.errors.code}
         hint={
           isEdit
             ? undefined
             : 'Kosongkan untuk kode otomatis OBS-XXX-001, atau isi singkatan klinis (mis. SUHU_C).'
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="obsCode"
+            name="obsCode"
+            placeholder={isEdit ? 'TEMP_C' : 'Otomatis (mis. OBS-SHU-001)'}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="obsName"
         label="Nama parameter observasi"

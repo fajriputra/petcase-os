@@ -1,9 +1,10 @@
 import { findPetCareGuideBySlug } from '@/components/public/guides.constants';
-import { mapCmsArticleToGuide, type PetCareGuide } from '@/components/public/guides.types';
-import type {
-  PlatformCmsArticleItem,
-  PublicSiteConfigResponse,
-} from '@/components/platform/platform-console.types';
+import {
+  mapCmsArticleToGuide,
+  type PetCareGuide,
+  type PublicCmsArticle,
+} from '@/components/public/guides.types';
+import type { PublicSiteConfigResponse } from '@/components/platform/platform-console.types';
 import type {
   PublicBranchDetail,
   PublicDirectoryBranch,
@@ -79,15 +80,33 @@ export async function fetchPublicPromosServer(
   return Array.isArray(data) ? data : [];
 }
 
-export async function fetchPublicCmsArticlesServer(): Promise<PlatformCmsArticleItem[]> {
-  const data = await fetchPublicJson<PlatformCmsArticleItem[]>('/public/cms/articles', 180);
+export async function fetchPublicCmsArticlesServer(params?: {
+  category?: string;
+  author_type?: string;
+  species_tag?: string;
+  org_slug?: string;
+  sort?: string;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<PublicCmsArticle[]> {
+  const qs = new URLSearchParams();
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && String(v).trim()) {
+        qs.set(k, String(v).trim());
+      }
+    }
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const data = await fetchPublicJson<PublicCmsArticle[]>(`/public/cms/articles${suffix}`, 180);
   return Array.isArray(data) ? data : [];
 }
 
 export async function fetchPublicCmsArticleBySlugServer(
   slug: string,
-): Promise<PlatformCmsArticleItem | null> {
-  return fetchPublicJson<PlatformCmsArticleItem>(
+): Promise<PublicCmsArticle | null> {
+  return fetchPublicJson<PublicCmsArticle>(
     `/public/cms/articles/${encodeURIComponent(slug)}`,
     180,
   );

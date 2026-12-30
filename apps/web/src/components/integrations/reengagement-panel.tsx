@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert, ErrorState } from '@/components/ui/feedback';
-import { CheckboxField, Field, Input, Select, Textarea } from '@/components/ui/field';
+import { CheckboxField, DecimalUnitInput, Field, Select, Textarea } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { useServerPagination } from '@/hooks/use-server-pagination';
@@ -364,14 +364,13 @@ export function ReengagementPanel({ orgId, orgSlug, branchId }: ReengagementPane
             />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Ambang Hari Tidak Aktif (min. 7 hari)" htmlFor="auto-days">
-                <Input
+                <DecimalUnitInput
                   id="auto-days"
-                  type="number"
-                  min={7}
-                  max={365}
+                  unit="hari"
+                  maxDecimals={0}
                   value={autoDays}
                   placeholder="30"
-                  onChange={(e) => setAutoDays(e.target.value)}
+                  onValueChange={setAutoDays}
                 />
               </Field>
               <Field label="Jam Eksekusi Harian (WIB)" htmlFor="auto-hour">
@@ -432,13 +431,12 @@ export function ReengagementPanel({ orgId, orgSlug, branchId }: ReengagementPane
               htmlFor="reeng-days"
               hint="Minimal 7 hari sejak janji temu atau transaksi POS terakhir."
             >
-              <Input
+              <DecimalUnitInput
                 id="reeng-days"
-                type="number"
-                min={7}
-                max={3650}
+                unit="hari"
+                maxDecimals={0}
                 value={days}
-                onChange={(e) => setDays(e.target.value)}
+                onValueChange={setDays}
                 placeholder="30"
               />
             </Field>

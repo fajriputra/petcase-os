@@ -7,7 +7,7 @@ import type { TaxRateRow } from '@/components/catalogs/catalogs.types';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, Field, Input, NpwpInput, NsfpInput } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { formatIdr } from '@/lib/format';
@@ -411,18 +411,17 @@ export function EfakturFormDrawer({
           error={errors.faktur_serial_number}
           hint="Format DJP: 010.000-YY.XXXXXXXX atau 16 digit angka."
         >
-          <Input
+          <NsfpInput
             id="efaktur-nsfp"
             value={serialNumber}
             invalid={Boolean(errors.faktur_serial_number)}
-            onChange={(e) => {
-              setSerialNumber(e.target.value);
+            onValueChange={(v) => {
+              setSerialNumber(v);
               if (errors.faktur_serial_number) {
                 setErrors((prev) => ({ ...prev, faktur_serial_number: undefined }));
               }
             }}
             placeholder="Kosongkan untuk generate otomatis"
-            className="font-mono"
           />
         </Field>
 
@@ -446,16 +445,15 @@ export function EfakturFormDrawer({
             error={errors.buyer_npwp}
             hint="15 digit NPWP lama atau 16 digit NPWP/NIK baru."
           >
-            <Input
+            <NpwpInput
               id="efaktur-npwp"
               value={buyerNpwp}
               invalid={Boolean(errors.buyer_npwp)}
-              onChange={(e) => {
-                setBuyerNpwp(e.target.value);
+              onValueChange={(v) => {
+                setBuyerNpwp(v);
                 if (errors.buyer_npwp) setErrors((prev) => ({ ...prev, buyer_npwp: undefined }));
               }}
               placeholder="Mis. 01.234.567.8-012.000"
-              className="font-mono"
             />
           </Field>
 
@@ -479,14 +477,14 @@ export function EfakturFormDrawer({
         </div>
 
         <Field label="DPP — Dasar Pengenaan Pajak (Rp)" htmlFor="efaktur-dpp" required error={errors.dpp_amount}>
-          <Input
+          <CurrencyInput
             id="efaktur-dpp"
-            inputMode="decimal"
+            allowDecimal
+            maxDecimals={4}
             value={dppAmount}
             invalid={Boolean(errors.dpp_amount)}
-            onChange={(e) => handleDppChange(e.target.value)}
+            onValueChange={(v) => handleDppChange(v)}
             placeholder="Mis. 1000000"
-            className="font-mono"
           />
         </Field>
 
@@ -524,14 +522,14 @@ export function EfakturFormDrawer({
               : 'Dihitung otomatis dari DPP × tarif yang dipilih; ubah langsung untuk mode Kustom.'
           }
         >
-          <Input
+          <CurrencyInput
             id="efaktur-ppn"
-            inputMode="decimal"
+            allowDecimal
+            maxDecimals={4}
             value={ppnAmount}
             invalid={Boolean(errors.ppn_amount)}
-            onChange={(e) => handlePpnManualChange(e.target.value)}
+            onValueChange={(v) => handlePpnManualChange(v)}
             placeholder="0"
-            className="font-mono"
           />
         </Field>
 

@@ -16,6 +16,11 @@ import { BranchShowcaseService } from '../ecommerce/branch-showcase.service';
 import { PaymentGatewayAdapterService } from '../subscriptions/payment-gateway-adapter.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import {
+  estimateReadingMinutes,
+  normalizeSpeciesTag,
+  resolveArticleContentPayload,
+} from './article-richtext.util';
+import {
   ACTIVE_SYNC_SUBSCRIPTION_STATUSES,
   ALLOWED_SETTING_KEYS,
   FALLBACK_ABOUT_CONFIG,
@@ -134,6 +139,11 @@ export class PlatformCmsService {
       : [];
     const faqs = Array.isArray(row.faqs_json) ? (row.faqs_json as CmsArticleFaq[]) : [];
 
+    const contentJson =
+      row.content_json && typeof row.content_json === 'object' && !Array.isArray(row.content_json)
+        ? (row.content_json as Record<string, unknown>)
+        : null;
+
     return {
       id: row.id,
       slug: row.slug,
@@ -148,10 +158,23 @@ export class PlatformCmsService {
       keywords,
       sections,
       faqs,
+      content_json: contentJson,
+      content_html: row.content_html ?? null,
+      author_type: row.author_type ?? 'PLATFORM',
       author_name: row.author_name,
       author_role: row.author_role,
       author_org_slug: row.author_org_slug,
+      author_org_name: row.author_org_name ?? null,
       author_branch_code: row.author_branch_code,
+      author_branch_name: row.author_branch_name ?? null,
+      author_branch_city: row.author_branch_city ?? null,
+      author_pet_name: row.author_pet_name ?? null,
+      species_tag: row.species_tag ?? 'ALL',
+      moderation_status: row.moderation_status ?? (row.is_published ? 'PUBLISHED' : 'DRAFT'),
+      moderation_note: row.moderation_note ?? null,
+      views_count: Number(row.views_count ?? 0),
+      likes_count: Number(row.likes_count ?? 0),
+      bookmarks_count: Number(row.bookmarks_count ?? 0),
       is_published: row.is_published,
       published_at: row.published_at.toISOString(),
       created_at: row.created_at.toISOString(),
@@ -163,17 +186,28 @@ export class PlatformCmsService {
 
   private async listArticlesPaged(
     publishedFilter: boolean | null,
-    query: { category?: string; q?: string; page?: string; page_size?: string } = {},
+    query: {
+      category?: string;
+      moderation_status?: string;
+      author_type?: string;
+      q?: string;
+      page?: string;
+      page_size?: string;
+    } = {},
   ): Promise<EnvelopedPayload<PlatformCmsArticleView[]>> {
     const pag = parsePaginationQuery(query.page, query.page_size, {
       defaultPageSize: 50,
       maxPageSize: 100,
     });
     const cat = query.category?.trim() || null;
+    const modStatus = query.moderation_status?.trim().toUpperCase() || null;
+    const authorType = query.author_type?.trim().toUpperCase() || null;
     const search = query.q?.trim() || null;
     const countRes = await this.prisma.queryGlobal<{ total: number }>(COUNT_CMS_ARTICLES_SQL, [
       publishedFilter,
       cat,
+      modStatus,
+      authorType,
       search,
     ]);
     const total = Number(countRes.rows[0]?.total ?? 0);
@@ -184,6 +218,8 @@ export class PlatformCmsService {
     const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(LIST_CMS_ARTICLES_PAGED_SQL, [
       publishedFilter,
       cat,
+      modStatus,
+      authorType,
       search,
       pag.pageSize,
       safeOffset,
@@ -282,6 +318,8 @@ export class PlatformCmsService {
     query: {
       category?: string;
       status?: string;
+      moderation_status?: string;
+      author_type?: string;
       q?: string;
       page?: string;
       page_size?: string;
@@ -314,6 +352,18 @@ export class PlatformCmsService {
     const validatedSections =
       dto.sections !== undefined ? validateArticleSections(dto.sections) : [];
     const validatedFaqs = dto.faqs !== undefined ? validateArticleFaqs(dto.faqs) : [];
+    const resolvedRich = resolveArticleContentPayload({
+      contentJson: dto.content_json,
+      contentHtml: dto.content_html,
+    });
+    const speciesTag = normalizeSpeciesTag(dto.species_tag);
+    const readingMinutes =
+      dto.reading_minutes ??
+      estimateReadingMinutes({
+        contentJson: resolvedRich.contentJson,
+        contentHtml: resolvedRich.contentHtml,
+        sections: validatedSections,
+      }).readingMinutes;
 
     try {
       const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(INSERT_CMS_ARTICLE_SQL, [
@@ -321,7 +371,7 @@ export class PlatformCmsService {
         dto.title.trim(),
         dto.summary.trim(),
         dto.category.trim(),
-        dto.reading_minutes ?? 5,
+        readingMinutes,
         safeCoverUrl,
         safeHref,
         dto.target_discover_label?.trim() || 'Cari Mitra Terdekat',
@@ -329,6 +379,9 @@ export class PlatformCmsService {
         JSON.stringify(validatedKeywords),
         JSON.stringify(validatedSections),
         JSON.stringify(validatedFaqs),
+        resolvedRich.contentJson ? JSON.stringify(resolvedRich.contentJson) : null,
+        resolvedRich.contentHtml,
+        speciesTag,
         dto.author_name?.trim() || null,
         dto.author_role?.trim() || null,
         dto.author_org_slug?.trim() || null,
@@ -390,6 +443,15 @@ export class PlatformCmsService {
     const validatedSections =
       dto.sections !== undefined ? validateArticleSections(dto.sections) : null;
     const validatedFaqs = dto.faqs !== undefined ? validateArticleFaqs(dto.faqs) : null;
+    const resolvedRich =
+      dto.content_json !== undefined || dto.content_html !== undefined
+        ? resolveArticleContentPayload({
+            contentJson: dto.content_json,
+            contentHtml: dto.content_html,
+          })
+        : null;
+    const speciesTag =
+      dto.species_tag !== undefined ? normalizeSpeciesTag(dto.species_tag) : null;
 
     try {
       const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(UPDATE_CMS_ARTICLE_SQL, [
@@ -406,6 +468,9 @@ export class PlatformCmsService {
         validatedKeywords !== null ? JSON.stringify(validatedKeywords) : null,
         validatedSections !== null ? JSON.stringify(validatedSections) : null,
         validatedFaqs !== null ? JSON.stringify(validatedFaqs) : null,
+        resolvedRich?.contentJson ? JSON.stringify(resolvedRich.contentJson) : null,
+        resolvedRich?.contentHtml ?? null,
+        speciesTag,
         dto.author_name !== undefined ? dto.author_name?.trim() || null : existing.author_name,
         dto.author_role !== undefined ? dto.author_role?.trim() || null : existing.author_role,
         dto.author_org_slug !== undefined
@@ -752,6 +817,7 @@ export class PlatformCmsService {
         name: org.name,
         business_type: org.business_type,
         status: org.status,
+        auto_publish_articles: Boolean(org.auto_publish_articles),
         created_at: org.created_at.toISOString(),
         subscription_status: detail.sub?.status ?? null,
         plan_code: detail.sub?.plan_code ?? null,

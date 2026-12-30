@@ -9,7 +9,7 @@ import type { ProductItem } from '@/components/inventory/inventory.types';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
@@ -573,16 +573,14 @@ export function PharmacyPrescriptionDrawer({
                       required
                       error={rowErr.quantity_prescribed}
                     >
-                      <Input
+                      <DecimalUnitInput
                         id={`rx-item-qty-${row.key}`}
-                        type="number"
-                        min="0.1"
-                        step="any"
+                        maxDecimals={4}
                         value={row.quantity_prescribed}
                         invalid={Boolean(rowErr.quantity_prescribed)}
                         placeholder="10"
-                        onChange={(e) =>
-                          updateDraftItem(row.key, 'quantity_prescribed', e.target.value)
+                        onValueChange={(v) =>
+                          updateDraftItem(row.key, 'quantity_prescribed', v)
                         }
                       />
                     </Field>

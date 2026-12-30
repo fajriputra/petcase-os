@@ -100,6 +100,7 @@ export interface PlatformTenantItem {
   name: string;
   business_type: string;
   status: string;
+  auto_publish_articles?: boolean;
   created_at: string;
   subscription_status: string | null;
   plan_code: string | null;
@@ -109,6 +110,21 @@ export interface PlatformTenantItem {
   active_staff_count: number;
   branches: PlatformTenantBranchItem[];
 }
+
+export type ArticleAuthorType = 'PLATFORM' | 'BUSINESS' | 'PET_PARENT';
+
+export type ArticleModerationStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED';
+
+export type ArticleSpeciesTag = 'ALL' | 'CAT' | 'DOG' | 'BIRD' | 'RABBIT' | 'EXOTIC';
+
+export type ArticleReportStatus = 'OPEN' | 'RESOLVED' | 'DISMISSED';
+
+export type ArticleReportReason =
+  | 'MISINFORMASI_MEDIS'
+  | 'SPAM_PROMOSI'
+  | 'KONTEN_TIDAK_PANTAS'
+  | 'PLAGIARISME'
+  | 'LAINNYA';
 
 export interface CmsArticleSectionItem {
   heading: string;
@@ -136,14 +152,46 @@ export interface PlatformCmsArticleItem {
   keywords: string[];
   sections: CmsArticleSectionItem[];
   faqs: CmsArticleFaqItem[];
+  content_json?: Record<string, unknown> | null;
+  content_html?: string | null;
+  author_type?: ArticleAuthorType | string;
   author_name: string | null;
   author_role: string | null;
   author_org_slug: string | null;
+  author_org_name?: string | null;
   author_branch_code: string | null;
+  author_branch_name?: string | null;
+  author_branch_city?: string | null;
+  author_pet_name?: string | null;
+  species_tag?: ArticleSpeciesTag | string;
+  moderation_status?: ArticleModerationStatus | string;
+  moderation_note?: string | null;
+  views_count?: number;
+  likes_count?: number;
+  bookmarks_count?: number;
   is_published: boolean;
   published_at: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface PlatformCmsArticleReportItem {
+  id: string;
+  article_id: string;
+  article_slug: string;
+  article_title: string;
+  author_name: string | null;
+  author_type: ArticleAuthorType | string;
+  moderation_status: ArticleModerationStatus | string;
+  reporter_user_id: string;
+  reporter_name: string;
+  reporter_email: string;
+  reason: ArticleReportReason | string;
+  details: string | null;
+  status: ArticleReportStatus | string;
+  resolution_note: string | null;
+  resolved_at: string | null;
+  created_at: string;
 }
 
 export interface PlatformSiteProfile {
@@ -287,12 +335,15 @@ export interface CmsArticleFormState {
   title: string;
   summary: string;
   category: string;
+  speciesTag: ArticleSpeciesTag;
   readingMinutes: string;
   coverImageUrl: string;
   targetDiscoverHref: string;
   targetDiscoverLabel: string;
   recommendedBusinessType: string;
   keywordsCsv: string;
+  contentJson: Record<string, unknown> | null;
+  contentHtml: string;
   sections: CmsArticleSectionDraft[];
   faqs: CmsArticleFaqDraft[];
   authorName: string;

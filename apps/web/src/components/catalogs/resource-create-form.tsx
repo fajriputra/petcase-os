@@ -4,7 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useMemo } from 'react';
 import { Alert } from '@/components/ui/feedback';
-import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  FieldShell,
+  SelectField,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -176,22 +182,31 @@ export function ResourceCreateForm({
         }}
         options={RESOURCE_TYPE_OPTIONS}
       />
-      <TextField
-        name="resCode"
+      <FieldShell
+        id="resCode"
         label="Kode sumber daya"
         optional={!isEdit}
-        placeholder={isEdit ? `${autoPrefix}-001` : `Otomatis (mis. ${autoPrefix}-POL-001)`}
+        error={form.errors.code}
         hint={
           isEdit
             ? undefined
             : `Kosongkan untuk kode otomatis berformat ${autoPrefix}-XXX-001 sesuai tipe.`
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="resCode"
+            name="resCode"
+            placeholder={isEdit ? `${autoPrefix}-001` : `Otomatis (mis. ${autoPrefix}-POL-001)`}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="resName"
         label="Nama sumber daya"

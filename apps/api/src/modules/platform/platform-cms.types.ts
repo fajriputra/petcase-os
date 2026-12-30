@@ -24,10 +24,23 @@ export interface PlatformCmsArticleRow {
   keywords_json: unknown;
   sections_json: unknown;
   faqs_json: unknown;
+  content_json?: unknown;
+  content_html?: string | null;
+  author_type?: string;
   author_name: string | null;
   author_role: string | null;
   author_org_slug: string | null;
+  author_org_name?: string | null;
   author_branch_code: string | null;
+  author_branch_name?: string | null;
+  author_branch_city?: string | null;
+  author_pet_name?: string | null;
+  species_tag?: string;
+  moderation_status?: string;
+  moderation_note?: string | null;
+  views_count?: number;
+  likes_count?: number;
+  bookmarks_count?: number;
   is_published: boolean;
   published_at: Date;
   created_at: Date;
@@ -48,10 +61,23 @@ export interface PlatformCmsArticleView {
   keywords: string[];
   sections: CmsArticleSection[];
   faqs: CmsArticleFaq[];
+  content_json: Record<string, unknown> | null;
+  content_html: string | null;
+  author_type: string;
   author_name: string | null;
   author_role: string | null;
   author_org_slug: string | null;
+  author_org_name: string | null;
   author_branch_code: string | null;
+  author_branch_name: string | null;
+  author_branch_city: string | null;
+  author_pet_name: string | null;
+  species_tag: string;
+  moderation_status: string;
+  moderation_note: string | null;
+  views_count: number;
+  likes_count: number;
+  bookmarks_count: number;
   is_published: boolean;
   published_at: string;
   created_at: string;
@@ -232,6 +258,7 @@ export interface PlatformTenantSummaryView {
   name: string;
   business_type: string;
   status: string;
+  auto_publish_articles: boolean;
   created_at: string;
   subscription_status: string | null;
   plan_code: string | null;
@@ -279,6 +306,7 @@ export interface PlatformOrgBasicRow {
   name: string;
   business_type: string;
   status: string;
+  auto_publish_articles: boolean;
   created_at: Date;
 }
 

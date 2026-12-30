@@ -1,4 +1,124 @@
-import type { PetCareGuide } from './guides.types';
+import type { BadgeTone } from '@/components/ui/panel';
+import type { SelectOption } from '@/components/ui/select.types';
+import { resolveApiMediaUrl } from '@/lib/media-url';
+import type {
+  GuideAuthorType,
+  GuideModerationStatus,
+  GuideReportReason,
+  GuideSpeciesTag,
+  PetCareGuide,
+} from './guides.types';
+
+export const GUIDE_AUTHOR_TYPE_FILTERS: ReadonlyArray<{
+  readonly value: 'ALL' | GuideAuthorType;
+  readonly label: string;
+}> = [
+  { value: 'ALL', label: 'Semua' },
+  { value: 'BUSINESS', label: 'Dokter & Mitra Bisnis' },
+  { value: 'PLATFORM', label: 'Resmi Pawsnora' },
+  { value: 'PET_PARENT', label: 'Pemilik Anabul' },
+];
+
+export const GUIDE_SPECIES_LABELS: Readonly<Record<GuideSpeciesTag, string>> = {
+  ALL: 'Semua Hewan',
+  CAT: 'Kucing',
+  DOG: 'Anjing',
+  BIRD: 'Burung',
+  RABBIT: 'Kelinci',
+  EXOTIC: 'Eksotis',
+};
+
+export const GUIDE_SPECIES_OPTIONS: readonly SelectOption<GuideSpeciesTag>[] = [
+  { value: 'ALL', label: 'Semua Hewan' },
+  { value: 'CAT', label: 'Kucing' },
+  { value: 'DOG', label: 'Anjing' },
+  { value: 'BIRD', label: 'Burung' },
+  { value: 'RABBIT', label: 'Kelinci' },
+  { value: 'EXOTIC', label: 'Eksotis' },
+];
+
+export const GUIDE_SORT_OPTIONS: ReadonlyArray<{
+  readonly value: 'latest' | 'popular';
+  readonly label: string;
+}> = [
+  { value: 'latest', label: 'Terbaru' },
+  { value: 'popular', label: 'Populer' },
+];
+
+export const GUIDE_REPORT_REASON_OPTIONS: ReadonlyArray<{
+  readonly value: GuideReportReason;
+  readonly label: string;
+  readonly description: string;
+}> = [
+  {
+    value: 'MISINFORMASI_MEDIS',
+    label: 'Misinformasi Medis',
+    description:
+      'Berisi saran kesehatan hewan yang keliru atau berisiko membahayakan keselamatan anabul.',
+  },
+  {
+    value: 'SPAM_PROMOSI',
+    label: 'Spam atau Promosi Berlebihan',
+    description: 'Artikel berupa iklan berulang, tautan mencurigakan, atau promosi tidak relevan.',
+  },
+  {
+    value: 'KONTEN_TIDAK_PANTAS',
+    label: 'Konten Tidak Pantas',
+    description: 'Mengandung bahasa kasar, kekerasan terhadap hewan, atau materi sensitif.',
+  },
+  {
+    value: 'PLAGIARISME',
+    label: 'Plagiarisme / Pelanggaran Hak Cipta',
+    description: 'Menyalin tulisan atau foto milik pihak lain tanpa izin.',
+  },
+  {
+    value: 'LAINNYA',
+    label: 'Alasan Lainnya',
+    description: 'Masalah lain yang perlu ditinjau oleh tim moderasi Pawsnora.',
+  },
+];
+
+export const PET_PARENT_ALLOWED_CATEGORIES: readonly string[] = [
+  'Cerita & Pengalaman',
+  'Tips Harian',
+  'Review & Rekomendasi',
+  'Grooming',
+  'Pet Hotel',
+  'Nutrisi',
+];
+
+export const GUIDE_MODERATION_STATUS_META: Readonly<
+  Record<GuideModerationStatus, { readonly label: string; readonly tone: BadgeTone }>
+> = {
+  DRAFT: { label: 'Draf', tone: 'neutral' },
+  PENDING_REVIEW: { label: 'Menunggu Moderasi', tone: 'warn' },
+  PUBLISHED: { label: 'Terbit', tone: 'ok' },
+  REJECTED: { label: 'Perlu Revisi', tone: 'danger' },
+};
+
+export function getSpeciesLabel(tag?: string | null): string {
+  const key = (tag ?? 'ALL').trim().toUpperCase() as GuideSpeciesTag;
+  return GUIDE_SPECIES_LABELS[key] ?? 'Semua Hewan';
+}
+
+export function getModerationStatusMeta(status?: string | null): {
+  label: string;
+  tone: BadgeTone;
+} {
+  const key = (status ?? 'DRAFT').trim().toUpperCase() as GuideModerationStatus;
+  return GUIDE_MODERATION_STATUS_META[key] ?? GUIDE_MODERATION_STATUS_META.DRAFT;
+}
+
+const SAFE_GUIDE_URL_RE = /^(\/(?![/\\])[^\s\\]*|https:\/\/[^\s\\]+)$/i;
+
+export function resolveSafeGuideUrl(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || !SAFE_GUIDE_URL_RE.test(trimmed)) return null;
+  if (trimmed.startsWith('/api/')) {
+    return resolveApiMediaUrl(trimmed);
+  }
+  return trimmed;
+}
 
 export const PET_CARE_GUIDES: readonly PetCareGuide[] = [
   {

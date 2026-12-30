@@ -213,7 +213,9 @@ export function Pet360PageContent({
         </div>
       )}
 
-      {tab === 'weights' && <PetWeightPanel orgId={orgId} petId={pet.id} canManage={canManage} />}
+      {tab === 'weights' && (
+        <PetWeightPanel orgId={orgId} branchId={branchId} petId={pet.id} canManage={canManage} />
+      )}
 
       {tab === 'owners' && (
         <PetOwnerTransferPanel

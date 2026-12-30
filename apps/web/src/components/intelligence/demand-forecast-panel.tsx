@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { TapInfoPopover } from '@/components/ui/tap-info-popover';
@@ -530,15 +530,13 @@ export function DemandForecastPanel({
             hint="Rentang diperbolehkan: 7 hingga 180 hari."
             error={formTouched ? (lookbackCheck.error ?? undefined) : undefined}
           >
-            <Input
+            <DecimalUnitInput
               id="fc-lookback"
-              type="number"
-              min={7}
-              max={180}
-              step={1}
-              hasError={formTouched && Boolean(lookbackCheck.error)}
+              unit="hari"
+              maxDecimals={0}
+              invalid={formTouched && Boolean(lookbackCheck.error)}
               value={lookbackDays}
-              onChange={(e) => setLookbackDays(e.target.value)}
+              onValueChange={setLookbackDays}
               placeholder="30"
             />
           </Field>
@@ -549,15 +547,13 @@ export function DemandForecastPanel({
             hint="Rentang diperbolehkan: 1 hingga 60 hari (+ otomatis 7 hari stok pengaman)."
             error={formTouched ? (leadTimeCheck.error ?? undefined) : undefined}
           >
-            <Input
+            <DecimalUnitInput
               id="fc-lead"
-              type="number"
-              min={1}
-              max={60}
-              step={1}
-              hasError={formTouched && Boolean(leadTimeCheck.error)}
+              unit="hari"
+              maxDecimals={0}
+              invalid={formTouched && Boolean(leadTimeCheck.error)}
               value={leadTimeDays}
-              onChange={(e) => setLeadTimeDays(e.target.value)}
+              onValueChange={setLeadTimeDays}
               placeholder="7"
             />
           </Field>

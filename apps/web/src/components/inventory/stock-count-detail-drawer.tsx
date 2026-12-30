@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
-import { Input } from '@/components/ui/field';
+import { DecimalUnitInput, Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -325,18 +325,16 @@ export function StockCountDetailDrawer({
                         )}
                         <td className="px-3.5 py-2.5 text-right">
                           {isEditablePhase && canExecute ? (
-                            <Input
+                            <DecimalUnitInput
                               aria-label={`Hitungan fisik ${ln.variant_name}`}
-                              type="number"
-                              min="0"
-                              step="any"
+                              maxDecimals={4}
                               value={draft.counted_quantity}
                               placeholder="0"
                               className="ml-auto w-28 text-right font-mono"
-                              onChange={(e) =>
+                              onValueChange={(v) =>
                                 setDrafts((prev) => ({
                                   ...prev,
-                                  [ln.id]: { ...draft, counted_quantity: e.target.value },
+                                  [ln.id]: { ...draft, counted_quantity: v },
                                 }))
                               }
                             />

@@ -18,10 +18,31 @@ export function toAbsoluteSiteUrl(path: string): string {
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function getApiOriginForSeo(): string {
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Abaikan bila NEXT_PUBLIC_API_BASE_URL relatif atau tidak valid; fallback ke getSiteUrl()
+    }
+  }
+  return getSiteUrl();
+}
+
 export function toAbsoluteMediaUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
-  return toAbsoluteSiteUrl(url);
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('//')) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return null;
+  if (trimmed.startsWith('/api/')) {
+    return `${getApiOriginForSeo()}${trimmed}`;
+  }
+  return toAbsoluteSiteUrl(trimmed);
 }
 
 export const POPULAR_INDONESIAN_CITIES: readonly string[] = [

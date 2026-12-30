@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, Input, PhoneInput, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -236,10 +236,11 @@ export function WhatsappChannelCreateForm({
         hint="Format Indonesia (08xxx) atau E.164 (+62 812-xxxx-xxxx)."
         required
       >
-        <Input
+        <PhoneInput
+          emitFormatted
           value={form.values.phone_number_display}
           hasError={Boolean(form.errors.phone_number_display)}
-          onChange={(e) => form.setValue('phone_number_display', e.target.value)}
+          onValueChange={(v) => form.setValue('phone_number_display', v)}
           placeholder="+62 812-3456-7890"
         />
       </Field>

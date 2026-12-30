@@ -11,7 +11,7 @@ import { RegisterVerificationSentCard } from '@/components/auth/register-verific
 import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
-import { PasswordField, TextField } from '@/components/ui/field';
+import { FieldShell, PasswordField, PhoneInput, TextField } from '@/components/ui/field';
 import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -286,18 +286,26 @@ export function RegisterFormContent() {
               onChange={(e) => form.setValue('fullName', e.target.value)}
               onBlur={() => form.blur('fullName')}
             />
-            <TextField
-              name="phone"
+            <FieldShell
+              id="phone"
               label="No. WhatsApp"
-              type="tel"
-              autoComplete="tel"
               optional={accountType === 'business'}
-              placeholder="0812 3456 7890"
-              value={form.values.phone}
               error={form.errors.phone}
-              onChange={(e) => form.setValue('phone', e.target.value)}
-              onBlur={() => form.blur('phone')}
-            />
+            >
+              {(aria) => (
+                <PhoneInput
+                  id="phone"
+                  name="phone"
+                  autoComplete="tel"
+                  placeholder="0812 3456 7890"
+                  value={form.values.phone}
+                  invalid={Boolean(form.errors.phone)}
+                  onValueChange={(v) => form.setValue('phone', v)}
+                  onBlur={() => form.blur('phone')}
+                  {...aria}
+                />
+              )}
+            </FieldShell>
           </div>
 
           <TextField

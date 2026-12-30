@@ -4,7 +4,13 @@ import { ArrowRight, Save, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { CheckboxField, Field, Input } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CurrencyInput,
+  DecimalUnitInput,
+  Field,
+  Input,
+} from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { entitlementLabel, formatIdr } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
@@ -135,13 +141,11 @@ export function PlatformCmsPlanPricingPanel({
                   htmlFor={`plan-price-${plan.code}`}
                   error={errs.price}
                 >
-                  <Input
+                  <CurrencyInput
                     id={`plan-price-${plan.code}`}
-                    type="number"
-                    min={1}
-                    max={999999999}
                     value={draft.price}
-                    onChange={(e) => onUpdateDraft(plan.code, { ...draft, price: e.target.value })}
+                    invalid={Boolean(errs.price)}
+                    onValueChange={(v) => onUpdateDraft(plan.code, { ...draft, price: v })}
                   />
                 </Field>
                 <div className="space-y-1.5">
@@ -150,17 +154,14 @@ export function PlatformCmsPlanPricingPanel({
                     htmlFor={`plan-br-${plan.code}`}
                     error={errs.maxBranches}
                   >
-                    <Input
+                    <DecimalUnitInput
                       id={`plan-br-${plan.code}`}
-                      type="number"
-                      min={1}
-                      max={500}
+                      maxDecimals={0}
                       disabled={isEnterprise && draft.unlimitedBranches}
                       placeholder={isEnterprise && draft.unlimitedBranches ? 'Unlimited' : '1'}
                       value={isEnterprise && draft.unlimitedBranches ? '' : draft.maxBranches}
-                      onChange={(e) =>
-                        onUpdateDraft(plan.code, { ...draft, maxBranches: e.target.value })
-                      }
+                      invalid={Boolean(errs.maxBranches)}
+                      onValueChange={(v) => onUpdateDraft(plan.code, { ...draft, maxBranches: v })}
                     />
                   </Field>
                   {isEnterprise && (
@@ -180,17 +181,14 @@ export function PlatformCmsPlanPricingPanel({
                 </div>
                 <div className="space-y-1.5">
                   <Field label="Maks Staf" htmlFor={`plan-st-${plan.code}`} error={errs.maxStaff}>
-                    <Input
+                    <DecimalUnitInput
                       id={`plan-st-${plan.code}`}
-                      type="number"
-                      min={1}
-                      max={5000}
+                      maxDecimals={0}
                       disabled={isEnterprise && draft.unlimitedStaff}
                       placeholder={isEnterprise && draft.unlimitedStaff ? 'Unlimited' : '5'}
                       value={isEnterprise && draft.unlimitedStaff ? '' : draft.maxStaff}
-                      onChange={(e) =>
-                        onUpdateDraft(plan.code, { ...draft, maxStaff: e.target.value })
-                      }
+                      invalid={Boolean(errs.maxStaff)}
+                      onValueChange={(v) => onUpdateDraft(plan.code, { ...draft, maxStaff: v })}
                     />
                   </Field>
                   {isEnterprise && (

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input } from '@/components/ui/field';
+import { CodeInput, CurrencyInput, DecimalUnitInput, Field, Input } from '@/components/ui/field';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import {
   createBedSchema,
@@ -75,16 +75,13 @@ function CreateWardFormBody({
         hint="Kosongkan bila tanpa batas"
         error={form.errors.max_rooms}
       >
-        <Input
+        <DecimalUnitInput
           id="create-ward-max-rooms"
-          type="number"
-          min={1}
-          max={500}
-          step={1}
-          inputMode="numeric"
+          unit="ruang"
+          maxDecimals={0}
           value={form.values.max_rooms}
           invalid={Boolean(form.errors.max_rooms)}
-          onChange={(e) => form.setValue('max_rooms', e.target.value)}
+          onValueChange={(v) => form.setValue('max_rooms', v)}
           placeholder="Contoh: 5"
         />
       </Field>
@@ -126,11 +123,12 @@ function EditWardFormBody({
     >
       {error && <Alert tone="danger">{error}</Alert>}
       <Field label="Kode bangsal" htmlFor="edit-ward-code" required error={form.errors.code}>
-        <Input
+        <CodeInput
           id="edit-ward-code"
+          mode="upper"
           value={form.values.code}
           invalid={Boolean(form.errors.code)}
-          onChange={(e) => form.setValue('code', e.target.value)}
+          onValueChange={(v) => form.setValue('code', v)}
           placeholder="BGS-ISOLASI-01"
         />
       </Field>
@@ -153,16 +151,13 @@ function EditWardFormBody({
         }
         error={form.errors.max_rooms}
       >
-        <Input
+        <DecimalUnitInput
           id="edit-ward-max-rooms"
-          type="number"
-          min={Math.max(1, ward.rooms.length)}
-          max={500}
-          step={1}
-          inputMode="numeric"
+          unit="ruang"
+          maxDecimals={0}
           value={form.values.max_rooms}
           invalid={Boolean(form.errors.max_rooms)}
-          onChange={(e) => form.setValue('max_rooms', e.target.value)}
+          onValueChange={(v) => form.setValue('max_rooms', v)}
           placeholder="Tanpa batas"
         />
       </Field>
@@ -281,16 +276,13 @@ function CreateRoomFormBody({
         hint="Kosongkan bila tanpa batas"
         error={form.errors.max_beds}
       >
-        <Input
+        <DecimalUnitInput
           id="create-room-max-beds"
-          type="number"
-          min={1}
-          max={500}
-          step={1}
-          inputMode="numeric"
+          unit="bed"
+          maxDecimals={0}
           value={form.values.max_beds}
           invalid={Boolean(form.errors.max_beds)}
-          onChange={(e) => form.setValue('max_beds', e.target.value)}
+          onValueChange={(v) => form.setValue('max_beds', v)}
           placeholder="Contoh: 6"
         />
       </Field>
@@ -322,11 +314,12 @@ function EditRoomFormBody({
     >
       {error && <Alert tone="danger">{error}</Alert>}
       <Field label="Kode ruang" htmlFor="edit-room-code" required error={form.errors.code}>
-        <Input
+        <CodeInput
           id="edit-room-code"
+          mode="upper"
           value={form.values.code}
           invalid={Boolean(form.errors.code)}
-          onChange={(e) => form.setValue('code', e.target.value)}
+          onValueChange={(v) => form.setValue('code', v)}
           placeholder="Contoh: BGS-ISOLASI-01-VIP"
         />
       </Field>
@@ -349,16 +342,13 @@ function EditRoomFormBody({
         }
         error={form.errors.max_beds}
       >
-        <Input
+        <DecimalUnitInput
           id="edit-room-max-beds"
-          type="number"
-          min={Math.max(1, room.beds.length)}
-          max={500}
-          step={1}
-          inputMode="numeric"
+          unit="bed"
+          maxDecimals={0}
           value={form.values.max_beds}
           invalid={Boolean(form.errors.max_beds)}
-          onChange={(e) => form.setValue('max_beds', e.target.value)}
+          onValueChange={(v) => form.setValue('max_beds', v)}
           placeholder="Tanpa batas"
         />
       </Field>
@@ -459,12 +449,13 @@ function CreateBedFormBody({
         hint="Kosongkan agar dibuat otomatis dari kode ruang, atau ketik label kandang/bed khusus."
         error={form.errors.code}
       >
-        <Input
+        <CodeInput
           id="create-bed-code"
+          mode="upper"
           placeholder="Otomatis jika dikosongkan, mis. ...-B01"
           invalid={Boolean(form.errors.code)}
           value={form.values.code ?? ''}
-          onChange={(e) => form.setValue('code', e.target.value)}
+          onValueChange={(v) => form.setValue('code', v)}
         />
       </Field>
       <Field
@@ -472,13 +463,12 @@ function CreateBedFormBody({
         htmlFor="create-bed-rate"
         error={form.errors.daily_rate}
       >
-        <Input
+        <CurrencyInput
           id="create-bed-rate"
-          inputMode="decimal"
           placeholder="Contoh: 150000"
           invalid={Boolean(form.errors.daily_rate)}
           value={form.values.daily_rate ?? ''}
-          onChange={(e) => form.setValue('daily_rate', e.target.value)}
+          onValueChange={(v) => form.setValue('daily_rate', v)}
         />
       </Field>
     </form>
@@ -514,12 +504,13 @@ function EditBedFormBody({
         required
         error={form.errors.code}
       >
-        <Input
+        <CodeInput
           id="edit-bed-code"
+          mode="upper"
           placeholder="Contoh: BGS-ISO-01-VIP-B01"
           invalid={Boolean(form.errors.code)}
           value={form.values.code}
-          onChange={(e) => form.setValue('code', e.target.value)}
+          onValueChange={(v) => form.setValue('code', v)}
         />
       </Field>
       <Field
@@ -527,13 +518,12 @@ function EditBedFormBody({
         htmlFor="edit-bed-rate"
         error={form.errors.daily_rate}
       >
-        <Input
+        <CurrencyInput
           id="edit-bed-rate"
-          inputMode="decimal"
           placeholder="Contoh: 150000"
           invalid={Boolean(form.errors.daily_rate)}
           value={form.values.daily_rate ?? ''}
-          onChange={(e) => form.setValue('daily_rate', e.target.value)}
+          onValueChange={(v) => form.setValue('daily_rate', v)}
         />
       </Field>
       <div className="rounded-lg border border-line bg-paper/40 px-3.5 py-3">

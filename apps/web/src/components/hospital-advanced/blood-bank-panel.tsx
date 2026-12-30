@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState, ErrorState } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { CodeInput, DecimalUnitInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { useServerPagination } from '@/hooks/use-server-pagination';
@@ -378,10 +378,11 @@ export function BloodBankPanel({
                   : 'Kosongkan agar dibuat otomatis berdasarkan spesies & tanggal (mis. BB-DOG-20261228-001), atau ketik kode barcode kantong fisik.'
               }
             >
-              <Input
+              <CodeInput
                 id="bb-code"
+                mode="upper"
                 value={unitCode}
-                onChange={(e) => setUnitCode(e.target.value)}
+                onValueChange={setUnitCode}
                 placeholder={
                   editingUnit ? 'Mis. BB-DOG-20261228-001' : 'Otomatis jika dikosongkan'
                 }
@@ -422,13 +423,12 @@ export function BloodBankPanel({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Volume (mL)" htmlFor="bb-vol" required>
-              <Input
+              <DecimalUnitInput
                 id="bb-vol"
-                type="number"
-                min={10}
-                max={2000}
+                unit="mL"
+                maxDecimals={0}
                 value={volumeMl}
-                onChange={(e) => setVolumeMl(e.target.value)}
+                onValueChange={setVolumeMl}
                 placeholder="250"
               />
             </Field>

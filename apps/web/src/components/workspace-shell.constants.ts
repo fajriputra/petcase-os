@@ -657,6 +657,12 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
         ],
       },
       {
+        path: 'articles',
+        label: 'Artikel & Edukasi',
+        icon: BookOpen,
+        permission: 'content.article.write',
+      },
+      {
         path: 'intelligence',
         label: 'AI, Peramalan & EDI',
         icon: Sparkles,
@@ -703,6 +709,12 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] = [
         label: 'Cabang',
         icon: Building2,
         permission: 'org.branch.manage',
+      },
+      {
+        path: 'settings/devices',
+        label: 'Perangkat & Alat Cabang',
+        icon: MonitorCog,
+        permission: 'org.branch.read',
       },
       {
         path: 'settings/catalogs',

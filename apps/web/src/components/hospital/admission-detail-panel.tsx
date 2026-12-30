@@ -19,7 +19,15 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState, ErrorState } from '@/components/ui/feedback';
-import { CheckboxField, Field, Input, Select, Textarea } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  DecimalUnitInput,
+  Field,
+  Input,
+  Select,
+  Textarea,
+} from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import type { MyOrganizationSummary } from '@/components/workspace-shell.types';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -761,22 +769,25 @@ export function AdmissionDetailPanel({
             required
             error={monForm.errors.observation_code}
           >
-            <Input
+            <CodeInput
               id="mon-code"
+              mode="upper"
               value={monForm.values.observation_code}
               invalid={Boolean(monForm.errors.observation_code)}
-              onChange={(e) => monForm.setValue('observation_code', e.target.value)}
+              onValueChange={(v) => monForm.setValue('observation_code', v)}
               placeholder="Contoh: TEMP_C / HR / RR / SPO2"
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Nilai Numerik" htmlFor="mon-val" error={monForm.errors.numeric_value}>
-              <Input
+              <DecimalUnitInput
                 id="mon-val"
-                inputMode="decimal"
+                allowNegative
+                maxDecimals={4}
+                unit={monForm.values.unit?.trim() || undefined}
                 value={monForm.values.numeric_value ?? ''}
                 invalid={Boolean(monForm.errors.numeric_value)}
-                onChange={(e) => monForm.setValue('numeric_value', e.target.value)}
+                onValueChange={(v) => monForm.setValue('numeric_value', v)}
                 placeholder="Contoh: 38.5"
               />
             </Field>

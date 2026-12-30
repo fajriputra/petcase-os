@@ -304,7 +304,7 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
       'Arsitektur modular multi-tenant dengan isolasi data hingga lapisan database, buku besar inventaris anti-negatif, rekam medis SOAP terkunci, serta akuntansi buku besar double-entry.',
     b2c_title: 'Untuk Pemilik Hewan (B2C)',
     b2c_description:
-      'Direktori berbasis lokasi GPS, pencari klinik darurat IGD 24 jam, belanja toko online cabang dengan kurir, buku vaksin digital, foto harian pet hotel, dan chat cabang gratis selamanya.',
+      'Direktori berbasis lokasi GPS, pencari klinik darurat IGD 24 jam, belanja toko online cabang dengan kurir, buku vaksin digital, foto harian pet hotel, Komunitas Anabul, panduan terkurasi, dan chat cabang gratis selamanya.',
   },
   help_guides: {
     headline: 'Kami Siap Membantu Tim Bisnis & Pemilik Anabul',
@@ -315,26 +315,41 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
           'Buka Pengaturan → Cabang untuk mengisi alamat wilayah lengkap, kode pos, koordinat GPS, jadwal buka 7 hari, status IGD 24 Jam, dan tampilkan cabang ke direktori publik.',
       },
       {
-        title: 'Menghubungkan WA Gateway & Payment Gateway (QRIS)',
+        title: 'Menghubungkan WA Gateway & Pembayaran QRIS Cabang',
         detail:
-          'Masuk ke Pengaturan → Integrasi untuk mendaftarkan nomor WhatsApp cabang, kredensial payment gateway Midtrans/Xendit, serta menguji kirim pesan.',
+          'Masuk ke Pengaturan → Integrasi untuk mendaftarkan nomor WhatsApp cabang, mengatur metode pembayaran QRIS cabang, serta menguji kirim pesan otomatis.',
       },
       {
         title: 'Mengelola Langganan, Prorata & Upgrade Paket',
         detail:
-          'Buka Pengaturan → Langganan untuk melihat utilisasi cabang & staf, checkout paket Midtrans (QRIS/VA/E-Wallet), kredit prorata otomatis saat upgrade, serta unduh Kuitansi PDF.',
+          'Buka Pengaturan → Langganan untuk melihat utilisasi cabang & staf, melakukan upgrade paket dengan kredit prorata otomatis, serta mengunduh Kuitansi PDF.',
+      },
+      {
+        title: 'Menyiapkan Perangkat Cabang & Local Device Bridge',
+        detail:
+          'Masuk ke Pengaturan → Perangkat & Alat Cabang untuk mendaftarkan printer thermal kasir, printer label barcode, timbangan digital, hingga integrasi alat lab & radiologi serta uji alurnya di tab Pratinjau Alur Live (POV).',
+      },
+      {
+        title: 'Menulis Artikel Edukasi & Akun Resmi Komunitas',
+        detail:
+          'Buka menu Artikel & Edukasi untuk menyusun panduan perawatan bergambar atas nama klinik/cabang di /guides, atau aktifkan posting atas nama Akun Resmi Mitra di /community sesuai peran staf.',
       },
     ],
     pawrent_guides: [
       {
         title: 'Cara Booking Layanan atau Belanja Produk Online',
         detail:
-          'Buka menu Cari Petshop atau Belanja Produk, pilih cabang terdekat, tambahkan produk ke keranjang atau isi formulir booking, lalu simpan kode konfirmasi Anda.',
+          'Buka menu Cari Petshop atau Belanja Produk, pilih cabang terdekat, tambahkan produk ke keranjang atau pilih kartu layanan & slot jadwal booking 24/7, lalu simpan kode konfirmasi Anda.',
       },
       {
         title: 'Menautkan Data Klinik ke Portal Anabul',
         detail:
           'Masuk ke akun Pemilik Hewan di Portal Pelanggan lalu masukkan nomor telepon yang terdaftar di klinik untuk menampilkan buku vaksin & riwayat kunjungan secara otomatis.',
+      },
+      {
+        title: 'Berbagi Momen di Komunitas Anabul & Menulis Panduan',
+        detail:
+          'Buka Komunitas Anabul (/community) untuk berbagi foto & video pendek, bertanya ke dokter hewan, atau melapor hewan hilang/adopsi. Anda juga bisa menyimpan bookmark & menulis panduan perawatan dari menu Artikel Saya.',
       },
       {
         title: 'Hak Privasi & Penghapusan Akun Mandiri (UU PDP)',

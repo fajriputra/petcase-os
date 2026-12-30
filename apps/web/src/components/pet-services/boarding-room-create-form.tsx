@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Combobox } from '@/components/ui/combobox';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CodeInput, CurrencyInput, Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import type { SelectOption } from '@/components/ui/select.types';
@@ -206,10 +206,11 @@ export function BoardingRoomCreateForm({
         error={form.errors.code}
         hint="Kosongkan untuk membuat kode otomatis dari kelas & nama kamar (mis. STD-NMA-001)."
       >
-        <Input
+        <CodeInput
+          mode="upper"
           value={form.values.code}
           hasError={Boolean(form.errors.code)}
-          onChange={(e) => form.setValue('code', e.target.value)}
+          onValueChange={(v) => form.setValue('code', v)}
           placeholder="mis. STD-NMA-001 (kosongkan untuk otomatis)"
         />
       </Field>
@@ -267,11 +268,11 @@ export function BoardingRoomCreateForm({
       )}
 
       <Field label="Tarif harian (IDR)" error={form.errors.daily_rate} required>
-        <Input
+        <CurrencyInput
           placeholder="Contoh: 150000"
           value={form.values.daily_rate}
           hasError={Boolean(form.errors.daily_rate)}
-          onChange={(e) => form.setValue('daily_rate', e.target.value)}
+          onValueChange={(v) => form.setValue('daily_rate', v)}
         />
       </Field>
 

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { type ChangeEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { Input, PhoneInput } from '@/components/ui/field';
 import { Badge } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
@@ -234,10 +234,10 @@ export function BookingDepositPaymentCard({
               </div>
 
               <div className="space-y-2">
-                <Input
+                <PhoneInput
                   placeholder="Nomor WhatsApp pemesan (untuk verifikasi)"
                   value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
+                  onValueChange={setPhoneInput}
                 />
                 <Input
                   placeholder="Nama pengirim / catatan transfer (opsional)"

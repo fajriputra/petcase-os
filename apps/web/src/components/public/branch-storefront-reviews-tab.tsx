@@ -1,32 +1,50 @@
 'use client';
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquareHeart, Search, Star } from 'lucide-react';
-import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import {
+  MessageSquareHeart,
+  PenLine,
+  Search,
+  ShieldCheck,
+  Star,
+  Store,
+  X,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { Input } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
 import { useServerPagination } from '@/hooks/use-server-pagination';
-import { apiRequest, describeApiError } from '@/lib/api-client';
-import { formatDateTime } from '@/lib/format';
-import { useZodForm } from '@/lib/forms/use-zod-form';
-import { toast } from '@/stores/toast.store';
-import { PUBLIC_REVIEW_INITIAL, RATING_OPTIONS, REVIEW_SOURCE_BADGE_MAP } from './public.constants';
-import { publicReviewSchema, type PublicReviewValues } from './public.schemas';
+import { apiRequest } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
+import { formatDateTime, initials } from '@/lib/format';
+import { REVIEW_SOURCE_BADGE_MAP } from './public.constants';
 import type { BranchReviewItem, BranchStorefrontReviewsTabProps } from './public.types';
+import { StorefrontRatingSummary } from './storefront-rating-summary';
+import { StorefrontReviewDrawer } from './storefront-review-drawer';
+import {
+  filterReviewsByChip,
+  getReviewerAvatarStyle,
+  isVerifiedReview,
+  REVIEW_FILTER_OPTIONS,
+  type ReviewFilterKey,
+} from './storefront-review.utils';
 
 export function BranchStorefrontReviewsTab({ profile, reviews }: BranchStorefrontReviewsTabProps) {
   const isMobile = useIsMobile();
-  const queryClient = useQueryClient();
-  const form = useZodForm(publicReviewSchema, PUBLIC_REVIEW_INITIAL);
+  const [reviewDrawerOpen, setReviewDrawerOpen] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<ReviewFilterKey>('all');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
-  const reviewPagination = useServerPagination(5, debouncedSearch);
+
+  const filterKey = `${debouncedSearch.trim()}|${activeFilter}`;
+  const reviewPagination = useServerPagination(8, filterKey);
+  const effectivePageSize = activeFilter === 'all' ? reviewPagination.pageSize : 50;
 
   const reviewsQuery = useQuery({
     queryKey: [
@@ -35,14 +53,14 @@ export function BranchStorefrontReviewsTab({ profile, reviews }: BranchStorefron
       profile.org_slug,
       profile.branch_code,
       debouncedSearch,
-      reviewPagination.page,
-      reviewPagination.pageSize,
+      activeFilter === 'all' ? reviewPagination.page : 1,
+      effectivePageSize,
     ],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const qs = new URLSearchParams({
-        page: String(reviewPagination.page),
-        page_size: String(reviewPagination.pageSize),
+        page: String(activeFilter === 'all' ? reviewPagination.page : 1),
+        page_size: String(effectivePageSize),
       });
       if (debouncedSearch.trim()) qs.set('q', debouncedSearch.trim());
       return apiRequest<BranchReviewItem[]>(
@@ -51,52 +69,99 @@ export function BranchStorefrontReviewsTab({ profile, reviews }: BranchStorefron
     },
   });
 
-  const rawReviews = reviewsQuery.data?.data ?? (debouncedSearch ? [] : reviews.slice(0, 5));
-  const pagedReviews = useMobileAccumulatedRows(rawReviews, {
-    page: reviewPagination.page,
-    filterKey: debouncedSearch,
+  const rawReviews =
+    reviewsQuery.data?.data ??
+    (debouncedSearch ? [] : reviews.slice(0, effectivePageSize));
+
+  const accumulatedReviews = useMobileAccumulatedRows(rawReviews, {
+    page: activeFilter === 'all' ? reviewPagination.page : 1,
+    filterKey,
     isMobile,
     isPlaceholderData: reviewsQuery.isPlaceholderData,
     getKey: (r) => r.id,
   });
+
+  const visibleReviews = useMemo(
+    () => filterReviewsByChip(accumulatedReviews, activeFilter),
+    [accumulatedReviews, activeFilter],
+  );
+
   const reviewMeta = reviewPagination.resolveMeta(
     reviewsQuery.data?.meta,
     debouncedSearch ? rawReviews.length : reviews.length,
   );
 
-  const mutation = useMutation({
-    mutationFn: (values: PublicReviewValues) =>
-      apiRequest<BranchReviewItem>('/public/reviews', {
-        method: 'POST',
-        body: {
-          org_slug: profile.org_slug,
-          branch_code: profile.branch_code,
-          customer_name: values.customer_name,
-          rating: Number(values.rating),
-          source_reference: values.source_reference?.trim() || undefined,
-          comment: values.comment || undefined,
-        },
-      }),
-    onSuccess: () => {
-      form.reset(PUBLIC_REVIEW_INITIAL);
-      toast.success('Terima kasih! Ulasan Anda berhasil diterbitkan.');
-      void queryClient.invalidateQueries({
-        queryKey: ['public', 'branch', profile.org_slug, profile.branch_code],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ['public', 'branch-reviews', profile.org_slug, profile.branch_code],
-      });
-    },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal mengirim ulasan.')),
-  });
+  // Gabungkan ulasan terambil dengan initial reviews (deduplikasi) agar histogram selalu akurat
+  const histogramSource = useMemo(() => {
+    const map = new Map<string, BranchReviewItem>();
+    for (const r of reviews) map.set(r.id, r);
+    for (const r of reviewsQuery.data?.data ?? []) map.set(r.id, r);
+    return Array.from(map.values());
+  }, [reviews, reviewsQuery.data?.data]);
+
+  const totalBranchReviews = Math.max(
+    profile.review_count,
+    !debouncedSearch.trim() ? reviewMeta.totalItems : profile.review_count,
+    histogramSource.length,
+  );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+    <div className="space-y-5">
+      {/* Kartu Ringkasan Rating Full-Width + Histogram + CTA Tulis Ulasan */}
+      <StorefrontRatingSummary
+        branchName={profile.branch_name}
+        averageRating={Number(profile.average_rating)}
+        totalReviewCount={totalBranchReviews}
+        loadedReviews={histogramSource}
+        onOpenWriteReview={() => setReviewDrawerOpen(true)}
+      />
+
+      {/* Daftar Ulasan Pelanggan Full-Width dengan Filter Chip & Pencarian */}
       <Panel
-        title={`Ulasan pelanggan (${reviewMeta.totalItems})`}
-        description={`Rating rata-rata ${Number(profile.average_rating).toFixed(1)} dari 5.0 bintang.`}
+        title={`Semua Ulasan Pelanggan (${
+          activeFilter === 'all' ? reviewMeta.totalItems : visibleReviews.length
+        })`}
+        description="Ulasan terverifikasi berasal dari pesanan toko online, booking, kunjungan klinik, atau struk kasir resmi."
         actions={
-          <div className="relative w-full sm:w-56">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            iconLeft={<PenLine className="h-3.5 w-3.5" />}
+            onClick={() => setReviewDrawerOpen(true)}
+          >
+            Tulis Ulasan
+          </Button>
+        }
+      >
+        {/* Toolbar Filter Chips + Search Bar */}
+        <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            role="group"
+            aria-label="Filter ulasan pelanggan"
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap"
+          >
+            {REVIEW_FILTER_OPTIONS.map((opt) => {
+              const isActive = activeFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setActiveFilter(opt.id)}
+                  className={cn(
+                    'touch-press shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all',
+                    isActive
+                      ? 'border-forest-700 bg-forest-700 text-white shadow-sm'
+                      : 'border-line bg-paper/60 text-ink-soft hover:border-forest-500/60 hover:bg-white hover:text-ink',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-full lg:w-72">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
               aria-hidden="true"
@@ -104,140 +169,194 @@ export function BranchStorefrontReviewsTab({ profile, reviews }: BranchStorefron
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari ulasan pelanggan…"
-              className="pl-9"
+              placeholder="Cari nama atau isi ulasan…"
+              className="pl-9 pr-8"
             />
+            {search && (
+              <button
+                type="button"
+                aria-label="Hapus pencarian ulasan"
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-mute hover:text-ink"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
-        }
-      >
-        {reviewsQuery.isLoading && pagedReviews.length === 0 ? (
-          <Skeleton className="h-44 w-full" />
+        </div>
+
+        {reviewsQuery.isLoading && visibleReviews.length === 0 ? (
+          <div className="space-y-3">
+            <Skeleton className="h-28 w-full rounded-xl" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+          </div>
         ) : reviewsQuery.isError ? (
           <ErrorState error={reviewsQuery.error} onRetry={() => void reviewsQuery.refetch()} />
-        ) : pagedReviews.length === 0 ? (
+        ) : visibleReviews.length === 0 ? (
           <EmptyState
             icon={<MessageSquareHeart className="h-5 w-5" aria-hidden="true" />}
-            title={debouncedSearch.trim() ? 'Ulasan tidak ditemukan' : 'Belum ada ulasan'}
+            title={
+              debouncedSearch.trim() || activeFilter !== 'all'
+                ? 'Ulasan tidak ditemukan'
+                : 'Belum ada ulasan'
+            }
             description={
-              debouncedSearch.trim()
-                ? 'Coba ubah kata kunci pencarian ulasan.'
+              debouncedSearch.trim() || activeFilter !== 'all'
+                ? 'Coba ubah filter atau kata kunci pencarian untuk melihat ulasan lainnya.'
                 : 'Jadilah pemilik hewan pertama yang berbagi pengalaman di cabang ini.'
+            }
+            action={
+              debouncedSearch.trim() || activeFilter !== 'all' ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setActiveFilter('all');
+                    setSearch('');
+                  }}
+                >
+                  Reset Filter
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  iconLeft={<PenLine className="h-3.5 w-3.5" />}
+                  onClick={() => setReviewDrawerOpen(true)}
+                >
+                  Tulis Ulasan Pertama
+                </Button>
+              )
             }
             compact
           />
         ) : (
           <div className="space-y-4">
-            <ul className="divide-y divide-line">
-              {pagedReviews.map((rev) => {
+            <ul className="space-y-3.5">
+              {visibleReviews.map((rev) => {
                 const badge = REVIEW_SOURCE_BADGE_MAP[rev.verified_source_type] ?? {
                   label: 'Ulasan Pengunjung',
                   tone: 'neutral' as const,
                 };
+                const verified = isVerifiedReview(rev);
+                const avatarStyle = getReviewerAvatarStyle(rev.customer_name);
+
                 return (
-                  <li key={rev.id} className="py-4 first:pt-0 last:pb-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-ink">{rev.customer_name}</p>
-                        <Badge tone={badge.tone}>{badge.label}</Badge>
+                  <li
+                    key={rev.id}
+                    className="rounded-xl border border-line/85 bg-white p-4 transition-colors hover:border-forest-200 sm:p-5"
+                  >
+                    <div className="flex items-start gap-3.5">
+                      {/* Avatar Inisial Berwarna */}
+                      <div
+                        className={cn(
+                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ring-1',
+                          avatarStyle.bgClass,
+                          avatarStyle.textClass,
+                          avatarStyle.ringClass,
+                        )}
+                        aria-hidden="true"
+                      >
+                        {initials(rev.customer_name) || 'PL'}
                       </div>
-                      <div className="flex items-center gap-0.5 text-warn-500">
-                        {Array.from({ length: rev.rating }).map((_, idx) => (
-                          <Star key={idx} className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                        ))}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-ink">{rev.customer_name}</p>
+                              <Badge tone={badge.tone}>
+                                {verified && (
+                                  <ShieldCheck className="mr-1 h-3 w-3" aria-hidden="true" />
+                                )}
+                                {badge.label}
+                              </Badge>
+                            </div>
+                            <p className="text-[11px] text-ink-mute">
+                              {formatDateTime(rev.created_at)}
+                            </p>
+                          </div>
+
+                          {/* Baris 5 Bintang Emas */}
+                          <div
+                            className="flex items-center gap-0.5 rounded-full bg-amber-50/80 px-2.5 py-1 ring-1 ring-inset ring-amber-300/50"
+                            aria-label={`Penilaian ${rev.rating} dari 5 bintang`}
+                          >
+                            {[1, 2, 3, 4, 5].map((starIdx) => (
+                              <Star
+                                key={starIdx}
+                                className={cn(
+                                  'h-3.5 w-3.5',
+                                  starIdx <= rev.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-line-strong',
+                                )}
+                                aria-hidden="true"
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {rev.comment && (
+                          <p className="mt-2.5 text-sm leading-relaxed text-ink-soft">
+                            {rev.comment}
+                          </p>
+                        )}
                       </div>
                     </div>
-                    {rev.comment && (
-                      <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{rev.comment}</p>
-                    )}
-                    <p className="mt-1 text-xs text-ink-mute">{formatDateTime(rev.created_at)}</p>
+
+                    {/* Balasan Resmi Cabang */}
                     {rev.reply_text && (
-                      <div className="mt-2.5 rounded-lg border border-forest-200 bg-forest-50/50 p-3 text-xs text-ink-soft">
-                        <p className="font-semibold text-forest-800">
-                          Balasan {profile.branch_name}:
-                        </p>
-                        <p className="mt-0.5">{rev.reply_text}</p>
+                      <div className="ml-3 mt-3.5 rounded-xl border border-forest-200/80 border-l-4 border-l-forest-600 bg-forest-50/55 p-3.5 text-xs sm:ml-12">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-forest-900">
+                            <Store className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
+                            <span>Balasan {profile.branch_name}</span>
+                          </span>
+                          {rev.replied_at && (
+                            <span className="text-[11px] text-ink-mute">
+                              {formatDateTime(rev.replied_at)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 leading-relaxed text-ink-soft">{rev.reply_text}</p>
                       </div>
                     )}
                   </li>
                 );
               })}
             </ul>
-            <div className="overflow-hidden rounded-xl border border-line bg-white">
-              <TablePagination
-                currentPage={reviewMeta.currentPage}
-                totalPages={reviewMeta.totalPages}
-                totalItems={reviewMeta.totalItems}
-                pageSize={reviewMeta.pageSize}
-                pageSizeOptions={[5, 10, 20]}
-                onPageChange={reviewPagination.setPage}
-                onPageSizeChange={reviewPagination.setPageSize}
-                mobileInfinite={{
-                  enabled: true,
-                  loadedCount: pagedReviews.length,
-                  isLoadingMore: reviewsQuery.isFetching && reviewPagination.page > 1,
-                  onLoadMore: () => reviewPagination.setPage(reviewPagination.page + 1),
-                }}
-              />
-            </div>
+
+            {activeFilter === 'all' && (
+              <div className="overflow-hidden rounded-xl border border-line bg-white">
+                <TablePagination
+                  currentPage={reviewMeta.currentPage}
+                  totalPages={reviewMeta.totalPages}
+                  totalItems={reviewMeta.totalItems}
+                  pageSize={reviewMeta.pageSize}
+                  pageSizeOptions={[5, 8, 12, 20]}
+                  onPageChange={reviewPagination.setPage}
+                  onPageSizeChange={reviewPagination.setPageSize}
+                  mobileInfinite={{
+                    enabled: true,
+                    loadedCount: visibleReviews.length,
+                    isLoadingMore: reviewsQuery.isFetching && reviewPagination.page > 1,
+                    onLoadMore: () => reviewPagination.setPage(reviewPagination.page + 1),
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
       </Panel>
 
-      <div className="lg:sticky lg:top-20 lg:self-start">
-        <Panel
-          title="Tulis ulasan Anda"
-          description="Sertakan nomor pesanan, kode booking, atau nomor struk untuk mendapatkan lencana Terverifikasi."
-        >
-          <form
-            noValidate
-            onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
-            className="space-y-4"
-          >
-            <Field label="Nama Anda" htmlFor="rev-name" required error={form.errors.customer_name}>
-              <Input
-                id="rev-name"
-                placeholder="Masukkan nama Anda"
-                invalid={Boolean(form.errors.customer_name)}
-                value={form.values.customer_name}
-                onChange={(e) => form.setValue('customer_name', e.target.value)}
-              />
-            </Field>
-            <Field
-              label="Kode pesanan / booking / struk (opsional)"
-              htmlFor="rev-ref"
-              hint="Diisi untuk verifikasi otomatis lencana Pembeli/Booking/Transaksi Terverifikasi."
-            >
-              <Input
-                id="rev-ref"
-                placeholder="Contoh: ORD-261224-XXXXXX atau BKG-..."
-                value={form.values.source_reference}
-                onChange={(e) => form.setValue('source_reference', e.target.value)}
-              />
-            </Field>
-            <Field label="Penilaian" htmlFor="rev-rating" required error={form.errors.rating}>
-              <Select
-                id="rev-rating"
-                placeholder="Pilih bintang penilaian…"
-                value={form.values.rating}
-                options={RATING_OPTIONS}
-                onChange={(e) => form.setValue('rating', e.target.value)}
-              />
-            </Field>
-            <Field label="Komentar (opsional)" htmlFor="rev-comment">
-              <Textarea
-                id="rev-comment"
-                rows={3}
-                placeholder="Tulis ulasan singkat tentang pelayanan, kebersihan, atau pengiriman…"
-                value={form.values.comment}
-                onChange={(e) => form.setValue('comment', e.target.value)}
-              />
-            </Field>
-            <Button type="submit" className="w-full" loading={mutation.isPending}>
-              Kirim Ulasan
-            </Button>
-          </form>
-        </Panel>
-      </div>
+      {/* Fixed-Footer Drawer Tulis Ulasan */}
+      <StorefrontReviewDrawer
+        open={reviewDrawerOpen}
+        onClose={() => setReviewDrawerOpen(false)}
+        profile={profile}
+      />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { CheckCircle2, Clock, ExternalLink, Upload } from 'lucide-react';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { Input, PhoneInput } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import { resolveApiMediaUrl } from '@/lib/media-url';
@@ -158,8 +158,7 @@ export function StorefrontPaymentProofUploader({
           {showReplaceForm && (
             <div className="space-y-2">
               {!hasUsablePropPhone && (
-                <Input
-                  type="tel"
+                <PhoneInput
                   placeholder={
                     trimmedPropPhone
                       ? `No. WhatsApp pemesan (${trimmedPropPhone})`
@@ -167,7 +166,7 @@ export function StorefrontPaymentProofUploader({
                   }
                   aria-label="Nomor WhatsApp pemesan"
                   value={manualPhone}
-                  onChange={(e) => setManualPhone(e.target.value)}
+                  onValueChange={setManualPhone}
                 />
               )}
               <div className="flex flex-col gap-2 sm:flex-row">
@@ -200,8 +199,7 @@ export function StorefrontPaymentProofUploader({
             </p>
           </div>
           {!hasUsablePropPhone && (
-            <Input
-              type="tel"
+            <PhoneInput
               placeholder={
                 trimmedPropPhone
                   ? `No. WhatsApp pemesan (${trimmedPropPhone})`
@@ -209,7 +207,7 @@ export function StorefrontPaymentProofUploader({
               }
               aria-label="Nomor WhatsApp pemesan"
               value={manualPhone}
-              onChange={(e) => setManualPhone(e.target.value)}
+              onValueChange={setManualPhone}
             />
           )}
           <div className="flex flex-col gap-2 sm:flex-row">

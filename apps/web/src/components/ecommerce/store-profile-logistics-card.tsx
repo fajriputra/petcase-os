@@ -2,7 +2,7 @@
 
 import { Bike, Check, Info, MapPin, Store, Truck } from 'lucide-react';
 import type { CourierProvider } from '@/components/public/public.types';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, DecimalUnitInput, Field } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/cn';
 import {
@@ -82,13 +82,15 @@ export function StoreProfileLogisticsCard({
             hint="Rentang 0,5 – 100 km. Alamat di luar radius otomatis diarahkan ke kurir pihak ketiga."
             error={errors.delivery_radius_km}
           >
-            <Input
+            <DecimalUnitInput
               id="sp-rad"
-              inputMode="decimal"
+              unit="km"
+              maxDecimals={2}
               disabled={!canManage}
+              invalid={Boolean(errors.delivery_radius_km)}
               placeholder="Contoh: 15"
               value={values.delivery_radius_km}
-              onChange={(e) => onChange('delivery_radius_km', e.target.value)}
+              onValueChange={(v) => onChange('delivery_radius_km', v)}
             />
           </Field>
           <Field
@@ -97,13 +99,13 @@ export function StoreProfileLogisticsCard({
             hint="Nominal Rp 0 – Rp 10.000.000."
             error={errors.base_shipping_fee}
           >
-            <Input
+            <CurrencyInput
               id="sp-fee"
-              inputMode="numeric"
               disabled={!canManage}
+              invalid={Boolean(errors.base_shipping_fee)}
               placeholder="Contoh: 15000"
               value={values.base_shipping_fee}
-              onChange={(e) => onChange('base_shipping_fee', e.target.value)}
+              onValueChange={(v) => onChange('base_shipping_fee', v)}
             />
           </Field>
         </div>

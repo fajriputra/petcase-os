@@ -20,7 +20,15 @@ import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
-import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  DecimalUnitInput,
+  FieldShell,
+  PhoneInput,
+  SelectField,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { Panel } from '@/components/ui/panel';
 import { TabBar, type TabItem } from '@/components/ui/tab-bar';
@@ -162,17 +170,26 @@ export function BranchCreateDrawerForm({
   return (
     <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          name="code"
+        <FieldShell
+          id="code"
           label="Kode cabang (Opsional)"
-          placeholder="Kosongkan untuk otomatis (mis. CBG-MNT-001)"
-          hint="Biarkan kosong agar sistem membuat kode cabang otomatis."
-          className="font-mono uppercase"
-          value={form.values.code}
           error={form.errors.code}
-          onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-          onBlur={() => form.blur('code')}
-        />
+          hint="Biarkan kosong agar sistem membuat kode cabang otomatis."
+        >
+          {(aria) => (
+            <CodeInput
+              mode="upper"
+              id="code"
+              name="code"
+              placeholder="Kosongkan untuk otomatis (mis. CBG-MNT-001)"
+              value={form.values.code}
+              invalid={Boolean(form.errors.code)}
+              onValueChange={(v) => form.setValue('code', v)}
+              onBlur={() => form.blur('code')}
+              {...aria}
+            />
+          )}
+        </FieldShell>
         <TextField
           name="name"
           label="Nama cabang"
@@ -202,20 +219,30 @@ export function BranchCreateDrawerForm({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          name="phone"
-          label="Nomor telepon / WhatsApp cabang"
-          placeholder="0812xxxxxxxx"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-        />
-        <TextField
-          name="emergencyPhone"
-          label="Nomor telepon darurat / IGD (Opsional)"
-          placeholder="0811xxxxxxxx"
-          value={emergencyPhone}
-          onChange={(e) => setEmergencyPhone(e.target.value)}
-        />
+        <FieldShell id="phone" label="Nomor telepon / WhatsApp cabang">
+          {(aria) => (
+            <PhoneInput
+              id="phone"
+              name="phone"
+              placeholder="0812xxxxxxxx"
+              value={phone}
+              onValueChange={setPhone}
+              {...aria}
+            />
+          )}
+        </FieldShell>
+        <FieldShell id="emergencyPhone" label="Nomor telepon darurat / IGD (Opsional)">
+          {(aria) => (
+            <PhoneInput
+              id="emergencyPhone"
+              name="emergencyPhone"
+              placeholder="0811xxxxxxxx"
+              value={emergencyPhone}
+              onValueChange={setEmergencyPhone}
+              {...aria}
+            />
+          )}
+        </FieldShell>
       </div>
 
       <div className="rounded-xl border border-line bg-paper/40 p-4">
@@ -233,22 +260,28 @@ export function BranchCreateDrawerForm({
       />
 
       <div className="space-y-3 border-t border-line pt-4">
-        <TextField
-          type="number"
-          min={1}
-          max={500}
-          step={1}
-          name="maxDailyGrooming"
+        <FieldShell
+          id="maxDailyGrooming"
           label="Kuota Maksimal Grooming / Hari (Opsional)"
-          placeholder="Kosong = tanpa batas"
-          hint="Batasi jumlah antrean grooming aktif per hari di cabang ini. Kosongkan jika tanpa batas."
-          value={maxDailyGrooming}
           error={maxDailyGroomingError}
-          onChange={(e) => {
-            setMaxDailyGrooming(e.target.value);
-            if (maxDailyGroomingError) setMaxDailyGroomingError(undefined);
-          }}
-        />
+          hint="Batasi jumlah antrean grooming aktif per hari di cabang ini. Kosongkan jika tanpa batas."
+        >
+          {(aria) => (
+            <DecimalUnitInput
+              id="maxDailyGrooming"
+              name="maxDailyGrooming"
+              maxDecimals={0}
+              placeholder="Kosong = tanpa batas"
+              value={maxDailyGrooming}
+              invalid={Boolean(maxDailyGroomingError)}
+              onValueChange={(v) => {
+                setMaxDailyGrooming(v);
+                if (maxDailyGroomingError) setMaxDailyGroomingError(undefined);
+              }}
+              {...aria}
+            />
+          )}
+        </FieldShell>
         <CheckboxField
           name="is24Hours"
           label="Buka 24 jam"
@@ -679,22 +712,32 @@ export function BranchEditDrawerView({
           />
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              placeholder="0812xxxxxxxx"
-              name="editPhone"
-              label="Nomor telepon / WhatsApp cabang"
-              disabled={!canManage}
-              value={editPhone}
-              onChange={(e) => setEditPhone(e.target.value)}
-            />
-            <TextField
-              placeholder="0811xxxxxxxx"
-              name="editEmergencyPhone"
-              label="Nomor telepon darurat / IGD (Opsional)"
-              disabled={!canManage}
-              value={editEmergencyPhone}
-              onChange={(e) => setEditEmergencyPhone(e.target.value)}
-            />
+            <FieldShell id="editPhone" label="Nomor telepon / WhatsApp cabang">
+              {(aria) => (
+                <PhoneInput
+                  id="editPhone"
+                  name="editPhone"
+                  placeholder="0812xxxxxxxx"
+                  disabled={!canManage}
+                  value={editPhone}
+                  onValueChange={setEditPhone}
+                  {...aria}
+                />
+              )}
+            </FieldShell>
+            <FieldShell id="editEmergencyPhone" label="Nomor telepon darurat / IGD (Opsional)">
+              {(aria) => (
+                <PhoneInput
+                  id="editEmergencyPhone"
+                  name="editEmergencyPhone"
+                  placeholder="0811xxxxxxxx"
+                  disabled={!canManage}
+                  value={editEmergencyPhone}
+                  onValueChange={setEditEmergencyPhone}
+                  {...aria}
+                />
+              )}
+            </FieldShell>
           </div>
 
           <div className="rounded-xl border border-line bg-paper/40 p-4">
@@ -718,23 +761,29 @@ export function BranchEditDrawerView({
           />
 
           <div className="space-y-3 border-t border-line pt-4">
-            <TextField
-              type="number"
-              min={1}
-              max={500}
-              step={1}
-              name="editMaxDailyGrooming"
+            <FieldShell
+              id="editMaxDailyGrooming"
               label="Kuota Maksimal Grooming / Hari (Opsional)"
-              placeholder="Kosong = tanpa batas"
-              hint="Batasi jumlah antrean grooming aktif per hari di cabang ini. Kosongkan jika tanpa batas."
-              disabled={!canManage}
-              value={editMaxDailyGrooming}
               error={editMaxDailyGroomingError}
-              onChange={(e) => {
-                setEditMaxDailyGrooming(e.target.value);
-                if (editMaxDailyGroomingError) setEditMaxDailyGroomingError(undefined);
-              }}
-            />
+              hint="Batasi jumlah antrean grooming aktif per hari di cabang ini. Kosongkan jika tanpa batas."
+            >
+              {(aria) => (
+                <DecimalUnitInput
+                  id="editMaxDailyGrooming"
+                  name="editMaxDailyGrooming"
+                  maxDecimals={0}
+                  placeholder="Kosong = tanpa batas"
+                  disabled={!canManage}
+                  value={editMaxDailyGrooming}
+                  invalid={Boolean(editMaxDailyGroomingError)}
+                  onValueChange={(v) => {
+                    setEditMaxDailyGrooming(v);
+                    if (editMaxDailyGroomingError) setEditMaxDailyGroomingError(undefined);
+                  }}
+                  {...aria}
+                />
+              )}
+            </FieldShell>
             <CheckboxField
               name="editIs24Hours"
               label="Buka 24 jam"

@@ -70,18 +70,21 @@ export const FIND_CURRENT_SUBSCRIPTION_SQL = `
          s.trial_ends_at, s.grace_ends_at,
          p.id AS plan_id, p.code AS plan_code, p.name AS plan_name,
          p.billing_interval, p.currency_code, p.price_amount::text,
-         (
-           SELECT er.metadata->>'billing_interval'
-           FROM external_references er
-           WHERE er.organization_id = s.organization_id
-             AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
-             AND er.entity_id = s.id
-             AND er.metadata->>'settlement_status' IN ('SETTLEMENT', 'PAID')
-           ORDER BY er.updated_at DESC
-           LIMIT 1
-         ) AS latest_settled_billing_interval
+         settled.billing_interval AS latest_settled_billing_interval,
+         settled.base_amount AS latest_settled_base_amount
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
+  LEFT JOIN LATERAL (
+    SELECT er.metadata->>'billing_interval' AS billing_interval,
+           COALESCE(er.metadata->>'base_amount', er.metadata->>'amount') AS base_amount
+    FROM external_references er
+    WHERE er.organization_id = s.organization_id
+      AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
+      AND er.entity_id = s.id
+      AND er.metadata->>'settlement_status' IN ('SETTLEMENT', 'PAID')
+    ORDER BY er.updated_at DESC
+    LIMIT 1
+  ) settled ON true
   WHERE s.organization_id = $1
   ORDER BY s.created_at DESC
   LIMIT 1`;
@@ -149,18 +152,21 @@ export const LOCK_LATEST_SUBSCRIPTION_WITH_STATUS_SQL = `
          p.billing_interval::text AS current_billing_interval,
          p.price_amount::text AS current_price_amount,
          p.name AS current_plan_name,
-         (
-           SELECT er.metadata->>'billing_interval'
-           FROM external_references er
-           WHERE er.organization_id = s.organization_id
-             AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
-             AND er.entity_id = s.id
-             AND er.metadata->>'settlement_status' IN ('SETTLEMENT', 'PAID')
-           ORDER BY er.updated_at DESC
-           LIMIT 1
-         ) AS latest_settled_billing_interval
+         settled.billing_interval AS latest_settled_billing_interval,
+         settled.base_amount AS latest_settled_base_amount
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
+  LEFT JOIN LATERAL (
+    SELECT er.metadata->>'billing_interval' AS billing_interval,
+           COALESCE(er.metadata->>'base_amount', er.metadata->>'amount') AS base_amount
+    FROM external_references er
+    WHERE er.organization_id = s.organization_id
+      AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
+      AND er.entity_id = s.id
+      AND er.metadata->>'settlement_status' IN ('SETTLEMENT', 'PAID')
+    ORDER BY er.updated_at DESC
+    LIMIT 1
+  ) settled ON true
   WHERE s.organization_id = $1
   ORDER BY s.created_at DESC
   LIMIT 1

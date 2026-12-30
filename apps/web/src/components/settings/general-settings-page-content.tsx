@@ -12,7 +12,7 @@ import {
 import type { OrganizationDetail } from '@/components/settings/settings.types';
 import { Button } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
-import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
+import { CheckboxField, FieldShell, NpwpInput, SelectField } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -21,17 +21,6 @@ import { useUnsavedChangesWarning } from '@/lib/forms/use-unsaved-warning';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
-
-function formatNpwpDisplay(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 16);
-  if (digits.length === 15) {
-    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}.${digits.slice(8, 9)}-${digits.slice(9, 12)}.${digits.slice(12, 15)}`;
-  }
-  if (digits.length === 16) {
-    return `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8, 12)} ${digits.slice(12, 16)}`;
-  }
-  return raw;
-}
 
 export function GeneralSettingsPageContent({
   orgId,
@@ -337,27 +326,30 @@ export function GeneralSettingsPageContent({
 
             {form.values.isTaxRegistered && (
               <div className="border-t border-line/70 pt-4">
-                <TextField
-                  name="taxRegistrationNo"
+                <FieldShell
+                  id="taxRegistrationNo"
                   label="NPWP / NIK (15–16 digit)"
-                  placeholder="01.234.567.8-901.000 atau 16 digit NIK"
-                  hint={`Masukkan 15 digit NPWP lama atau 16 digit NPWP baru / NIK (${npwpDigitCount}/15–16 digit angka).`}
-                  className="font-mono text-sm"
-                  disabled={!canEdit}
-                  value={form.values.taxRegistrationNo}
                   error={form.errors.taxRegistrationNo}
-                  onChange={(e) => form.setValue('taxRegistrationNo', e.target.value)}
-                  onBlur={() => {
-                    const formatted = formatNpwpDisplay(form.values.taxRegistrationNo);
-                    if (formatted !== form.values.taxRegistrationNo) {
-                      form.setValue('taxRegistrationNo', formatted);
-                    }
-                    form.blur('taxRegistrationNo');
-                  }}
-                />
+                  hint={`Masukkan 15 digit NPWP lama atau 16 digit NPWP baru / NIK (${npwpDigitCount}/15–16 digit angka).`}
+                >
+                  {(aria) => (
+                    <NpwpInput
+                      id="taxRegistrationNo"
+                      name="taxRegistrationNo"
+                      placeholder="01.234.567.8-901.000 atau 16 digit NIK"
+                      className="text-sm"
+                      disabled={!canEdit}
+                      value={form.values.taxRegistrationNo}
+                      invalid={Boolean(form.errors.taxRegistrationNo)}
+                      onValueChange={(v) => form.setValue('taxRegistrationNo', v)}
+                      onBlur={() => form.blur('taxRegistrationNo')}
+                      {...aria}
+                    />
+                  )}
+                </FieldShell>
                 <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-mute">
                   <ReceiptText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Tanda baca titik/strip diformat otomatis saat keluar kolom.</span>
+                  <span>Tanda baca titik/strip diformat otomatis saat mengetik.</span>
                 </p>
               </div>
             )}

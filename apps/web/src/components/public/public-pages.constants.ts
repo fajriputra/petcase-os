@@ -1,10 +1,12 @@
 import {
   BellRing,
+  BookOpen,
   CalendarCheck2,
   Camera,
   FileCheck2,
   HeartHandshake,
   MessageSquare,
+  MessagesSquare,
   QrCode,
   ShoppingBag,
   Siren,
@@ -68,6 +70,20 @@ export const APP_PAWRENT_FEATURES: readonly HomeAdvantageCard[] = [
       'Terima pengingat booster vaksin & jadwal kunjungan otomatis serta bantu pemilik hewan lain lewat ulasan terverifikasi.',
     icon: BellRing,
   },
+  {
+    badge: 'Komunitas',
+    title: 'Komunitas Khusus Pecinta Hewan',
+    description:
+      'Berbagi momen foto & video pendek, tanya jawab ber-lencana Dokter Hewan, polling, serta info hewan hilang & adopsi.',
+    icon: MessagesSquare,
+  },
+  {
+    badge: 'Panduan',
+    title: 'Panduan Kesehatan & Tulis Artikel',
+    description:
+      'Baca panduan dokter terkurasi, simpan bookmark favorit, serta tulis pengalaman merawat anabul Anda sendiri.',
+    icon: BookOpen,
+  },
 ];
 
 export const APP_PAWRENT_STEPS: readonly HomeStepItem[] = [
@@ -111,6 +127,16 @@ export const HELP_BUSINESS_GUIDES: readonly { readonly title: string; readonly d
       detail:
         'Buka Pengaturan → Langganan untuk melihat utilisasi cabang & staf, melakukan checkout paket via QRIS/VA, atau berganti siklus bulanan/tahunan.',
     },
+    {
+      title: 'Menyiapkan Perangkat Cabang & Local Device Bridge',
+      detail:
+        'Buka Pengaturan → Perangkat Cabang untuk mengatur Printer Thermal 58/80mm, laci kasir, label barcode ZPL/TSPL, barcode scanner, timbangan digital, hingga menghubungkan Local Device Bridge untuk Lab Analyzer (HL7) dan Radiologi USG/X-Ray (DICOM).',
+    },
+    {
+      title: 'Menulis Artikel Edukasi & Akun Resmi Komunitas',
+      detail:
+        'Terbitkan artikel edukasi ber-lencana cabang ke halaman Panduan (/guides) melalui menu Artikel Cabang, dan gunakan identitas resmi cabang saat berbagi informasi atau menjawab pertanyaan di Komunitas Anabul (/community).',
+    },
   ];
 
 export const HELP_PAWRENT_GUIDES: readonly { readonly title: string; readonly detail: string }[] = [
@@ -123,6 +149,11 @@ export const HELP_PAWRENT_GUIDES: readonly { readonly title: string; readonly de
     title: 'Menautkan Data Klinik ke Portal Anabul',
     detail:
       'Masuk ke akun Pemilik Hewan di Portal Pelanggan lalu masukkan nomor telepon yang terdaftar di klinik untuk menampilkan buku vaksin & riwayat kunjungan secara otomatis.',
+  },
+  {
+    title: 'Berbagi Momen di Komunitas Anabul & Menulis Panduan',
+    detail:
+      'Buka halaman Komunitas (/community) untuk mengunggah momen foto/video pendek, bertanya ke dokter hewan, atau membagikan info hewan hilang & adopsi. Anda juga dapat menulis pengalaman merawat anabul melalui tab Artikel di Portal Anabul (/portal?tab=articles).',
   },
   {
     title: 'Hak Privasi & Penghapusan Akun Mandiri (UU PDP)',

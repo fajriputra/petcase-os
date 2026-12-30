@@ -1,4 +1,11 @@
-import { ArrowRight, CheckCircle2, HeartHandshake, ShoppingBag, Siren } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  HeartHandshake,
+  MessagesSquare,
+  ShoppingBag,
+  Siren,
+} from 'lucide-react';
 import Link from 'next/link';
 import { HOME_PET_PARENT_BENEFITS } from './home.constants';
 
@@ -17,7 +24,8 @@ export function HomePetParentSection() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-ink-soft">
               Dari booking grooming, belanja pakan kurir instan, memantau foto harian pet hotel,
-              membuka buku vaksin digital, hingga mencari klinik darurat IGD 24 jam.
+              membuka buku vaksin digital, berbagi momen di Komunitas Anabul, hingga mencari klinik
+              darurat IGD 24 jam.
             </p>
 
             <ul className="mt-5 space-y-2.5 text-sm text-ink">
@@ -48,6 +56,13 @@ export function HomePetParentSection() {
                 <span>Belanja Produk</span>
               </Link>
               <Link
+                href="/community"
+                className="touch-press inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-700/25 bg-white px-4 text-sm font-medium text-forest-800 hover:bg-forest-50"
+              >
+                <MessagesSquare className="h-4 w-4 text-forest-700" aria-hidden="true" />
+                <span>Komunitas Anabul</span>
+              </Link>
+              <Link
                 href="/emergency"
                 className="touch-press inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-danger-500/40 bg-danger-50 px-4 text-sm font-medium text-danger-600 hover:bg-danger-100"
               >
@@ -72,7 +87,8 @@ export function HomePetParentSection() {
             </h3>
             <p className="mt-1.5 text-sm text-ink-soft">
               Tautkan nomor telepon Anda untuk langsung melihat buku vaksin, jadwal kunjungan, foto
-              pet hotel harian, dan chat dua arah dengan cabang langganan.
+              pet hotel harian, menulis panduan, serta berinteraksi di komunitas dan chat dua arah
+              dengan cabang langganan.
             </p>
             <div className="mt-5 grid gap-2.5">
               <Link

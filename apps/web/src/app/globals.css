@@ -497,3 +497,136 @@
     border-color: #cbd5e1 !important;
   }
 }
+
+
+/* Tipografi Rich Text Editorial & Tiptap (Fase 2 /guides) */
+.pawsnora-prose {
+  color: #2f3a34;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.pawsnora-prose > * + * {
+  margin-top: 0.9rem;
+}
+
+.pawsnora-prose h2 {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #16231d;
+  margin-top: 1.75rem;
+  scroll-margin-top: 5.5rem;
+}
+
+.pawsnora-prose h3 {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #16231d;
+  margin-top: 1.35rem;
+  scroll-margin-top: 5.5rem;
+}
+
+.pawsnora-prose ul:not([data-type='taskList']) {
+  list-style-type: disc;
+  padding-left: 1.4rem;
+}
+
+.pawsnora-prose ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+}
+
+.pawsnora-prose li {
+  margin-top: 0.3rem;
+}
+
+.pawsnora-prose ul[data-type='taskList'] {
+  list-style: none;
+  padding: 0.85rem 1rem;
+  border: 1px solid #e6e0d2;
+  border-radius: 0.75rem;
+  background: rgba(245, 242, 234, 0.55);
+}
+
+.pawsnora-prose ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.45rem;
+}
+
+.pawsnora-prose ul[data-type='taskList'] li:first-child {
+  margin-top: 0;
+}
+
+.pawsnora-prose ul[data-type='taskList'] input[type='checkbox'] {
+  margin-top: 0.25rem;
+  accent-color: #175c3e;
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+
+.pawsnora-prose blockquote {
+  border-left: 3px solid #175c3e;
+  background: rgba(23, 92, 62, 0.06);
+  padding: 0.75rem 1rem;
+  border-radius: 0 0.75rem 0.75rem 0;
+  color: #1f3329;
+  font-style: italic;
+}
+
+.pawsnora-prose a {
+  color: #175c3e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pawsnora-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  border: 1px solid #e6e0d2;
+  cursor: zoom-in;
+}
+
+.pawsnora-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  border: 1px solid #e6e0d2;
+}
+
+.pawsnora-prose th,
+.pawsnora-prose td {
+  border: 1px solid #e6e0d2;
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.pawsnora-prose th {
+  background: #f5f2ea;
+  font-weight: 600;
+  color: #16231d;
+}
+
+.pawsnora-prose hr {
+  border: 0;
+  border-top: 1px solid #e6e0d2;
+  margin: 1.5rem 0;
+}
+
+.pawsnora-prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #8a958e;
+  pointer-events: none;
+  height: 0;
+}

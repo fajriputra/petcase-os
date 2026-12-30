@@ -6,7 +6,13 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { BRANCH_SCOPE_OPTIONS } from '@/components/settings/settings.constants';
 import type { RoleOption } from '@/components/settings/settings.types';
 import { Alert, Skeleton } from '@/components/ui/feedback';
-import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  FieldShell,
+  PhoneInput,
+  SelectField,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import type { CurrentUser, MyOrganizationSummary } from '@/components/workspace-shell.types';
@@ -158,16 +164,25 @@ export function StaffInviteForm({
             onChange={(e) => form.setValue('fullName', e.target.value)}
             onBlur={() => form.blur('fullName')}
           />
-          <TextField
-            name="phone"
+          <FieldShell
+            id="phone"
             label="Nomor telepon / WhatsApp"
             optional
-            placeholder="0812xxxxxxxx"
-            value={form.values.phone ?? ''}
             error={form.errors.phone}
-            onChange={(e) => form.setValue('phone', e.target.value)}
-            onBlur={() => form.blur('phone')}
-          />
+          >
+            {(aria) => (
+              <PhoneInput
+                id="phone"
+                name="phone"
+                placeholder="0812xxxxxxxx"
+                value={form.values.phone ?? ''}
+                invalid={Boolean(form.errors.phone)}
+                onValueChange={(v) => form.setValue('phone', v)}
+                onBlur={() => form.blur('phone')}
+                {...aria}
+              />
+            )}
+          </FieldShell>
         </div>
 
         <TextField

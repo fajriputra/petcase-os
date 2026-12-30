@@ -4,7 +4,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect } from 'react';
 import { Alert } from '@/components/ui/feedback';
-import { CheckboxField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  CurrencyInput,
+  FieldShell,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -124,22 +130,31 @@ export function ProcedureCreateForm({
   const formBody = (
     <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-4">
       {isEdit && <Alert tone="info">{CATALOG_EDIT_POLICY_NOTICE.pricing}</Alert>}
-      <TextField
-        name="procCode"
+      <FieldShell
+        id="procCode"
         label="Kode prosedur"
         optional={!isEdit}
-        placeholder={isEdit ? 'PRC-SCL-001' : 'Otomatis (mis. PRC-SCL-001)'}
+        error={form.errors.code}
         hint={
           isEdit
             ? undefined
             : 'Kosongkan untuk kode otomatis berformat PRC-XXX-001 dari nama prosedur.'
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="procCode"
+            name="procCode"
+            placeholder={isEdit ? 'PRC-SCL-001' : 'Otomatis (mis. PRC-SCL-001)'}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="procName"
         label="Nama prosedur"
@@ -180,18 +195,26 @@ export function ProcedureCreateForm({
           })}
         </div>
       </div>
-      <TextField
-        placeholder="Masukkan tarif standar…"
-        name="procPrice"
+      <FieldShell
+        id="procPrice"
         label={`Tarif standar (${displayCurrency})`}
-        hint="Isi 0 jika tindakan ini gratis / sudah termasuk dalam paket konsultasi."
-        inputMode="decimal"
-        className="font-mono"
-        value={form.values.defaultPrice}
         error={form.errors.defaultPrice}
-        onChange={(e) => form.setValue('defaultPrice', e.target.value)}
-        onBlur={() => form.blur('defaultPrice')}
-      />
+        hint="Isi 0 jika tindakan ini gratis / sudah termasuk dalam paket konsultasi."
+      >
+        {(aria) => (
+          <CurrencyInput
+            id="procPrice"
+            name="procPrice"
+            currencyPrefix={displayCurrency === 'IDR' ? 'Rp' : displayCurrency}
+            placeholder="Masukkan tarif standar…"
+            value={form.values.defaultPrice}
+            invalid={Boolean(form.errors.defaultPrice)}
+            onValueChange={(v) => form.setValue('defaultPrice', v)}
+            onBlur={() => form.blur('defaultPrice')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       {isEdit && (
         <CheckboxField
           name="procActive"

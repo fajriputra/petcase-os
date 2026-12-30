@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { CodeInput, Field, Input, Textarea } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -186,10 +186,11 @@ export function BoardingZoneDrawer({
           error={form.errors.code}
           hint="Kosongkan untuk membuat kode otomatis berformat ringkas (mis. ZN-KUC-001)."
         >
-          <Input
+          <CodeInput
+            mode="upper"
             value={form.values.code}
             hasError={Boolean(form.errors.code)}
-            onChange={(e) => form.setValue('code', e.target.value)}
+            onValueChange={(v) => form.setValue('code', v)}
             placeholder="mis. ZN-KUC-001 (kosongkan untuk otomatis)"
           />
         </Field>

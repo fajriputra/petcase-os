@@ -47,6 +47,7 @@ export interface SubscriptionWithPlanRow {
   currency_code: string;
   price_amount: string;
   latest_settled_billing_interval: string | null;
+  latest_settled_base_amount: string | null;
 }
 
 export interface OrganizationEntitlementRow {
@@ -256,6 +257,7 @@ export interface CheckoutSubscriptionQueryRow2 {
   current_price_amount: string;
   current_plan_name: string;
   latest_settled_billing_interval: string | null;
+  latest_settled_base_amount: string | null;
 }
 
 export interface SubscriptionInvoiceHistoryRow {

@@ -2,9 +2,17 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useMemo } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/feedback';
-import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  CurrencyInput,
+  DecimalUnitInput,
+  FieldShell,
+  SelectField,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -63,6 +71,7 @@ export function ServiceCreateForm({
     taxRateId: initialData?.tax_rate_id ?? '',
     isActive: initialData?.is_active ?? true,
   });
+  const [durationDraft, setDurationDraft] = useState(String(initialData?.duration_minutes ?? 30));
 
   const taxRatesQuery = useQuery({
     queryKey: [...tenantQueryKey(orgId, null, 'catalog-tax-rates'), 'service-form-options'],
@@ -179,22 +188,31 @@ export function ServiceCreateForm({
   const formBody = (
     <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-4">
       {isEdit && <Alert tone="info">{CATALOG_EDIT_POLICY_NOTICE.pricing}</Alert>}
-      <TextField
-        name="code"
+      <FieldShell
+        id="code"
         label="Kode layanan"
         optional={!isEdit}
-        placeholder={isEdit ? 'LYN-KNS-001' : 'Otomatis (mis. LYN-KNS-001)'}
+        error={form.errors.code}
         hint={
           isEdit
             ? undefined
             : 'Kosongkan untuk membuat kode otomatis berformat LYN-XXX-001 dari nama layanan.'
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="code"
+            name="code"
+            placeholder={isEdit ? 'LYN-KNS-001' : 'Otomatis (mis. LYN-KNS-001)'}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="name"
         label="Nama layanan"
@@ -214,29 +232,48 @@ export function ServiceCreateForm({
         options={SERVICE_CATEGORY_OPTIONS}
       />
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          placeholder="Masukkan durasi standar (menit)"
-          name="durationMinutes"
+        <FieldShell
+          id="durationMinutes"
           label="Durasi standar (menit)"
-          type="number"
-          min={5}
-          max={1440}
-          value={String(form.values.durationMinutes)}
           error={form.errors.durationMinutes}
-          onChange={(e) => form.setValue('durationMinutes', Number(e.target.value))}
-          onBlur={() => form.blur('durationMinutes')}
-        />
-        <TextField
-          name="defaultPrice"
+        >
+          {(aria) => (
+            <DecimalUnitInput
+              id="durationMinutes"
+              name="durationMinutes"
+              unit="mnt"
+              maxDecimals={0}
+              placeholder="Masukkan durasi standar (menit)"
+              value={durationDraft}
+              invalid={Boolean(form.errors.durationMinutes)}
+              onValueChange={(v) => {
+                setDurationDraft(v);
+                form.setValue('durationMinutes', v === '' ? 0 : Number(v));
+              }}
+              onBlur={() => form.blur('durationMinutes')}
+              {...aria}
+            />
+          )}
+        </FieldShell>
+        <FieldShell
+          id="defaultPrice"
           label={`Tarif standar (${displayCurrency})`}
-          inputMode="decimal"
-          placeholder="100000"
-          className="font-mono"
-          value={form.values.defaultPrice}
           error={form.errors.defaultPrice}
-          onChange={(e) => form.setValue('defaultPrice', e.target.value)}
-          onBlur={() => form.blur('defaultPrice')}
-        />
+        >
+          {(aria) => (
+            <CurrencyInput
+              id="defaultPrice"
+              name="defaultPrice"
+              currencyPrefix={displayCurrency === 'IDR' ? 'Rp' : displayCurrency}
+              placeholder="100000"
+              value={form.values.defaultPrice}
+              invalid={Boolean(form.errors.defaultPrice)}
+              onValueChange={(v) => form.setValue('defaultPrice', v)}
+              onBlur={() => form.blur('defaultPrice')}
+              {...aria}
+            />
+          )}
+        </FieldShell>
       </div>
       <SelectField
         name="taxRateId"

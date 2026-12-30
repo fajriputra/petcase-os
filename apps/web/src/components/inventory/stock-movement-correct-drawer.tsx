@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -185,12 +185,14 @@ export function StockMovementCorrectDrawer({
                   : 'Masukkan angka koreksi yang benar (positif atau negatif, bukan 0).'
             }
           >
-            <Input
+            <DecimalUnitInput
               id="corr-delta"
+              allowNegative
+              maxDecimals={4}
               value={form.values.quantity_delta}
               invalid={Boolean(form.errors.quantity_delta)}
               placeholder="Contoh: 20 atau -3"
-              onChange={(e) => form.setValue('quantity_delta', e.target.value)}
+              onValueChange={(v) => form.setValue('quantity_delta', v)}
               onBlur={() => form.blur('quantity_delta')}
             />
           </Field>

@@ -5,7 +5,14 @@ import { Plus, Save } from 'lucide-react';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select } from '@/components/ui/field';
+import {
+  CodeInput,
+  CurrencyInput,
+  Field,
+  Input,
+  PercentInput,
+  Select,
+} from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -221,13 +228,14 @@ export function VoucherFormDrawer({
             }
             error={form.errors.code}
           >
-            <Input
+            <CodeInput
               id="v-code"
+              mode="promo"
               placeholder="PROMO10"
               disabled={isUsed}
               invalid={Boolean(form.errors.code)}
               value={form.values.code}
-              onChange={(e) => form.setValue('code', e.target.value)}
+              onValueChange={(v) => form.setValue('code', v)}
             />
           </Field>
 
@@ -282,17 +290,23 @@ export function VoucherFormDrawer({
             hint={isPercentage ? 'Rentang 1 hingga 100%' : 'Nominal potongan langsung (Rp)'}
             error={form.errors.discount_value}
           >
-            <Input
-              id="v-val"
-              type="number"
-              min="1"
-              max={isPercentage ? '100' : undefined}
-              step="any"
-              placeholder={isPercentage ? 'Contoh: 15' : 'Contoh: 25000'}
-              invalid={Boolean(form.errors.discount_value)}
-              value={form.values.discount_value}
-              onChange={(e) => form.setValue('discount_value', e.target.value)}
-            />
+            {isPercentage ? (
+              <PercentInput
+                id="v-val"
+                placeholder="Contoh: 15"
+                invalid={Boolean(form.errors.discount_value)}
+                value={form.values.discount_value}
+                onValueChange={(v) => form.setValue('discount_value', v)}
+              />
+            ) : (
+              <CurrencyInput
+                id="v-val"
+                placeholder="Contoh: 25000"
+                invalid={Boolean(form.errors.discount_value)}
+                value={form.values.discount_value}
+                onValueChange={(v) => form.setValue('discount_value', v)}
+              />
+            )}
           </Field>
 
           {isPercentage && (
@@ -302,15 +316,12 @@ export function VoucherFormDrawer({
               hint="Opsional — batasi potongan maksimal untuk diskon persentase."
               error={form.errors.max_discount_amount}
             >
-              <Input
+              <CurrencyInput
                 id="v-max-disc"
-                type="number"
-                min="1"
-                step="any"
                 placeholder="Contoh: 50000 (kosong = tanpa batas)"
                 invalid={Boolean(form.errors.max_discount_amount)}
                 value={form.values.max_discount_amount ?? ''}
-                onChange={(e) => form.setValue('max_discount_amount', e.target.value)}
+                onValueChange={(v) => form.setValue('max_discount_amount', v)}
               />
             </Field>
           )}
@@ -320,15 +331,12 @@ export function VoucherFormDrawer({
             htmlFor="v-min"
             error={form.errors.min_order_amount}
           >
-            <Input
+            <CurrencyInput
               id="v-min"
-              type="number"
-              min="0"
-              step="any"
               placeholder="Kosongkan jika tanpa minimal"
               invalid={Boolean(form.errors.min_order_amount)}
               value={form.values.min_order_amount ?? ''}
-              onChange={(e) => form.setValue('min_order_amount', e.target.value)}
+              onValueChange={(v) => form.setValue('min_order_amount', v)}
             />
           </Field>
 

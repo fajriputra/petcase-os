@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input } from '@/components/ui/field';
+import { CodeInput, Field, Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -167,12 +167,13 @@ export function WarehouseLocationDrawer({
               : 'Kosongkan untuk generate otomatis berformat RAK-<NAMA>.'
           }
         >
-          <Input
+          <CodeInput
             id="loc-code"
+            mode="upper"
             value={form.values.code}
             invalid={Boolean(form.errors.code)}
             placeholder="Otomatis dari nama lokasi (RAK-...)"
-            onChange={(e) => form.setValue('code', e.target.value)}
+            onValueChange={(v) => form.setValue('code', v)}
             onBlur={() => form.blur('code')}
           />
         </Field>

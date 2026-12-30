@@ -5,7 +5,7 @@ import { Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { CurrencyInput } from '@/components/ui/field';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { formatMoney } from '@/lib/format';
@@ -162,11 +162,11 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
           <div>
             {!openSession ? (
               <div className="flex flex-wrap items-center gap-2">
-                <Input
+                <CurrencyInput
                   value={openingBalance}
                   invalid={Boolean(openingError)}
-                  onChange={(e) => {
-                    setOpeningBalance(e.target.value);
+                  onValueChange={(val) => {
+                    setOpeningBalance(val);
                     if (openingError) setOpeningError(null);
                   }}
                   placeholder="500000"
@@ -184,11 +184,11 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
               </div>
             ) : closing ? (
               <div className="flex flex-wrap items-center gap-2">
-                <Input
+                <CurrencyInput
                   value={countedClose}
                   invalid={Boolean(closeError)}
-                  onChange={(e) => {
-                    setCountedClose(e.target.value);
+                  onValueChange={(val) => {
+                    setCountedClose(val);
                     if (closeError) setCloseError(null);
                   }}
                   placeholder="Kas fisik terhitung"

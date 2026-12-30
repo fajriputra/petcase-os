@@ -2,7 +2,7 @@
 
 import { AlertCircle, Banknote, CheckCircle2, Info } from 'lucide-react';
 import { useMemo } from 'react';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, Field } from '@/components/ui/field';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/format';
 import type { AppliedVoucherInfo, MemberQrLookup, PosPaymentOption } from './finance.types';
@@ -181,14 +181,13 @@ export function PosPaymentPanel({
           </div>
 
           <Field label="Uang Tunai Diterima (Rp)" htmlFor="pos-cash-received">
-            <Input
+            <CurrencyInput
               id="pos-cash-received"
-              type="number"
-              min="0"
-              step="500"
+              allowDecimal
+              maxDecimals={4}
               placeholder="Masukkan nominal uang diterima…"
               value={cashReceivedInput}
-              onChange={(e) => onCashReceivedChange(e.target.value)}
+              onValueChange={(v) => onCashReceivedChange(v)}
             />
           </Field>
 

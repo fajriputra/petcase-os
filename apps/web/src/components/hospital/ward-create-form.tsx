@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest } from '@/lib/api-client';
@@ -92,16 +92,13 @@ export function WardCreateForm({
           hint="Kosongkan bila tanpa batas"
           error={form.errors.max_rooms}
         >
-          <Input
+          <DecimalUnitInput
             id="ward-create-max-rooms"
-            type="number"
-            min={1}
-            max={500}
-            step={1}
-            inputMode="numeric"
+            unit="ruang"
+            maxDecimals={0}
             value={form.values.max_rooms}
             hasError={Boolean(form.errors.max_rooms)}
-            onChange={(e) => form.setValue('max_rooms', e.target.value)}
+            onValueChange={(v) => form.setValue('max_rooms', v)}
             placeholder="Contoh: 5"
           />
         </Field>

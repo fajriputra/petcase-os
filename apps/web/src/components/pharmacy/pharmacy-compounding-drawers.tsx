@@ -8,7 +8,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
@@ -204,14 +204,12 @@ export function PharmacyCompoundingCreateDrawer({
             required
             error={form.errors.prepared_quantity}
           >
-            <Input
+            <DecimalUnitInput
               id="cmp-prepared-qty"
-              type="number"
-              min="0.1"
-              step="any"
+              maxDecimals={4}
               value={form.values.prepared_quantity}
               invalid={Boolean(form.errors.prepared_quantity)}
-              onChange={(e) => form.setValue('prepared_quantity', e.target.value)}
+              onValueChange={(v) => form.setValue('prepared_quantity', v)}
               onBlur={() => form.blur('prepared_quantity')}
               placeholder="Mis. 10"
             />
@@ -358,14 +356,12 @@ export function PharmacyCompoundingEditDrawer({
             required
             error={form.errors.prepared_quantity}
           >
-            <Input
+            <DecimalUnitInput
               id="cmp-edit-qty"
-              type="number"
-              min="0.1"
-              step="any"
+              maxDecimals={4}
               value={form.values.prepared_quantity}
               invalid={Boolean(form.errors.prepared_quantity)}
-              onChange={(e) => form.setValue('prepared_quantity', e.target.value)}
+              onValueChange={(v) => form.setValue('prepared_quantity', v)}
               onBlur={() => form.blur('prepared_quantity')}
             />
           </Field>

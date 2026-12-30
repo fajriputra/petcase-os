@@ -6,7 +6,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
-import { Field, Input } from '@/components/ui/field';
+import {
+  CurrencyInput,
+  DecimalUnitInput,
+  Field,
+  Input,
+  PercentInput,
+} from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
@@ -232,16 +238,15 @@ export function LoyaltyProgramPanel({
                 hint="Jumlah poin tiap kelipatan belanja."
                 error={fieldErrors.points_per_currency_unit}
               >
-                <Input
+                <DecimalUnitInput
                   id="lp-points"
-                  type="number"
-                  min="0.01"
-                  step="any"
+                  unit="poin"
+                  maxDecimals={2}
                   disabled={!canManageLoyalty}
                   invalid={Boolean(fieldErrors.points_per_currency_unit)}
                   value={pointsPerUnit}
-                  onChange={(e) => {
-                    setPointsPerUnit(e.target.value);
+                  onValueChange={(v) => {
+                    setPointsPerUnit(v);
                     if (fieldErrors.points_per_currency_unit) {
                       setFieldErrors((prev) => ({ ...prev, points_per_currency_unit: '' }));
                     }
@@ -256,16 +261,13 @@ export function LoyaltyProgramPanel({
                 hint="Kelipatan transaksi (mis. Rp 10.000)."
                 error={fieldErrors.currency_unit_amount}
               >
-                <Input
+                <CurrencyInput
                   id="lp-unit"
-                  type="number"
-                  min="1"
-                  step="any"
                   disabled={!canManageLoyalty}
                   invalid={Boolean(fieldErrors.currency_unit_amount)}
                   value={currencyUnitAmount}
-                  onChange={(e) => {
-                    setCurrencyUnitAmount(e.target.value);
+                  onValueChange={(v) => {
+                    setCurrencyUnitAmount(v);
                     if (fieldErrors.currency_unit_amount) {
                       setFieldErrors((prev) => ({ ...prev, currency_unit_amount: '' }));
                     }
@@ -280,16 +282,13 @@ export function LoyaltyProgramPanel({
                 hint="Nilai rupiah saat 1 poin ditukar."
                 error={fieldErrors.point_redemption_value}
               >
-                <Input
+                <CurrencyInput
                   id="lp-redeem"
-                  type="number"
-                  min="1"
-                  step="any"
                   disabled={!canManageLoyalty}
                   invalid={Boolean(fieldErrors.point_redemption_value)}
                   value={pointRedemptionValue}
-                  onChange={(e) => {
-                    setPointRedemptionValue(e.target.value);
+                  onValueChange={(v) => {
+                    setPointRedemptionValue(v);
                     if (fieldErrors.point_redemption_value) {
                       setFieldErrors((prev) => ({ ...prev, point_redemption_value: '' }));
                     }
@@ -376,18 +375,17 @@ export function LoyaltyProgramPanel({
                     </div>
                     <div className="sm:col-span-2">
                       <Field label="Min. Poin" htmlFor={`tier-min-${idx}`}>
-                        <Input
+                        <DecimalUnitInput
                           id={`tier-min-${idx}`}
-                          type="number"
+                          maxDecimals={0}
                           min={0}
-                          step={1}
                           disabled={!canManageLoyalty || idx === 0}
                           value={String(tier.min_points)}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             updateTierField(
                               idx,
                               'min_points',
-                              Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                              Math.max(0, Math.trunc(Number(v) || 0)),
                             )
                           }
                         />
@@ -395,19 +393,18 @@ export function LoyaltyProgramPanel({
                     </div>
                     <div className="sm:col-span-2">
                       <Field label="Diskon (%)" htmlFor={`tier-disc-${idx}`}>
-                        <Input
+                        <PercentInput
                           id={`tier-disc-${idx}`}
-                          type="number"
+                          maxDecimals={0}
                           min={0}
                           max={50}
-                          step={1}
                           disabled={!canManageLoyalty}
                           value={String(tier.discount_percent)}
-                          onChange={(e) =>
+                          onValueChange={(v) =>
                             updateTierField(
                               idx,
                               'discount_percent',
-                              Math.min(50, Math.max(0, Math.trunc(Number(e.target.value) || 0))),
+                              Math.min(50, Math.max(0, Math.trunc(Number(v) || 0))),
                             )
                           }
                         />

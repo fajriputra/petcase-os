@@ -8,20 +8,20 @@ Dokumen ini disusun sebagai **buku pegangan operasional harian** bagi pemilik bi
 
 ## Daftar Isi
 
-- [Bagian 1 — Pendahuluan, Paket Langganan & Struktur Peran (RBAC)](#bagian-1--pendahuluan-paket-langganan--struktur-peran-rbac)
-- [Bagian 2 — Setup Awal Bisnis (Wajib Sebelum Operasional Harian)](#bagian-2--setup-awal-bisnis-wajib-sebelum-operasional-harian)
+- [Bagian 1 — Pendahuluan, Paket Langganan, Peran (RBAC) & Standar Input Global](#bagian-1--pendahuluan-paket-langganan-peran-rbac--standar-input-global)
+- [Bagian 2 — Setup Awal Bisnis & Perangkat Cabang (Wajib Sebelum Operasional Harian)](#bagian-2--setup-awal-bisnis--perangkat-cabang-wajib-sebelum-operasional-harian)
 - [Bagian 3 — Alur Operasional Resepsionis, CRM & Penjadwalan](#bagian-3--alur-operasional-resepsionis-crm--penjadwalan)
 - [Bagian 4 — Alur Pelayanan Klinis, Laboratorium, Rawat Inap, IGD, RS Lanjutan & Pembedahan](#bagian-4--alur-pelayanan-klinis-laboratorium-rawat-inap-igd-rs-lanjutan--pembedahan)
 - [Bagian 5 — Alur Farmasi & Inventaris FEFO + Pengadaan](#bagian-5--alur-farmasi--inventaris-fefo--pengadaan)
 - [Bagian 6 — Grooming & Pet Hotel (Boarding)](#bagian-6--grooming--pet-hotel-boarding)
 - [Bagian 7 — Kasir (POS), Keuangan 1-Pintu, Promo/Loyalitas & Akuntansi](#bagian-7--kasir-pos-keuangan-1-pintu-promoloyalitas--akuntansi)
-- [Bagian 8 — Toko Online Cabang, AI, Integrasi, Tata Kelola & Laporan BI](#bagian-8--toko-online-cabang-ai-integrasi-tata-kelola--laporan-bi)
+- [Bagian 8 — Toko Online, Artikel Edukasi, Komunitas Mitra, AI, Integrasi, Tata Kelola & Laporan BI](#bagian-8--toko-online-artikel-edukasi-komunitas-mitra-ai-integrasi-tata-kelola--laporan-bi)
 - [Bagian 9 — Panduan Konsol Pemilik SaaS (`/platform`)](#bagian-9--panduan-konsol-pemilik-saas-platform)
 - [Bagian 10 — Pemecahan Masalah Cepat (FAQ Operasional)](#bagian-10--pemecahan-masalah-cepat-faq-operasional)
 
 ---
 
-## Bagian 1 — Pendahuluan, Paket Langganan & Struktur Peran (RBAC)
+## Bagian 1 — Pendahuluan, Paket Langganan, Peran (RBAC) & Standar Input Global
 
 ### 1.1 Mengenal 3 Paket Langganan SaaS Pawsnora
 
@@ -64,9 +64,9 @@ Setiap akun staf di Pawsnora memiliki **Peran** dan **Cakupan Cabang** (*Semua C
 
 | No | Peran Sistem | Fokus Operasional Harian | Menu Utama yang Diakses |
 |---|---|---|---|
-| 1 | **Pemilik Bisnis** *(terlindungi permanen)* | Kendali penuh lintas cabang, pengaturan legal/pajak, manajemen staf & peran, langganan SaaS, akuntansi, laporan BI, & tata kelola | Seluruh menu yang termasuk dalam paket langganan aktif (termasuk `Ringkasan Multi-Cabang`, `Staf`, `Peran & Izin`, `Langganan & Modul`, `Akuntansi & e-Faktur`) |
-| 2 | **Manajer Cabang** | Pengawasan operasional harian cabang, persetujuan opname/PO, kelola toko online, booking masuk, chat, & evaluasi performa cabang | `Dashboard`, `Pelanggan`, `Pasien Hewan`, `Janji Temu`, `Antrean Cabang`, `Chat & Tele-Triage`, `Grooming & Boarding`, `Keuangan & Promo`, `Inventaris & Pengadaan`, `Toko Online & Booking`, `Laporan BI & Valuasi`, `Tata Kelola & SOP` |
-| 3 | **Dokter Hewan** | Pemeriksaan klinis, penulisan & finalisasi SOAP, vaksinasi, order & verifikasi lab, resep obat, rawat inap, IGD, RS lanjutan, & pembedahan | `Pasien Hewan`, `Janji Temu`, `Antrean Cabang`, `Chat & Tele-Triage`, `Klinis & Rekam Medis`, `Laboratorium`, `Rawat Inap & IGD`, `RS Lanjutan (ICU/Darah)`, `Pembedahan`, `Farmasi & Racikan` (resep), `Protokol & SOP` |
+| 1 | **Pemilik Bisnis** *(terlindungi permanen)* | Kendali penuh lintas cabang, pengaturan legal/pajak, perangkat cabang, manajemen staf & peran, langganan SaaS, artikel edukasi & komunitas resmi bisnis, akuntansi, laporan BI, & tata kelola | Seluruh menu yang termasuk dalam paket langganan aktif (termasuk `Ringkasan Multi-Cabang`, `Perangkat & Alat Cabang`, `Artikel & Edukasi`, `Staf`, `Peran & Izin`, `Langganan & Modul`, `Akuntansi & e-Faktur`, serta posting **Akun Resmi Bisnis** di `/community`) |
+| 2 | **Manajer Cabang** | Pengawasan operasional harian cabang, persetujuan opname/PO, konfigurasi perangkat cabang, kelola toko online, artikel edukasi & akun resmi bisnis di komunitas, booking masuk, chat, & evaluasi performa cabang | `Dashboard`, `Pelanggan`, `Pasien Hewan`, `Janji Temu`, `Antrean Cabang`, `Chat & Tele-Triage`, `Grooming & Boarding`, `Keuangan & Promo`, `Inventaris & Pengadaan`, `Toko Online & Booking`, `Artikel & Edukasi`, `Perangkat & Alat Cabang`, `Laporan BI & Valuasi`, `Tata Kelola & SOP`, serta posting **Akun Resmi Bisnis** di `/community` |
+| 3 | **Dokter Hewan** | Pemeriksaan klinis, penulisan & finalisasi SOAP, vaksinasi, order & verifikasi lab, resep obat, rawat inap, IGD, RS lanjutan, pembedahan, penulisan artikel edukasi klinis, & partisipasi ahli di komunitas | `Pasien Hewan`, `Janji Temu`, `Antrean Cabang`, `Chat & Tele-Triage`, `Klinis & Rekam Medis`, `Laboratorium`, `Rawat Inap & IGD`, `RS Lanjutan (ICU/Darah)`, `Pembedahan`, `Farmasi & Racikan` (resep), `Artikel & Edukasi`, `Protokol & SOP`, serta **Identitas Ganda Bisnis** & **`🩺 Jawaban Dokter`** di `/community` |
 | 4 | **Perawat Hewan** *(tampil juga "Perawat Veteriner")* | Pencatatan tanda vital, observasi bangsal rawat inap, dukungan IGD/ICU, persiapan daftar periksa pra-operasi, pelaksanaan MAR obat, & kartu vaksin | `Pasien Hewan`, `Antrean Cabang`, `Klinis & Rekam Medis` (vaksinasi/observasi), `Rawat Inap & IGD`, `RS Lanjutan (ICU/Darah)`, `Pembedahan`, `Farmasi & Racikan` (`MAR Pemberian Obat`) |
 | 5 | **Apoteker** | Otorisasi resep dokter, *dispensing* stok berbasis FEFO, racikan obat (*compounding* & BUD), pengelolaan interaksi obat, recall batch, & buku besar narkotika | `Farmasi & Racikan` (seluruh 8 sub-menu), `Inventaris & Pengadaan` (pemantauan stok, batch, & pengadaan terkait) |
 | 6 | **Resepsionis** | Pendaftaran pelanggan & pasien hewan baru, penjadwalan janji temu, pengelolaan papan antrean *walk-in*, konversi booking online, & layanan chat awal | `Pelanggan`, `Pasien Hewan`, `Janji Temu`, `Antrean Cabang`, `Chat & Tele-Triage`, `Toko Online & Booking` (`Booking Online Masuk`, `Ulasan Pelanggan`) |
@@ -77,7 +77,7 @@ Setiap akun staf di Pawsnora memiliki **Peran** dan **Cakupan Cabang** (*Semua C
 #### Cara Membuat Peran Kustom & Mengatur Cakupan Cabang
 1. Buka menu **Peran & Izin** (`/org/[slug]/settings/roles`) → klik **Tambah Peran** (`/settings/roles/new`).
 2. Isi nama dan deskripsi peran (misalnya: *Admin Kasir & Stok Cabang* atau *Koordinator Grooming Senior*).
-3. Pilih hak akses melalui **Matriks Peran & Izin** yang dikelompokkan rapi per bagian (*Operasional*, *Klinis & Medis*, *Bisnis & Pengaturan*, *Tata Kelola & Lainnya*) hingga tingkat sub-menu dan aksi spesifik.
+3. Pilih hak akses melalui **Matriks Peran & Izin** yang dikelompokkan rapi per bagian (*Operasional*, *Klinis & Medis*, *Bisnis & Pengaturan*, *Tata Kelola & Lainnya*) hingga tingkat sub-menu dan aksi spesifik — termasuk hak akses **Menulis Artikel Edukasi** (di menu `Artikel & Edukasi`) dan **Posting Komunitas sebagai Bisnis** (berpublikasi atas nama **Akun Resmi Bisnis/Cabang** di `/community`), yang secara bawaan aktif pada peran `Pemilik Bisnis`, `Manajer Cabang`, & `Dokter Hewan`.
    - **Perlindungan Anti-Eskalasi:** Peran sistem **Pemilik Bisnis** terkunci permanen agar tidak dapat dirusak. Staf non-pemilik tidak dapat memberikan izin yang lebih tinggi daripada izin yang dimilikinya sendiri.
 4. Setelah peran dibuat, tetapkan peran tersebut ke staf di menu **Staf** (`/org/[slug]/settings/staff`), lalu pilih **Cakupan Cabang**:
    - **Semua Cabang:** Staf dapat berpindah dan bekerja di seluruh cabang bisnis (termasuk cabang baru yang ditambahkan di kemudian hari).
@@ -87,7 +87,7 @@ Setiap akun staf di Pawsnora memiliki **Peran** dan **Cakupan Cabang** (*Semua C
 
 ### 1.4 Tips Navigasi Harian & Keamanan Akun (`/me/security`)
 
-Agar pekerjaan tim sehari-hari cepat dan minim kesalahan, kenali 5 elemen utama antarmuka Pawsnora:
+Agar pekerjaan tim sehari-hari cepat dan minim kesalahan, kenali 6 elemen utama antarmuka Pawsnora:
 
 1. **Pemilih Cabang Aktif (Bilah Atas / *Topbar*):**
    - Seluruh data operasional harian (antrean, janji temu, kasir POS, stok gudang cabang, pesanan toko online, rawat inap) otomatis mengikuti **Cabang Aktif** yang dipilih di pojok kanan atas.
@@ -109,12 +109,20 @@ Agar pekerjaan tim sehari-hari cepat dan minim kesalahan, kenali 5 elemen utama 
    - **MFA TOTP (Autentikator 2 Langkah):** Klik **Aktifkan MFA TOTP** → pindai QR Code dengan *Google Authenticator* atau *Authy* → simpan daftar **Kode Pemulihan Darurat** di tempat aman → masukkan 6 digit kode untuk konfirmasi. *(Wajib bagi Pemilik SaaS, sangat dianjurkan bagi Pemilik Bisnis & Dokter Hewan).*
    - **Passkey (Sidik Jari / Face ID / PIN Perangkat):** Klik **Tambah Passkey** agar Anda dapat masuk 1-klik di perangkat tepercaya tanpa mengetik kata sandi setiap kali.
    - **Sinkronisasi Kalender (`.ics` & Google Calendar):** Salin tautan *feed* kalender privat Anda (`webcal://` / `.ics`) untuk melihat jadwal praktik/janji temu langsung di Google Calendar atau Apple Calendar. Jika perangkat hilang atau tautan perlu diganti, klik **Buat Ulang / Rotasi Tautan Feed** agar tautan lama langsung nonaktif. Apabila integrasi OAuth Google Calendar aktif, Anda juga dapat menautkan akun Google untuk sinkronisasi otomatis dua arah.
+6. **Format Input Otomatis yang Rapi & Konsisten di Seluruh Formulir:**
+   Seluruh formulir Pawsnora menerapkan pemformatan baca otomatis saat Anda mengetik agar staf tidak salah ketik angka nol atau kode pajak, sementara data tetap tersimpan bersih dan akurat:
+   - **Mata Uang Rupiah (`Rp`):** Pemisah ribuan titik (`.`) tampil otomatis saat mengetik (mis. `150.000`) di Kasir POS, Keuangan, Akuntansi, Inventaris/Pengadaan, Grooming & Pet Hotel, Katalog Master, hingga CMS Platform. Menempel teks seperti `Rp 150.000,00` juga dirapikan otomatis tanpa merusak angka.
+   - **NPWP 15 Digit & NIK/NPWP Baru 16 Digit:** Otomatis terformat menjadi `XX.XXX.XXX.X-XXX.XXX` (15 digit) dan beralih otomatis ke `XXXX.XXXX.XXXX.XXXX` saat mencapai 16 digit (format NIK sesuai ketentuan pajak terbaru).
+   - **Nomor Seri Faktur Pajak (16 Digit):** Otomatis terformat `XXX.XXX-XX.XXXXXXXX` pada menu **Akuntansi → e-Faktur Pajak DJP**.
+   - **Nomor Telepon / WhatsApp:** Memberi tanda hubung baca otomatis (`0812-8411-2233`, `+62 812-8411-2233`, atau `021-719-1234`) sambil menyimpan nomor bersih.
+   - **Persentase (`0–100%`) & Satuan Pengukuran:** Kolom persentase (tarif pajak, diskon, margin) otomatis dibatasi `0–100%` (maks. 2 desimal), sedangkan kolom satuan pengukuran (`kg`, `°C`, `bpm`, `mL`, `km`, `hari`, `mnt`) menerima ketikan koma maupun titik secara mulus.
+   - **Kode Terstandar:** Kode SKU, cabang, gudang, rak, dan formula otomatis menjadi huruf besar; kode akun pembukuan khusus angka dan titik; tautan halaman menjadi huruf kecil berhubung; kode verifikasi OTP/MFA khusus 6 digit angka; serta **khusus Kode Promo menjaga huruf besar dan huruf kecil persis apa adanya** sesuai aturan kasir & toko online.
 
 ---
 
-## Bagian 2 — Setup Awal Bisnis (Wajib Sebelum Operasional Harian)
+## Bagian 2 — Setup Awal Bisnis & Perangkat Cabang (Wajib Sebelum Operasional Harian)
 
-Sebelum membuka kasir atau menerima pasien pertama, lakukan **4 langkah persiapan awal** berikut secara berurutan agar seluruh faktur, struk, pajak, dan etalase publik berjalan akurat.
+Sebelum membuka kasir atau menerima pasien pertama, lakukan **4 langkah persiapan awal** berikut secara berurutan agar seluruh faktur, struk, pajak, dan etalase publik berjalan akurat, lalu lengkapi **Setup Perangkat & Alat Cabang** (langkah 2.5) bila cabang Anda menggunakan perangkat fisik atau alat medis.
 
 ### 2.1 Profil & Lokalisasi (`/org/[slug]/settings/general`)
 
@@ -193,6 +201,45 @@ Buka menu **Katalog Master** yang terdiri dari **8 sub-menu**. Siapkan data mast
 
 ---
 
+### 2.5 Perangkat & Alat Cabang serta Bridge Lokal (`/org/[slug]/settings/devices`)
+
+Buka menu **Pengaturan → Perangkat & Alat Cabang** (`/org/[slug]/settings/devices`) untuk mendaftarkan, menguji, dan memantau perangkat fisik maupun alat medis pada **Cabang Aktif** Anda *(staf dengan izin lihat cabang dapat melihat daftar dan riwayat aktivitas perangkat; sedangkan Pemilik Bisnis dan Manajer Cabang dapat menambah, mengubah, menguji perangkat, serta mengelola token Bridge Lokal)*.
+
+#### 1. Mengenal 7 Kategori Perangkat yang Didukung
+| No | Kategori Perangkat | Pilihan Mode Koneksi | Kegunaan Operasional Harian |
+|---|---|---|---|
+| 1 | **Scanner Barcode / QR** *(Kasir & Gudang)* | **USB / Bluetooth HID (Mode Keyboard)**, koneksi USB langsung peramban, atau port serial | Memindai SKU produk & Kartu Member QR secara instan di Kasir POS maupun opname stok gudang *(Mode Keyboard langsung jalan tanpa memasang driver tambahan)* |
+| 2 | **Printer Struk Thermal 58/80mm & Laci Kasir** | **Cetak Langsung Browser**, koneksi USB langsung peramban, atau **Jaringan LAN via Bridge Lokal** | Mencetak struk kasir ukuran 58mm/80mm sekaligus membuka **Laci Kasir** secara otomatis pada transaksi tunai |
+| 3 | **Printer Label Etiket Obat & Tabung Lab** | **Cetak Langsung Browser**, koneksi USB langsung peramban, atau **Jaringan LAN via Bridge Lokal** | Mencetak stiker etiket aturan pakai obat Farmasi & label barcode tabung sampel Lab secara presisi |
+| 4 | **Timbangan Hewan Digital** | **Koneksi Serial Langsung di Chrome / Edge** atau **Jaringan LAN via Bridge Lokal** | Mengaktifkan tombol **"Ambil dari Timbangan"** di halaman **Pasien Hewan** agar berat badan (`kg`) langsung terisi otomatis tanpa salah ketik |
+| 5 | **Analyzer Laboratorium** | **Jaringan Alat Lab (HL7)** atau **Jaringan LAN via Bridge Lokal** | Menerima hasil pemeriksaan hematologi dan kimia darah otomatis dari mesin lab (seperti Mindray, IDEXX, Fujifilm) melalui jaringan lokal klinik |
+| 6 | **USG / X-Ray Radiologi** | **Jaringan Radiologi (DICOM)** atau **Jaringan LAN via Bridge Lokal** | Menautkan hasil gambar USG & X-Ray dari mesin atau server radiologi lokal cabang langsung ke rekam kunjungan SOAP |
+| 7 | **Monitor Tanda Vital ICU** | **Jaringan Alat Medis (HL7)**, **Jaringan LAN via Bridge Lokal**, atau koneksi serial | Mendukung pemantauan detak jantung, saturasi oksigen, & suhu berkala pasien kritis di ruang ICU |
+
+#### 2. Mendaftarkan, Menguji & Memantau Riwayat Perangkat
+1. Klik **Tambah Perangkat** → pilih salah satu dari 7 kategori (kode perangkat otomatis terbentuk seperti `SCN-...`, `PRT-...`, `LBL-...`, `SCL-...`, `LAB-...`, `RAD-...`, `ICU-...` atau dapat diisi manual), pilih **Mode Koneksi** *(sistem otomatis hanya menampilkan mode koneksi yang cocok untuk kategori tersebut)*, isi lokasi meja/ruangan (mis. *Meja Kasir 1*, *Poli Periksa A*), merek/tipe, serta pengaturan alat (lebar kertas 58/80mm, buka laci kasir otomatis, jenis label, **kecepatan baca / `baud rate` timbangan digital**, atau alamat IP jaringan lokal cabang / nama penerima radiologi), lalu centang **Jadikan Perangkat Utama (Default)** bila perlu → **Simpan**.
+   - **Pengaturan Jaringan Lokal Aman:** Untuk perangkat jaringan cabang (printer LAN, mesin lab, atau server radiologi lokal), sistem hanya menerima **alamat IP jaringan internal (LAN) cabang** serta **nomor port perangkat yang valid** agar tidak terjadi salah arah ke komputer luar atau layanan lain di jaringan Anda.
+   - **Kecepatan Baca (`baud rate`) Timbangan Digital:** Pastikan nilai `baud rate` diisi sesuai buku panduan timbangan cabang (mis. `9600` atau `19200`). Halaman **Berat Badan** pada profil Pasien Hewan akan **otomatis membaca pengaturan kecepatan cabang ini** saat tombol *"Ambil dari Timbangan"* ditekan.
+2. **Uji Koneksi / Uji Cetak:** Klik tombol **Uji Koneksi / Uji Cetak** pada kartu perangkat untuk memeriksa kesiapan alat lengkap dengan **pratinjau hasil langsung** di panel geser (contoh tampilan struk 58/80mm beserta sinyal buka laci, contoh stiker label obat, sampel pembacaan timbangan `kg`, atau info koneksi penerima lab/radiologi).
+3. **Riwayat Aktivitas Perangkat:** Klik ikon **Riwayat** pada kartu perangkat untuk melihat catatan kronologis seluruh pengujian, pencetakan, pembacaan berat, maupun penerimaan data alat medis.
+4. **Tab `Pratinjau Alur Live (POV)`:** Sebelum perangkat dipakai melayani antrean sungguhan, buka tab kedua **Pratinjau Alur Live (POV)** untuk melatih staf dan menguji **4 alur operasional nyata** tanpa mengganggu data transaksi asli:
+   - **POV Kasir POS:** Pindai/ketik barcode SKU masuk keranjang simulasi + uji cetak struk 58/80mm & buka laci kasir.
+   - **POV Ruang Periksa:** Uji tombol baca **Timbangan Hewan Digital** langsung dari peramban **Google Chrome / Microsoft Edge** di komputer poli (atau klik tombol simulasi berat bila alat belum terpasang) sekaligus melihat estimasi dosis obat.
+   - **POV Farmasi & Lab:** Beralih antara pratinjau **Etiket Obat** dan **Label Tabung Sampel Lab**, lalu lakukan uji cetak ke printer stiker cabang.
+   - **POV Lab Analyzer & Radiologi:** Memastikan pengaturan penerima hasil laboratorium dan radiologi cabang sudah siap beroperasi.
+
+#### 3. Memasang Pawsnora Local Device Bridge di PC Kasir / Klinik
+Untuk kebutuhan cetak struk kasir & buka laci **otomatis sekali klik tanpa jendela dialog cetak peramban** (*silent print*), cetak stiker label ke printer jaringan lokal, atau menerima hasil otomatis dari mesin **Lab Analyzer** dan **USG/X-Ray**, pasang layanan pendamping ringan **Pawsnora Local Device Bridge** pada **1 komputer kasir atau komputer klinik** yang berada di jaringan Wi-Fi/LAN yang sama dengan alat-alat cabang:
+1. Di halaman **Perangkat & Alat Cabang**, klik **Kelola Bridge LAN** → klik **Buat Token Bridge LAN**, beri nama komputer (mis. *PC Kasir Utama Kemang*).
+2. Salin **Token Bridge** dan **cuplikan konfigurasi** yang muncul. **Penting:** Kode token utuh hanya ditampilkan **satu kali** saat dibuat demi keamanan cabang — simpan di tempat aman.
+3. Pasang dan jalankan aplikasi pendamping **Pawsnora Local Device Bridge** di PC kasir/klinik tersebut menggunakan cuplikan konfigurasi yang baru Anda salin.
+4. Begitu berjalan, Bridge otomatis melapor berkala ke Pawsnora sehingga lampu indikator **Bridge LAN Aktif** dan status perangkat jaringan cabang di dashboard langsung berubah menjadi **Online** (hijau).
+5. **Perlindungan Keamanan LAN & Pencabutan Token:**
+   - Bridge Lokal hanya berjalan di komputer kasir tersebut, **hanya menerima perintah dari alamat resmi Pawsnora** (terlindungi dari akses situs luar maupun pengalihan alamat jaringan), dan **hanya meneruskan perintah cetak ke alamat IP LAN lokal serta nomor port printer standar** (seperti port printer thermal/label standar, bukan port aplikasi lain).
+   - Setiap token terikat ketat pada bisnis dan cabang pembuatnya. Apabila PC kasir diganti atau token diduga bocor, segera klik **Cabut Token** di panel Bridge agar akses komputer lama langsung terhenti seketika.
+
+---
+
 ## Bagian 3 — Alur Operasional Resepsionis, CRM & Penjadwalan
 
 Seluruh pekerjaan front-office berada di grup menu **Resepsionis & Pendaftaran**.
@@ -208,7 +255,7 @@ Seluruh pekerjaan front-office berada di grup menu **Resepsionis & Pendaftaran**
 1. **Daftarkan Anabul Baru:** Buka **Pasien Hewan** → klik **Pasien baru** → pilih **Pemilik** (ketik nama/HP pelanggan), pilih **Spesies** dan **Ras**, isi nama hewan, jenis kelamin, tanggal lahir, warna, serta nomor mikrochip *(bila ada)* → **Simpan**.
 2. **Profil Pasien 360 (`/patients/[petId]`):** Klik nama pasien untuk membuka riwayat medis dan perawatan menyeluruh dalam 4 tab:
    - **Ringkasan (Alergi & Kondisi Kronis):** Catat alergi obat/pakan (mis. *Alergi Penisilin*, *Alergi Ayam*) dan kondisi kronis agar dokter, apoteker, dan *groomer* selalu mendapat peringatan visual.
-   - **Berat Badan:** Catat dan pantau tren berat badan dari setiap kunjungan.
+   - **Berat Badan:** Catat dan pantau tren berat badan dari setiap kunjungan. Jika cabang sudah menghubungkan **Timbangan Hewan Digital** di `Pengaturan → Perangkat & Alat Cabang`, cukup klik tombol **"Ambil dari Timbangan"** untuk menarik angka berat (`kg`) secara otomatis mengikuti pengaturan kecepatan baca (`baud rate`) timbangan cabang tanpa mengetik manual.
    - **Kepemilikan:** Tambahkan **Co-Owner** (misalnya pasangan atau anggota keluarga lain yang berhak membawa anabul) atau lakukan **Transfer Pemilik** saat adopsi/pindah tangan.
    - **Linimasa Lintas Cabang:** Melihat seluruh riwayat kunjungan klinis, vaksin, lab, grooming, dan boarding anabul tersebut di seluruh cabang dalam organisasi Anda.
 
@@ -477,7 +524,7 @@ Terdiri dari **4 sub-menu** pembukuan *double-entry*:
 
 ---
 
-## Bagian 8 — Toko Online Cabang, AI, Integrasi, Tata Kelola & Laporan BI
+## Bagian 8 — Toko Online, Artikel Edukasi, Komunitas Mitra, AI, Integrasi, Tata Kelola & Laporan BI
 
 ### 8.1 Toko Online & Booking (`ecommerce`) — 5 Sub-Menu
 
@@ -556,6 +603,56 @@ Terdiri dari **4 sub-menu** pembukuan *double-entry*:
 
 ---
 
+### 8.6 Artikel & Edukasi Bisnis (`/org/[slug]/articles`)
+
+Menu **Artikel & Edukasi** memungkinkan tim klinik, rumah sakit hewan, maupun petshop/grooming Anda mempublikasikan artikel edukasi profesional yang tayang di halaman publik **`/guides`** (Web & Aplikasi Mobile) sekaligus menjadi kanal promosi organik yang langsung mengarah ke etalase cabang Anda.
+
+1. **Peran & Hak Akses per Cabang:**
+   - Tersedia otomatis bagi **Pemilik Bisnis**, **Manajer Cabang**, dan **Dokter Hewan**. Pemilik bisnis juga dapat menambahkan hak **Menulis & Mengelola Artikel Edukasi** ke peran kustom lain melalui menu **Peran & Izin**.
+   - **Pembatasan Ketat per Cabang:** Daftar artikel bisnis dapat dilihat sebagai referensi lintas cabang dalam organisasi yang sama, namun **pembuatan, penyuntingan, penggantian cabang atribusi, maupun penghapusan artikel terikat ketat pada cakupan cabang staf**. Staf dengan akses khusus Cabang A tidak dapat mengubah, memindahkan, atau menghapus artikel milik Cabang B. Di dalam cabang yang sama, penulis dapat mengelola artikelnya sendiri, sementara Pemilik Bisnis & Manajer Cabang dapat mengelola seluruh artikel pada cabang cakupannya.
+2. **Menulis dengan Editor Visual Lengkap:**
+   - Klik **Tulis Artikel Baru** untuk membuka panel formulir geser (*Drawer*).
+   - Lengkapi **Judul**, **Ringkasan**, **Kategori** (mitra bisnis & dokter hewan dapat memilih seluruh 9 kategori termasuk kategori medis: *Kesehatan & Vaksin*, *Darurat IGD*, *Penyakit & Medis*, *Nutrisi*, *Grooming*, *Pet Hotel*, *Tips Harian*, *Cerita & Pengalaman*, *Review & Rekomendasi*), **Spesies Hewan**, **Gambar Sampul**, **Kata Kunci**, serta **Tanya-Jawab (FAQ)**.
+   - Susun isi artikel memakai toolbar lengkap: Subjudul (H2/H3 agar **Daftar Isi Otomatis** terbentuk), Tebal/Miring/Garis Bawah/Coret, Daftar Poin/Nomor, **Checklist Perawatan**, **Tabel**, Kutipan, Sisip Tautan, dan **Unggah Gambar langsung di dalam isi artikel**. Estimasi **waktu baca (menit)** dihitung otomatis dari panjang tulisan Anda.
+3. **Memilih Cabang Atribusi & Pratinjau Langsung:**
+   - Pilih **Cabang Atribusi** (secara bawaan mengikuti cabang aktif Anda dan dibatasi sesuai cabang yang diizinkan untuk akun Anda) lalu periksa panel **Pratinjau Atribusi Langsung** untuk melihat tampilan identitas penulis persis seperti yang dilihat pembaca.
+   - Begitu terbit di `/guides/[slug]`, artikel menampilkan **Nama Penulis + Jabatan** (mis. *Dokter Hewan*, *Pemilik Bisnis*, *Manajer Cabang*) + **`Nama Bisnis · Nama Cabang (Kota)`**. Jika cabang aktif tampil di direktori publik, nama cabang dan **Kartu Profil Cabang** di bagian bawah artikel langsung tertaut ke etalase cabang beserta tombol **`Booking Online Sekarang`**.
+4. **Alur Moderasi vs Auto-Publish:**
+   - **Simpan Draf:** Disimpan internal dan belum tampil ke publik.
+   - **Ajukan Publikasi:**
+     - Secara bawaan, artikel masuk status **Menunggu Moderasi** untuk ditinjau Admin Platform. Jika perlu perbaikan, status menjadi **Perlu Revisi** lengkap dengan catatan alasan dari moderator agar bisa disunting dan diajukan ulang.
+     - Jika Admin Platform telah mengaktifkan **Auto-Publish Artikel** untuk bisnis Anda (mitra terpercaya), status di bagian atas halaman menampilkan lencana **Auto-Publish Aktif** dan artikel baru langsung berstatus **Terbit** di `/guides`.
+   - **Aturan Wajib Tinjau Ulang untuk Artikel Ditolak (*Perlu Revisi*):** Apabila suatu artikel pernah ditolak moderator (**Perlu Revisi**), saat penulis memperbaiki dan mengajukannya kembali, **artikel tersebut tetap masuk antrean Menunggu Moderasi terlebih dahulu — meskipun bisnis Anda sudah berstatus `Auto-Publish Aktif`**. Langkah ini memastikan setiap catatan perbaikan dari moderator benar-benar sudah ditindaklanjuti sebelum tayang kembali.
+   - **Keamanan Revisi Artikel Tayang:** Bagi bisnis yang belum mengaktifkan *Auto-Publish*, menyunting artikel yang sudah berstatus **Terbit** otomatis mengembalikan artikel ke status **Menunggu Moderasi** sampai disetujui ulang demi menjaga keakuratan informasi publik.
+5. **Tips Menulis Artikel agar Menarik Pasien & Pelanggan Baru:**
+   - Angkat pertanyaan nyata yang paling sering ditanyakan klien di ruang periksa atau kasir (contoh: *"Jadwal Vaksin Pertama Anak Kucing"* atau *"5 Tanda Darurat Anjing Wajib ke IGD"*).
+   - Gunakan minimal **2–3 subjudul** agar **Daftar Isi Otomatis** muncul di sisi pembaca sehingga nyaman dibaca di HP maupun komputer.
+   - Lengkapi dengan foto ilustratif yang jernih (hindari foto luka ekstrem sebagai sampul), daftar cek langkah praktis, serta pastikan jadwal **Booking Online 24/7** cabang atribusi sudah aktif agar pembaca yang tertarik bisa langsung memesan kunjungan.
+
+---
+
+### 8.7 Berpartisipasi di Komunitas Anabul sebagai Mitra Resmi & Dokter Hewan (`/community`)
+
+Selain artikel panjang di `/guides`, mitra bisnis dan dokter hewan juga dapat aktif menyapa pemilik anabul setiap hari melalui **Komunitas Hewan Pawsnora** (`/community`).
+
+1. **Mengelola Akun Resmi Cabang lewat Web Dashboard / Peramban (Browser):**
+   - Staf dengan peran **Pemilik Bisnis**, **Manajer Cabang**, **Dokter Hewan**, atau peran kustom yang diberi hak **Posting Komunitas sebagai Bisnis** di **Peran & Izin** dapat beralih identitas 1-klik saat membuat postingan atau menulis komentar melalui **Dashboard Web / Peramban (Browser)** di komputer maupun ponsel:
+     - **Akun Pribadi (dengan Afiliasi Klinik/Dokter):** Tampil memakai nama pribadi disertai keterangan afiliasi klinik/dokter Anda — cocok untuk diskusi hangat sehari-hari.
+     - **Akun Resmi Bisnis / Cabang (`✓ Mitra Resmi`):** Tampil menggunakan nama resmi cabang, logo, halaman profil resmi **`@handle` cabang** yang dapat diikuti langsung oleh pemilik anabul (bila cabang tampil di direktori publik), serta tautan ke etalase cabang — ideal untuk kategori **Info Mitra** (jadwal vaksinasi massal, informasi jam buka libur, promo grooming, tips kilat, atau kolaborasi adopsi).
+   - **Perlindungan Nama `@handle` Cabang:** Setiap `@handle` cabang maupun pengguna bersifat unik secara menyeluruh sehingga tidak dapat diambil alih oleh akun lain, dan perubahan nama/handle akan tersinkron otomatis pada profil komunitas.
+   - **Catatan Khusus Aplikasi Mobile:** **Aplikasi Mobile Pawsnora** dirancang khusus sebagai ruang nyaman 100% bagi Pemilik Anabul sehingga tombol beralih ke *Akun Resmi Bisnis* sengaja tidak ditampilkan di sana. Meski demikian, **Dokter Hewan** yang berdiskusi atau menjawab pertanyaan lewat Aplikasi Mobile menggunakan akun pribadinya **tetap otomatis menyandang lencana `Dokter Hewan` dan sorotan hijau `🩺 Jawaban Dokter`** sehingga tetap dipercaya pembaca.
+2. **Menjawab Pertanyaan di Kategori `Tanya Dokter`:**
+   - Buka tab **Tanya Dokter** (baik lewat peramban Web maupun Aplikasi Mobile) untuk membantu menjawab kekhawatiran awal pemilik anabul.
+   - Setiap komentar dari **Dokter Hewan** terverifikasi otomatis memperoleh lencana **`Dokter Hewan`** dan sorotan hijau **`🩺 Jawaban Dokter Hewan Terverifikasi`** serta ditempatkan di urutan atas agar mudah ditemukan seluruh pembaca.
+   - Anda juga dapat memanfaatkan **hingga 6 foto** dan **1 video pendek (< 30 detik)**, **`#hashtag`** tren, **`@mention`** dengan notifikasi otomatis, **Polling Interaktif** (2–4 pilihan, 1–7 hari), **Repost / Kutip Postingan**, **5 Reaksi Cepat**, komentar 2 tingkat dengan **24 Stiker Hewan (4 Pack)**, serta **Pin Komentar**.
+3. **Etika Komunitas bagi Mitra & Dokter Hewan:**
+   - Fokus pada edukasi, pertolongan pertama aman, dan tanda bahaya kapan anabul harus segera dibawa ke klinik/IGD — **hindari memberikan diagnosis pasti atau resep dosis obat keras di kolom komentar tanpa pemeriksaan fisik**.
+   - Aktifkan selalu opsi **Sensor / Blur Foto Medis** bila membagikan foto luka, tindakan bedah, atau kondisi klinis tertentu agar nyaman bagi semua pengunjung.
+   - **Jaga Kerahasiaan Klien:** Jangan pernah mempublikasikan nomor HP, alamat, atau catatan rekam medis pribadi pasien tanpa izin pemiliknya.
+   - Hindari promosi berulang (*spam*) di kolom komentar postingan pemilik anabul lain; gunakan kategori **Info Mitra** secara informatif dan wajar.
+
+---
+
 ## Bagian 9 — Panduan Konsol Pemilik SaaS (`/platform`)
 
 Konsol `/platform` hanya dapat diakses oleh akun dengan peran **Administrator Pemilik SaaS (`PLATFORM_ADMIN`)**. Seluruh pemilik bisnis atau pengguna umum yang mencoba membuka `/platform` akan otomatis ditolak.
@@ -563,7 +660,7 @@ Konsol `/platform` hanya dapat diakses oleh akun dengan peran **Administrator Pe
 ### 9.1 Syarat Wajib MFA TOTP
 Sebelum dapat membuka menu apa pun di `/platform`, akun Admin SaaS **wajib mengaktifkan MFA TOTP** di `/me/security` dan masuk menggunakan kode 6 digit autentikator. Jika belum aktif, layar akan menampilkan kartu pengarah wajib aktivasi MFA.
 
-### 9.2 Struktur 5 Menu Utama Konsol Platform
+### 9.2 Struktur 6 Menu Utama Konsol Platform
 
 1. **Ringkasan Platform (`/platform`):**
    - Memantau 4 KPI utama ekosistem: **Organisasi Bisnis**, **Cabang & Direktori**, **Estimasi MRR Aktif**, dan **Pengguna & Artikel CMS**, ditambah sebaran status langganan (*Aktif Berbayar*, *Uji Coba 14 Hari*, *Jatuh Tempo*, *Masa Tenggang*, *Ditangguhkan*, *Dibatalkan*) serta kesehatan antrean Outbox.
@@ -572,24 +669,52 @@ Sebelum dapat membuka menu apa pun di `/platform`, akun Admin SaaS **wajib menga
 2. **Tenant & Mitra Unggulan (`/platform/tenants`):**
    - Cari dan filter seluruh organisasi bisnis beserta cabang-cabangnya (berdasarkan tipe bisnis, kota, atau status langganan).
    - **Atur Mitra Unggulan:** Klik **Jadikan Unggulan / Ubah Unggulan** pada cabang pilihan → masukkan *tagline* promosi dan tanggal berakhir (`featured_until`) → simpan. Cabang langsung mendapat lencana **Mitra Unggulan** dan posisi prioritas di Beranda & Direktori `/discover` (otomatis berakhir begitu tanggal lewat).
+   - **Toggle Auto-Publish Artikel per Bisnis:** Klik **Aktifkan Auto-Publish Artikel** (atau **Nonaktifkan Auto-Publish**) pada kartu organisasi mitra yang terpercaya. Saat aktif, artikel yang diterbitkan tim bisnis tersebut di `/org/[slug]/articles` langsung tayang ke `/guides` tanpa masuk antrean moderasi terlebih dahulu.
 
 3. **CMS & Pembayaran (`/platform/cms`) — 5 Sub-Menu Dinamis:**
    Perubahan yang disimpan di CMS langsung tampil di situs publik tanpa perlu *deploy* ulang:
-   - **Artikel Panduan (`/platform/cms/articles`):** Tulis, ubah, publikasikan (`Tayang`), simpan sebagai `Draf`, atau hapus artikel edukasi dokter hewan yang tampil di `/guides` (lengkap dengan subjudul, daftar checklist, FAQ terstruktur, kategori, dan atribusi dokter mitra).
+   - **Artikel Panduan (`/platform/cms/articles`):**
+     - **Tulis Artikel Resmi Pawsnora** memakai **Editor Rich Text** penuh (Heading, Checklist, Tabel, Kutipan, Sisip Tautan, Unggah Gambar, Gambar Sampul, Spesies, & FAQ).
+     - **Antrean Moderasi 3-Tingkat:** Filter artikel berdasarkan **Jenis Penulis** (*Resmi Pawsnora*, *Dokter & Mitra Bisnis*, *Pemilik Anabul*), **Status Moderasi** (*Terbit*, *Menunggu Moderasi*, *Draf*, *Perlu Revisi*), dan **Kategori**. Pada artikel berstatus `Menunggu Moderasi`, klik **Setujui & Terbitkan** atau **Tolak / Minta Revisi** (disertai catatan moderasi yang tampil ke penulis).
+     - **Tab Laporan Pembaca:** Tinjau seluruh laporan pembaca terhadap artikel (Misinformasi Medis, Spam/Promosi, Konten Tidak Pantas, Plagiarisme, Lainnya) lengkap dengan penanda jumlah laporan terbuka, lalu selesaikan (termasuk menarik artikel dari penayangan bila terbukti melanggar) atau abaikan dengan catatan resolusi.
    - **Profil, Tentang & Hero (`/platform/cms/profile`):** Kelola teks Hero Beranda, informasi kontak Footer (email dukungan, WhatsApp, jam layanan), serta konten halaman `/about`.
    - **FAQ & Panduan Bantuan (`/platform/cms/faqs`):** Kelola daftar pertanyaan umum (FAQ) Beranda serta artikel pusat bantuan di `/help`.
    - **Channel Pembayaran (`/platform/cms/payments`):** Aktifkan atau nonaktifkan metode pembayaran langganan Midtrans (QRIS & E-Wallet, Virtual Account 6 Bank, Gerai Retail). *(Minimal 1 channel wajib tetap aktif agar checkout langganan tidak terputus).*
    - **Harga & Kuota Paket (`/platform/cms/plans`):** Ubah nama, deskripsi, harga bulanan (harga tahunan & hemat 2 bulan dihitung otomatis), serta kuota maksimal cabang & staf untuk ke-3 paket.
      - **Auto-Sync Kuota:** Perubahan kuota cabang/staf otomatis disinkronkan ke seluruh organisasi aktif pada paket tersebut tanpa menimpa pengaturan khusus (*override* kustom).
 
-4. **Log Audit Global (`/platform/audit-logs`):**
+4. **Moderasi Komunitas (`/platform/community`):**
+   - Konsol khusus meninjau laporan postingan dan komentar dari **Komunitas Hewan Pawsnora (`/community`)**.
+   - Filter antrean berdasarkan status (**Menunggu Tinjauan**, **Ditindaklanjuti**, **Diabaikan**) untuk alasan laporan seperti *Spam / Judi / Penipuan*, *Konten Tidak Pantas*, *Kekerasan Hewan*, *Misinformasi Medis*, *Pelecehan*, dan *Lainnya*.
+   - Setiap laporan menampilkan cuplikan konten dan nama penulis terlapor. Moderator dapat menekan **Sembunyikan Konten & Selesaikan** (postingan/komentar langsung disembunyikan dari feed publik dan profil pengguna) atau **Abaikan Laporan** disertai catatan resolusi.
+
+5. **Log Audit Global (`/platform/audit-logs`):**
    - Audit menyeluruh seluruh aktivitas sensitif lintas organisasi (filter per organisasi, hasil *Berhasil*/*Ditolak*/*Gagal*, dan pencarian kata kunci).
    - Ketuk kolom detail pelaku untuk melihat info lengkap dan klik **Ekspor CSV** untuk keperluan arsip keamanan.
 
-5. **Diagnostik Break-Glass (`/platform/diagnostics`):**
-   - Digunakan hanya saat mendampingi tenant menyelesaikan kendala teknis yang memerlukan izin khusus (*break-glass*).
+6. **Diagnostik Break-Glass (`/platform/diagnostics`):**
+   - Digunakan hanya saat mendampingi tenant menyelesaikan kendala operasional yang memerlukan izin khusus (*break-glass*).
    - Klik **Buat Grant Break-Glass** (`/platform/diagnostics/new`) → masukkan ID organisasi tujuan, cakupan (`METADATA_ONLY`), durasi terbatas (mis. 2 jam), **nomor tiket dukungan**, dan **alasan jelas (minimal 10 karakter)**.
    - Setiap akses dicatat permanen di log audit tenant target, **konten medis klinis pasien selalu teredaksi otomatis**, dan Admin wajib klik **Cabut Grant** segera setelah penanganan selesai.
+
+### 9.3 Panduan Moderasi Konten (Untuk Admin Platform)
+
+Agar ekosistem artikel (`/guides`) dan komunitas (`/community`) Pawsnora tetap akurat, aman, dan nyaman bagi semua pengguna, terapkan alur kerja moderasi berikut:
+
+1. **Moderasi Artikel Baru & Revisi (`/platform/cms/articles`):**
+   - Pilih filter status **Menunggu Moderasi** (bisa disaring khusus *Dokter & Mitra Bisnis* atau *Pemilik Anabul*).
+   - Periksa judul, keakuratan isi, kelayakan gambar, serta pastikan tulisan pemilik anabul tidak memuat klaim diagnosis medis atau dosis obat keras.
+   - Klik **Setujui & Terbitkan** bila layak (artikel langsung tampil di `/guides`), atau klik **Tolak / Minta Revisi** dengan **catatan alasan yang jelas dan sopan** agar penulis tahu bagian mana yang harus diperbaiki.
+2. **Mengaktifkan / Mencabut `Auto-Publish Artikel` untuk Mitra Terpercaya (`/platform/tenants`):**
+   - Secara bawaan, seluruh organisasi mitra berada dalam mode moderasi manual.
+   - Untuk mitra klinik/rumah sakit yang telah terbukti rutin menerbitkan artikel edukatif bermutu dan patuh pedoman, buka `/platform/tenants` lalu aktifkan tombol **Auto-Publish Artikel** pada organisasi tersebut.
+   - **Pengaman Otomatis:** Meskipun `Auto-Publish Artikel` aktif, artikel yang pernah ditolak moderator (**Perlu Revisi**) akan **tetap kembali ke antrean tinjauan moderator** saat diajukan ulang agar perbaikan dapat diverifikasi. Apabila di kemudian hari ditemukan pelanggaran berulang, segera nonaktifkan kembali tombol tersebut.
+3. **Menangani Laporan Pembaca Artikel (`/platform/cms/articles` → Tab `Laporan Pembaca`):**
+   - Tinjau laporan berstatus **Menunggu Tinjauan** (misinformasi medis, spam/promosi, konten tidak pantas, plagiarisme).
+   - Pilih **Tindaklanjuti & Turunkan Artikel** bila laporan terbukti (artikel langsung ditarik dari `/guides`), **Tindaklanjuti** jika sudah diperbaiki, atau **Abaikan Laporan** jika artikel dinyatakan aman — selalu sertakan catatan resolusi singkat.
+4. **Menangani Laporan Komunitas (`/platform/community`):**
+   - Pantau laporan berstatus **Menunggu Tinjauan** untuk kategori *Spam / Judi / Penipuan*, *Konten Tidak Pantas*, *Kekerasan Hewan*, *Misinformasi Medis*, maupun *Pelecehan*.
+   - Periksa cuplikan postingan/komentar terlapor, lalu pilih **Sembunyikan Konten & Selesaikan** (konten langsung lenyap dari linimasa publik dan profil pengguna) atau **Abaikan Laporan** dengan catatan resolusi yang jelas.
 
 ---
 
@@ -607,6 +732,9 @@ Sebelum dapat membuka menu apa pun di `/platform`, akun Admin SaaS **wajib menga
 | 8 | **Tombol Mulai Pembedahan tidak bisa diklik / ditolak** | **Gerbang Wajib Pra-Op** belum dipenuhi (daftar periksa pra-operasi belum diselesaikan). | Buka tab **3. Daftar Periksa Pra-Op** di halaman detail pembedahan, lengkapi seluruh poin verifikasi wajib dan simpan, lalu klik **Mulai Pembedahan** kembali. |
 | 9 | **Staf tidak melihat menu tertentu di bilah samping** | Izin peran staf belum mencakup menu tersebut, staf masuk di cabang di luar cakupannya, atau modul belum termasuk dalam paket langganan aktif. | 1. Periksa peran & cakupan cabang staf di **Staf → Atur Akses** dan **Peran & Izin**.<br>2. Periksa cakupan paket aktif di **Penagihan → Langganan & Modul**. |
 | 10 | **Transaksi Kasir Tunai atau Pelunasan Tunai Boarding ditolak** | Belum ada **Shift Kasir** yang berstatus **Terbuka (`OPEN`)** pada cabang aktif tersebut. | Buka menu **Kasir (POS)** pada cabang terkait → klik **Buka Shift Kasir** dengan mengisi saldo awal laci, lalu ulangi pencatatan pembayaran tunai. |
+| 11 | **Artikel bisnis kembali ke *Menunggu Moderasi* setelah diedit atau diajukan ulang** | Bisnis belum memiliki status *Auto-Publish Artikel* (saat mengedit artikel terbit), **atau** artikel tersebut sebelumnya pernah ditolak moderator (*Perlu Revisi*) sehingga tetap wajib tinjau ulang meski *Auto-Publish* aktif. | Tunggu peninjauan ulang oleh tim Pawsnora di `/platform/cms/articles`. Untuk artikel *Perlu Revisi*, pastikan seluruh catatan moderator sudah diperbaiki sebelum mengajukan ulang; untuk bisnis yang belum *Auto-Publish*, Anda dapat mengajukan aktivasi ke Admin Platform. |
+| 12 | **Staf tidak melihat opsi beralih ke *Akun Resmi Bisnis* di `/community` atau tidak bisa mengubah artikel cabang lain** | Membuka Komunitas lewat **Aplikasi Mobile** (yang khusus untuk Pemilik Anabul), peran staf belum memiliki hak akses terkait, atau artikel berada di luar cakupan cabang staf. | 1. Untuk mengelola/posting atas nama **Akun Resmi Cabang**, buka `/community` melalui **Dashboard Web / Peramban (Browser)** *(dokter hewan yang berkomentar di Aplikasi Mobile tetap otomatis mendapat lencana `Dokter Hewan` & `🩺 Jawaban Dokter`)*.<br>2. Pemilik Bisnis dapat memeriksa hak **Menulis Artikel Edukasi**, **Posting Komunitas sebagai Bisnis**, dan **Cakupan Cabang** staf di menu **Staf** dan **Peran & Izin**. |
+| 13 | **Tombol *"Ambil dari Timbangan"* gagal membaca berat, cetak LAN ditolak, atau Bridge LAN berstatus *Offline*** | Peramban belum mendukung koneksi serial langsung (bukan Chrome/Edge desktop), pengaturan `baud rate` timbangan belum cocok, alamat IP/port printer bukan IP LAN lokal & port printer standar, atau aplikasi pendamping Bridge Lokal di PC kasir tidak berjalan / token dicabut. | 1. Untuk timbangan USB/Serial, buka Pawsnora di **Google Chrome / Microsoft Edge** desktop lalu samakan pengaturan **`baud rate`** pada **Pengaturan → Perangkat & Alat Cabang** (uji terlebih dahulu di tab **`Pratinjau Alur Live (POV)`**).<br>2. Untuk cetak jaringan LAN via Bridge, pastikan alamat tujuan adalah **IP jaringan lokal cabang** dengan **port printer standar**, PC kasir menyala, aplikasi **Pawsnora Local Device Bridge** aktif berjalan, dan Token Bridge belum dicabut. |
 
 ---
 

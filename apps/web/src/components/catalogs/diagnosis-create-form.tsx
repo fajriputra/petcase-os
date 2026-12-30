@@ -4,7 +4,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect } from 'react';
 import { Alert } from '@/components/ui/feedback';
-import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
+import {
+  CheckboxField,
+  CodeInput,
+  FieldShell,
+  SelectField,
+  TextField,
+} from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -128,22 +134,31 @@ export function DiagnosisCreateForm({
         options={codeSystemOptions}
         onChange={(e) => form.setValue('codeSystem', e.target.value)}
       />
-      <TextField
-        name="diagCode"
+      <FieldShell
+        id="diagCode"
         label="Kode diagnosis"
         optional={!isEdit}
-        placeholder={isEdit ? 'DX-DRM-001' : 'Otomatis (mis. DX-DRM-001)'}
+        error={form.errors.code}
         hint={
           isEdit
             ? 'Gunakan huruf kapital, angka, titik, garis bawah, atau tanda hubung.'
             : 'Kosongkan untuk kode otomatis berformat DX-XXX-001, atau isi kode standar (mis. L20.9).'
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="diagCode"
+            name="diagCode"
+            placeholder={isEdit ? 'DX-DRM-001' : 'Otomatis (mis. DX-DRM-001)'}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="diagName"
         label="Nama diagnosis"

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
-import { TextField } from '@/components/ui/field';
+import { CodeInput, FieldShell, TextField } from '@/components/ui/field';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -151,17 +151,23 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
           onSubmit={verifyForm.handleSubmit((v) => verifyMutation.mutate(v))}
           className="space-y-4"
         >
-          <TextField
-            name="otpCode"
-            label="Kode OTP 6 digit"
-            inputMode="numeric"
-            placeholder="Masukkan 6 digit angka"
-            className="font-mono tracking-[0.25em]"
-            value={verifyForm.values.code}
-            error={verifyForm.errors.code}
-            onChange={(e) => verifyForm.setValue('code', e.target.value)}
-            onBlur={() => verifyForm.blur('code')}
-          />
+          <FieldShell id="otpCode" label="Kode OTP 6 digit" error={verifyForm.errors.code}>
+            {(aria) => (
+              <CodeInput
+                mode="otp"
+                id="otpCode"
+                name="otpCode"
+                autoComplete="one-time-code"
+                placeholder="Masukkan 6 digit angka"
+                className="placeholder:tracking-normal"
+                value={verifyForm.values.code}
+                invalid={Boolean(verifyForm.errors.code)}
+                onValueChange={(v) => verifyForm.setValue('code', v)}
+                onBlur={() => verifyForm.blur('code')}
+                {...aria}
+              />
+            )}
+          </FieldShell>
           <Button
             type="submit"
             size="lg"

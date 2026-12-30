@@ -6,7 +6,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, ErrorState, Skeleton } from '@/components/ui/feedback';
-import { CheckboxField, Field, Input, Select } from '@/components/ui/field';
+import { CheckboxField, DecimalUnitInput, Field, Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import { QUIET_HOUR_OPTIONS } from './integrations.constants';
@@ -163,42 +163,28 @@ export function WhatsappAntiblockDrawer({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Maks. Pesan / Menit" hint="Rentang 1–60 pesan/menit" required>
-              <Input
-                type="number"
-                min={1}
-                max={60}
-                value={maxPerMin}
-                onChange={(e) => setMaxPerMin(e.target.value)}
-              />
+              <DecimalUnitInput maxDecimals={0} value={maxPerMin} onValueChange={setMaxPerMin} />
             </Field>
             <Field label="Batas Harian / Nomor" hint="Rentang 10–5.000 pesan/hari" required>
-              <Input
-                type="number"
-                min={10}
-                max={5000}
-                value={dailyCap}
-                onChange={(e) => setDailyCap(e.target.value)}
-              />
+              <DecimalUnitInput maxDecimals={0} value={dailyCap} onValueChange={setDailyCap} />
             </Field>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Jeda Acak Minimum (ms)" hint="500–30.000 ms" required>
-              <Input
-                type="number"
-                min={500}
-                max={30000}
+              <DecimalUnitInput
+                unit="ms"
+                maxDecimals={0}
                 value={delayMin}
-                onChange={(e) => setDelayMin(e.target.value)}
+                onValueChange={setDelayMin}
               />
             </Field>
             <Field label="Jeda Acak Maksimum (ms)" hint="1.000–60.000 ms (≥ min)" required>
-              <Input
-                type="number"
-                min={1000}
-                max={60000}
+              <DecimalUnitInput
+                unit="ms"
+                maxDecimals={0}
                 value={delayMax}
-                onChange={(e) => setDelayMax(e.target.value)}
+                onValueChange={setDelayMax}
               />
             </Field>
           </div>

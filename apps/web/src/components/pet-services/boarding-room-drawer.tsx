@@ -8,7 +8,7 @@ import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Combobox } from '@/components/ui/combobox';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CodeInput, CurrencyInput, Field, Input, Select } from '@/components/ui/field';
 import type { SelectOption } from '@/components/ui/select.types';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
@@ -319,10 +319,11 @@ export function BoardingRoomDrawer({
           error={form.errors.code}
           hint="Opsional — otomatis dibuat dari kelas & nama kamar (mis. STD-NMA-001)."
         >
-          <Input
+          <CodeInput
+            mode="upper"
             value={form.values.code}
             hasError={Boolean(form.errors.code)}
-            onChange={(e) => form.setValue('code', e.target.value)}
+            onValueChange={(v) => form.setValue('code', v)}
             placeholder="mis. STD-NMA-001 (kosongkan untuk otomatis)"
           />
         </Field>
@@ -380,11 +381,11 @@ export function BoardingRoomDrawer({
         )}
 
         <Field label="Tarif Harian (IDR)" error={form.errors.daily_rate} required>
-          <Input
+          <CurrencyInput
             placeholder="Contoh: 150000"
             value={form.values.daily_rate}
             hasError={Boolean(form.errors.daily_rate)}
-            onChange={(e) => form.setValue('daily_rate', e.target.value)}
+            onValueChange={(v) => form.setValue('daily_rate', v)}
           />
         </Field>
 

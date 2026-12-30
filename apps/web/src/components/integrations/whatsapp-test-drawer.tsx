@@ -6,7 +6,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { Field, PhoneInput, Textarea } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import type { WhatsappChannelItem } from './integrations.types';
@@ -135,9 +135,9 @@ export function WhatsappTestDrawer({
             hint="Gunakan nomor pribadi atau staf Anda (08xxx atau +628xxx)."
             required
           >
-            <Input
+            <PhoneInput
               value={recipientPhone}
-              onChange={(e) => setRecipientPhone(e.target.value)}
+              onValueChange={setRecipientPhone}
               placeholder="+62 812-3456-7890"
             />
           </Field>

@@ -1,13 +1,26 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, FileCheck2, HeartHandshake, KeyRound, Link2, ShieldCheck } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarPlus,
+  FileCheck2,
+  HeartHandshake,
+  KeyRound,
+  Link2,
+  MessagesSquare,
+  PenSquare,
+  ShieldCheck,
+  UserCircle2,
+} from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import type { CommunityIdentitiesResponse } from '@/components/community/community.types';
 import { CalendarSyncPanel } from '@/components/shared/calendar-sync-panel';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
-import { Input, Select } from '@/components/ui/field';
+import { CodeInput, PhoneInput, Select } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { usePortalRealtime } from '@/hooks/use-portal-realtime';
 import { apiRequest, describeApiError, hasBrowserSessionHint } from '@/lib/api-client';
@@ -15,6 +28,7 @@ import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
+import { PortalArticlesTab } from './portal-articles-tab';
 import { PortalChatTab } from './portal-chat-tab';
 import { PortalLiveTab } from './portal-live-tab';
 import { PortalMembershipCardsSection } from './portal-membership-cards-section';
@@ -31,10 +45,19 @@ import type {
   PortalPhoneOtpRequestResponse,
 } from './portal.types';
 
+function resolvePortalTabFromParam(raw: string | null): PortalTabId {
+  if (raw && PORTAL_TABS.some((t) => t.id === raw)) {
+    return raw as PortalTabId;
+  }
+  return 'overview';
+}
+
 export function PortalAuthenticatedDashboard() {
   const qc = useQueryClient();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
   const [hasSession, setHasSession] = useState(false);
-  const [tab, setTab] = useState<PortalTabId>('overview');
+  const [tab, setTab] = useState<PortalTabId>(() => resolvePortalTabFromParam(tabParam));
   const [phoneInput, setPhoneInput] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSentForPhone, setOtpSentForPhone] = useState<string | null>(null);
@@ -43,6 +66,12 @@ export function PortalAuthenticatedDashboard() {
   useEffect(() => {
     setHasSession(hasBrowserSessionHint());
   }, []);
+
+  useEffect(() => {
+    if (tabParam && PORTAL_TABS.some((t) => t.id === tabParam)) {
+      setTab(tabParam as PortalTabId);
+    }
+  }, [tabParam]);
 
   const dashQuery = useQuery({
     queryKey: ['portal', 'me', 'dashboard'],
@@ -56,7 +85,7 @@ export function PortalAuthenticatedDashboard() {
 
   const petsQuery = useQuery({
     queryKey: ['portal', 'me', 'pets'],
-    enabled: isAuthenticated && (tab === 'passport' || tab === 'overview'),
+    enabled: isAuthenticated && (tab === 'passport' || tab === 'overview' || tab === 'articles'),
     queryFn: async () => (await apiRequest<PortalPetSummaryItem[]>('/portal/me/pets')).data,
   });
 
@@ -66,6 +95,20 @@ export function PortalAuthenticatedDashboard() {
     queryFn: async () =>
       (await apiRequest<PortalMembershipCardItem[]>('/portal/me/membership-cards')).data,
   });
+
+  const communityIdentityQuery = useQuery<CommunityIdentitiesResponse>({
+    queryKey: ['community', 'me', 'identities'],
+    enabled: isAuthenticated && tab === 'overview',
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: async () =>
+      (await apiRequest<CommunityIdentitiesResponse>('/community/me/identities')).data,
+  });
+
+  const communityHandle = communityIdentityQuery.data?.user_handle?.trim() || null;
+  const communityProfileHref = communityHandle
+    ? `/community/u/${encodeURIComponent(communityHandle)}`
+    : '/community';
 
   const activePetId = selectedPetId || petsQuery.data?.[0]?.id || '';
 
@@ -142,7 +185,11 @@ export function PortalAuthenticatedDashboard() {
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
           <Link
-            href="/auth/login"
+            href={
+              tabParam === 'articles'
+                ? `/auth/login?next=${encodeURIComponent('/portal?tab=articles')}`
+                : '/auth/login'
+            }
             className="touch-press inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-paper-deep"
           >
             Masuk Akun
@@ -218,6 +265,54 @@ export function PortalAuthenticatedDashboard() {
       {tab === 'overview' && (
         <div className="space-y-4">
           <PortalMembershipCardsSection cards={membershipCardsQuery.data ?? []} />
+          <div className="flex flex-col gap-4 rounded-xl border border-forest-700/20 bg-gradient-to-r from-forest-50/75 via-paper/80 to-amber-50/45 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest-700 text-white shadow-2xs">
+                <MessagesSquare className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-ink">
+                    Komunitas &amp; Profil Sosial Anabul
+                  </h3>
+                  {communityHandle && (
+                    <Badge tone="forest" className="font-mono">
+                      <span>@{communityHandle}</span>
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+                  Bagikan momen foto &amp; video anabul, diskusi dengan dokter hewan, pantau info
+                  hewan hilang &amp; adopsi, atau tulis artikel pengalaman merawat anabul.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+              <Link
+                href="/community"
+                className="touch-press inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-forest-800"
+              >
+                <MessagesSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Buka Feed Komunitas</span>
+              </Link>
+              <Link
+                href={communityProfileHref}
+                className="touch-press inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
+              >
+                <UserCircle2 className="h-3.5 w-3.5 shrink-0 text-forest-700" aria-hidden="true" />
+                <span>Profil Komunitas Saya</span>
+                <ArrowUpRight className="h-3 w-3 shrink-0 text-ink-mute" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => setTab('articles')}
+                className="touch-press inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-700/25 bg-white px-3.5 text-xs font-medium text-forest-800 transition-colors hover:bg-forest-50"
+              >
+                <PenSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Tulis Artikel</span>
+              </button>
+            </div>
+          </div>
           <div className="grid gap-4 md:grid-cols-2">
             <Panel
               title="Tautkan Nomor HP ke Klinik / Petshop"
@@ -250,10 +345,9 @@ export function PortalAuthenticatedDashboard() {
                 )}
 
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <Input
+                  <PhoneInput
                     value={phoneInput}
-                    onChange={(e) => {
-                      const next = e.target.value;
+                    onValueChange={(next) => {
                       setPhoneInput(next);
                       if (otpSentForPhone && next.trim() !== otpSentForPhone) {
                         setOtpSentForPhone(null);
@@ -283,16 +377,14 @@ export function PortalAuthenticatedDashboard() {
                 )}
 
                 <div className="flex flex-col gap-2 sm:flex-row">
-                  <Input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={6}
+                  <CodeInput
+                    mode="otp"
+                    autoComplete="one-time-code"
                     value={otpCode}
                     invalid={isOtpInvalidLength}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                    onValueChange={setOtpCode}
                     placeholder="Kode OTP 6 digit (opsional, untuk data klinik tanpa email)"
-                    className="font-mono"
+                    className="text-left placeholder:tracking-normal"
                   />
                   <Button
                     type="button"
@@ -438,6 +530,13 @@ export function PortalAuthenticatedDashboard() {
       {tab === 'orders' && <PortalOrdersBookingsTab enabled={isAuthenticated} />}
       {tab === 'live' && <PortalLiveTab enabled={isAuthenticated} />}
       {tab === 'chat' && <PortalChatTab enabled={isAuthenticated} />}
+      {tab === 'articles' && (
+        <PortalArticlesTab
+          enabled={isAuthenticated}
+          emailVerified={Boolean(dash.profile.email_verified_at)}
+          pets={petsQuery.data ?? []}
+        />
+      )}
     </section>
   );
 }

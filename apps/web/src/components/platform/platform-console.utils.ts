@@ -1,45 +1,106 @@
+import { legacySectionsToHtml } from '@/components/rich-text/rich-text.utils';
 import { ApiClientError } from '@/lib/api-client';
 import { getWebEnv } from '@/lib/env';
+import { resolveApiMediaUrl } from '@/lib/media-url';
 import type {
+  ArticleAuthorType,
+  ArticleModerationStatus,
+  ArticleSpeciesTag,
   CmsArticleFormState,
   PlatformCmsArticleItem,
   PlatformPlanDraft,
   PlatformPlanEntry,
 } from './platform-console.types';
 
+const VALID_SPECIES_TAGS: ReadonlySet<string> = new Set([
+  'ALL',
+  'CAT',
+  'DOG',
+  'BIRD',
+  'RABBIT',
+  'EXOTIC',
+]);
+
+const SAFE_COVER_URL_RE = /^(\/(?![/\\])[^\s\\]*|https:\/\/[^\s\\]+)$/i;
+
+export function normalizeArticleSpeciesTag(raw: string | null | undefined): ArticleSpeciesTag {
+  const upper = (raw ?? 'ALL').trim().toUpperCase();
+  return VALID_SPECIES_TAGS.has(upper) ? (upper as ArticleSpeciesTag) : 'ALL';
+}
+
+export function normalizeArticleModerationStatus(
+  raw: string | null | undefined,
+  isPublished?: boolean,
+): ArticleModerationStatus {
+  const upper = (raw ?? '').trim().toUpperCase();
+  if (
+    upper === 'DRAFT' ||
+    upper === 'PENDING_REVIEW' ||
+    upper === 'PUBLISHED' ||
+    upper === 'REJECTED'
+  ) {
+    return upper;
+  }
+  return isPublished ? 'PUBLISHED' : 'DRAFT';
+}
+
+export function normalizeArticleAuthorType(raw: string | null | undefined): ArticleAuthorType {
+  const upper = (raw ?? 'PLATFORM').trim().toUpperCase();
+  if (upper === 'BUSINESS' || upper === 'PET_PARENT' || upper === 'PLATFORM') {
+    return upper;
+  }
+  return 'PLATFORM';
+}
+
+export function resolveArticleCoverPreviewUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed || !SAFE_COVER_URL_RE.test(trimmed)) return null;
+  if (trimmed.startsWith('/api/')) {
+    return resolveApiMediaUrl(trimmed);
+  }
+  return trimmed;
+}
+
 export function isMfaRequiredError(err: unknown): boolean {
   return err instanceof ApiClientError && err.subCode === 'MFA_REQUIRED';
 }
 
 export function articleToFormState(article: PlatformCmsArticleItem): CmsArticleFormState {
+  const hasRichContent = Boolean(article.content_html && article.content_html.trim().length > 0);
+  const resolvedHtml = hasRichContent
+    ? (article.content_html ?? '')
+    : article.sections.length > 0
+      ? legacySectionsToHtml(
+          article.sections.map((s) => ({
+            heading: s.heading,
+            paragraphs: s.paragraphs,
+            checklist: s.checklist ?? s.bullets,
+          })),
+        )
+      : '';
+
   return {
     id: article.id,
     slug: article.slug,
     title: article.title,
     summary: article.summary,
     category: article.category,
+    speciesTag: normalizeArticleSpeciesTag(article.species_tag),
     readingMinutes: String(article.reading_minutes),
     coverImageUrl: article.cover_image_url ?? '',
     targetDiscoverHref: article.target_discover_href,
     targetDiscoverLabel: article.target_discover_label,
     recommendedBusinessType: article.recommended_business_type,
     keywordsCsv: article.keywords.join(', '),
-    sections:
-      article.sections.length > 0
-        ? article.sections.map((sec, idx) => ({
-            id: `sec-${idx}-${sec.heading.slice(0, 12)}`,
-            heading: sec.heading,
-            paragraphs: sec.paragraphs.length > 0 ? [...sec.paragraphs] : [''],
-            checklist: [...(sec.checklist ?? sec.bullets ?? [])],
-          }))
-        : [
-            {
-              id: 'sec-default-0',
-              heading: 'Ringkasan Utama',
-              paragraphs: [''],
-              checklist: [],
-            },
-          ],
+    contentJson: hasRichContent ? (article.content_json ?? null) : null,
+    contentHtml: resolvedHtml,
+    sections: article.sections.map((sec, idx) => ({
+      id: `sec-${idx}-${sec.heading.slice(0, 12)}`,
+      heading: sec.heading,
+      paragraphs: sec.paragraphs.length > 0 ? [...sec.paragraphs] : [''],
+      checklist: [...(sec.checklist ?? sec.bullets ?? [])],
+    })),
     faqs: article.faqs.map((f, idx) => ({
       id: `faq-${idx}-${f.question.slice(0, 12)}`,
       question: f.question,

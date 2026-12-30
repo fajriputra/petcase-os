@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { toast } from '@/stores/toast.store';
@@ -535,19 +535,18 @@ export function StockTransferDrawer({
                       : undefined
                   }
                 >
-                  <Input
+                  <DecimalUnitInput
                     id={`tr-qty-${ln.key}`}
-                    type="number"
-                    min="0.01"
-                    step="any"
+                    maxDecimals={4}
+                    unit={stock.baseUnit || undefined}
                     value={ln.quantity_requested}
                     invalid={exceedsStock}
                     placeholder="1"
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       setLines((prev) =>
                         prev.map((item) =>
                           item.key === ln.key
-                            ? { ...item, quantity_requested: e.target.value }
+                            ? { ...item, quantity_requested: v }
                             : item,
                         ),
                       )

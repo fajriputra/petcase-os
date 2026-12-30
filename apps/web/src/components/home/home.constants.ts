@@ -210,6 +210,7 @@ export const HOME_MODULE_TABS: readonly HomeModuleTab[] = [
       'Mode POS tangguh offline — antrean transaksi otomatis sinkron saat online',
       'Toko online cabang mendukung Pickup, Kurir Cabang, GoSend, Grab, JNE & J&T',
       'Kontrol batch FEFO, blind stock opname, PO pemasok & transfer antar cabang',
+      'Pengaturan Perangkat Cabang: Printer Thermal 58/80mm + Laci Kasir, Label Barcode ZPL/TSPL & Barcode Scanner',
     ],
     previewTitle: 'Kasir Shift Pagi · POS & Toko Online',
     previewBadge: 'Stok Sinkron',
@@ -285,6 +286,7 @@ export const HOME_MODULE_TABS: readonly HomeModuleTab[] = [
       'Rekam medis SOAP terstruktur & terkunci pasca-finalisasi dengan amandemen kronologis',
       'Resep digital terhubung farmasi FEFO, obat racikan (compounding) & obat terkendali',
       'Order laboratorium, verifikasi hasil, lampiran radiologi & rawat inap ICU/Bedah',
+      'Integrasi Timbangan Digital (WebSerial), Lab Analyzer (HL7) & Radiologi USG/X-Ray (DICOM)',
       'Pengingat booster vaksin otomatis + buku kesehatan digital bagi pemilik anabul',
     ],
     previewTitle: 'Klinik & Rawat Inap · Ruang Periksa 1',
@@ -318,12 +320,13 @@ export const HOME_MODULE_TABS: readonly HomeModuleTab[] = [
     label: 'Chat & WhatsApp',
     headline: 'Chat cabang realtime + WA otomatis dari nomor toko sendiri',
     summary:
-      'Hubungkan pemilik anabul dan tim cabang dalam satu kotak masuk: chat dua arah, tele-triage dokter hewan, dan pengingat WA tanpa blokir.',
+      'Hubungkan pemilik anabul dan tim cabang dalam satu ekosistem: chat dua arah, tele-triage dokter hewan, pengingat WA otomatis, artikel edukasi cabang, serta akun resmi mitra di komunitas.',
     bullets: [
       'Chat dua arah realtime antara Portal Anabul & dasbor staf cabang',
       'Jalur khusus Tele-Triage dokter hewan untuk konsultasi awal gejala',
       'WA Gateway per cabang dengan proteksi quiet hours (21.00–08.00 WIB)',
       'Sapaan & pengingat otomatis pelanggan tidak berkunjung >30 hari / jatuh tempo vaksin',
+      'Publikasi Artikel Edukasi Cabang di /guides & Akun Resmi Mitra di /community',
     ],
     previewTitle: 'Kotak Masuk Cabang & WA Gateway',
     previewBadge: 'WA Terhubung',
@@ -422,9 +425,9 @@ export const HOME_ADVANTAGE_CARDS: readonly HomeAdvantageCard[] = [
   },
   {
     badge: 'Klinis',
-    title: 'Buku Vaksin & Health Passport Anabul',
+    title: 'Buku Vaksin, Health Passport & Perangkat Medis',
     description:
-      'Pemilik hewan dapat melihat riwayat vaksinasi, berat badan, dan catatan perawatan anabul langsung dari Portal Pelanggan.',
+      'Rekam medis & buku vaksin digital untuk pemilik hewan, terhubung ke Timbangan Digital, Lab Analyzer (HL7) & Radiologi USG/X-Ray (DICOM).',
     icon: FileCheck2,
   },
   {
@@ -436,9 +439,9 @@ export const HOME_ADVANTAGE_CARDS: readonly HomeAdvantageCard[] = [
   },
   {
     badge: 'Pembayaran',
-    title: 'QRIS Statis/Dinamis & Payment Gateway',
+    title: 'QRIS, Payment Gateway & Perangkat Kasir',
     description:
-      'Terima pembayaran lokal dengan QRIS, Virtual Account, dan verifikasi webhook aman untuk kasir fisik maupun toko online.',
+      'Terima pembayaran lokal QRIS & Virtual Account lengkap dengan dukungan Printer Thermal 58/80mm, Laci Kasir, Label Barcode ZPL/TSPL & Barcode Scanner.',
     icon: QrCode,
   },
   {
@@ -450,9 +453,9 @@ export const HOME_ADVANTAGE_CARDS: readonly HomeAdvantageCard[] = [
   },
   {
     badge: 'Direktori',
-    title: 'Peta Lokasi, Ulasan & IGD 24 Jam',
+    title: 'Peta Lokasi, IGD 24 Jam, Panduan & Komunitas',
     description:
-      'Cabang otomatis tampil di direktori publik berdasarkan wilayah Indonesia & GPS lengkap dengan lencana IGD Siaga 24 Jam.',
+      'Cabang tampil di direktori publik & IGD 24 Jam, dapat menerbitkan Artikel Edukasi di /guides serta hadir sebagai Akun Resmi Mitra di /community.',
     icon: MapPin,
   },
   {
@@ -689,6 +692,19 @@ export const HOME_PRICING_COMPARISON: readonly HomePricingComparisonRow[] = [
     enterprise: true,
     requiredModules: ['module.hospital'],
   },
+  {
+    feature:
+      'Integrasi Perangkat Cabang (Printer Thermal/Label, Timbangan, Lab HL7 & Radiologi DICOM)',
+    starter: 'Thermal, Barcode & Label',
+    professional: '+ Timbangan & Lab HL7',
+    enterprise: 'Lengkap + DICOM & ICU',
+  },
+  {
+    feature: 'Publikasi Artikel Edukasi & Akun Resmi Komunitas Cabang',
+    starter: true,
+    professional: true,
+    enterprise: true,
+  },
 ];
 
 export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
@@ -747,6 +763,8 @@ export const HOME_PET_PARENT_BENEFITS: readonly string[] = [
   'Belanja pakan & kebutuhan anabul lintas cabang dengan QRIS & pilihan kurir cepat',
   'Buku Vaksin Digital (Health Passport), progres grooming live & foto harian pet hotel',
   'Pencari Klinik Darurat IGD 24 Jam + Chat cabang & Tele-Triage dokter hewan',
+  'Komunitas Anabul — berbagi momen foto/video, tanya dokter hewan, info hewan hilang & adopsi',
+  'Panduan & Artikel Komunitas — baca, simpan favorit & tulis pengalaman merawat anabul di /guides',
 ];
 
 export const HOME_DEFAULT_MIDTRANS_BADGES: readonly string[] = [

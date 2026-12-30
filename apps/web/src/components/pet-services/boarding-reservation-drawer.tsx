@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { CurrencyInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import type { SelectOption } from '@/components/ui/select.types';
 import { useCustomerCombobox, usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -377,11 +377,11 @@ export function BoardingReservationDrawer({
             />
             {form.values.require_deposit && (
               <Field label="Nominal DP Wajib (Rp)" error={form.errors.deposit_amount} required>
-                <Input
+                <CurrencyInput
                   placeholder="Contoh: 100000"
                   value={form.values.deposit_amount ?? ''}
                   hasError={Boolean(form.errors.deposit_amount)}
-                  onChange={(e) => form.setValue('deposit_amount', e.target.value)}
+                  onValueChange={(v) => form.setValue('deposit_amount', v)}
                 />
               </Field>
             )}

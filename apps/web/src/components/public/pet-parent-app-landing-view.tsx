@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, HeartHandshake, ShoppingBag, Siren } from 'lucide-react';
+import { ArrowRight, HeartHandshake, MessagesSquare, ShoppingBag, Siren } from 'lucide-react';
 import Link from 'next/link';
 import { HomeFooter } from '@/components/home/home-footer';
 import { Badge } from '@/components/ui/panel';
@@ -23,9 +23,9 @@ export function PetParentAppLandingView() {
                 Portal & Aplikasi Pemilik Anabul — Semua Kebutuhan Perawatan dalam Genggaman.
               </h1>
               <p className="mt-4 text-base leading-relaxed text-paper/75">
-                Cari klinik hewan & petshop terdekat, booking online 24/7, belanja pakan dengan
-                kurir, pantau buku vaksin digital, foto harian pet hotel, hingga chat langsung
-                dengan cabang.
+                Cari klinik hewan &amp; petshop terdekat, booking online 24/7, belanja pakan dengan
+                kurir, pantau buku vaksin digital, foto harian pet hotel, berbagi momen di Komunitas
+                Anabul, hingga chat langsung dengan cabang.
               </p>
               <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                 <Link
@@ -49,6 +49,13 @@ export function PetParentAppLandingView() {
                   <span>Belanja Produk</span>
                 </Link>
                 <Link
+                  href="/community"
+                  className="touch-press inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-forest-300/40 bg-forest-800/70 px-4 text-sm font-medium text-paper hover:bg-forest-700/80"
+                >
+                  <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Buka Komunitas</span>
+                </Link>
+                <Link
                   href="/emergency"
                   className="touch-press inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-danger-500/60 bg-danger-600/25 px-4 text-sm font-semibold text-paper hover:bg-danger-600/40"
                 >
@@ -62,7 +69,7 @@ export function PetParentAppLandingView() {
 
         <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
           <h2 className="font-display text-2xl text-ink sm:text-3xl">
-            8 Fitur Utama untuk Pemilik Anabul
+            {APP_PAWRENT_FEATURES.length} Fitur Utama untuk Pemilik Anabul
           </h2>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {APP_PAWRENT_FEATURES.map((feat) => {

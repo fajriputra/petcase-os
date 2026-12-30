@@ -246,3 +246,13 @@ export interface PortalLiveTabProps {
 export interface PortalChatTabProps {
   enabled: boolean;
 }
+
+export interface PortalArticlesTabProps {
+  enabled: boolean;
+  emailVerified: boolean;
+  pets: readonly PortalPetSummaryItem[];
+}
+
+export interface PortalArticlesMetaResponse {
+  allowed_categories: string[];
+}

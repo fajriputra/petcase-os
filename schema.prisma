@@ -529,6 +529,7 @@ model Organization {
   timezone     String       @default("Asia/Jakarta")
   currencyCode    String       @default("IDR") @map("currency_code")
   logoFileAssetId String?      @db.Uuid @map("logo_file_asset_id")
+  autoPublishArticles Boolean  @default(false) @map("auto_publish_articles")
   deletedAt       DateTime?    @db.Timestamptz(6) @map("deleted_at")
   createdAt    DateTime     @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt    DateTime     @updatedAt @db.Timestamptz(6) @map("updated_at")

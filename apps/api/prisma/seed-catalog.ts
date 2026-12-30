@@ -274,6 +274,8 @@ const RAW_PERMISSION_CODES: readonly string[] = [
   'hospital.advanced.manage',
   'intelligence.read',
   'intelligence.manage',
+  'content.article.write',
+  'community.post.as_business',
 ];
 
 export const SEED_PERMISSIONS: readonly PermissionSeed[] = RAW_PERMISSION_CODES.map((code) => {

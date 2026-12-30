@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { CodeInput, Field, Input, NpwpInput, PhoneInput, Textarea } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -167,12 +167,13 @@ export function SupplierFormDrawer({
                 : 'Kosongkan untuk generate otomatis SUP-<NAMA>-01.'
             }
           >
-            <Input
+            <CodeInput
               id="sup-code"
+              mode="upper"
               value={form.values.code}
               invalid={Boolean(form.errors.code)}
               placeholder="Otomatis dari nama pemasok (SUP-...)"
-              onChange={(e) => form.setValue('code', e.target.value)}
+              onValueChange={(v) => form.setValue('code', v)}
               onBlur={() => form.blur('code')}
             />
           </Field>
@@ -202,22 +203,22 @@ export function SupplierFormDrawer({
             htmlFor="sup-phone"
             error={form.errors.phone}
           >
-            <Input
+            <PhoneInput
               id="sup-phone"
               value={form.values.phone}
               invalid={Boolean(form.errors.phone)}
               placeholder="021-5550192 / 0812..."
-              onChange={(e) => form.setValue('phone', e.target.value)}
+              onValueChange={(v) => form.setValue('phone', v)}
               onBlur={() => form.blur('phone')}
             />
           </Field>
           <Field label="NPWP (Opsional)" htmlFor="sup-tax" error={form.errors.tax_id}>
-            <Input
+            <NpwpInput
               id="sup-tax"
               value={form.values.tax_id}
               invalid={Boolean(form.errors.tax_id)}
               placeholder="01.234.567.8-901.000"
-              onChange={(e) => form.setValue('tax_id', e.target.value)}
+              onValueChange={(v) => form.setValue('tax_id', v)}
               onBlur={() => form.blur('tax_id')}
             />
           </Field>

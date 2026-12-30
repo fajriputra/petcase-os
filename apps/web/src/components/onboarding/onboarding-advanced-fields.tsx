@@ -1,6 +1,6 @@
 'use client';
 
-import { SelectField, TextField } from '@/components/ui/field';
+import { CodeInput, FieldShell, SelectField, TextField } from '@/components/ui/field';
 import {
   ONBOARDING_COUNTRY_OPTIONS,
   ONBOARDING_CURRENCY_OPTIONS,
@@ -21,16 +21,22 @@ export function OnboardingAdvancedFields({
   return (
     <div className="space-y-4 border-t border-line pt-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          name="slug"
-          label="Alamat URL (slug)"
-          placeholder="klinik-hewan-nusantara"
-          className="font-mono text-sm"
-          value={values.slug}
-          error={errors.slug}
-          onChange={(e) => onSlugChange(e.target.value.toLowerCase())}
-          onBlur={() => onBlurField('slug')}
-        />
+        <FieldShell id="slug" label="Alamat URL (slug)" error={errors.slug}>
+          {(aria) => (
+            <CodeInput
+              mode="slug"
+              id="slug"
+              name="slug"
+              placeholder="klinik-hewan-nusantara"
+              className="text-sm"
+              value={values.slug}
+              invalid={Boolean(errors.slug)}
+              onValueChange={onSlugChange}
+              onBlur={() => onBlurField('slug')}
+              {...aria}
+            />
+          )}
+        </FieldShell>
         <TextField
           name="branchName"
           label="Nama cabang pertama"

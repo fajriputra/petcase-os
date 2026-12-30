@@ -2,16 +2,22 @@
 
 import {
   AlertTriangle,
-  CreditCard,
+  Banknote,
+  Bike,
+  Check,
+  Clock,
   Info,
   LocateFixed,
   MapPin,
   Minus,
+  Package,
   Plus,
+  QrCode,
+  ShieldCheck,
   ShoppingCart,
+  Store,
   Trash2,
   Truck,
-  UserRound,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
@@ -19,19 +25,96 @@ import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { Field, Input, PhoneInput, Textarea } from '@/components/ui/field';
 import { describeApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/format';
 import type { BranchStorefrontCheckoutDrawerProps } from './branch-storefront-checkout-drawer.types';
 import type {
   CourierProvider,
   DeliveryMethod,
+  PublicCheckoutDeliveryOption,
+  PublicCheckoutPaymentOption,
   StorefrontCartEntry,
-  StorefrontPaymentMethod,
 } from './public.types';
 import { StorefrontPromoSelector } from './storefront-promo-selector';
 
 const STOREFRONT_CHECKOUT_FORM_ID = 'storefront-checkout-form';
+
+function StepCardHeader({
+  step,
+  title,
+  action,
+}: {
+  step: number;
+  title: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/80 pb-3">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-forest-700 font-mono text-xs font-bold text-white shadow-sm">
+          {step}
+        </span>
+        <h3 className="text-sm font-semibold text-ink">{title}</h3>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function getDeliveryVisual(delivery: PublicCheckoutDeliveryOption): {
+  Icon: typeof Store;
+  priceBadge: string;
+  isFree: boolean;
+} {
+  if (delivery.method === 'PICKUP') {
+    return { Icon: Store, priceBadge: 'Gratis', isFree: true };
+  }
+  const fees = delivery.couriers
+    .map((c) => Number(c.estimated_fee))
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  const minFee = fees.length > 0 ? Math.min(...fees) : 0;
+  const priceBadge = minFee <= 0 ? 'Gratis' : `Mulai ${formatMoney(String(minFee))}`;
+
+  if (delivery.method === 'BRANCH_COURIER') {
+    return { Icon: Truck, priceBadge, isFree: minFee <= 0 };
+  }
+  const hasInstant = delivery.couriers.some((c) =>
+    /GOJEK|GOSEND|GRAB|LALAMOVE|INSTANT/i.test(c.provider),
+  );
+  return {
+    Icon: hasInstant ? Bike : Package,
+    priceBadge,
+    isFree: minFee <= 0,
+  };
+}
+
+function getPaymentVisual(pay: PublicCheckoutPaymentOption): {
+  Icon: typeof QrCode;
+  badgeText: string;
+  badgeTone: string;
+} {
+  if (pay.method === 'QRIS_DYNAMIC') {
+    return {
+      Icon: QrCode,
+      badgeText: pay.provider_label ? `Otomatis · ${pay.provider_label}` : 'Verifikasi Otomatis',
+      badgeTone: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+    };
+  }
+  if (pay.method === 'QRIS_STATIC') {
+    return {
+      Icon: QrCode,
+      badgeText: 'Unggah Bukti Bayar',
+      badgeTone: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+    };
+  }
+  return {
+    Icon: Banknote,
+    badgeText: 'Bayar di Kasir',
+    badgeTone: 'bg-paper-deep text-ink-soft ring-line',
+  };
+}
 
 function StorefrontCartRowQtyInput({
   item,
@@ -123,10 +206,10 @@ function StorefrontCartRowQtyInput({
 }
 
 /**
- * Slide-over Checkout Drawer Toko Online Cabang dengan fixed bottom footer:
- * - Daftar item keranjang (stepper - [input qty manual] + dan tombol hapus)
- * - Seksi terkelompok rapi: Data Penerima, Pengiriman & Alamat Wilayah Berjenjang, Metode Pembayaran,
- *   Promo & Voucher, Ringkasan Biaya, serta Persetujuan Legal
+ * Slide-over Checkout Drawer 3-Langkah Visual dengan fixed bottom footer:
+ * 1. Ringkasan Keranjang & Promo
+ * 2. Data Penerima & Pengiriman (kartu radio ikon interaktif + sub-kurir)
+ * 3. Metode Pembayaran & Total (kartu radio QRIS / Bayar di Lokasi + ringkasan & persetujuan)
  */
 export function BranchStorefrontCheckoutDrawer({
   open,
@@ -134,6 +217,7 @@ export function BranchStorefrontCheckoutDrawer({
   profile,
   promos,
   checkoutOptions,
+  isLoggedInAutofilled = false,
   cart,
   totalCartQty,
   stockMap,
@@ -147,12 +231,10 @@ export function BranchStorefrontCheckoutDrawer({
   onChangeField,
   onSelectDeliveryMethod,
   onSelectPaymentMethod,
-  deliverySelectOptions,
-  courierSelectOptions,
-  paymentSelectOptions,
+  deliveryMethods,
+  availablePaymentMethods,
   activeDeliveryObj,
   activeCourierObj,
-  activePaymentObj,
   podAutoSwitchedNotice,
   courierBlockedByMissingQris,
   coords,
@@ -187,13 +269,20 @@ export function BranchStorefrontCheckoutDrawer({
       open={open}
       size="lg"
       title={`Keranjang & Checkout (${totalCartQty})`}
-      description={`Selesaikan pesanan Anda di ${profile.branch_name}. Opsi pengiriman & pembayaran menyesuaikan fasilitas cabang.`}
+      description={`Selesaikan pesanan Anda di ${profile.branch_name} dalam 3 langkah mudah.`}
       onClose={onClose}
       footer={
         cart.length > 0 ? (
           <div className="flex w-full flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-left">
-              <p className="text-[11px] font-medium text-ink-mute">Estimasi Total</p>
+              <div className="flex items-center gap-2">
+                <p className="text-[11px] font-medium text-ink-mute">Estimasi Total</p>
+                {validatedDiscountAmount > 0 && (
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                    Hemat {formatMoney(String(validatedDiscountAmount))}
+                  </span>
+                )}
+              </div>
               <p className="font-mono text-lg font-bold leading-tight text-forest-800">
                 {formatMoney(String(estimatedGrandTotal))}
               </p>
@@ -212,7 +301,7 @@ export function BranchStorefrontCheckoutDrawer({
                 form={STOREFRONT_CHECKOUT_FORM_ID}
                 loading={checkoutPending}
                 disabled={cart.length === 0 || courierBlockedByMissingQris}
-                iconLeft={<Truck className="h-4 w-4" />}
+                iconLeft={<ShoppingCart className="h-4 w-4" />}
               >
                 Buat Pesanan
               </Button>
@@ -239,22 +328,23 @@ export function BranchStorefrontCheckoutDrawer({
           onSubmit={onSubmitForm}
           className="space-y-5"
         >
-          {/* 1. Daftar Item Keranjang */}
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
-                Item Belanja ({cart.length} produk · {totalCartQty} item)
-              </p>
-              <button
-                type="button"
-                onClick={onClearCart}
-                className="text-xs font-medium text-danger-600 hover:underline"
-              >
-                Kosongkan keranjang
-              </button>
-            </div>
+          {/* LANGKAH 1: Ringkasan Keranjang & Promo */}
+          <section className="space-y-4 rounded-2xl border border-line bg-paper/40 p-4">
+            <StepCardHeader
+              step={1}
+              title={`Ringkasan Keranjang & Promo (${cart.length} produk · ${totalCartQty} item)`}
+              action={
+                <button
+                  type="button"
+                  onClick={onClearCart}
+                  className="text-xs font-medium text-rose-600 hover:underline"
+                >
+                  Kosongkan keranjang
+                </button>
+              }
+            />
 
-            <ul className="divide-y divide-line rounded-xl border border-line bg-white">
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
               {cart.map((item) => {
                 const maxStock = stockMap.has(item.variant_id)
                   ? (stockMap.get(item.variant_id) ?? null)
@@ -285,7 +375,7 @@ export function BranchStorefrontCheckoutDrawer({
                         type="button"
                         aria-label={`Hapus ${item.product_name}`}
                         onClick={() => onRemoveItem(item.variant_id)}
-                        className="rounded-lg p-1.5 text-ink-mute transition-colors hover:bg-danger-50 hover:text-danger-600"
+                        className="rounded-lg p-1.5 text-ink-mute transition-colors hover:bg-rose-50 hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -324,14 +414,36 @@ export function BranchStorefrontCheckoutDrawer({
                 );
               })}
             </ul>
+
+            <StorefrontPromoSelector
+              orgSlug={profile.org_slug}
+              branchCode={profile.branch_code}
+              promos={promos}
+              appliedCode={activePromoCode}
+              subtotalAmount={subtotalAmount}
+              validation={voucherValidation}
+              validating={voucherValidating}
+              validationError={voucherValidationError}
+              onRetryValidation={onRetryVoucherValidation}
+              onApplyCode={onApplyPromoCode}
+              onClearCode={onClearPromoCode}
+            />
           </section>
 
-          {/* 2. Data Penerima */}
-          <section className="space-y-3.5 rounded-xl border border-line bg-paper/45 p-4">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-mute">
-              <UserRound className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
-              <span>Data Penerima</span>
-            </div>
+          {/* LANGKAH 2: Data Penerima & Pengiriman */}
+          <section className="space-y-4 rounded-2xl border border-line bg-paper/40 p-4">
+            <StepCardHeader
+              step={2}
+              title="Data Penerima & Pengiriman"
+              action={
+                isLoggedInAutofilled ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                    Terisi dari akun
+                  </span>
+                ) : undefined
+              }
+            />
 
             <div className="grid gap-3.5 sm:grid-cols-2">
               <Field
@@ -354,12 +466,12 @@ export function BranchStorefrontCheckoutDrawer({
                 required
                 error={errors.customer_phone}
               >
-                <Input
+                <PhoneInput
                   id="sf-phone"
                   placeholder="Contoh: 081234567890"
                   invalid={Boolean(errors.customer_phone)}
                   value={values.customer_phone}
-                  onChange={(e) => onChangeField('customer_phone', e.target.value)}
+                  onValueChange={(v) => onChangeField('customer_phone', v)}
                 />
               </Field>
             </div>
@@ -379,63 +491,179 @@ export function BranchStorefrontCheckoutDrawer({
                 onChange={(e) => onChangeField('customer_email', e.target.value)}
               />
             </Field>
-          </section>
 
-          {/* 3. Pengiriman & Alamat Wilayah Berjenjang */}
-          <section className="space-y-3.5 rounded-xl border border-line bg-paper/45 p-4">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-mute">
-              <Truck className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
-              <span>Pengiriman &amp; Alamat</span>
+            {/* Kartu Radio Ikon Metode Pengiriman */}
+            <div className="space-y-2">
+              <p className="text-[13px] font-medium text-ink">
+                Metode pengiriman <span className="text-rose-600">*</span>
+              </p>
+              <div
+                role="radiogroup"
+                aria-label="Pilih metode pengiriman"
+                className="grid gap-2.5"
+              >
+                {deliveryMethods.map((delivery) => {
+                  const isSelected = values.delivery_method === delivery.method;
+                  const { Icon, priceBadge, isFree } = getDeliveryVisual(delivery);
+                  return (
+                    <button
+                      key={delivery.method}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => onSelectDeliveryMethod(delivery.method as DeliveryMethod)}
+                      className={cn(
+                        'touch-press flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all',
+                        isSelected
+                          ? 'border-forest-700 bg-forest-50/75 ring-2 ring-forest-600/20'
+                          : 'border-line bg-white hover:border-forest-500/60 hover:bg-paper/40',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors',
+                          isSelected
+                            ? 'bg-forest-700 text-white shadow-sm'
+                            : 'bg-paper-deep text-forest-800',
+                        )}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-ink">{delivery.label}</span>
+                          <span
+                            className={cn(
+                              'rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ring-1 ring-inset',
+                              isFree
+                                ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'
+                                : 'bg-paper-deep text-ink ring-line',
+                            )}
+                          >
+                            {priceBadge}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                          {delivery.description}
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                          isSelected
+                            ? 'border-forest-700 bg-forest-700 text-white'
+                            : 'border-line-strong bg-white',
+                        )}
+                        aria-hidden="true"
+                      >
+                        {isSelected && <Check className="h-3 w-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <Field
-                label="Metode pengiriman"
-                htmlFor="sf-method"
-                required
-                hint={activeDeliveryObj.description}
-              >
-                <Select
-                  id="sf-method"
-                  placeholder="Pilih metode pengiriman…"
-                  value={values.delivery_method}
-                  options={deliverySelectOptions}
-                  onChange={(e) => onSelectDeliveryMethod(e.target.value as DeliveryMethod)}
-                />
-              </Field>
+            {/* Pemilih Layanan Sub-Kurir (bila lebih dari 1 layanan seperti Biteship) */}
+            {activeDeliveryObj.couriers.length > 1 ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13px] font-medium text-ink">
+                    Pilih layanan kurir <span className="text-rose-600">*</span>
+                  </p>
+                  <span className="text-[11px] text-ink-mute">
+                    {activeDeliveryObj.couriers.length} opsi tersedia
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Pilih layanan kurir"
+                  className="grid max-h-60 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2"
+                >
+                  {activeDeliveryObj.couriers.map((courier) => {
+                    const isSelected = values.courier_provider === courier.provider;
+                    const feeVal = Number(courier.estimated_fee);
+                    const liveEta =
+                      isSelected && quoteData?.eta_label ? quoteData.eta_label : courier.eta_label;
+                    const liveFee =
+                      isSelected && quoteData?.total_shipping_fee
+                        ? Number(quoteData.total_shipping_fee)
+                        : feeVal;
 
-              <Field
-                label="Layanan kurir"
-                htmlFor="sf-courier"
-                required
-                hint={
-                  activeCourierObj
-                    ? `Estimasi tiba: ${estimatedEta}${
-                        quoteData?.mode === 'LIVE' ||
-                        activeCourierObj.source === 'BITESHIP_LIVE'
-                          ? ' · Tarif kurir otomatis'
-                          : ''
-                      }`
-                    : undefined
-                }
-              >
-                <Select
-                  id="sf-courier"
-                  placeholder="Pilih layanan kurir…"
-                  value={values.courier_provider}
-                  options={courierSelectOptions}
-                  onChange={(e) =>
-                    onChangeField('courier_provider', e.target.value as CourierProvider)
-                  }
-                />
-              </Field>
-            </div>
+                    return (
+                      <button
+                        key={courier.provider}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() =>
+                          onChangeField('courier_provider', courier.provider as CourierProvider)
+                        }
+                        className={cn(
+                          'touch-press flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition-all',
+                          isSelected
+                            ? 'border-forest-700 bg-white ring-2 ring-forest-600/20'
+                            : 'border-line bg-white/90 hover:border-forest-500/50 hover:bg-white',
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs font-semibold leading-snug text-ink">
+                            {courier.label}
+                          </span>
+                          <span
+                            className={cn(
+                              'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                              isSelected
+                                ? 'border-forest-700 bg-forest-700 text-white'
+                                : 'border-line-strong bg-white',
+                            )}
+                            aria-hidden="true"
+                          >
+                            {isSelected && <Check className="h-2.5 w-2.5" />}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-paper px-2 py-0.5 text-[10.5px] font-medium text-ink-soft">
+                            <Clock className="h-3 w-3 text-forest-700" aria-hidden="true" />
+                            <span>{liveEta || 'Estimasi reguler'}</span>
+                          </span>
+                          <span className="font-mono text-xs font-bold text-forest-800">
+                            {liveFee > 0 ? formatMoney(String(liveFee)) : 'Gratis'}
+                          </span>
+                        </div>
+
+                        {(courier.source === 'BITESHIP_LIVE' ||
+                          (isSelected && quoteData?.mode === 'LIVE')) && (
+                          <span className="w-fit rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+                            Tarif kurir otomatis
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : activeCourierObj ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2 text-ink-soft">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-forest-700" aria-hidden="true" />
+                  <span>
+                    <strong className="text-ink">{activeCourierObj.label}</strong>
+                    {estimatedEta ? ` · ${estimatedEta}` : ''}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold text-forest-800">
+                  {estimatedShipping === 0 ? 'Gratis' : formatMoney(String(estimatedShipping))}
+                </span>
+              </div>
+            ) : null}
 
             {values.delivery_method === 'BRANCH_COURIER' && !coords && (
-              <div className="space-y-2 rounded-xl border border-warn-500/45 bg-warn-50/75 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-warn-800">
+              <div className="space-y-2 rounded-xl border border-amber-400/55 bg-amber-50/85 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
                 <div className="flex items-start gap-2">
                   <MapPin
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn-600"
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700"
                     aria-hidden="true"
                   />
                   <span>
@@ -470,9 +698,9 @@ export function BranchStorefrontCheckoutDrawer({
             )}
 
             {values.delivery_method === 'BRANCH_COURIER' && coords && isQuoteError && (
-              <div className="flex items-start gap-2 rounded-xl border border-danger-500/45 bg-danger-50/75 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-danger-800">
+              <div className="flex items-start gap-2 rounded-xl border border-rose-400/50 bg-rose-50/85 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-rose-800">
                 <AlertTriangle
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger-600"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600"
                   aria-hidden="true"
                 />
                 <span>
@@ -519,33 +747,81 @@ export function BranchStorefrontCheckoutDrawer({
             </Field>
           </section>
 
-          {/* 4. Metode Pembayaran */}
-          <section className="space-y-3 rounded-xl border border-line bg-paper/45 p-4">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-mute">
-              <CreditCard className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />
-              <span>Metode Pembayaran</span>
-            </div>
+          {/* LANGKAH 3: Metode Pembayaran & Total */}
+          <section className="space-y-4 rounded-2xl border border-line bg-paper/40 p-4">
+            <StepCardHeader step={3} title="Metode Pembayaran & Total" />
 
-            <Field
-              label="Pilih metode pembayaran"
-              htmlFor="sf-pay"
-              required
-              hint={
-                activePaymentObj?.description ??
-                'Bayar di Lokasi hanya tersedia untuk Ambil Sendiri di Toko.'
-              }
-            >
-              <Select
-                id="sf-pay"
-                placeholder="Pilih metode pembayaran…"
-                disabled={courierBlockedByMissingQris}
-                value={activePaymentObj ? (values.payment_method ?? '') : ''}
-                options={paymentSelectOptions}
-                onChange={(e) =>
-                  onSelectPaymentMethod(e.target.value as StorefrontPaymentMethod)
-                }
-              />
-            </Field>
+            {/* Kartu Radio Ikon Metode Pembayaran */}
+            {!courierBlockedByMissingQris && availablePaymentMethods.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[13px] font-medium text-ink">
+                  Pilih metode pembayaran <span className="text-rose-600">*</span>
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-label="Pilih metode pembayaran"
+                  className="grid gap-2.5"
+                >
+                  {availablePaymentMethods.map((pay) => {
+                    const isSelected = values.payment_method === pay.method;
+                    const { Icon, badgeText, badgeTone } = getPaymentVisual(pay);
+                    return (
+                      <button
+                        key={pay.method}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => onSelectPaymentMethod(pay.method)}
+                        className={cn(
+                          'touch-press flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all',
+                          isSelected
+                            ? 'border-forest-700 bg-forest-50/75 ring-2 ring-forest-600/20'
+                            : 'border-line bg-white hover:border-forest-500/60 hover:bg-paper/40',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors',
+                            isSelected
+                              ? 'bg-forest-700 text-white shadow-sm'
+                              : 'bg-paper-deep text-forest-800',
+                          )}
+                        >
+                          <Icon className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-ink">{pay.label}</span>
+                            <span
+                              className={cn(
+                                'rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset',
+                                badgeTone,
+                              )}
+                            >
+                              {badgeText}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                            {pay.description}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            'mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                            isSelected
+                              ? 'border-forest-700 bg-forest-700 text-white'
+                              : 'border-line-strong bg-white',
+                          )}
+                          aria-hidden="true"
+                        >
+                          {isSelected && <Check className="h-3 w-3" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {(podAutoSwitchedNotice || values.delivery_method !== 'PICKUP') &&
               !courierBlockedByMissingQris && (
@@ -562,9 +838,9 @@ export function BranchStorefrontCheckoutDrawer({
               )}
 
             {courierBlockedByMissingQris && (
-              <div className="flex items-start gap-2 rounded-xl border border-warn-500/45 bg-warn-50/75 px-3 py-2.5 text-[11.5px] leading-relaxed text-warn-800">
+              <div className="flex items-start gap-2 rounded-xl border border-amber-400/55 bg-amber-50/85 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-900">
                 <Info
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn-600"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700"
                   aria-hidden="true"
                 />
                 <span>
@@ -589,62 +865,47 @@ export function BranchStorefrontCheckoutDrawer({
                   </span>
                 </div>
               )}
-          </section>
 
-          {/* 5. Promo & Voucher */}
-          <StorefrontPromoSelector
-            orgSlug={profile.org_slug}
-            branchCode={profile.branch_code}
-            promos={promos}
-            appliedCode={activePromoCode}
-            subtotalAmount={subtotalAmount}
-            validation={voucherValidation}
-            validating={voucherValidating}
-            validationError={voucherValidationError}
-            onRetryValidation={onRetryVoucherValidation}
-            onApplyCode={onApplyPromoCode}
-            onClearCode={onClearPromoCode}
-          />
-
-          {/* 6. Ringkasan Biaya */}
-          <section className="space-y-1.5 rounded-xl border border-line bg-paper/45 p-4 text-xs">
-            <div className="flex justify-between text-ink-soft">
-              <span>Subtotal produk ({totalCartQty} item)</span>
-              <span className="font-mono text-ink">{formatMoney(String(subtotalAmount))}</span>
-            </div>
-            {validatedDiscountAmount > 0 && (
-              <div className="flex justify-between text-forest-700">
-                <span>Diskon promo ({activePromoCode})</span>
-                <span className="font-mono font-semibold">
-                  -{formatMoney(String(validatedDiscountAmount))}
+            {/* Rincian Biaya */}
+            <div className="space-y-2 rounded-xl border border-line bg-white p-4 text-xs">
+              <div className="flex justify-between text-ink-soft">
+                <span>Subtotal produk ({totalCartQty} item)</span>
+                <span className="font-mono text-ink">{formatMoney(String(subtotalAmount))}</span>
+              </div>
+              {validatedDiscountAmount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Diskon promo ({activePromoCode})</span>
+                  <span className="font-mono font-semibold">
+                    -{formatMoney(String(validatedDiscountAmount))}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between text-ink-soft">
+                <span>
+                  Ongkos kirim{' '}
+                  {quoteData?.mode === 'LIVE' ? '(Tarif Otomatis)' : '(Estimasi)'}
+                </span>
+                <span className="font-mono text-ink">
+                  {estimatedShipping === 0 ? 'Gratis' : formatMoney(String(estimatedShipping))}
                 </span>
               </div>
-            )}
-            <div className="flex justify-between text-ink-soft">
-              <span>
-                Ongkos kirim{' '}
-                {quoteData?.mode === 'LIVE' ? '(Tarif Otomatis)' : '(Estimasi)'}
-              </span>
-              <span className="font-mono text-ink">
-                {estimatedShipping === 0 ? 'Gratis' : formatMoney(String(estimatedShipping))}
-              </span>
+              <div className="flex justify-between border-t border-line pt-2.5 text-sm font-semibold text-ink">
+                <span>Estimasi total bayar</span>
+                <span className="font-mono text-base font-bold text-forest-800">
+                  {formatMoney(String(estimatedGrandTotal))}
+                </span>
+              </div>
             </div>
-            <div className="flex justify-between border-t border-line pt-2 text-sm font-semibold text-ink">
-              <span>Estimasi total</span>
-              <span className="font-mono text-forest-800">
-                {formatMoney(String(estimatedGrandTotal))}
-              </span>
-            </div>
-          </section>
 
-          {/* 7. Legal Consent */}
-          <LegalConsentCheckbox
-            id="storefront-legal-consent"
-            checked={consentAccepted}
-            error={consentError}
-            contextLabel="Saya menyetujui data penerima & pengiriman diproses cabang dan kurir sesuai"
-            onChange={onConsentChange}
-          />
+            {/* Persetujuan Legal */}
+            <LegalConsentCheckbox
+              id="storefront-legal-consent"
+              checked={consentAccepted}
+              error={consentError}
+              contextLabel="Saya menyetujui data penerima & pengiriman diproses cabang dan kurir sesuai"
+              onChange={onConsentChange}
+            />
+          </section>
         </form>
       )}
     </Drawer>

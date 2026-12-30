@@ -44,6 +44,7 @@ export const cmsArticleFormSchema = z.object({
     .min(10, 'Ringkasan SEO minimal 10 karakter.')
     .max(600, 'Ringkasan SEO maksimal 600 karakter.'),
   category: z.string().trim().min(2, 'Kategori wajib dipilih.').max(60),
+  speciesTag: z.enum(['ALL', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'EXOTIC']),
   readingMinutes: z.coerce
     .number()
     .int('Estimasi baca harus bilangan bulat.')
@@ -67,23 +68,15 @@ export const cmsArticleFormSchema = z.object({
       'Tautan CTA harus berupa path relatif (/...) atau tautan publik https://.',
     ),
   targetDiscoverLabel: z.string().trim().min(2, 'Label CTA minimal 2 karakter.').max(160),
-  sections: z
-    .array(
-      z.object({
-        heading: z.string().trim().min(1, 'Judul bagian wajib diisi.').max(200),
-        paragraphs: z.array(z.string()),
-        checklist: z.array(z.string()),
-      }),
-    )
-    .max(30, 'Maksimal 30 bagian artikel.')
+  contentHtml: z
+    .string()
     .refine(
-      (sections) =>
-        sections.every(
-          (s) =>
-            s.paragraphs.some((p) => p.trim().length > 0) ||
-            s.checklist.some((c) => c.trim().length > 0),
-        ),
-      'Setiap bagian artikel wajib memiliki minimal 1 paragraf atau 1 poin checklist.',
+      (html) =>
+        html
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&nbsp;/gi, ' ')
+          .trim().length >= 20,
+      'Isi artikel minimal 20 karakter teks.',
     ),
   faqs: z
     .array(

@@ -21,6 +21,12 @@ import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
 import { AuditService } from '../audit/audit.service';
 import {
+  ModerateArticleDto,
+  ResolveArticleReportDto,
+  ToggleOrgAutoPublishArticlesDto,
+} from './articles-editorial.dto';
+import { ArticlesEditorialService } from './articles-editorial.service';
+import {
   UpdateBranchFeaturedAdDto,
   UpdateCmsArticleDto,
   UpdatePlatformPlanDto,
@@ -38,6 +44,7 @@ export class PlatformController {
   constructor(
     private readonly platformService: PlatformService,
     private readonly platformCms: PlatformCmsService,
+    private readonly articlesEditorial: ArticlesEditorialService,
     private readonly audit: AuditService,
   ) {}
 
@@ -156,10 +163,27 @@ export class PlatformController {
     );
   }
 
+  @Patch('tenants/:orgId/auto-publish-articles')
+  toggleOrgAutoPublishArticles(
+    @CurrentAuth() auth: AuthContext,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() dto: ToggleOrgAutoPublishArticlesDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.articlesEditorial.toggleOrgAutoPublishArticles(
+      auth,
+      orgId,
+      dto.enabled,
+      meta.correlationId || undefined,
+    );
+  }
+
   @Get('cms/articles')
   listCmsArticles(
     @Query('category') category?: string,
     @Query('status') status?: string,
+    @Query('moderation_status') moderationStatus?: string,
+    @Query('author_type') authorType?: string,
     @Query('q') q?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
@@ -167,10 +191,51 @@ export class PlatformController {
     return this.platformCms.listAllArticlesAdmin({
       category,
       status,
+      moderation_status: moderationStatus,
+      author_type: authorType,
       q,
       page,
       page_size: pageSize,
     });
+  }
+
+  @Post('cms/articles/:id/moderate')
+  @HttpCode(HttpStatus.OK)
+  moderateCmsArticle(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ModerateArticleDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.articlesEditorial.moderateArticle(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Get('cms/article-reports')
+  listCmsArticleReports(
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.articlesEditorial.listArticleReports({
+      status,
+      page,
+      page_size: pageSize,
+    });
+  }
+
+  @Patch('cms/article-reports/:id')
+  resolveCmsArticleReport(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResolveArticleReportDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.articlesEditorial.resolveArticleReport(
+      auth,
+      id,
+      dto,
+      meta.correlationId || undefined,
+    );
   }
 
   @Post('cms/articles')

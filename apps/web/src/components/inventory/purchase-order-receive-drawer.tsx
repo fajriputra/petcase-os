@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import type { PurchaseOrderItem, WarehouseItem } from './inventory.types';
@@ -262,18 +262,15 @@ export function PurchaseOrderReceiveDrawer({
                     htmlFor={`grn-qty-${ln.purchase_order_line_id}`}
                     required
                   >
-                    <Input
+                    <DecimalUnitInput
                       id={`grn-qty-${ln.purchase_order_line_id}`}
-                      type="number"
-                      min="0"
-                      max={ln.remaining}
-                      step="any"
+                      maxDecimals={4}
                       value={ln.quantity_received}
-                      onChange={(e) =>
+                      onValueChange={(v) =>
                         setGrnLines((prev) =>
                           prev.map((item) =>
                             item.purchase_order_line_id === ln.purchase_order_line_id
-                              ? { ...item, quantity_received: e.target.value }
+                              ? { ...item, quantity_received: v }
                               : item,
                           ),
                         )

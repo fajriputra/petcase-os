@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState, ErrorState } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { DecimalUnitInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -365,83 +365,76 @@ export function IcuLogsPanel({
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="FiO2 (%)" htmlFor="icu-fio2">
-              <Input
+              <DecimalUnitInput
                 id="icu-fio2"
-                type="number"
-                min={21}
-                max={100}
+                unit="%"
+                maxDecimals={1}
                 value={fio2}
-                onChange={(e) => setFio2(e.target.value)}
+                onValueChange={setFio2}
                 placeholder="Mis. 40"
               />
             </Field>
             <Field label="PEEP (cmH2O)" htmlFor="icu-peep">
-              <Input
+              <DecimalUnitInput
                 id="icu-peep"
-                type="number"
-                min={0}
-                max={30}
+                unit="cmH2O"
+                maxDecimals={1}
                 value={peep}
-                onChange={(e) => setPeep(e.target.value)}
+                onValueChange={setPeep}
                 placeholder="Mis. 5"
               />
             </Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="SpO2 (%)" htmlFor="icu-spo2">
-              <Input
+              <DecimalUnitInput
                 id="icu-spo2"
-                type="number"
-                min={0}
-                max={100}
+                unit="%"
+                maxDecimals={1}
                 value={spo2}
-                onChange={(e) => setSpo2(e.target.value)}
+                onValueChange={setSpo2}
                 placeholder="Mis. 98"
               />
             </Field>
             <Field label="EtCO2 (mmHg)" htmlFor="icu-etco2">
-              <Input
+              <DecimalUnitInput
                 id="icu-etco2"
-                type="number"
-                min={0}
-                max={120}
+                unit="mmHg"
+                maxDecimals={1}
                 value={etco2}
-                onChange={(e) => setEtco2(e.target.value)}
+                onValueChange={setEtco2}
                 placeholder="Mis. 35"
               />
             </Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Tidal Vol (mL)" htmlFor="icu-tv">
-              <Input
+              <DecimalUnitInput
                 id="icu-tv"
-                type="number"
-                min={10}
-                max={2000}
+                unit="mL"
+                maxDecimals={0}
                 value={tidalVolume}
-                onChange={(e) => setTidalVolume(e.target.value)}
+                onValueChange={setTidalVolume}
                 placeholder="Opsional"
               />
             </Field>
             <Field label="Laju Napas (/mnt)" htmlFor="icu-rr">
-              <Input
+              <DecimalUnitInput
                 id="icu-rr"
-                type="number"
-                min={1}
-                max={120}
+                unit="rpm"
+                maxDecimals={0}
                 value={respRate}
-                onChange={(e) => setRespRate(e.target.value)}
+                onValueChange={setRespRate}
                 placeholder="Opsional"
               />
             </Field>
             <Field label="MAP (mmHg)" htmlFor="icu-map">
-              <Input
+              <DecimalUnitInput
                 id="icu-map"
-                type="number"
-                min={0}
-                max={300}
+                unit="mmHg"
+                maxDecimals={1}
                 value={mapMmhg}
-                onChange={(e) => setMapMmhg(e.target.value)}
+                onValueChange={setMapMmhg}
                 placeholder="Opsional"
               />
             </Field>

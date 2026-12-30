@@ -4,7 +4,7 @@ import { Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { Field, Input, PhoneInput, Textarea } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { toast } from '@/stores/toast.store';
 import type {
@@ -129,10 +129,12 @@ export function PlatformCmsSiteProfilePanel({
             required
             error={errors.support_whatsapp}
           >
-            <Input
+            <PhoneInput
               id="sp-wa"
+              emitFormatted
+              invalid={Boolean(errors.support_whatsapp)}
               value={profile.support_whatsapp}
-              onChange={(e) => setProfile({ ...profile, support_whatsapp: e.target.value })}
+              onValueChange={(v) => setProfile({ ...profile, support_whatsapp: v })}
             />
           </Field>
           <Field

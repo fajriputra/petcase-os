@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, Field, Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -194,15 +194,12 @@ export function ExpenseFormDrawer({
         </Field>
 
         <Field label="Nominal (Rp)" htmlFor="exp-amt" required error={form.errors.amount}>
-          <Input
+          <CurrencyInput
             id="exp-amt"
-            type="number"
-            min="1"
-            step="any"
             placeholder="450000"
             invalid={Boolean(form.errors.amount)}
             value={form.values.amount}
-            onChange={(e) => form.setValue('amount', e.target.value)}
+            onValueChange={(v) => form.setValue('amount', v)}
           />
         </Field>
 

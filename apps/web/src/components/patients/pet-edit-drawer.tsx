@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CodeInput, Field, Input, Select } from '@/components/ui/field';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -229,12 +229,13 @@ export function PetEditDrawer({ open, onClose, orgId, pet }: PetEditDrawerProps)
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nomor microchip" htmlFor="microchip_no" error={form.errors.microchip_no}>
-            <Input
+            <CodeInput
               id="microchip_no"
+              mode="microchip"
               placeholder="Opsional"
               invalid={Boolean(form.errors.microchip_no)}
               value={form.values.microchip_no ?? ''}
-              onChange={(e) => form.setValue('microchip_no', e.target.value)}
+              onValueChange={(v) => form.setValue('microchip_no', v)}
             />
           </Field>
 

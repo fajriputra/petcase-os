@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/field';
+import { CurrencyInput, Field, Input } from '@/components/ui/field';
 import type { BoardingCustomTierFormProps } from './pet-services.types';
 
 export function BoardingCustomTierForm({
@@ -27,11 +27,11 @@ export function BoardingCustomTierForm({
           />
         </Field>
         <Field label="Tarif default harian (opsional)" htmlFor="ct-rate">
-          <Input
+          <CurrencyInput
             id="ct-rate"
             placeholder="Contoh: 225000"
             value={rate}
-            onChange={(e) => onRateChange(e.target.value)}
+            onValueChange={(v) => onRateChange(v)}
           />
         </Field>
       </div>

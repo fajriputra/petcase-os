@@ -1,0 +1,14 @@
+{
+  "name": "@petcare/device-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pawsnora Local Device Bridge — Jembatan LAN ringan untuk Printer Thermal ESC/POS + Laci Kasir, Printer Label ZPL/TSPL, Analyzer Lab HL7 (MLLP TCP), dan Webhook DICOM Radiologi (USG/X-Ray).",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "check": "node --check src/index.mjs && node --check src/escpos.mjs && node --check src/hl7-listener.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

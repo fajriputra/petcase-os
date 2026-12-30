@@ -82,6 +82,8 @@ export const SYSTEM_ROLE_BLUEPRINTS: readonly SystemRoleBlueprint[] = [
       'hospital.advanced.manage',
       'intelligence.read',
       'intelligence.manage',
+      'content.article.write',
+      'community.post.as_business',
     ],
   },
   {
@@ -128,6 +130,8 @@ export const SYSTEM_ROLE_BLUEPRINTS: readonly SystemRoleBlueprint[] = [
       'hospital.advanced.manage',
       'intelligence.read',
       'intelligence.manage',
+      'content.article.write',
+      'community.post.as_business',
     ],
   },
   {

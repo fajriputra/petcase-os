@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
+  BookOpenCheck,
   Building2,
   CalendarClock,
   Copy,
@@ -59,6 +60,7 @@ export function PlatformTenantsView() {
   const [featuredOnly, setFeaturedOnly] = useState(initialFeatured);
   const [editing, setEditing] = useState<FeaturedAdDraft | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
+  const [togglingAutoPublishOrgId, setTogglingAutoPublishOrgId] = useState<string | null>(null);
 
   useEffect(() => {
     const paramStatus = searchParams.get('status');
@@ -120,6 +122,31 @@ export function PlatformTenantsView() {
       setEditorError(msg);
       toast.error(msg);
     },
+  });
+
+  const toggleAutoPublishMutation = useMutation({
+    mutationFn: ({ orgId, enabled }: { orgId: string; orgName: string; enabled: boolean }) => {
+      setTogglingAutoPublishOrgId(orgId);
+      return apiRequest<{ id: string; auto_publish_articles: boolean }>(
+        `/platform/tenants/${orgId}/auto-publish-articles`,
+        {
+          method: 'PATCH',
+          body: { enabled },
+        },
+      );
+    },
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.enabled
+          ? `Auto-Publish Artikel diaktifkan untuk ${vars.orgName}. Artikel bisnis ini kini langsung terbit ke /guides tanpa antrean moderasi.`
+          : `Auto-Publish Artikel dinonaktifkan untuk ${vars.orgName}. Artikel baru akan masuk antrean moderasi default.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['platform', 'tenants'] });
+    },
+    onError: (err) => {
+      toast.error(describeApiError(err, 'Gagal memperbarui pengaturan Auto-Publish Artikel.'));
+    },
+    onSettled: () => setTogglingAutoPublishOrgId(null),
   });
 
   const rawTenants = tenantsQuery.data?.data ?? [];
@@ -328,6 +355,12 @@ export function PlatformTenantsView() {
                           {formatEnumLabel(org.subscription_status)}
                         </Badge>
                       )}
+                      <Badge tone={org.auto_publish_articles ? 'ok' : 'neutral'}>
+                        <BookOpenCheck className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                        {org.auto_publish_articles
+                          ? 'Auto-Publish Artikel: Aktif'
+                          : 'Artikel: Moderasi Default'}
+                      </Badge>
                     </div>
                     <p className="mt-1 font-mono text-xs text-ink-mute">
                       /{org.slug} · {org.active_branches_count} cabang aktif ·{' '}
@@ -337,6 +370,23 @@ export function PlatformTenantsView() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant={org.auto_publish_articles ? 'secondary' : 'primary'}
+                      loading={togglingAutoPublishOrgId === org.id}
+                      iconLeft={<BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+                      onClick={() =>
+                        toggleAutoPublishMutation.mutate({
+                          orgId: org.id,
+                          orgName: org.name,
+                          enabled: !org.auto_publish_articles,
+                        })
+                      }
+                    >
+                      {org.auto_publish_articles
+                        ? 'Nonaktifkan Auto-Publish'
+                        : 'Aktifkan Auto-Publish Artikel'}
+                    </Button>
                     <Button
                       size="sm"
                       variant="ghost"

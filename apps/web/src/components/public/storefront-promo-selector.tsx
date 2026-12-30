@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
+import { CodeInput, Input } from '@/components/ui/field';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -249,9 +249,10 @@ export function StorefrontPromoSelector({
       ) : (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <Input
+            <CodeInput
+              mode="promo"
               value={manualInput}
-              onChange={(e) => setManualInput(e.target.value)}
+              onValueChange={setManualInput}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -259,7 +260,7 @@ export function StorefrontPromoSelector({
                 }
               }}
               placeholder="Ketik kode promo (peka huruf besar/kecil)…"
-              className="h-9 bg-white font-mono text-xs"
+              className="h-9 bg-white text-xs"
             />
             <Button
               type="button"

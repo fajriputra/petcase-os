@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Alert } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { CurrencyInput, Field, Input, Select, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { useCustomerCombobox, usePetCombobox } from '@/hooks/use-entity-comboboxes';
@@ -236,11 +236,11 @@ export function BoardingReservationCreateForm({
         />
         {form.values.require_deposit && (
           <Field label="Nominal DP Wajib (Rp)" error={form.errors.deposit_amount} required>
-            <Input
+            <CurrencyInput
               placeholder="Contoh: 100000"
               value={form.values.deposit_amount ?? ''}
               hasError={Boolean(form.errors.deposit_amount)}
-              onChange={(e) => form.setValue('deposit_amount', e.target.value)}
+              onValueChange={(v) => form.setValue('deposit_amount', v)}
             />
           </Field>
         )}

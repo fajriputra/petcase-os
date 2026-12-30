@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CodeInput, Field, Input, Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -174,12 +174,13 @@ export function WarehouseFormDrawer({
               : 'Kosongkan agar sistem membuat kode otomatis berformat WH-<TIPE>-<NAMA>.'
           }
         >
-          <Input
+          <CodeInput
             id="wh-code"
+            mode="upper"
             value={form.values.code}
             invalid={Boolean(form.errors.code)}
             placeholder="Otomatis dari tipe & nama gudang"
-            onChange={(e) => form.setValue('code', e.target.value)}
+            onValueChange={(v) => form.setValue('code', v)}
             onBlur={() => form.blur('code')}
           />
         </Field>

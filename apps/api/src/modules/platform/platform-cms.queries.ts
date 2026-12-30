@@ -3,13 +3,16 @@ export const COUNT_CMS_ARTICLES_SQL = `
   FROM platform_cms_articles
   WHERE ($1::boolean IS NULL OR is_published = $1::boolean)
     AND ($2::text IS NULL OR lower(category) = lower($2::text))
+    AND ($3::text IS NULL OR moderation_status = $3::text)
+    AND ($4::text IS NULL OR author_type = $4::text)
     AND (
-      $3::text IS NULL
-      OR title ILIKE '%' || $3::text || '%'
-      OR summary ILIKE '%' || $3::text || '%'
-      OR category ILIKE '%' || $3::text || '%'
-      OR slug ILIKE '%' || $3::text || '%'
-      OR COALESCE(author_name, '') ILIKE '%' || $3::text || '%'
+      $5::text IS NULL
+      OR title ILIKE '%' || $5::text || '%'
+      OR summary ILIKE '%' || $5::text || '%'
+      OR category ILIKE '%' || $5::text || '%'
+      OR slug ILIKE '%' || $5::text || '%'
+      OR COALESCE(author_name, '') ILIKE '%' || $5::text || '%'
+      OR COALESCE(author_org_name, '') ILIKE '%' || $5::text || '%'
     )
 `;
 
@@ -17,31 +20,45 @@ export const LIST_CMS_ARTICLES_PAGED_SQL = `
   SELECT id, slug, title, summary, category, reading_minutes, cover_image_url,
          target_discover_href, target_discover_label, recommended_business_type,
          keywords_json, sections_json, faqs_json,
-         author_name, author_role, author_org_slug, author_branch_code,
+         content_json, content_html, author_type,
+         author_name, author_role, author_org_slug, author_org_name,
+         author_branch_code, author_branch_name, author_branch_city,
+         author_pet_name, species_tag, moderation_status, moderation_note,
+         views_count, likes_count, bookmarks_count,
          is_published, published_at, created_at, updated_at
   FROM platform_cms_articles
   WHERE ($1::boolean IS NULL OR is_published = $1::boolean)
     AND ($2::text IS NULL OR lower(category) = lower($2::text))
+    AND ($3::text IS NULL OR moderation_status = $3::text)
+    AND ($4::text IS NULL OR author_type = $4::text)
     AND (
-      $3::text IS NULL
-      OR title ILIKE '%' || $3::text || '%'
-      OR summary ILIKE '%' || $3::text || '%'
-      OR category ILIKE '%' || $3::text || '%'
-      OR slug ILIKE '%' || $3::text || '%'
-      OR COALESCE(author_name, '') ILIKE '%' || $3::text || '%'
+      $5::text IS NULL
+      OR title ILIKE '%' || $5::text || '%'
+      OR summary ILIKE '%' || $5::text || '%'
+      OR category ILIKE '%' || $5::text || '%'
+      OR slug ILIKE '%' || $5::text || '%'
+      OR COALESCE(author_name, '') ILIKE '%' || $5::text || '%'
+      OR COALESCE(author_org_name, '') ILIKE '%' || $5::text || '%'
     )
-  ORDER BY published_at DESC, created_at DESC
-  LIMIT $4 OFFSET $5
+  ORDER BY
+    CASE moderation_status WHEN 'PENDING_REVIEW' THEN 0 ELSE 1 END ASC,
+    published_at DESC,
+    created_at DESC
+  LIMIT $6 OFFSET $7
 `;
 
 export const FIND_CMS_ARTICLE_BY_SLUG_SQL = `
   SELECT id, slug, title, summary, category, reading_minutes, cover_image_url,
          target_discover_href, target_discover_label, recommended_business_type,
          keywords_json, sections_json, faqs_json,
-         author_name, author_role, author_org_slug, author_branch_code,
+         content_json, content_html, author_type,
+         author_name, author_role, author_org_slug, author_org_name,
+         author_branch_code, author_branch_name, author_branch_city,
+         author_pet_name, species_tag, moderation_status, moderation_note,
+         views_count, likes_count, bookmarks_count,
          is_published, published_at, created_at, updated_at
   FROM platform_cms_articles
-  WHERE slug = $1 AND ($2::boolean = false OR is_published = true)
+  WHERE slug = $1 AND ($2::boolean = false OR (is_published = true AND moderation_status = 'PUBLISHED'))
   LIMIT 1
 `;
 
@@ -49,7 +66,11 @@ export const FIND_CMS_ARTICLE_BY_ID_SQL = `
   SELECT id, slug, title, summary, category, reading_minutes, cover_image_url,
          target_discover_href, target_discover_label, recommended_business_type,
          keywords_json, sections_json, faqs_json,
-         author_name, author_role, author_org_slug, author_branch_code,
+         content_json, content_html, author_type,
+         author_name, author_role, author_org_slug, author_org_name,
+         author_branch_code, author_branch_name, author_branch_city,
+         author_pet_name, species_tag, moderation_status, moderation_note,
+         views_count, likes_count, bookmarks_count,
          is_published, published_at, created_at, updated_at
   FROM platform_cms_articles
   WHERE id = $1::uuid
@@ -61,6 +82,7 @@ export const INSERT_CMS_ARTICLE_SQL = `
     id, slug, title, summary, category, reading_minutes, cover_image_url,
     target_discover_href, target_discover_label, recommended_business_type,
     keywords_json, sections_json, faqs_json,
+    content_json, content_html, species_tag, author_type, moderation_status,
     author_name, author_role, author_org_slug, author_branch_code,
     is_published, published_at, created_at, updated_at
   )
@@ -68,13 +90,18 @@ export const INSERT_CMS_ARTICLE_SQL = `
     gen_random_uuid(), $1, $2, $3, $4, $5, $6,
     $7, $8, $9,
     $10::jsonb, $11::jsonb, $12::jsonb,
-    $13, $14, $15, $16,
-    $17, NOW(), NOW(), NOW()
+    $13::jsonb, $14, $15, 'PLATFORM', CASE WHEN $20 THEN 'PUBLISHED' ELSE 'DRAFT' END,
+    $16, $17, $18, $19,
+    $20, NOW(), NOW(), NOW()
   )
   RETURNING id, slug, title, summary, category, reading_minutes, cover_image_url,
             target_discover_href, target_discover_label, recommended_business_type,
             keywords_json, sections_json, faqs_json,
-            author_name, author_role, author_org_slug, author_branch_code,
+            content_json, content_html, author_type,
+            author_name, author_role, author_org_slug, author_org_name,
+            author_branch_code, author_branch_name, author_branch_city,
+            author_pet_name, species_tag, moderation_status, moderation_note,
+            views_count, likes_count, bookmarks_count,
             is_published, published_at, created_at, updated_at
 `;
 
@@ -92,13 +119,25 @@ export const UPDATE_CMS_ARTICLE_SQL = `
       keywords_json = COALESCE($11::jsonb, keywords_json),
       sections_json = COALESCE($12::jsonb, sections_json),
       faqs_json = COALESCE($13::jsonb, faqs_json),
-      author_name = $14,
-      author_role = $15,
-      author_org_slug = $16,
-      author_branch_code = $17,
-      is_published = COALESCE($18, is_published),
+      content_json = CASE
+        WHEN $14::jsonb IS NOT NULL THEN $14::jsonb
+        WHEN $15::text IS NOT NULL THEN NULL
+        ELSE content_json
+      END,
+      content_html = COALESCE($15, content_html),
+      species_tag = COALESCE($16, species_tag),
+      author_name = $17,
+      author_role = $18,
+      author_org_slug = $19,
+      author_branch_code = $20,
+      is_published = COALESCE($21, is_published),
+      moderation_status = CASE
+        WHEN $21 = true THEN 'PUBLISHED'
+        WHEN $21 = false AND moderation_status = 'PUBLISHED' THEN 'DRAFT'
+        ELSE moderation_status
+      END,
       published_at = CASE
-        WHEN is_published = false AND COALESCE($18, is_published) = true THEN NOW()
+        WHEN is_published = false AND COALESCE($21, is_published) = true THEN NOW()
         ELSE published_at
       END,
       updated_at = NOW()
@@ -106,7 +145,11 @@ export const UPDATE_CMS_ARTICLE_SQL = `
   RETURNING id, slug, title, summary, category, reading_minutes, cover_image_url,
             target_discover_href, target_discover_label, recommended_business_type,
             keywords_json, sections_json, faqs_json,
-            author_name, author_role, author_org_slug, author_branch_code,
+            content_json, content_html, author_type,
+            author_name, author_role, author_org_slug, author_org_name,
+            author_branch_code, author_branch_name, author_branch_city,
+            author_pet_name, species_tag, moderation_status, moderation_note,
+            views_count, likes_count, bookmarks_count,
             is_published, published_at, created_at, updated_at
 `;
 
@@ -159,6 +202,7 @@ export const LIST_PLATFORM_TENANT_SUMMARIES_SQL = `
     o.name,
     o.business_type,
     o.status::text AS status,
+    o.auto_publish_articles,
     o.created_at
   FROM organizations o
   WHERE o.deleted_at IS NULL

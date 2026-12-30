@@ -4,8 +4,10 @@ import {
   IsArray,
   IsBoolean,
   IsDefined,
+  IsIn,
   IsISO8601,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -125,6 +127,19 @@ export class UpsertCmsArticleDto {
   faqs?: CmsArticleFaqDto[];
 
   @IsOptional()
+  @IsObject()
+  content_json?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300_000)
+  content_html?: string;
+
+  @IsOptional()
+  @IsIn(['ALL', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'EXOTIC'])
+  species_tag?: 'ALL' | 'CAT' | 'DOG' | 'BIRD' | 'RABBIT' | 'EXOTIC';
+
+  @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(120)
@@ -226,6 +241,19 @@ export class UpdateCmsArticleDto {
   @ValidateNested({ each: true })
   @Type(() => CmsArticleFaqDto)
   faqs?: CmsArticleFaqDto[];
+
+  @IsOptional()
+  @IsObject()
+  content_json?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300_000)
+  content_html?: string;
+
+  @IsOptional()
+  @IsIn(['ALL', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'EXOTIC'])
+  species_tag?: 'ALL' | 'CAT' | 'DOG' | 'BIRD' | 'RABBIT' | 'EXOTIC';
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

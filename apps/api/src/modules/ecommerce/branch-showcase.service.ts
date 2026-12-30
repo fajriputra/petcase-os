@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
@@ -18,6 +19,11 @@ import { AuditService } from '../audit/audit.service';
 import { ClamavScannerService } from '../files/clamav-scanner.service';
 import { detectMimeFromMagicBytes } from '../files/files.constants';
 import { stripImageMetadata } from '../files/image-sanitizer.util';
+import {
+  parseHttpByteRange,
+  resolveValidatedVideoDurationSeconds,
+  validateAndInspectVideoBuffer,
+} from '../community/community.constants';
 import type {
   UpdateBranchGalleryPhotoDto,
   UploadBranchGalleryPhotoDto,
@@ -462,7 +468,7 @@ export class BranchShowcaseService {
     return { gallery_photos: updated.photos };
   }
 
-  async readSignedPublicMedia(token: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  verifyPublicMediaToken(token: string): { objectKey: string; mimeType: string } {
     const dotIdx = token.lastIndexOf('.');
     if (dotIdx <= 0) {
       throw new DomainException({
@@ -487,11 +493,180 @@ export class BranchShowcaseService {
         message: 'Tanda tangan media publik tidak valid.',
       });
     }
-    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
-      k: string;
-      m: string;
+
+    let decoded: { k?: unknown; m?: unknown };
+    try {
+      decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+        k?: unknown;
+        m?: unknown;
+      };
+    } catch {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Payload media publik tidak valid.',
+      });
+    }
+
+    const objectKey = typeof decoded.k === 'string' ? decoded.k : '';
+    const mimeType = typeof decoded.m === 'string' ? decoded.m : '';
+    if (!objectKey || !mimeType || objectKey.startsWith('/') || objectKey.includes('..')) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Referensi objek media publik tidak valid.',
+      });
+    }
+    return { objectKey, mimeType };
+  }
+
+  verifySignedPublicMediaUrl(
+    url: string,
+    options?: {
+      expectedMimePrefixes?: string[];
+      expectedObjectKeyPrefixes?: string[];
+    },
+  ): { mimeType: string; objectKey: string } {
+    const prefix = '/api/v1/public/media/';
+    if (!url.startsWith(prefix)) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'URL media harus berasal dari unggahan resmi Pawsnora.',
+      });
+    }
+    const token = url.slice(prefix.length);
+    if (!token || /[\s/?#]/.test(token) || token.includes('..')) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Format token URL media tidak valid.',
+      });
+    }
+
+    let verified: { objectKey: string; mimeType: string };
+    try {
+      verified = this.verifyPublicMediaToken(token);
+    } catch {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Tanda tangan URL media tidak valid atau telah diubah.',
+      });
+    }
+
+    if (options?.expectedMimePrefixes && options.expectedMimePrefixes.length > 0) {
+      const mimeLower = verified.mimeType.toLowerCase();
+      const matchedMime = options.expectedMimePrefixes.some((p) =>
+        mimeLower.startsWith(p.toLowerCase()),
+      );
+      if (!matchedMime) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message: 'Tipe berkas media tidak sesuai dengan jenis lampiran yang diminta.',
+        });
+      }
+    }
+
+    if (options?.expectedObjectKeyPrefixes && options.expectedObjectKeyPrefixes.length > 0) {
+      const matchedPrefix = options.expectedObjectKeyPrefixes.some((p) =>
+        verified.objectKey.startsWith(p),
+      );
+      if (!matchedPrefix) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message: 'Sumber berkas media tidak diizinkan untuk konteks unggahan ini.',
+        });
+      }
+    }
+
+    return verified;
+  }
+
+  async openSignedPublicMediaStream(
+    token: string,
+    rangeHeader?: string,
+  ): Promise<
+    | { status: 416; totalSize: number; mimeType: string }
+    | {
+        status: 206;
+        stream: Readable;
+        mimeType: string;
+        totalSize: number;
+        start: number;
+        end: number;
+        contentLength: number;
+      }
+    | {
+        status: 200;
+        stream: Readable;
+        mimeType: string;
+        totalSize: number;
+        contentLength: number;
+      }
+  > {
+    const { objectKey, mimeType } = this.verifyPublicMediaToken(token);
+    const meta = await this.storage.headObject(objectKey);
+    if (!meta) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Media publik tidak ditemukan.',
+      });
+    }
+
+    const parsedRange = parseHttpByteRange(rangeHeader, meta.contentLength);
+    if (parsedRange.kind === 'unsatisfiable') {
+      return {
+        status: 416,
+        totalSize: meta.contentLength,
+        mimeType,
+      };
+    }
+
+    if (parsedRange.kind === 'range') {
+      const s3Range = `bytes=${parsedRange.start}-${parsedRange.end}`;
+      const ranged = await this.storage.getObjectStream(objectKey, s3Range);
+      if (!ranged) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Media publik tidak ditemukan.',
+        });
+      }
+      return {
+        status: 206,
+        stream: ranged.stream,
+        mimeType,
+        totalSize: meta.contentLength,
+        start: parsedRange.start,
+        end: parsedRange.end,
+        contentLength: parsedRange.length,
+      };
+    }
+
+    const full = await this.storage.getObjectStream(objectKey);
+    if (!full) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Media publik tidak ditemukan.',
+      });
+    }
+    return {
+      status: 200,
+      stream: full.stream,
+      mimeType,
+      totalSize: meta.contentLength,
+      contentLength: full.contentLength || meta.contentLength,
     };
-    const bytes = await this.storage.readFullObjectBytes(decoded.k);
+  }
+
+  async readSignedPublicMedia(token: string): Promise<{ buffer: Buffer; mimeType: string }> {
+    const { objectKey, mimeType } = this.verifyPublicMediaToken(token);
+    const bytes = await this.storage.readFullObjectBytes(objectKey);
     if (!bytes) {
       throw new DomainException({
         status: HttpStatus.NOT_FOUND,
@@ -499,7 +674,7 @@ export class BranchShowcaseService {
         message: 'Foto galeri tidak ditemukan.',
       });
     }
-    return { buffer: bytes, mimeType: decoded.m };
+    return { buffer: bytes, mimeType };
   }
 
   async listPublicPromos(query: {
@@ -747,6 +922,147 @@ export class BranchShowcaseService {
 
     const signedUrl = `/api/v1/public/media/${this.signPublicMediaToken(objectKey, detected)}`;
     return { assetId, objectKey, signedUrl, mimeType: detected };
+  }
+
+  /**
+   * Unggah gambar publik lintas-konteks (artikel /guides, momen komunitas, komentar)
+   * dengan validasi magic bytes, pemindaian ClamAV, penghapusan EXIF, dan tanda tangan HMAC.
+   */
+  async uploadGlobalPublicImage(params: {
+    ownerUserId: string;
+    folder: 'guide-media' | 'community-photos' | 'community-comments';
+    dataUrl: string;
+  }): Promise<{ assetId: string; objectKey: string; signedUrl: string; mimeType: string; sizeBytes: number }> {
+    const match = /^data:([^;]+);base64,(.+)$/.exec(params.dataUrl.trim());
+    const rawBase64 = match ? match[2]! : params.dataUrl.trim();
+    const buffer = Buffer.from(rawBase64, 'base64');
+
+    if (buffer.length === 0 || buffer.length > MAX_PHOTO_BYTES) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Ukuran gambar tidak valid (maksimal 5 MB).',
+      });
+    }
+
+    const detected = detectMimeFromMagicBytes(buffer.subarray(0, 64));
+    if (!detected || !['image/jpeg', 'image/png', 'image/webp'].includes(detected)) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Format gambar harus JPG, PNG, atau WebP yang valid.',
+      });
+    }
+
+    const scanRes = await this.clamav.scanBuffer(buffer);
+    if (!scanRes.clean) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Gambar ditolak karena terdeteksi potensi ancaman keamanan oleh antivirus.',
+      });
+    }
+
+    const sanitized =
+      detected === 'image/jpeg' || detected === 'image/png'
+        ? stripImageMetadata(buffer, detected)
+        : { buffer, stripped: false };
+
+    const ext = detected === 'image/png' ? 'png' : detected === 'image/webp' ? 'webp' : 'jpg';
+    const assetId = crypto.randomUUID();
+    const safeOwner = params.ownerUserId.replace(/[^a-zA-Z0-9-]/g, '');
+    const objectKey = `public/${params.folder}/${safeOwner}/${assetId}.${ext}`;
+
+    await this.storage.putObjectBuffer({
+      objectKey,
+      body: sanitized.buffer,
+      contentType: detected,
+    });
+
+    const signedUrl = `/api/v1/public/media/${this.signPublicMediaToken(objectKey, detected)}`;
+    return {
+      assetId,
+      objectKey,
+      signedUrl,
+      mimeType: detected,
+      sizeBytes: sanitized.buffer.length,
+    };
+  }
+
+  /**
+   * Unggah video pendek publik (< 30 detik, MP4/WebM, maks 20 MB) untuk media sosial komunitas.
+   */
+  async uploadGlobalPublicVideo(params: {
+    ownerUserId: string;
+    buffer: Buffer;
+    declaredMimeType?: string;
+    durationSeconds?: number;
+  }): Promise<{
+    assetId: string;
+    objectKey: string;
+    signedUrl: string;
+    mimeType: string;
+    sizeBytes: number;
+    durationSeconds: number;
+  }> {
+    const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+    if (params.buffer.length === 0 || params.buffer.length > MAX_VIDEO_BYTES) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Ukuran video harus lebih dari 0 dan maksimal 20 MB.',
+      });
+    }
+
+    const inspected = validateAndInspectVideoBuffer(params.buffer);
+    if (!inspected) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message:
+          'Format video tidak valid. Unggah berkas MP4 (ISO BMFF) atau WebM yang sah.',
+      });
+    }
+
+    const validatedDuration = resolveValidatedVideoDurationSeconds(
+      inspected.durationSeconds,
+      params.durationSeconds,
+    );
+
+    const scanRes = await this.clamav.scanBuffer(params.buffer);
+    if (!scanRes.clean) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message: 'Video ditolak karena terdeteksi potensi ancaman keamanan oleh antivirus.',
+      });
+    }
+
+    const mimeType = inspected.mimeType;
+    const ext = inspected.format;
+    const assetId = crypto.randomUUID();
+    const safeOwner = params.ownerUserId.replace(/[^a-zA-Z0-9-]/g, '');
+    const objectKey = `public/community-videos/${safeOwner}/${assetId}.${ext}`;
+
+    await this.storage.putObjectBuffer({
+      objectKey,
+      body: params.buffer,
+      contentType: mimeType,
+    });
+
+    const signedUrl = `/api/v1/public/media/${this.signPublicMediaToken(objectKey, mimeType)}`;
+    return {
+      assetId,
+      objectKey,
+      signedUrl,
+      mimeType,
+      sizeBytes: params.buffer.length,
+      durationSeconds: validatedDuration,
+    };
   }
 
   private signPublicMediaToken(objectKey: string, mimeType: string): string {

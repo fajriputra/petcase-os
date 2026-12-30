@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRight, Search, ShoppingBag, ShoppingCart, Tag, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
 import { parseAvailableStock } from '@/components/shared/stock-status-badge.utils';
@@ -48,6 +48,7 @@ import {
   StorefrontActiveOrderBanner,
   StorefrontOrderPaymentModal,
 } from './storefront-order-created-card';
+import { useStorefrontSessionProfile } from './storefront-session-autofill';
 
 const ACTIVE_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -60,6 +61,7 @@ export function BranchStorefrontShopTab({
   checkoutOptions,
 }: BranchStorefrontShopTabProps) {
   const isMobile = useIsMobile();
+  const sessionProfile = useStorefrontSessionProfile();
   const {
     coords,
     locationLabel,
@@ -176,7 +178,46 @@ export function BranchStorefrontShopTab({
     payment_method: defaultPayment,
   });
   const setFormValue = form.setValue;
+  const autofilledFieldsRef = useRef({ name: false, phone: false, email: false });
   const [podAutoSwitchedNotice, setPodAutoSwitchedNotice] = useState(false);
+
+  // Isi otomatis data penerima dari akun pelanggan yang sedang login (hanya jika field masih kosong)
+  useEffect(() => {
+    if (!sessionProfile.isAuthenticated) return;
+    if (
+      sessionProfile.customerName &&
+      !autofilledFieldsRef.current.name &&
+      !form.values.customer_name.trim()
+    ) {
+      autofilledFieldsRef.current.name = true;
+      setFormValue('customer_name', sessionProfile.customerName);
+    }
+    if (
+      sessionProfile.customerPhone &&
+      !autofilledFieldsRef.current.phone &&
+      !form.values.customer_phone.trim()
+    ) {
+      autofilledFieldsRef.current.phone = true;
+      setFormValue('customer_phone', sessionProfile.customerPhone);
+    }
+    if (
+      sessionProfile.customerEmail &&
+      !autofilledFieldsRef.current.email &&
+      !form.values.customer_email.trim()
+    ) {
+      autofilledFieldsRef.current.email = true;
+      setFormValue('customer_email', sessionProfile.customerEmail);
+    }
+  }, [
+    sessionProfile.isAuthenticated,
+    sessionProfile.customerName,
+    sessionProfile.customerPhone,
+    sessionProfile.customerEmail,
+    form.values.customer_name,
+    form.values.customer_phone,
+    form.values.customer_email,
+    setFormValue,
+  ]);
 
   const availablePaymentMethods = useMemo(
     () =>
@@ -364,8 +405,12 @@ export function BranchStorefrontShopTab({
       handlePromoCodeChange('');
       setConsentAccepted(false);
       setConsentError(null);
+      autofilledFieldsRef.current = { name: false, phone: false, email: false };
       form.reset({
         ...PUBLIC_CHECKOUT_INITIAL,
+        customer_name: sessionProfile.customerName,
+        customer_phone: sessionProfile.customerPhone,
+        customer_email: sessionProfile.customerEmail,
         delivery_method: defaultDelivery.method,
         courier_provider: defaultCourier,
         payment_method: defaultPayment,
@@ -632,22 +677,6 @@ export function BranchStorefrontShopTab({
   const estimatedGrandTotal =
     Math.max(0, subtotalAmount - validatedDiscountAmount) + estimatedShipping;
 
-  const deliverySelectOptions = deliveryMethods.map((d) => ({
-    value: d.method,
-    label: d.label,
-  }));
-  const courierSelectOptions = activeDeliveryObj.couriers.map((c) => {
-    const feeVal = Number(c.estimated_fee);
-    const feeLabel = feeVal > 0 ? ` · est. ${formatMoney(String(feeVal))}` : ' · Gratis';
-    return {
-      value: c.provider,
-      label: `${c.label}${feeLabel}`,
-    };
-  });
-  const paymentSelectOptions = availablePaymentMethods.map((p) => ({
-    value: p.method,
-    label: p.label,
-  }));
   const courierBlockedByMissingQris =
     form.values.delivery_method !== 'PICKUP' && availablePaymentMethods.length === 0;
 
@@ -696,8 +725,10 @@ export function BranchStorefrontShopTab({
     checkoutMutation.mutate(values);
   });
 
+  const liveNetSubtotal = Math.max(0, subtotalAmount - validatedDiscountAmount);
+
   return (
-    <div id="storefront-checkout-panel" className={cn('space-y-5', cart.length > 0 ? 'pb-24' : '')}>
+    <div id="storefront-checkout-panel" className={cn('space-y-5', cart.length > 0 ? 'pb-28' : '')}>
       {activeOrderSummary && !paymentModalOpen && (
         <StorefrontActiveOrderBanner
           order={activeOrderSummary}
@@ -864,30 +895,50 @@ export function BranchStorefrontShopTab({
         )}
       </Panel>
 
-      {/* Sticky Floating Bottom Checkout Bar */}
-      {cart.length > 0 && (
-        <div className="sticky bottom-4 z-30">
-          <div className="mx-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-forest-700/30 bg-forest-900 px-4 py-3.5 text-paper shadow-xl sm:px-5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-                <ShoppingCart className="h-5 w-5 text-paper" aria-hidden="true" />
+      {/* Sticky Floating Cart Bar (melayang di atas mobile bottom nav saat drawer checkout tertutup) */}
+      {cart.length > 0 && !checkoutDrawerOpen && !paymentModalOpen && (
+        <div className="fixed bottom-20 left-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 lg:bottom-5">
+          <div className="animate-sheet-up flex items-center justify-between gap-3 rounded-2xl border border-white/15 bg-forest-900 px-4 py-3 text-white shadow-xl ring-1 ring-forest-950/20 sm:px-5 sm:py-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                <ShoppingCart className="h-5 w-5 text-white" aria-hidden="true" />
+                <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-[20px] items-center justify-center rounded-full bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-bold leading-none text-ink shadow-sm">
+                  {totalCartQty}
+                </span>
               </div>
-              <div>
-                <p className="text-xs font-medium text-paper/80">
-                  {cart.length} produk · {totalCartQty} item di keranjang
-                  {activePromoCode && voucherValidationQuery.data?.valid
-                    ? ` · Promo ${activePromoCode}`
-                    : ''}
-                </p>
-                <p className="font-mono text-lg font-bold leading-tight text-white">
-                  {formatMoney(String(Math.max(0, subtotalAmount - validatedDiscountAmount)))}
-                </p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="truncate text-xs font-medium text-paper/80">
+                    {cart.length} produk · {totalCartQty} item
+                  </p>
+                  {validatedDiscountAmount > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10.5px] font-semibold text-amber-300 ring-1 ring-amber-300/30">
+                      <Tag className="h-2.5 w-2.5" aria-hidden="true" />
+                      Hemat {formatMoney(String(validatedDiscountAmount))}
+                    </span>
+                  ) : activePromoCode && voucherValidationQuery.data?.valid ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-emerald-200">
+                      {activePromoCode}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <p className="font-mono text-base font-bold leading-tight text-white sm:text-lg">
+                    {formatMoney(String(liveNetSubtotal))}
+                  </p>
+                  {validatedDiscountAmount > 0 && (
+                    <span className="hidden font-mono text-xs text-paper/55 line-through sm:inline">
+                      {formatMoney(String(subtotalAmount))}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
+
             <Button
               type="button"
               variant="secondary"
-              className="border-0 bg-white font-semibold text-forest-900 hover:bg-paper"
+              className="shrink-0 border-0 bg-white font-semibold text-forest-900 shadow-sm hover:bg-paper"
               iconRight={<ArrowRight className="h-4 w-4" />}
               onClick={() => setCheckoutDrawerOpen(true)}
             >
@@ -897,7 +948,7 @@ export function BranchStorefrontShopTab({
         </div>
       )}
 
-      {/* Slide-Over Checkout Drawer */}
+      {/* Slide-Over 3-Langkah Checkout Drawer */}
       <BranchStorefrontCheckoutDrawer
         open={checkoutDrawerOpen}
         onClose={() => {
@@ -908,6 +959,7 @@ export function BranchStorefrontShopTab({
         profile={profile}
         promos={promos}
         checkoutOptions={checkoutOptions}
+        isLoggedInAutofilled={sessionProfile.isAuthenticated}
         cart={cart}
         totalCartQty={totalCartQty}
         stockMap={stockMap}
@@ -921,9 +973,8 @@ export function BranchStorefrontShopTab({
         onChangeField={form.setValue}
         onSelectDeliveryMethod={handleSelectDeliveryMethod}
         onSelectPaymentMethod={handleSelectPaymentMethod}
-        deliverySelectOptions={deliverySelectOptions}
-        courierSelectOptions={courierSelectOptions}
-        paymentSelectOptions={paymentSelectOptions}
+        deliveryMethods={deliveryMethods}
+        availablePaymentMethods={availablePaymentMethods}
         activeDeliveryObj={activeDeliveryObj}
         activeCourierObj={activeCourierObj}
         activePaymentObj={activePaymentObj}

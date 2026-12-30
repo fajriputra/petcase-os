@@ -1,7 +1,6 @@
 import type { FormEvent } from 'react';
 import type { z } from 'zod';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
-import type { SelectOption } from '@/components/ui/select.types';
 import type { GeoCoords } from '@/stores/public-preferences.store';
 import type { publicCheckoutSchema } from './public.schemas';
 import type {
@@ -28,6 +27,7 @@ export interface BranchStorefrontCheckoutDrawerProps {
   profile: PublicDirectoryBranch;
   promos: PublicPromoVoucher[];
   checkoutOptions?: PublicBranchCheckoutOptions;
+  isLoggedInAutofilled?: boolean;
   cart: StorefrontCartEntry[];
   totalCartQty: number;
   stockMap: Map<string, number>;
@@ -44,9 +44,8 @@ export interface BranchStorefrontCheckoutDrawerProps {
   ) => void;
   onSelectDeliveryMethod: (method: DeliveryMethod) => void;
   onSelectPaymentMethod: (method: NonNullable<PublicCheckoutFormInput['payment_method']>) => void;
-  deliverySelectOptions: SelectOption[];
-  courierSelectOptions: SelectOption[];
-  paymentSelectOptions: SelectOption[];
+  deliveryMethods: readonly PublicCheckoutDeliveryOption[];
+  availablePaymentMethods: readonly PublicCheckoutPaymentOption[];
   activeDeliveryObj: PublicCheckoutDeliveryOption;
   activeCourierObj?: PublicCheckoutCourierOption;
   activePaymentObj: PublicCheckoutPaymentOption | null;

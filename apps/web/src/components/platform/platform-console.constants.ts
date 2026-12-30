@@ -6,11 +6,21 @@ import {
   Globe2,
   HelpCircle,
   LayoutDashboard,
+  MessagesSquare,
   ScrollText,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
-import type { CmsArticleFormState, PlatformHomeHeroContent } from './platform-console.types';
+import type { BadgeTone } from '@/components/ui/panel';
+import type {
+  ArticleAuthorType,
+  ArticleModerationStatus,
+  ArticleReportReason,
+  ArticleReportStatus,
+  ArticleSpeciesTag,
+  CmsArticleFormState,
+  PlatformHomeHeroContent,
+} from './platform-console.types';
 
 export const PLATFORM_NAV_ITEMS = [
   { href: '/platform', label: 'Ringkasan Platform', icon: LayoutDashboard, exact: true },
@@ -28,6 +38,7 @@ export const PLATFORM_NAV_ITEMS = [
       { href: '/platform/cms/plans', label: 'Harga & Kuota Paket', icon: CreditCard },
     ],
   },
+  { href: '/platform/community', label: 'Moderasi Komunitas', icon: MessagesSquare, exact: false },
   { href: '/platform/audit-logs', label: 'Log Audit Global', icon: ScrollText, exact: false },
   {
     href: '/platform/diagnostics',
@@ -81,13 +92,101 @@ export const PLATFORM_AUDIT_OUTCOME_OPTIONS = [
 ] as const;
 
 export const CMS_ARTICLE_CATEGORY_OPTIONS = [
-  { value: 'Vaksinasi', label: 'Vaksinasi' },
+  { value: 'Kesehatan & Vaksin', label: 'Kesehatan & Vaksin' },
   { value: 'Darurat IGD', label: 'Darurat IGD' },
+  { value: 'Penyakit & Medis', label: 'Penyakit & Medis' },
+  { value: 'Nutrisi', label: 'Nutrisi' },
   { value: 'Grooming', label: 'Grooming' },
   { value: 'Pet Hotel', label: 'Pet Hotel' },
-  { value: 'Nutrisi', label: 'Nutrisi' },
-  { value: 'Klinis', label: 'Klinis' },
+  { value: 'Tips Harian', label: 'Tips Harian' },
+  { value: 'Cerita & Pengalaman', label: 'Cerita & Pengalaman' },
+  { value: 'Review & Rekomendasi', label: 'Review & Rekomendasi' },
 ] as const;
+
+export const CMS_ARTICLE_SPECIES_OPTIONS: ReadonlyArray<{
+  value: ArticleSpeciesTag;
+  label: string;
+}> = [
+  { value: 'ALL', label: 'Semua Hewan' },
+  { value: 'CAT', label: 'Kucing' },
+  { value: 'DOG', label: 'Anjing' },
+  { value: 'BIRD', label: 'Burung' },
+  { value: 'RABBIT', label: 'Kelinci' },
+  { value: 'EXOTIC', label: 'Eksotis' },
+] as const;
+
+export const ARTICLE_SPECIES_LABELS: Readonly<Record<ArticleSpeciesTag, string>> = {
+  ALL: 'Semua Hewan',
+  CAT: 'Kucing',
+  DOG: 'Anjing',
+  BIRD: 'Burung',
+  RABBIT: 'Kelinci',
+  EXOTIC: 'Eksotis',
+};
+
+export const CMS_ARTICLE_MODERATION_FILTERS: ReadonlyArray<{
+  value: 'all' | ArticleModerationStatus;
+  label: string;
+}> = [
+  { value: 'all', label: 'Semua' },
+  { value: 'PENDING_REVIEW', label: 'Menunggu Moderasi' },
+  { value: 'PUBLISHED', label: 'Terbit' },
+  { value: 'DRAFT', label: 'Draf' },
+  { value: 'REJECTED', label: 'Ditolak' },
+] as const;
+
+export const CMS_ARTICLE_AUTHOR_TYPE_FILTERS: ReadonlyArray<{
+  value: 'all' | ArticleAuthorType;
+  label: string;
+}> = [
+  { value: 'all', label: 'Semua Penulis' },
+  { value: 'PLATFORM', label: 'Resmi Pawsnora' },
+  { value: 'BUSINESS', label: 'Mitra Bisnis' },
+  { value: 'PET_PARENT', label: 'Pemilik Anabul' },
+] as const;
+
+export const ARTICLE_MODERATION_META: Readonly<
+  Record<ArticleModerationStatus, { label: string; tone: BadgeTone }>
+> = {
+  PENDING_REVIEW: { label: 'Menunggu Moderasi', tone: 'warn' },
+  PUBLISHED: { label: 'Terbit', tone: 'ok' },
+  DRAFT: { label: 'Draf', tone: 'neutral' },
+  REJECTED: { label: 'Ditolak', tone: 'danger' },
+};
+
+export const ARTICLE_AUTHOR_TYPE_META: Readonly<
+  Record<ArticleAuthorType, { label: string; tone: BadgeTone }>
+> = {
+  PLATFORM: { label: 'Resmi Pawsnora', tone: 'forest' },
+  BUSINESS: { label: 'Mitra Bisnis', tone: 'ok' },
+  PET_PARENT: { label: 'Pemilik Anabul', tone: 'ochre' },
+};
+
+export const CMS_ARTICLE_REPORT_STATUS_FILTERS: ReadonlyArray<{
+  value: 'all' | ArticleReportStatus;
+  label: string;
+}> = [
+  { value: 'OPEN', label: 'Menunggu Tindakan' },
+  { value: 'all', label: 'Semua Laporan' },
+  { value: 'RESOLVED', label: 'Selesai' },
+  { value: 'DISMISSED', label: 'Diabaikan' },
+] as const;
+
+export const ARTICLE_REPORT_STATUS_META: Readonly<
+  Record<ArticleReportStatus, { label: string; tone: BadgeTone }>
+> = {
+  OPEN: { label: 'Menunggu Tindakan', tone: 'warn' },
+  RESOLVED: { label: 'Selesai Ditangani', tone: 'ok' },
+  DISMISSED: { label: 'Diabaikan', tone: 'neutral' },
+};
+
+export const ARTICLE_REPORT_REASON_LABELS: Readonly<Record<ArticleReportReason, string>> = {
+  MISINFORMASI_MEDIS: 'Misinformasi Medis',
+  SPAM_PROMOSI: 'Spam atau Promosi Berlebihan',
+  KONTEN_TIDAK_PANTAS: 'Konten Tidak Pantas',
+  PLAGIARISME: 'Plagiarisme / Hak Cipta',
+  LAINNYA: 'Alasan Lainnya',
+};
 
 export const CMS_ARTICLE_STATUS_FILTERS = [
   { value: 'all', label: 'Semua' },
@@ -136,21 +235,17 @@ export function createEmptyCmsArticleForm(): CmsArticleFormState {
     slug: '',
     title: '',
     summary: '',
-    category: 'Vaksinasi',
+    category: 'Kesehatan & Vaksin',
+    speciesTag: 'ALL',
     readingMinutes: '5',
     coverImageUrl: '',
     targetDiscoverHref: '/discover?business_type=VETERINARY_CLINIC',
     targetDiscoverLabel: 'Cari Klinik Hewan Terdekat',
     recommendedBusinessType: 'VETERINARY_CLINIC',
     keywordsCsv: '',
-    sections: [
-      {
-        id: 'sec-initial-1',
-        heading: 'Ringkasan Utama',
-        paragraphs: [''],
-        checklist: [],
-      },
-    ],
+    contentJson: null,
+    contentHtml: '',
+    sections: [],
     faqs: [],
     authorName: 'Tim Medis Veteriner Pawsnora',
     authorRole: 'Dokter Hewan Mitra',

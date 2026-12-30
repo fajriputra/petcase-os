@@ -5,7 +5,7 @@ import { Plus, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { CheckboxField, Field, Input, Select } from '@/components/ui/field';
+import { CheckboxField, CodeInput, Field, Input, Select } from '@/components/ui/field';
 import { Badge } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatEnumLabel } from '@/lib/format';
@@ -205,16 +205,16 @@ export function CoaFormDrawer({ open, orgId, account, meta, onClose }: CoaFormDr
                   : 'Kosongkan untuk generate otomatis sesuai seri PSAK, atau isi manual 3–6 digit diawali 1–5.'
               }
             >
-              <Input
+              <CodeInput
                 id="coa-code"
+                mode="coa"
                 value={code}
                 invalid={Boolean(errors.code)}
-                onChange={(e) => {
-                  setCode(e.target.value);
+                onValueChange={(v) => {
+                  setCode(v);
                   if (errors.code) setErrors((prev) => ({ ...prev, code: undefined }));
                 }}
                 placeholder={nextSuggestedCode ? `Otomatis: ${nextSuggestedCode}` : 'Otomatis PSAK'}
-                className="font-mono"
               />
             </Field>
           </>

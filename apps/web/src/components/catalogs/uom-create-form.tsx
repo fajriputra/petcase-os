@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect } from 'react';
 import { Alert } from '@/components/ui/feedback';
-import { CheckboxField, TextField } from '@/components/ui/field';
+import { CheckboxField, CodeInput, FieldShell, TextField } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -100,22 +100,31 @@ export function UomCreateForm({
   const formBody = (
     <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-4">
       {isEdit && <Alert tone="info">{CATALOG_EDIT_POLICY_NOTICE.reference}</Alert>}
-      <TextField
-        name="uomCode"
+      <FieldShell
+        id="uomCode"
         label="Kode satuan"
         optional={!isEdit}
-        placeholder={isEdit ? 'ML' : 'Otomatis (mis. STN-MIL-001) atau ML'}
+        error={form.errors.code}
         hint={
           isEdit
             ? undefined
             : 'Kosongkan untuk kode otomatis berformat STN-XXX-001 atau isi singkatan umum (ML, PCS, TAB).'
         }
-        className="font-mono uppercase"
-        value={form.values.code}
-        error={form.errors.code}
-        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-        onBlur={() => form.blur('code')}
-      />
+      >
+        {(aria) => (
+          <CodeInput
+            mode="upper"
+            id="uomCode"
+            name="uomCode"
+            placeholder={isEdit ? 'ML' : 'Otomatis (mis. STN-MIL-001) atau ML'}
+            value={form.values.code}
+            invalid={Boolean(form.errors.code)}
+            onValueChange={(v) => form.setValue('code', v)}
+            onBlur={() => form.blur('code')}
+            {...aria}
+          />
+        )}
+      </FieldShell>
       <TextField
         name="uomName"
         label="Nama satuan"

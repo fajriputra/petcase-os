@@ -7,7 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CurrencyInput, DecimalUnitInput, Field, Input, Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
 import { toast } from '@/stores/toast.store';
@@ -528,35 +528,31 @@ export function SupplierReturnDrawer({
                         : undefined
                     }
                   >
-                    <Input
+                    <DecimalUnitInput
                       id={`rtv-qty-${ln.key}`}
-                      type="number"
-                      min="0.01"
-                      step="any"
+                      maxDecimals={4}
+                      unit={stock.baseUnit || undefined}
                       value={ln.quantity}
                       invalid={exceedsStock}
                       placeholder="1"
-                      onChange={(e) =>
+                      onValueChange={(v) =>
                         setLines((prev) =>
                           prev.map((item) =>
-                            item.key === ln.key ? { ...item, quantity: e.target.value } : item,
+                            item.key === ln.key ? { ...item, quantity: v } : item,
                           ),
                         )
                       }
                     />
                   </Field>
                   <Field label="HPP Satuan (Rp)" htmlFor={`rtv-cost-${ln.key}`} required>
-                    <Input
+                    <CurrencyInput
                       id={`rtv-cost-${ln.key}`}
-                      type="number"
-                      min="0"
-                      step="any"
                       value={ln.unit_cost}
                       placeholder="10000"
-                      onChange={(e) =>
+                      onValueChange={(v) =>
                         setLines((prev) =>
                           prev.map((item) =>
-                            item.key === ln.key ? { ...item, unit_cost: e.target.value } : item,
+                            item.key === ln.key ? { ...item, unit_cost: v } : item,
                           ),
                         )
                       }

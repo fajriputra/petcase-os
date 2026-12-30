@@ -16,11 +16,13 @@ import { CalendarModule } from './modules/calendar/calendar.module';
 import { CatalogsModule } from './modules/catalogs/catalogs.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { ClinicalModule } from './modules/clinical/clinical.module';
+import { CommunityModule } from './modules/community/community.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { EcommerceModule } from './modules/ecommerce/ecommerce.module';
 import { FilesModule } from './modules/files/files.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { GovernanceModule } from './modules/governance/governance.module';
+import { HardwareModule } from './modules/hardware/hardware.module';
 import { HospitalAdvancedModule } from './modules/hospital-advanced/hospital-advanced.module';
 import { HospitalModule } from './modules/hospital/hospital.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
@@ -96,6 +98,8 @@ import { StorageModule } from './storage/storage.module';
     ChatModule,
     AccountingModule,
     IntelligenceModule,
+    CommunityModule,
+    HardwareModule,
   ],
 })
 export class AppModule implements NestModule {

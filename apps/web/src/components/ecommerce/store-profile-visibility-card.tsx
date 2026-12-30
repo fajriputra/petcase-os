@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   ShoppingBag,
 } from 'lucide-react';
-import { CheckboxField, Field, Input } from '@/components/ui/field';
+import { CheckboxField, CurrencyInput, Field, PercentInput } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/format';
@@ -223,14 +223,25 @@ export function StoreProfileVisibilityCard({
                   htmlFor="sp-dp-val"
                   error={errors.booking_deposit_value}
                 >
-                  <Input
-                    id="sp-dp-val"
-                    inputMode="numeric"
-                    disabled={!canManage}
-                    placeholder={values.booking_deposit_type === 'PERCENTAGE' ? '30' : '50000'}
-                    value={values.booking_deposit_value}
-                    onChange={(e) => onChange('booking_deposit_value', e.target.value)}
-                  />
+                  {values.booking_deposit_type === 'PERCENTAGE' ? (
+                    <PercentInput
+                      id="sp-dp-val"
+                      disabled={!canManage}
+                      invalid={Boolean(errors.booking_deposit_value)}
+                      placeholder="30"
+                      value={values.booking_deposit_value}
+                      onValueChange={(v) => onChange('booking_deposit_value', v)}
+                    />
+                  ) : (
+                    <CurrencyInput
+                      id="sp-dp-val"
+                      disabled={!canManage}
+                      invalid={Boolean(errors.booking_deposit_value)}
+                      placeholder="50000"
+                      value={values.booking_deposit_value}
+                      onValueChange={(v) => onChange('booking_deposit_value', v)}
+                    />
+                  )}
                 </Field>
               </div>
 

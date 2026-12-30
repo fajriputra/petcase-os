@@ -20,7 +20,11 @@ import { AuditService } from '../audit/audit.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { PaymentGatewayAdapterService } from './payment-gateway-adapter.service';
 import type { ChangePlanDto, CheckoutSubscriptionDto } from './subscriptions.dto';
-import { defaultPlanCodeForBusinessType } from './subscriptions.helpers';
+import {
+  computeUnusedActivePeriodCredit,
+  defaultPlanCodeForBusinessType,
+  parsePositiveMoneyAmount,
+} from './subscriptions.helpers';
 import {
   ACTIVATE_SINGLE_BRANCH_SQL,
   ACTIVATE_SUBSCRIPTION_FROM_CHECKOUT_SQL,
@@ -325,53 +329,6 @@ export class SubscriptionsService {
     };
   }
 
-  /**
-   * Menghitung nilai kredit prorata dari sisa masa aktif paket berbayar (`ACTIVE`) saat ini.
-   * Tarif harian dihitung dari `monthlyPrice / 30` (atau `yearlyPrice / 365` untuk siklus YEARLY/ANNUAL)
-   * dikalikan sisa hari tak terpakai agar perpanjangan dini bertumpuk (60/90+ hari) tidak hangus.
-   */
-  private computeUnusedActivePeriodCredit(params: {
-    status: string;
-    periodStart: Date;
-    periodEnd: Date;
-    currentMonthlyPrice: number;
-    billingInterval?: string | null;
-    planBillingInterval?: string | null;
-  }): { creditNumeric: number; remainingDays: number } {
-    if (params.status !== 'ACTIVE' || params.currentMonthlyPrice <= 0) {
-      return { creditNumeric: 0, remainingDays: 0 };
-    }
-    const nowMs = Date.now();
-    const startMs = params.periodStart.getTime();
-    const endMs = params.periodEnd.getTime();
-    const rawRemainingMs = Math.max(0, endMs - nowMs);
-    if (rawRemainingMs <= 0) {
-      return { creditNumeric: 0, remainingDays: 0 };
-    }
-    const totalMs = Math.max(86_400_000, endMs - startMs);
-    const effectiveRemainingMs = Math.min(rawRemainingMs, totalMs);
-    const totalDays = totalMs / 86_400_000;
-    const remainingExactDays = Math.max(0, effectiveRemainingMs / 86_400_000);
-
-    const normalizedInterval = (params.billingInterval ?? '').trim().toUpperCase();
-    const isYearly =
-      params.planBillingInterval === 'ANNUAL' ||
-      normalizedInterval === 'YEARLY' ||
-      normalizedInterval === 'ANNUAL' ||
-      (!normalizedInterval && Math.round(totalDays) >= 300);
-
-    const yearlyPrice =
-      params.planBillingInterval === 'ANNUAL'
-        ? params.currentMonthlyPrice
-        : params.currentMonthlyPrice * 10;
-    const dailyRate = isYearly ? yearlyPrice / 365 : params.currentMonthlyPrice / 30;
-    // Batasi kredit prorata maksimum setara 3 tahun (1.095 hari) agar anomali tanggal tidak meluap
-    const cappedDays = Math.min(remainingExactDays, 1095);
-    const creditNumeric = Math.max(0, Math.round(dailyRate * cappedDays));
-    const remainingDays = Math.max(1, Math.ceil(effectiveRemainingMs / 86_400_000));
-    return { creditNumeric, remainingDays };
-  }
-
   async getCurrentSubscription(organizationId: string) {
     let appliedScheduled = false;
     let scheduledDeactivatedBranches: DeactivatedBranchSummary[] = [];
@@ -427,11 +384,12 @@ export class SubscriptionsService {
         }
       }
 
-      const prorationSummary = this.computeUnusedActivePeriodCredit({
+      const prorationSummary = computeUnusedActivePeriodCredit({
         status: row.status,
         periodStart: row.current_period_start,
         periodEnd: row.current_period_end,
         currentMonthlyPrice: Number(row.price_amount),
+        settledCyclePrice: parsePositiveMoneyAmount(row.latest_settled_base_amount),
         billingInterval: row.latest_settled_billing_interval,
         planBillingInterval: row.billing_interval,
       });
@@ -1159,11 +1117,12 @@ export class SubscriptionsService {
       let prorationCreditNumeric = 0;
       let remainingDays = 0;
       if ((isMidCycleUpgrade || isSamePlanMonthlyToYearly) && existingSub) {
-        const proration = this.computeUnusedActivePeriodCredit({
+        const proration = computeUnusedActivePeriodCredit({
           status: subscriptionStatus,
           periodStart: existingSub.current_period_start,
           periodEnd: existingSub.current_period_end,
           currentMonthlyPrice,
+          settledCyclePrice: parsePositiveMoneyAmount(existingSub.latest_settled_base_amount),
           billingInterval: existingSub.latest_settled_billing_interval,
           planBillingInterval: existingSub.current_billing_interval,
         });

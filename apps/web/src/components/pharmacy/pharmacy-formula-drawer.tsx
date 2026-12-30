@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { CodeInput, DecimalUnitInput, Field, Input, Textarea } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
@@ -175,12 +175,13 @@ export function PharmacyFormulaDrawer({
                 : 'Kosongkan agar dibuat otomatis dari nama racikan (mis. CMP-FLUKUC-01).'
             }
           >
-            <Input
+            <CodeInput
               id="formula-code"
+              mode="upper"
               value={form.values.code}
               invalid={Boolean(codeError)}
-              onChange={(e) => {
-                form.setValue('code', e.target.value);
+              onValueChange={(v) => {
+                form.setValue('code', v);
                 if (editCodeError) setEditCodeError(null);
               }}
               onBlur={() => form.blur('code')}
@@ -234,14 +235,13 @@ export function PharmacyFormulaDrawer({
             error={form.errors.beyond_use_days}
             hint="Default 14 hari sejak tanggal peracikan."
           >
-            <Input
+            <DecimalUnitInput
               id="formula-bud-days"
-              type="number"
-              min={1}
-              max={3650}
+              unit="hari"
+              maxDecimals={0}
               value={form.values.beyond_use_days}
               invalid={Boolean(form.errors.beyond_use_days)}
-              onChange={(e) => form.setValue('beyond_use_days', e.target.value)}
+              onValueChange={(v) => form.setValue('beyond_use_days', v)}
               onBlur={() => form.blur('beyond_use_days')}
             />
           </Field>

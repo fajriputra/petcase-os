@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
 import { Drawer } from '@/components/ui/drawer';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Field, Input } from '@/components/ui/field';
+import { CodeInput, Field, Input } from '@/components/ui/field';
 import { useCustomerCombobox } from '@/hooks/use-entity-comboboxes';
 import { formatMoney } from '@/lib/format';
 import type {
@@ -449,12 +449,13 @@ export function PosCartDrawer({
               ) : (
                 <div className="space-y-2">
                   <div className="flex gap-2">
-                    <Input
+                    <CodeInput
                       id="pos-voucher"
+                      mode="promo"
                       placeholder="Masukkan kode voucher (peka huruf besar/kecil)…"
                       value={voucherInput}
                       invalid={Boolean(voucherError)}
-                      onChange={(e) => onVoucherInputChange(e.target.value)}
+                      onValueChange={(v) => onVoucherInputChange(v)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && voucherInput.trim()) {
                           e.preventDefault();

@@ -13,7 +13,7 @@ import { CheckboxField } from '@/components/ui/checkbox-field';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState } from '@/components/ui/feedback';
-import { Field, Input, Select } from '@/components/ui/field';
+import { CodeInput, DecimalUnitInput, Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -874,12 +874,13 @@ export function EncounterClinicalItemsPanel({
               required
               error={obsAddForm.errors.code}
             >
-              <Input
+              <CodeInput
                 id="obs-code"
+                mode="upper"
                 placeholder="Contoh: TEMP_C"
                 invalid={Boolean(obsAddForm.errors.code)}
                 value={obsAddForm.values.code}
-                onChange={(e) => obsAddForm.setValue('code', e.target.value)}
+                onValueChange={(v) => obsAddForm.setValue('code', v)}
               />
             </Field>
             <Field
@@ -899,13 +900,15 @@ export function EncounterClinicalItemsPanel({
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Nilai numerik" htmlFor="obs-val" error={obsAddForm.errors.value}>
-              <Input
+              <DecimalUnitInput
                 id="obs-val"
-                inputMode="decimal"
+                allowNegative
+                maxDecimals={4}
+                unit={obsAddForm.values.unit?.trim() || undefined}
                 placeholder="38.5"
                 invalid={Boolean(obsAddForm.errors.value)}
                 value={obsAddForm.values.value ?? ''}
-                onChange={(e) => obsAddForm.setValue('value', e.target.value)}
+                onValueChange={(v) => obsAddForm.setValue('value', v)}
               />
             </Field>
             <Field label="Satuan" htmlFor="obs-unit" error={obsAddForm.errors.unit}>
@@ -1003,13 +1006,15 @@ export function EncounterClinicalItemsPanel({
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Nilai numerik" htmlFor="obs-edit-val" error={obsEditForm.errors.value}>
-              <Input
+              <DecimalUnitInput
                 id="obs-edit-val"
-                inputMode="decimal"
+                allowNegative
+                maxDecimals={4}
+                unit={obsEditForm.values.unit?.trim() || undefined}
                 placeholder="38.5"
                 invalid={Boolean(obsEditForm.errors.value)}
                 value={obsEditForm.values.value ?? ''}
-                onChange={(e) => obsEditForm.setValue('value', e.target.value)}
+                onValueChange={(v) => obsEditForm.setValue('value', v)}
               />
             </Field>
             <Field label="Satuan" htmlFor="obs-edit-unit" error={obsEditForm.errors.unit}>
@@ -1226,11 +1231,12 @@ export function EncounterClinicalItemsPanel({
 
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Kode (opsional)" htmlFor="proc-code" error={procForm.errors.code}>
-              <Input
+              <CodeInput
                 id="proc-code"
+                mode="upper"
                 placeholder="Mis. PROC-IV"
                 value={procForm.values.code ?? ''}
-                onChange={(e) => procForm.setValue('code', e.target.value)}
+                onValueChange={(v) => procForm.setValue('code', v)}
               />
             </Field>
             <div className="sm:col-span-2">
