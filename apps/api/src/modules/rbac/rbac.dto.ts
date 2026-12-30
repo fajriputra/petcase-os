@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEmail,
   IsIn,
@@ -10,8 +11,19 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+export class RoleAssignmentInputDto {
+  @IsUUID('4')
+  role_id!: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID('4')
+  branch_id?: string | null;
+}
 
 export class InviteMemberDto {
   @IsEmail()
@@ -37,6 +49,13 @@ export class InviteMemberDto {
   @ArrayMaxSize(100)
   @IsUUID('4', { each: true })
   branch_ids?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => RoleAssignmentInputDto)
+  role_assignments?: RoleAssignmentInputDto[];
 }
 
 export class UpdateMembershipDto {
@@ -53,15 +72,6 @@ export class UpdateMembershipBranchesDto {
   @ArrayMaxSize(100)
   @IsUUID('4', { each: true })
   branch_ids!: string[];
-}
-
-export class RoleAssignmentInputDto {
-  @IsUUID('4')
-  role_id!: string;
-
-  @IsOptional()
-  @IsUUID('4')
-  branch_id?: string | null;
 }
 
 export class UpdateMembershipRolesDto {
@@ -87,11 +97,13 @@ export class CreateRoleDto {
   name!: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(500)
-  description?: string;
+  description?: string | null;
 
   @IsArray()
+  @ArrayMinSize(1, { message: 'Pilih minimal satu hak akses untuk peran ini.' })
   @ArrayMaxSize(150)
   @IsString({ each: true })
   permission_codes!: string[];
@@ -105,12 +117,14 @@ export class UpdateRoleDto {
   name?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(500)
-  description?: string;
+  description?: string | null;
 
   @IsOptional()
   @IsArray()
+  @ArrayMinSize(1, { message: 'Pilih minimal satu hak akses untuk peran ini.' })
   @ArrayMaxSize(150)
   @IsString({ each: true })
   permission_codes?: string[];

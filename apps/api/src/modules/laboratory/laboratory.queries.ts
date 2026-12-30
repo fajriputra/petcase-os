@@ -13,9 +13,16 @@ export const COUNT_LAB_ORDERS_SQL = `
 `;
 
 export const LIST_LAB_ORDERS_SQL = `
-  SELECT lo.*, p.name AS pet_name
+  SELECT lo.*, p.name AS pet_name,
+         inv.id AS active_invoice_id,
+         inv.invoice_number,
+         inv.status::text AS invoice_status
   FROM lab_orders lo
   JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
+  LEFT JOIN invoices inv
+    ON inv.id = lo.invoice_id
+   AND inv.organization_id = lo.organization_id
+   AND inv.status <> 'VOIDED'::"InvoiceStatus"
   WHERE lo.organization_id = $1 AND lo.branch_id = $2
     AND ($3::text IS NULL OR lo.status::text = $3)
     AND (
@@ -29,17 +36,31 @@ export const LIST_LAB_ORDERS_SQL = `
 `;
 
 export const SELECT_LAB_ORDER_BY_ID_SQL = `
-  SELECT lo.*, p.name AS pet_name
+  SELECT lo.*, p.name AS pet_name,
+         inv.id AS active_invoice_id,
+         inv.invoice_number,
+         inv.status::text AS invoice_status
   FROM lab_orders lo
   JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
+  LEFT JOIN invoices inv
+    ON inv.id = lo.invoice_id
+   AND inv.organization_id = lo.organization_id
+   AND inv.status <> 'VOIDED'::"InvoiceStatus"
   WHERE lo.organization_id = $1 AND lo.id = $2
   LIMIT 1
 `;
 
 export const SELECT_LAB_ORDER_BY_ID_FOR_UPDATE_SQL = `
-  SELECT lo.*, p.name AS pet_name
+  SELECT lo.*, p.name AS pet_name,
+         inv.id AS active_invoice_id,
+         inv.invoice_number,
+         inv.status::text AS invoice_status
   FROM lab_orders lo
   JOIN pets p ON p.id = lo.pet_id AND p.organization_id = lo.organization_id
+  LEFT JOIN invoices inv
+    ON inv.id = lo.invoice_id
+   AND inv.organization_id = lo.organization_id
+   AND inv.status <> 'VOIDED'::"InvoiceStatus"
   WHERE lo.organization_id = $1 AND lo.id = $2
   LIMIT 1
   FOR UPDATE OF lo
@@ -92,7 +113,17 @@ export const INSERT_LAB_RESULT_SQL = `
             reference_range, flag::text AS flag, notes, recorded_at
 `;
 
-export const CREATE_ORDER_SELECT_PETS_SQL = `SELECT id, name FROM pets WHERE organization_id = $1 AND id = $2 LIMIT 1`;
+export const CREATE_ORDER_SELECT_PETS_SQL = `SELECT id, name FROM pets WHERE organization_id = $1 AND id = $2 AND deleted_at IS NULL LIMIT 1`;
+
+export const VALIDATE_ENCOUNTER_FOR_PET_IN_BRANCH_SQL = `
+  SELECT id
+  FROM encounters
+  WHERE id = $1
+    AND organization_id = $2
+    AND branch_id = $3
+    AND pet_id = $4
+  LIMIT 1
+`;
 
 export const ADD_SAMPLE_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders SET status = 'SAMPLE_COLLECTED', updated_at = NOW() WHERE organization_id = $1 AND id = $2 AND status NOT IN ('VERIFIED'::"LabOrderStatus", 'CANCELLED'::"LabOrderStatus")`;
 
@@ -107,3 +138,33 @@ export const VERIFY_ORDER_UPDATE_LAB_ORDERS_SQL = `UPDATE lab_orders
              updated_at = NOW()
          WHERE organization_id = $1 AND id = $2
          RETURNING *`;
+
+export function buildUpdateLabOrderSql(setClause: string): string {
+  return `UPDATE lab_orders
+         SET ${setClause}
+         WHERE organization_id = $1 AND id = $2
+         RETURNING *`;
+}
+
+export const CHECK_LAB_ORDER_DEVICE_MESSAGES_SQL = `
+  SELECT EXISTS (
+    SELECT 1
+    FROM lab_device_messages
+    WHERE organization_id = $1 AND lab_order_id = $2
+  ) AS has_messages
+`;
+
+export const DELETE_LAB_RESULTS_BY_ORDER_SQL = `
+  DELETE FROM lab_results
+  WHERE organization_id = $1 AND lab_order_id = $2
+`;
+
+export const DELETE_LAB_SAMPLES_BY_ORDER_SQL = `
+  DELETE FROM lab_samples
+  WHERE organization_id = $1 AND lab_order_id = $2
+`;
+
+export const DELETE_LAB_ORDER_SQL = `
+  DELETE FROM lab_orders
+  WHERE organization_id = $1 AND id = $2
+`;

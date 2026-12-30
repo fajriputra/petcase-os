@@ -3,47 +3,61 @@
 import { ApprovalsPanel } from '@/components/governance/approvals-panel';
 import { ClinicalIncidentsPanel } from '@/components/governance/clinical-incidents-panel';
 import { ClinicalProtocolsPanel } from '@/components/governance/clinical-protocols-panel';
-import { GOVERNANCE_TABS } from '@/components/governance/governance.constants';
+import {
+  GOVERNANCE_TABS,
+  type GovernanceTabId,
+} from '@/components/governance/governance.constants';
+import type { GovernanceBranchOption } from '@/components/governance/governance.types';
 import { MedicalAccessLogsPanel } from '@/components/governance/medical-access-logs-panel';
 import { TabAccessDenied } from '@/components/layout/tab-access-denied';
-import { TabBar } from '@/components/ui/tab-bar';
-import { useAuthorizedTabs } from '@/components/ui/tab-bar.utils';
+import { filterAuthorizedTabs } from '@/components/ui/tab-bar.utils';
 
 export function GovernancePageContent({
   orgId,
   orgSlug,
   branchId,
+  branches = [],
+  currentUserId,
   can,
   hasEntitlement,
+  section,
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
+  branches?: readonly GovernanceBranchOption[];
+  currentUserId?: string;
   can: (p: string) => boolean;
   hasEntitlement?: (featureCode: string | undefined) => boolean;
+  section?: GovernanceTabId;
 }) {
-  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(
-    GOVERNANCE_TABS,
-    can,
-    hasEntitlement,
-  );
+  const authorizedTabs = filterAuthorizedTabs(GOVERNANCE_TABS, can, hasEntitlement);
+  const activeSection = section
+    ? authorizedTabs.some((t) => t.id === section)
+      ? section
+      : null
+    : (authorizedTabs[0]?.id ?? null);
 
-  if (!activeTab) return <TabAccessDenied />;
+  if (!activeSection) return <TabAccessDenied />;
 
   return (
     <div className="space-y-6">
-      <TabBar tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} />
-      {activeTab === 'approvals' && (
-        <ApprovalsPanel orgId={orgId} canAct={can('governance.approval.act')} />
+      {activeSection === 'approvals' && (
+        <ApprovalsPanel
+          orgId={orgId}
+          currentUserId={currentUserId}
+          canAct={can('governance.approval.act')}
+          canConfigure={can('governance.approval.configure')}
+        />
       )}
-      {activeTab === 'protocols' && (
+      {activeSection === 'protocols' && (
         <ClinicalProtocolsPanel
           orgId={orgId}
           orgSlug={orgSlug}
           canManage={can('clinical.protocol.manage')}
         />
       )}
-      {activeTab === 'incidents' && (
+      {activeSection === 'incidents' && (
         <ClinicalIncidentsPanel
           orgId={orgId}
           orgSlug={orgSlug}
@@ -51,7 +65,9 @@ export function GovernancePageContent({
           canManage={can('governance.incident.manage')}
         />
       )}
-      {activeTab === 'medical-access' && <MedicalAccessLogsPanel orgId={orgId} />}
+      {activeSection === 'medical-access' && (
+        <MedicalAccessLogsPanel orgId={orgId} branchId={branchId} branches={branches} />
+      )}
     </div>
   );
 }

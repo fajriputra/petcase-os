@@ -87,6 +87,13 @@ export class CreatePetDto {
   @IsString()
   @MaxLength(80)
   color?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,4})?$/, {
+    message: 'initial_weight_kg harus berupa angka desimal positif (maks 4 angka di belakang koma).',
+  })
+  initial_weight_kg?: string;
 }
 
 export class UpdatePetDto {
@@ -359,6 +366,16 @@ export class PetTimelineQueryDto {
   @IsString()
   types?: string;
 
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
+}
+
+export class ListPetSubResourceQueryDto {
   @IsOptional()
   @IsString()
   page?: string;

@@ -2,7 +2,7 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { ShieldCheck, Star } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Field, Textarea } from '@/components/ui/field';
@@ -39,6 +39,11 @@ export function PortalReviewModal({
 }) {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+
+  useEffect(() => {
+    setRating(5);
+    setComment('');
+  }, [target?.source_reference, target?.branch_code]);
 
   const mutation = useMutation({
     mutationFn: async () => {

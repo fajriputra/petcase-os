@@ -8,6 +8,7 @@ export interface OrganizationProfileView {
   locale: string;
   timezone: string;
   currency_code: string;
+  logo_file_asset_id: string | null;
   created_at: string;
   updated_at?: string;
 }
@@ -27,6 +28,7 @@ export interface BranchView {
   longitude: number | null;
   is_24_hours: boolean;
   is_emergency_ready: boolean;
+  max_daily_grooming_bookings: number | null;
   is_active: boolean;
   static_qris_file_asset_id: string | null;
   static_qris_merchant_name: string | null;
@@ -128,12 +130,21 @@ export interface GetCurrentOrganizationQueryRow {
   locale: string;
   timezone: string;
   currency_code: string;
+  logo_file_asset_id: string | null;
   blind_stock_opname: boolean | null;
   is_tax_registered: boolean | null;
   tax_registration_no: string | null;
   date_format: string | null;
   time_format: string | null;
   created_at: Date;
+}
+
+export interface CheckOrgTransactionsRow {
+  has_transactions: boolean;
+}
+
+export interface UpdateOrganizationLogoRow {
+  logo_file_asset_id: string | null;
 }
 
 export interface ListBranchesQueryRow {
@@ -156,6 +167,7 @@ export interface ListBranchesQueryRow {
   is_emergency_ready: boolean;
   emergency_phone: string | null;
   is_public_listed: boolean;
+  max_daily_grooming_bookings: number | null;
   static_qris_file_asset_id: string | null;
   static_qris_merchant_name: string | null;
   is_active: boolean;
@@ -188,6 +200,7 @@ export interface CreateBranchQueryRow3 {
   is_24_hours: boolean;
   is_emergency_ready: boolean;
   is_public_listed: boolean;
+  max_daily_grooming_bookings: number | null;
   is_active: boolean;
   created_at: Date;
 }
@@ -208,6 +221,7 @@ export interface UpdateBranchQueryRow {
   is_emergency_ready: boolean;
   emergency_phone: string | null;
   is_public_listed: boolean;
+  max_daily_grooming_bookings: number | null;
   is_active: boolean;
   is_primary?: boolean;
 }
@@ -260,6 +274,7 @@ export interface GetOrganizationOverviewQueryRow {
   locale: string;
   timezone: string;
   currency_code: string;
+  logo_file_asset_id: string | null;
   created_at: Date;
 }
 

@@ -9,10 +9,17 @@ export function VaccinationsRegistryView({ orgSlug }: { orgSlug: string }) {
       orgSlug={orgSlug}
       title="Vaksinasi & Kartu Vaksin"
       description="Catat vaksinasi pasien, jadwalkan pengingat booster, dan cetak kartu vaksinasi."
-      permission="clinical.vaccination.manage"
+      permission={['clinical.vaccination.manage', 'clinical.encounter.read']}
     >
-      {({ org, activeBranchId }) => (
-        <VaccinationsRegistryInner orgId={org.organization_id} branchId={activeBranchId} />
+      {({ org, activeBranchId, can }) => (
+        <VaccinationsRegistryInner
+          orgId={org.organization_id}
+          orgSlug={orgSlug}
+          orgName={org.name}
+          branchId={activeBranchId}
+          activeBranchName={org.branches.find((b) => b.id === activeBranchId)?.name}
+          canManage={can('clinical.vaccination.manage')}
+        />
       )}
     </WorkspaceShell>
   );

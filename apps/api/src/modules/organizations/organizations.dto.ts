@@ -14,6 +14,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -102,19 +103,29 @@ export class UpdateOrganizationDto {
   is_tax_registered?: boolean;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(64)
   tax_registration_no?: string | null;
 }
 
+export class UpdateOrganizationLogoDto {
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID('4', { message: 'file_asset_id harus berupa UUID valid atau null.' })
+  file_asset_id?: string | null;
+}
+
 export class CreateBranchDto {
+  @IsOptional()
+  @ValidateIf((_, v) => (typeof v === 'string' ? v.trim() !== '' : v !== null && v !== undefined))
   @IsString()
   @MinLength(2)
   @MaxLength(32)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode cabang hanya boleh huruf kapital, angka, strip, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(2)
@@ -185,9 +196,10 @@ export class CreateBranchDto {
   is_emergency_ready?: boolean;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(32)
-  emergency_phone?: string;
+  emergency_phone?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -196,6 +208,12 @@ export class CreateBranchDto {
   @IsOptional()
   @IsBoolean()
   is_primary?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  max_daily_grooming_bookings?: number | null;
 }
 
 export class UpdateBranchDto {
@@ -206,24 +224,28 @@ export class UpdateBranchDto {
   name?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(500)
-  address?: string;
+  address?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(32)
-  phone?: string;
+  phone?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')
   @IsString()
-  @Matches(DECIMAL_STR_REGEX)
-  latitude?: string;
+  @Matches(DECIMAL_STR_REGEX, { message: 'latitude harus berupa string desimal valid.' })
+  latitude?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')
   @IsString()
-  @Matches(DECIMAL_STR_REGEX)
-  longitude?: string;
+  @Matches(DECIMAL_STR_REGEX, { message: 'longitude harus berupa string desimal valid.' })
+  longitude?: string | null;
 
   @IsOptional()
   @IsString()
@@ -269,9 +291,10 @@ export class UpdateBranchDto {
   is_emergency_ready?: boolean;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(32)
-  emergency_phone?: string;
+  emergency_phone?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -284,6 +307,12 @@ export class UpdateBranchDto {
   @IsOptional()
   @IsBoolean()
   is_primary?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  max_daily_grooming_bookings?: number | null;
 }
 
 export class OperatingHourItemDto {
@@ -330,13 +359,15 @@ export class CreateBranchHolidayDto {
   is_closed?: boolean;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
-  @Matches(TIME_HHMM_REGEX)
+  @Matches(TIME_HHMM_REGEX, { message: 'open_time harus berformat HH:MM (00:00–23:59).' })
   open_time?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
-  @Matches(TIME_HHMM_REGEX)
+  @Matches(TIME_HHMM_REGEX, { message: 'close_time harus berformat HH:MM (00:00–23:59).' })
   close_time?: string | null;
 }
 
@@ -371,10 +402,12 @@ export class UpdateDepartmentDto {
 
 export class UpdateBranchStaticQrisDto {
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsUUID('4')
   file_asset_id?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsString()
   @MaxLength(150)
   merchant_name?: string | null;

@@ -9,22 +9,25 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import {
   ACUITY_LEVELS,
   ADMISSION_ACTIVE_STATUSES,
   ADMISSION_DISCHARGE_OUTCOMES,
+  EMERGENCY_STATUSES,
 } from './hospital.constants';
 
 const NON_NEG_DECIMAL_REGEX = /^\d{1,16}(?:\.\d{1,6})?$/;
 
 export class CreateWardDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(40)
-  code!: string;
+  code?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -34,25 +37,89 @@ export class CreateWardDto {
   @IsOptional()
   @IsBoolean()
   is_isolation?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  max_rooms?: number | null;
 }
 
-export class CreateRoomDto {
+export class UpdateWardDto {
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(40)
-  code!: string;
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_isolation?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  max_rooms?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+}
+
+export class CreateRoomDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  code?: string;
 
   @IsString()
   @IsNotEmpty()
   @MaxLength(120)
   name!: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  max_beds?: number | null;
 }
 
-export class CreateBedDto {
+export class UpdateRoomDto {
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
   @MaxLength(40)
-  code!: string;
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  max_beds?: number | null;
+}
+
+export class CreateBedDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  code?: string;
 
   @IsOptional()
   @Matches(NON_NEG_DECIMAL_REGEX, { message: 'daily_rate harus angka desimal valid' })
@@ -60,6 +127,12 @@ export class CreateBedDto {
 }
 
 export class UpdateBedDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  code?: string;
+
   @IsOptional()
   @Matches(NON_NEG_DECIMAL_REGEX, { message: 'daily_rate harus angka desimal valid' })
   daily_rate?: string;
@@ -89,6 +162,25 @@ export class CreateAdmissionDto {
   @IsOptional()
   @IsUUID()
   bed_id?: string;
+}
+
+export class UpdateAdmissionDto {
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @IsOptional()
+  @IsIn(ACUITY_LEVELS)
+  acuity_level?: (typeof ACUITY_LEVELS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  reason?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  attending_user_id?: string | null;
 }
 
 export class UpdateAdmissionStatusDto {
@@ -254,6 +346,22 @@ export class CreateEmergencyCaseDto {
   @IsOptional()
   @IsUUID()
   admission_id?: string;
+}
+
+export class UpdateEmergencyCaseDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  chief_complaint?: string;
+
+  @IsOptional()
+  @IsIn(ACUITY_LEVELS)
+  acuity_level?: (typeof ACUITY_LEVELS)[number];
+
+  @IsOptional()
+  @IsIn(EMERGENCY_STATUSES)
+  status?: (typeof EMERGENCY_STATUSES)[number];
 }
 
 export class CreateTriageDto {

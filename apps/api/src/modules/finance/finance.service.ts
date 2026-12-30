@@ -5,6 +5,7 @@ import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import {
   envelopedPaginated,
+  paginateArray,
   parsePaginationQuery,
   queryPaginatedRows,
   wrapOptionalPagination,
@@ -18,16 +19,20 @@ import { formatDateOnly } from '../../common/utils/format.util';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { StorageService } from '../../storage/storage.service';
 import { AuditService } from '../audit/audit.service';
+import { FilesService } from '../files/files.service';
 import { InventoryService } from '../inventory/inventory.service';
 import type { StockMovementLineInput } from '../inventory/inventory.types';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { BillingIntegrationService } from './billing-integration.service';
 import {
   CASH_SESSION_DOC_TYPE,
   CREDIT_NOTE_DOC_TYPE,
   INVOICE_DOC_TYPE,
+  INVOICE_STATUSES,
   SALE_DOC_TYPE,
   WEBHOOK_DEFAULT_SECRET,
 } from './finance.constants';
@@ -42,6 +47,7 @@ import type {
   CreateRefundDto,
   FinanceVersionDto,
   OpenCashSessionDto,
+  UpdateExpenseDto,
   VoidInvoiceDto,
 } from './finance.dto';
 import type {
@@ -49,13 +55,13 @@ import type {
   AddCashMovementQueryRow2,
   ApplyAllocationsToInvoicesInTxQueryRow,
   ApplyAllocationsToInvoicesInTxQueryRow2,
+  BranchCurrencyCodeRow,
+  BranchTimezoneRow,
   CashSessionView,
   CloseCashSessionQueryRow,
   CloseCashSessionQueryRow2,
   CloseCashSessionQueryRow3,
   CompletePosSaleQueryRow,
-  CompletePosSaleQueryRow2,
-  CompletePosSaleQueryRow3,
   CompletePosSaleQueryRow4,
   CompletePosSaleQueryRow5,
   CompletePosSaleQueryRow6,
@@ -66,9 +72,14 @@ import type {
   CreateRefundQueryRow2,
   ExpenseCategoryOptionView,
   ExpenseCoaAccountRow,
+  ExpenseCoaVerifyRow,
+  ExpenseGlJournalCheckRow,
+  ExpenseGlPeriodCheckRow,
+  ExpenseLockQueryRow,
   ExpenseView,
   HandleInboundPaymentWebhookQueryRow,
   HandleInboundPaymentWebhookQueryRow2,
+  HasExpenseCoaAccountsRow,
   InboundPaymentWebhookPayload,
   InvoiceLineView,
   InvoiceView,
@@ -78,6 +89,8 @@ import type {
   ListExpensesQueryRow,
   LoadInvoiceInTxQueryRow,
   LoadPaymentInTxQueryRow,
+  LoadSaleLineQueryRow,
+  LoadSaleQueryRow,
   OpenCashSessionQueryRow,
   OpenCashSessionQueryRow2,
   OrgActiveGatewayRow,
@@ -85,10 +98,23 @@ import type {
   PosBranchStaticQrisRow,
   PosCheckoutOptionsView,
   PosCheckoutPaymentOptionView,
+  PosFefoStockBalanceRow,
   SaleView,
   StorefrontOrderWebhookMatchRow,
+  VerifyActiveCustomerRow,
+  VerifyCreditNoteForRefundRow,
   VoidInvoiceQueryRow,
 } from './finance.types';
+import {
+  allocateDiscountProportionally,
+  assertValidExpensePayload,
+  computeLineGrossScaled,
+  computeLineTaxScaled,
+  formatDateInTimeZone,
+  formatMoneyScaled,
+  parseMoneyScaled,
+  parseQtyMicros,
+} from './finance.validators';
 import { LoyaltyService } from './loyalty.service';
 import {
   ADD_CASH_MOVEMENT_INSERT_CASH_MOVEMENTS_SQL,
@@ -96,6 +122,7 @@ import {
   APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_INVOICES_SQL,
   APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_PAYMENT_ALLOCATIONS_SQL,
   APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_UPDATE_INVOICES_SQL,
+  CHECK_ORG_LOYALTY_ENTITLEMENT_SQL,
   CLOSE_CASH_SESSION_SELECT_CASH_MOVEMENTS_SQL,
   CLOSE_CASH_SESSION_SELECT_CASH_SESSIONS_SQL,
   CLOSE_CASH_SESSION_UPDATE_CASH_SESSIONS_SQL,
@@ -109,8 +136,6 @@ import {
   COMPLETE_POS_SALE_INSERT_VOUCHER_REDEMPTIONS_SQL,
   COMPLETE_POS_SALE_SELECT_LOYALTY_PROGRAMS_SQL,
   COMPLETE_POS_SALE_SELECT_PRODUCT_VARIANTS_SQL,
-  COMPLETE_POS_SALE_SELECT_SQL,
-  COMPLETE_POS_SALE_SELECT_UNNEST_SQL,
   COMPLETE_POS_SALE_UPDATE_CUSTOMERS_SQL,
   COMPLETE_POS_SALE_UPDATE_PROMO_VOUCHERS_SQL,
   CREATE_EXPENSE_INSERT_EXPENSES_SQL,
@@ -126,6 +151,11 @@ import {
   CREATE_REFUND_INSERT_REFUNDS_SQL,
   CREATE_REFUND_SELECT_PAYMENTS_SQL,
   CREATE_REFUND_SELECT_REFUNDS_SQL,
+  DELETE_EXPENSE_SQL,
+  FIND_ACTIVE_GL_JOURNAL_FOR_EXPENSE_SQL,
+  FIND_BRANCH_CURRENCY_CODE_SQL,
+  FIND_BRANCH_TIMEZONE_SQL,
+  FIND_CLOSED_GL_PERIOD_FOR_DATE_SQL,
   FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL,
   CANCEL_STOREFRONT_ORDER_BY_WEBHOOK_SQL,
   DECREMENT_STOREFRONT_VOUCHER_USAGE_BY_WEBHOOK_SQL,
@@ -145,14 +175,25 @@ import {
   MARK_STOREFRONT_ORDER_PAID_BY_WEBHOOK_SQL,
   MARK_STOREFRONT_PAYMENT_REF_PAID_SQL,
   RELEASE_STOREFRONT_STOCK_RESERVATIONS_BY_WEBHOOK_SQL,
+  HAS_EXPENSE_COA_ACCOUNTS_SQL,
   ISSUE_CREDIT_NOTE_INSERT_CREDIT_NOTES_SQL,
   ISSUE_CREDIT_NOTE_SELECT_INVOICES_SQL,
   ISSUE_CREDIT_NOTE_UPDATE_INVOICES_SQL,
   ISSUE_INVOICE_SELECT_INVOICES_SQL,
   ISSUE_INVOICE_UPDATE_INVOICES_SQL,
   LIST_CASH_SESSIONS_SELECT_CASH_SESSIONS_SQL,
-  LIST_EXPENSE_COA_ACCOUNTS_SQL,
+  LOAD_EXPENSE_BY_ID_SQL,
+  LOAD_SALE_BY_ID_SQL,
+  LOAD_SALE_LINES_SQL,
+  SELECT_EXPENSE_FOR_UPDATE_SQL,
+  UPDATE_EXPENSE_SQL,
+  VERIFY_ACTIVE_CUSTOMER_IN_ORG_SQL,
+  VERIFY_CREDIT_NOTE_FOR_REFUND_SQL,
+  VERIFY_EXPENSE_COA_ACCOUNT_SQL,
+  buildCountSalesSql,
+  buildListExpenseCoaAccountsSql,
   buildListExpensesSql,
+  buildListSalesSql,
   LOAD_INVOICE_IN_TX_SELECT_INVOICES_SQL,
   LOAD_INVOICE_IN_TX_SELECT_INVOICE_LINES_SQL,
   LOAD_PAYMENT_IN_TX_SELECT_PAYMENTS_SQL,
@@ -160,6 +201,7 @@ import {
   OPEN_CASH_SESSION_INSERT_CASH_MOVEMENTS_SQL,
   OPEN_CASH_SESSION_INSERT_CASH_SESSIONS_SQL,
   OPEN_CASH_SESSION_SELECT_CASH_SESSIONS_SQL,
+  SELECT_POS_FEFO_STOCK_BALANCES_SQL,
   VOID_INVOICE_SELECT_INVOICES_SQL,
   VERIFY_WAREHOUSE_FOR_POS_BRANCH_SQL,
   VOID_INVOICE_UPDATE_INVOICES_SQL,
@@ -182,6 +224,9 @@ export class FinanceService {
     private readonly config: AppConfigService,
     private readonly autoNotify: AutoNotificationService,
     private readonly realtime: RealtimeService,
+    private readonly billingIntegration: BillingIntegrationService,
+    private readonly storage: StorageService,
+    private readonly files: FilesService,
   ) {}
 
   // ==================== CASH SESSIONS ====================
@@ -240,6 +285,13 @@ export class FinanceService {
         padLength: 3,
       });
 
+      const currencyCode = await this.resolveBranchCurrencyCodeInTx(
+        client,
+        orgId,
+        branchId,
+        dto.currency_code,
+      );
+
       const res = await client.query<OpenCashSessionQueryRow2>(
         OPEN_CASH_SESSION_INSERT_CASH_SESSIONS_SQL,
         [
@@ -247,7 +299,7 @@ export class FinanceService {
           branchId,
           seq.formattedCode,
           businessDate,
-          dto.currency_code?.trim().toUpperCase() ?? 'IDR',
+          currencyCode,
           dto.opening_balance,
           auth.userId,
         ],
@@ -445,13 +497,26 @@ export class FinanceService {
       maxPageSize: 100,
     });
 
+    let validatedStatus: string | null = null;
+    if (opts.status?.trim()) {
+      const normalizedStatus = opts.status.trim().toUpperCase();
+      if (!(INVOICE_STATUSES as readonly string[]).includes(normalizedStatus)) {
+        throw new DomainException({
+          status: HttpStatus.BAD_REQUEST,
+          code: 'VALIDATION_ERROR',
+          message: `Status faktur '${opts.status.trim()}' tidak valid. Gunakan salah satu dari: ${INVOICE_STATUSES.join(', ')}.`,
+        });
+      }
+      validatedStatus = normalizedStatus;
+    }
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['organization_id = $1', 'branch_id = $2'];
       const vals: unknown[] = [orgId, branchId];
       let idx = 3;
-      if (opts.status?.trim()) {
+      if (validatedStatus) {
         conds.push(`status = $${idx++}::"InvoiceStatus"`);
-        vals.push(opts.status.trim());
+        vals.push(validatedStatus);
       }
       if (opts.q?.trim()) {
         conds.push(
@@ -516,41 +581,156 @@ export class FinanceService {
     const branchId = auth.activeBranchId as string;
 
     const invoiceId = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      if (dto.customer_id) {
+        await this.assertActiveCustomerInOrgInTx(client, orgId, dto.customer_id);
+      }
+      const currencyCode = await this.resolveBranchCurrencyCodeInTx(
+        client,
+        orgId,
+        branchId,
+        dto.currency_code,
+      );
+
+      // Validasi seluruh baris & tarif pajak secara eksak dengan BigInt sebelum menyisipkan faktur
+      const preparedLines: Array<{
+        description: string;
+        quantity: string;
+        unitPrice: string;
+        discountAmount: string;
+        taxRateId: string | null;
+        taxAmount: string;
+        lineTotal: string;
+        sourceType: string | null;
+        sourceId: string | null;
+        headerSubtotalContribScaled: bigint;
+        discountScaled: bigint;
+        taxAmountScaled: bigint;
+        lineTotalScaled: bigint;
+      }> = [];
+
+      for (let i = 0; i < dto.lines.length; i++) {
+        const l = dto.lines[i]!;
+        const rowNum = i + 1;
+        const qtyMicros = parseQtyMicros(l.quantity);
+        if (qtyMicros === null || qtyMicros <= 0n) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: `Kuantitas item baris #${rowNum} harus lebih besar dari 0.`,
+          });
+        }
+        const unitPriceScaled = parseMoneyScaled(l.unit_price);
+        if (unitPriceScaled === null || unitPriceScaled < 0n) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: `Harga satuan item baris #${rowNum} tidak boleh negatif.`,
+          });
+        }
+        const discountScaled =
+          l.discount_amount !== undefined && l.discount_amount.trim() !== ''
+            ? parseMoneyScaled(l.discount_amount)
+            : 0n;
+        if (discountScaled === null || discountScaled < 0n) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: `Diskon item baris #${rowNum} tidak boleh negatif.`,
+          });
+        }
+
+        const lineGrossScaled = computeLineGrossScaled(qtyMicros, unitPriceScaled);
+        if (discountScaled > lineGrossScaled) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: `Diskon baris #${rowNum} (${formatMoneyScaled(discountScaled)}) tidak boleh melebihi subtotal baris (${formatMoneyScaled(lineGrossScaled)}).`,
+          });
+        }
+
+        let taxRatePercentScaled = 0n;
+        let isInclusive = false;
+        let resolvedTaxRateId: string | null = null;
+        if (l.tax_rate_id) {
+          const trRes = await client.query<CreateInvoiceQueryRow>(
+            CREATE_INVOICE_SELECT_TAX_RATES_SQL,
+            [l.tax_rate_id, orgId],
+          );
+          const tr = trRes.rows[0];
+          if (!tr) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: `Tarif pajak pada baris #${rowNum} tidak ditemukan pada organisasi aktif.`,
+            });
+          }
+          if (!tr.is_active || !tr.is_effective) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'VALIDATION_ERROR',
+              message: `Tarif pajak pada baris #${rowNum} sedang nonaktif atau di luar masa berlaku.`,
+            });
+          }
+          resolvedTaxRateId = tr.id;
+          taxRatePercentScaled = parseMoneyScaled(tr.rate_percent) ?? 0n;
+          isInclusive = tr.is_inclusive;
+        }
+
+        const taxCalc = computeLineTaxScaled({
+          lineGrossScaled,
+          discountScaled,
+          taxRatePercentScaled,
+          isInclusive,
+        });
+
+        preparedLines.push({
+          description: l.description.trim(),
+          quantity: l.quantity.trim(),
+          unitPrice: formatMoneyScaled(unitPriceScaled),
+          discountAmount: formatMoneyScaled(discountScaled),
+          taxRateId: resolvedTaxRateId,
+          taxAmount: formatMoneyScaled(taxCalc.taxAmountScaled),
+          lineTotal: formatMoneyScaled(taxCalc.lineTotalScaled),
+          sourceType: l.source_type ?? null,
+          sourceId: l.source_id ?? null,
+          headerSubtotalContribScaled: taxCalc.headerSubtotalContribScaled,
+          discountScaled,
+          taxAmountScaled: taxCalc.taxAmountScaled,
+          lineTotalScaled: taxCalc.lineTotalScaled,
+        });
+      }
+
       const tempNum = `DRAFT-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
       const invRes = await client.query<OpenCashSessionQueryRow>(
         CREATE_INVOICE_INSERT_INVOICES_SQL,
-        [
-          orgId,
-          branchId,
-          dto.customer_id ?? null,
-          tempNum,
-          dto.currency_code?.trim().toUpperCase() ?? 'IDR',
-        ],
+        [orgId, branchId, dto.customer_id ?? null, tempNum, currencyCode],
       );
       const id = invRes.rows[0]!.id;
 
+      let subtotalScaled = 0n;
+      let discountTotalScaled = 0n;
+      let taxTotalScaled = 0n;
+      let grandTotalScaled = 0n;
+
       try {
-        for (const l of dto.lines) {
-          let taxRatePercent = '0';
-          if (l.tax_rate_id) {
-            const trRes = await client.query<CreateInvoiceQueryRow>(
-              CREATE_INVOICE_SELECT_TAX_RATES_SQL,
-              [l.tax_rate_id, orgId],
-            );
-            taxRatePercent = trRes.rows[0]?.rate_percent ?? '0';
-          }
+        for (const pl of preparedLines) {
+          subtotalScaled += pl.headerSubtotalContribScaled;
+          discountTotalScaled += pl.discountScaled;
+          taxTotalScaled += pl.taxAmountScaled;
+          grandTotalScaled += pl.lineTotalScaled;
 
           await client.query(CREATE_INVOICE_INSERT_INVOICE_LINES_SQL, [
             orgId,
             id,
-            l.description.trim(),
-            l.quantity,
-            l.unit_price,
-            l.discount_amount ?? '0',
-            l.tax_rate_id ?? null,
-            taxRatePercent,
-            l.source_type ?? null,
-            l.source_id ?? null,
+            pl.description,
+            pl.quantity,
+            pl.unitPrice,
+            pl.discountAmount,
+            pl.taxRateId,
+            pl.taxAmount,
+            pl.lineTotal,
+            pl.sourceType,
+            pl.sourceId,
           ]);
         }
       } catch (err) {
@@ -565,7 +745,14 @@ export class FinanceService {
         throw err;
       }
 
-      await client.query(CREATE_INVOICE_UPDATE_INVOICES_SQL, [orgId, id]);
+      await client.query(CREATE_INVOICE_UPDATE_INVOICES_SQL, [
+        orgId,
+        id,
+        formatMoneyScaled(subtotalScaled),
+        formatMoneyScaled(discountTotalScaled),
+        formatMoneyScaled(taxTotalScaled),
+        formatMoneyScaled(grandTotalScaled),
+      ]);
 
       return id;
     });
@@ -611,11 +798,12 @@ export class FinanceService {
               message: 'Faktur milik cabang lain.',
             });
           }
-          if (inv.status === 'DRAFT' || inv.status === 'VOIDED') {
+          if (inv.status !== 'DRAFT') {
             throw new DomainException({
               status: HttpStatus.UNPROCESSABLE_ENTITY,
               code: 'BUSINESS_RULE_VIOLATION',
-              message: 'Nota kredit tidak dapat diterbitkan untuk faktur berstatus draf atau batal (VOID).',
+              subCode: 'INVALID_STATE_TRANSITION',
+              message: 'Hanya faktur berstatus DRAFT yang dapat diterbitkan.',
             });
           }
           if (inv.version !== dto.version) {
@@ -624,14 +812,6 @@ export class FinanceService {
               code: 'OPTIMISTIC_LOCK_CONFLICT',
               subCode: 'STALE_VERSION',
               message: 'Versi faktur sudah berubah.',
-            });
-          }
-          if (inv.status !== 'DRAFT') {
-            throw new DomainException({
-              status: HttpStatus.UNPROCESSABLE_ENTITY,
-              code: 'BUSINESS_RULE_VIOLATION',
-              subCode: 'INVALID_STATE_TRANSITION',
-              message: 'Hanya faktur berstatus DRAFT yang dapat diterbitkan.',
             });
           }
 
@@ -718,13 +898,6 @@ export class FinanceService {
               message: 'Faktur milik cabang lain.',
             });
           }
-          if (inv.status === 'DRAFT' || inv.status === 'VOIDED') {
-            throw new DomainException({
-              status: HttpStatus.UNPROCESSABLE_ENTITY,
-              code: 'BUSINESS_RULE_VIOLATION',
-              message: 'Nota kredit tidak dapat diterbitkan untuk faktur berstatus draf atau batal (VOID).',
-            });
-          }
           if (inv.status === 'VOIDED') {
             throw new DomainException({
               status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -806,7 +979,20 @@ export class FinanceService {
         payload: dto,
         statusCode: 201,
         handler: async () => {
-          // Validasi total alokasi <= payment.amount di PostgreSQL NUMERIC
+          // 1. Tolak duplikat invoice_id dalam payload alokasi
+          const seenInvoiceIds = new Set<string>();
+          for (const alloc of dto.allocations) {
+            if (seenInvoiceIds.has(alloc.invoice_id)) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'VALIDATION_ERROR',
+                message: `Duplikat invoice_id (${alloc.invoice_id}) pada alokasi pembayaran tidak diizinkan.`,
+              });
+            }
+            seenInvoiceIds.add(alloc.invoice_id);
+          }
+
+          // 2. Validasi total alokasi <= payment.amount di PostgreSQL NUMERIC
           const allocSumRes = await client.query<CreatePaymentQueryRow>(
             CREATE_PAYMENT_SELECT_UNNEST_SQL,
             [dto.amount, dto.allocations.map((a) => a.amount)],
@@ -820,15 +1006,71 @@ export class FinanceService {
             });
           }
 
+          // 3. Validasi bukti transfer (file_asset) dimiliki organisasi dan berstatus READY
+          if (dto.proof_file_asset_id) {
+            await this.files.assertReadyFileOwnedByOrg(client, orgId, dto.proof_file_asset_id);
+          }
+
+          // 4. Selalu kunci (FOR UPDATE) & validasi seluruh faktur alokasi SEBELUM insert —
+          //    termasuk saat status awal PENDING (QRIS DYNAMIC)!
+          const sortedAllocations = [...dto.allocations].sort((a, b) =>
+            a.invoice_id.localeCompare(b.invoice_id),
+          );
+          for (const alloc of sortedAllocations) {
+            const invRes = await client.query<ApplyAllocationsToInvoicesInTxQueryRow2>(
+              APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_INVOICES_SQL,
+              [alloc.invoice_id, orgId, alloc.amount],
+            );
+            const inv = invRes.rows[0];
+            if (!inv) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Faktur target alokasi tidak ditemukan.',
+              });
+            }
+            if (inv.branch_id !== branchId) {
+              throw new DomainException({
+                status: HttpStatus.FORBIDDEN,
+                code: 'FORBIDDEN',
+                subCode: 'BRANCH_SCOPE_MISMATCH',
+                message: 'Faktur target alokasi milik cabang lain.',
+              });
+            }
+            if (inv.status !== 'ISSUED' && inv.status !== 'PARTIALLY_PAID') {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message:
+                  'Pembayaran hanya dapat dialokasikan ke faktur berstatus ISSUED atau PARTIALLY_PAID.',
+              });
+            }
+            if (inv.over) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'PAYMENT_OVER_ALLOCATION',
+                message: 'Alokasi pembayaran melebihi sisa tagihan faktur.',
+              });
+            }
+          }
+
           let cashSessionId: string | null = null;
           if (dto.payment_method === 'CASH') {
             cashSessionId = await this.requireOpenCashSessionIdInTx(client, orgId, branchId);
           }
 
+          const currencyCode = await this.resolveBranchCurrencyCodeInTx(
+            client,
+            orgId,
+            branchId,
+            dto.currency_code,
+          );
+
           const isAsyncDynamicQris = dto.payment_method === 'QRIS' && dto.qris_mode === 'DYNAMIC';
           const initialStatus = isAsyncDynamicQris ? 'PENDING' : 'SUCCEEDED';
           const providerRef =
-            dto.provider_ref ??
+            dto.provider_ref?.trim() ||
             (isAsyncDynamicQris
               ? `QRIS-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
               : null);
@@ -836,28 +1078,40 @@ export class FinanceService {
             ? `00020101021226300014ID.PETCARE.OS0112${providerRef}53033605406${dto.amount}5802ID6304ABCD`
             : null;
 
-          const pRes = await client.query<CreatePaymentQueryRow2>(
-            CREATE_PAYMENT_INSERT_PAYMENTS_SQL,
-            [
-              orgId,
-              branchId,
-              cashSessionId,
-              dto.payment_method,
-              dto.qris_mode ?? null,
-              dto.provider ?? (isAsyncDynamicQris ? 'MIDTRANS' : 'MANUAL'),
-              providerRef,
-              qrString,
-              dto.proof_file_asset_id ?? null,
-              dto.currency_code?.trim().toUpperCase() ?? 'IDR',
-              dto.amount,
-              initialStatus,
-              auth.userId,
-              initialStatus === 'SUCCEEDED' ? new Date() : null,
-            ],
-          );
-          const pay = pRes.rows[0]!;
+          let pay: CreatePaymentQueryRow2;
+          try {
+            const pRes = await client.query<CreatePaymentQueryRow2>(
+              CREATE_PAYMENT_INSERT_PAYMENTS_SQL,
+              [
+                orgId,
+                branchId,
+                cashSessionId,
+                dto.payment_method,
+                dto.qris_mode ?? null,
+                dto.provider ?? (isAsyncDynamicQris ? 'MIDTRANS' : 'MANUAL'),
+                providerRef,
+                qrString,
+                dto.proof_file_asset_id ?? null,
+                currencyCode,
+                dto.amount,
+                initialStatus,
+                auth.userId,
+                initialStatus === 'SUCCEEDED' ? new Date() : null,
+              ],
+            );
+            pay = pRes.rows[0]!;
+          } catch (err) {
+            if (isPgUniqueViolation(err)) {
+              throw new DomainException({
+                status: HttpStatus.CONFLICT,
+                code: 'CONFLICT',
+                message: 'Referensi pembayaran (provider_ref) sudah digunakan oleh transaksi lain.',
+              });
+            }
+            throw err;
+          }
 
-          for (const alloc of dto.allocations) {
+          for (const alloc of sortedAllocations) {
             await client.query(CREATE_PAYMENT_INSERT_PAYMENT_ALLOCATIONS_SQL, [
               orgId,
               pay.id,
@@ -1006,14 +1260,14 @@ export class FinanceService {
     payload: InboundPaymentWebhookPayload;
   }): boolean {
     const midtransKeys = [
-      process.env['MIDTRANS_SIGNATURE_KEY']?.trim(),
-      process.env['MIDTRANS_SERVER_KEY']?.trim(),
-      process.env['PAYMENT_WEBHOOK_SECRET']?.trim(),
+      this.config.get('MIDTRANS_SIGNATURE_KEY')?.trim(),
+      this.config.get('MIDTRANS_SERVER_KEY')?.trim(),
+      this.config.get('PAYMENT_WEBHOOK_SECRET')?.trim(),
     ].filter((k): k is string => Boolean(k));
-    const xenditTokens = [process.env['XENDIT_WEBHOOK_TOKEN']?.trim()].filter((k): k is string =>
-      Boolean(k),
+    const xenditTokens = [this.config.get('XENDIT_WEBHOOK_TOKEN')?.trim()].filter(
+      (k): k is string => Boolean(k),
     );
-    const configuredSecret = process.env['PAYMENT_WEBHOOK_SECRET']?.trim();
+    const configuredSecret = this.config.get('PAYMENT_WEBHOOK_SECRET')?.trim();
     // Jangan pernah pakai fallback rahasia hardcoded di luar environment test Jest!
     const hmacSecrets = configuredSecret
       ? [configuredSecret]
@@ -1199,6 +1453,12 @@ export class FinanceService {
       params.payload.external_id ??
       params.payload.reference_id ??
       params.payload.payment_id;
+    const rawIncomingAmount =
+      params.payload.gross_amount ?? params.payload.paid_amount ?? params.payload.amount;
+    const incomingGrossAmount =
+      rawIncomingAmount !== undefined && rawIncomingAmount !== null
+        ? String(rawIncomingAmount)
+        : undefined;
     const normalizedStatus = this.normalizeWebhookStatus(params.payload);
 
     // Patuhi strict RLS (ADR-0002): bila terverifikasi dengan kunci tenant, batasi ketat ke organisasi tersebut saja.
@@ -1257,14 +1517,32 @@ export class FinanceService {
           ]);
 
           if (pay.status === 'PENDING' && normalizedStatus === 'SUCCEEDED') {
-            if (params.payload.gross_amount !== undefined) {
-              const incomingAmt = Number(params.payload.gross_amount);
+            if (incomingGrossAmount !== undefined) {
+              const incomingAmt = Number(incomingGrossAmount);
               const expectedAmt = Number(pay.amount);
               if (
-                Number.isFinite(incomingAmt) &&
-                Number.isFinite(expectedAmt) &&
+                !Number.isFinite(incomingAmt) ||
+                !Number.isFinite(expectedAmt) ||
                 Math.abs(incomingAmt - expectedAmt) > 1
               ) {
+                await this.audit.recordBestEffort({
+                  organizationId: org.id,
+                  branchId: pay.branch_id,
+                  actorType: 'WEBHOOK',
+                  actorUserId: null,
+                  action: 'payment.webhook_amount_mismatch',
+                  resourceType: 'PAYMENT',
+                  resourceId: pay.id,
+                  outcome: 'DENIED',
+                  reason: `Nominal webhook (${incomingGrossAmount}) tidak sesuai dengan pembayaran (${pay.amount}).`,
+                  metadata: {
+                    provider,
+                    provider_ref: providerRef,
+                    provider_event_id: eventId,
+                    expected_amount: pay.amount,
+                    received_amount: incomingGrossAmount,
+                  },
+                });
                 throw new DomainException({
                   status: HttpStatus.UNPROCESSABLE_ENTITY,
                   code: 'BUSINESS_RULE_VIOLATION',
@@ -1307,6 +1585,7 @@ export class FinanceService {
               eventId,
               normalizedStatus,
               rawTransactionStatus: params.payload.transaction_status ?? params.payload.status,
+              grossAmount: incomingGrossAmount,
             })
           : { matched: false as const };
         if (!subOutcome.matched) {
@@ -1318,6 +1597,42 @@ export class FinanceService {
           const ord = ordRes.rows[0];
           if (!ord) {
             return null;
+          }
+
+          if (normalizedStatus === 'SUCCEEDED' && incomingGrossAmount !== undefined) {
+            const incomingAmt = Number(incomingGrossAmount);
+            const expectedAmt = Number(ord.total_amount);
+            if (
+              !Number.isFinite(incomingAmt) ||
+              !Number.isFinite(expectedAmt) ||
+              Math.abs(incomingAmt - expectedAmt) > 1
+            ) {
+              await this.audit.recordBestEffort({
+                organizationId: org.id,
+                branchId: ord.branch_id,
+                actorType: 'WEBHOOK',
+                actorUserId: null,
+                action: 'storefront.webhook_amount_mismatch',
+                resourceType: 'STOREFRONT_ORDER',
+                resourceId: ord.order_id,
+                outcome: 'DENIED',
+                reason: `Nominal webhook (${incomingGrossAmount}) tidak sesuai dengan total pesanan ${ord.order_number} (${ord.total_amount}).`,
+                metadata: {
+                  order_id: ord.order_id,
+                  order_number: ord.order_number,
+                  provider,
+                  provider_ref: providerRef,
+                  provider_event_id: eventId,
+                  expected_amount: ord.total_amount,
+                  received_amount: incomingGrossAmount,
+                },
+              });
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message: 'Nominal pembayaran webhook tidak sesuai dengan total pesanan toko online.',
+              });
+            }
           }
 
           await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL, [
@@ -1336,8 +1651,52 @@ export class FinanceService {
           ]);
 
           if (normalizedStatus === 'SUCCEEDED') {
+            if (ord.order_status === 'CANCELLED') {
+              await this.audit.recordInTx(client, {
+                organizationId: org.id,
+                branchId: ord.branch_id,
+                actorType: 'WEBHOOK',
+                actorUserId: null,
+                action: 'storefront.late_payment_on_cancelled_order',
+                resourceType: 'STOREFRONT_ORDER',
+                resourceId: ord.order_id,
+                outcome: 'SUCCESS',
+                reason: `Pembayaran terlambat (${provider}) diterima setelah pesanan ${ord.order_number} berstatus CANCELLED; memerlukan refund manual.`,
+                metadata: {
+                  order_id: ord.order_id,
+                  order_number: ord.order_number,
+                  provider,
+                  provider_ref: providerRef,
+                  requires_manual_refund: true,
+                },
+              });
+              await client.query(INSERT_STOREFRONT_CANCELLED_TRACKING_EVENT_SQL, [
+                org.id,
+                ord.order_id,
+                `Pembayaran terlambat dari payment gateway (${provider}, ref: ${providerRef}) diterima setelah pesanan ${ord.order_number} dibatalkan — memerlukan refund manual.`,
+              ]);
+              return {
+                status: 'PROCESSED' as const,
+                order_id: ord.order_id,
+                order_number: ord.order_number,
+                provider_event_id: eventId,
+              };
+            }
+
             await client.query(MARK_STOREFRONT_ORDER_PAID_BY_WEBHOOK_SQL, [ord.order_id, org.id]);
             await client.query(MARK_STOREFRONT_PAYMENT_REF_PAID_SQL, [ord.id, org.id]);
+            if (!ord.invoice_id) {
+              await this.billingIntegration.ensureStorefrontOrderInvoiceInTx(client, {
+                orgId: org.id,
+                branchId: ord.branch_id,
+                orderId: ord.order_id,
+                actorUserId: null,
+                paymentMethod: 'QRIS',
+                qrisMode: 'DYNAMIC',
+                provider,
+                providerRef,
+              });
+            }
             if (ord.order_status === 'PENDING_PAYMENT') {
               await client.query(INSERT_STOREFRONT_PAID_TRACKING_EVENT_SQL, [
                 org.id,
@@ -1605,6 +1964,36 @@ export class FinanceService {
             });
           }
 
+          if (dto.credit_note_id) {
+            const cnRes = await client.query<VerifyCreditNoteForRefundRow>(
+              VERIFY_CREDIT_NOTE_FOR_REFUND_SQL,
+              [dto.credit_note_id, orgId],
+            );
+            const cn = cnRes.rows[0];
+            if (!cn) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Nota kredit tidak ditemukan pada organisasi aktif.',
+              });
+            }
+            if (cn.branch_id !== branchId) {
+              throw new DomainException({
+                status: HttpStatus.FORBIDDEN,
+                code: 'FORBIDDEN',
+                subCode: 'BRANCH_SCOPE_MISMATCH',
+                message: 'Nota kredit milik cabang lain.',
+              });
+            }
+            if (cn.status === 'VOIDED') {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message: 'Nota kredit yang sudah dibatalkan (VOIDED) tidak dapat ditautkan ke pengembalian dana.',
+              });
+            }
+          }
+
           let cashSessionId: string | null = null;
           if (pay.payment_method === 'CASH') {
             cashSessionId = await this.requireOpenCashSessionIdInTx(client, orgId, branchId);
@@ -1664,6 +2053,23 @@ export class FinanceService {
     idempotencyKey: string | undefined,
     correlationId?: string,
   ): Promise<SaleView> {
+    if (dto.payment_method === 'QRIS' && dto.qris_mode === 'DYNAMIC') {
+      const msg =
+        'QRIS Dinamis tidak dapat diselesaikan secara sinkron pada POS checkout langsung. Terbitkan faktur lalu buat tagihan QRIS Dinamis melalui POST /payments agar pelunasan diverifikasi oleh webhook payment gateway.';
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: msg,
+        details: [
+          {
+            field: 'qris_mode',
+            code: 'DYNAMIC_QRIS_REQUIRES_ASYNC_PAYMENT',
+            message: msg,
+          },
+        ],
+      });
+    }
+
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
 
@@ -1699,6 +2105,12 @@ export class FinanceService {
             });
           }
 
+          if (dto.customer_id) {
+            await this.assertActiveCustomerInOrgInTx(client, orgId, dto.customer_id);
+          }
+
+          const currencyCode = await this.resolveBranchCurrencyCodeInTx(client, orgId, branchId);
+
           let cashSessionId: string | null = null;
           if (dto.payment_method === 'CASH') {
             cashSessionId = await this.requireOpenCashSessionIdInTx(client, orgId, branchId);
@@ -1719,20 +2131,35 @@ export class FinanceService {
             prefix: 'INV',
           });
 
-          // Ambil harga otoritatif dari server (product_variants.sell_price)
-          const resolvedLines: {
+          // Ambil harga otoritatif & tarif pajak aktif dari server (product_variants + tax_rates)
+          const resolvedLines: Array<{
             variantId: string;
             batchId: string | null;
             description: string;
             quantity: string;
             unitPrice: string;
-            lineSubtotal: string;
-          }[] = [];
+            lineGrossScaled: bigint;
+            taxRateId: string | null;
+            taxRatePercentScaled: bigint;
+            taxIsInclusive: boolean;
+            discountScaled: bigint;
+            taxAmountScaled: bigint;
+            lineTotalScaled: bigint;
+            headerSubtotalContribScaled: bigint;
+          }> = [];
 
           for (const l of dto.lines) {
+            const qtyMicros = parseQtyMicros(l.quantity);
+            if (qtyMicros === null || qtyMicros <= 0n) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'VALIDATION_ERROR',
+                message: 'Kuantitas item POS harus lebih besar dari 0.',
+              });
+            }
             const vRes = await client.query<CompletePosSaleQueryRow>(
               COMPLETE_POS_SALE_SELECT_PRODUCT_VARIANTS_SQL,
-              [l.product_variant_id, orgId, l.quantity],
+              [l.product_variant_id, orgId],
             );
             const v = vRes.rows[0];
             if (!v) {
@@ -1742,65 +2169,155 @@ export class FinanceService {
                 message: 'Varian produk tidak ditemukan.',
               });
             }
+            const unitPriceScaled = parseMoneyScaled(v.sell_price) ?? 0n;
+            const lineGrossScaled = computeLineGrossScaled(qtyMicros, unitPriceScaled);
             resolvedLines.push({
               variantId: l.product_variant_id,
               batchId: l.batch_id ?? null,
               description: v.name,
-              quantity: l.quantity,
-              unitPrice: v.sell_price,
-              lineSubtotal: v.line_sub,
+              quantity: l.quantity.trim(),
+              unitPrice: formatMoneyScaled(unitPriceScaled),
+              lineGrossScaled,
+              taxRateId: v.tax_rate_id ?? null,
+              taxRatePercentScaled: parseMoneyScaled(v.tax_rate_percent) ?? 0n,
+              taxIsInclusive: Boolean(v.tax_is_inclusive),
+              discountScaled: 0n,
+              taxAmountScaled: 0n,
+              lineTotalScaled: lineGrossScaled,
+              headerSubtotalContribScaled: lineGrossScaled,
             });
           }
 
-          const subRes = await client.query<CompletePosSaleQueryRow2>(
-            COMPLETE_POS_SALE_SELECT_UNNEST_SQL,
-            [resolvedLines.map((l) => l.lineSubtotal)],
+          const grossSubtotalScaled = resolvedLines.reduce(
+            (acc, l) => acc + l.lineGrossScaled,
+            0n,
           );
-          const subtotal = subRes.rows[0]!.subtotal;
+          const grossSubtotalStr = formatMoneyScaled(grossSubtotalScaled);
 
-          let discountTotal = '0.0000';
-          let voucherDiscountOnly = '0.0000';
+          let hasLoyaltyEntitlement = false;
+          if (dto.voucher_code?.trim() || dto.customer_id) {
+            const entRes = await client.query<{ is_enabled: boolean }>(
+              CHECK_ORG_LOYALTY_ENTITLEMENT_SQL,
+              [orgId],
+            );
+            hasLoyaltyEntitlement = entRes.rows[0]?.is_enabled === true;
+          }
+
+          let voucherDiscountScaled = 0n;
+          let tierDiscountScaled = 0n;
           let voucherId: string | null = null;
+          let evaluatedVoucherCode: string | null = null;
           if (dto.voucher_code?.trim()) {
+            if (!hasLoyaltyEntitlement) {
+              throw new DomainException({
+                status: HttpStatus.FORBIDDEN,
+                code: 'FORBIDDEN',
+                subCode: 'ENTITLEMENT_REQUIRED',
+                message: 'Paket langganan Anda belum mengaktifkan fitur module.loyalty.',
+              });
+            }
             const evaluated = await this.loyalty.evaluateVoucherInTx(
               client,
               orgId,
               dto.voucher_code,
-              subtotal,
+              grossSubtotalStr,
               true,
               branchId,
               dto.customer_id,
             );
-            discountTotal = evaluated.discount_applied;
-            voucherDiscountOnly = evaluated.discount_applied;
+            voucherDiscountScaled = parseMoneyScaled(evaluated.discount_applied) ?? 0n;
+            if (voucherDiscountScaled > grossSubtotalScaled) {
+              voucherDiscountScaled = grossSubtotalScaled;
+            }
             voucherId = evaluated.voucher_id;
+            evaluatedVoucherCode = evaluated.code;
           }
 
-          // Terapkan diskon benefit tier loyalitas otomatis bila pelanggan terdaftar
-          if (dto.customer_id) {
-            const remainingAfterVoucher = Math.max(
-              0,
-              Number(subtotal) - Number(discountTotal),
-            ).toFixed(4);
+          // Terapkan diskon benefit tier loyalitas otomatis bila pelanggan terdaftar & modul loyalitas aktif
+          if (dto.customer_id && hasLoyaltyEntitlement) {
+            const remainingAfterVoucherScaled =
+              grossSubtotalScaled > voucherDiscountScaled
+                ? grossSubtotalScaled - voucherDiscountScaled
+                : 0n;
             const tierDisc = await this.loyalty.evaluateCustomerTierDiscountInTx(
               client,
               orgId,
               dto.customer_id,
-              remainingAfterVoucher,
+              formatMoneyScaled(remainingAfterVoucherScaled),
             );
-            if (Number(tierDisc.discountAmount) > 0) {
-              discountTotal = Math.min(
-                Number(subtotal),
-                Number(discountTotal) + Number(tierDisc.discountAmount),
-              ).toFixed(4);
+            tierDiscountScaled = parseMoneyScaled(tierDisc.discountAmount) ?? 0n;
+            if (tierDiscountScaled > remainingAfterVoucherScaled) {
+              tierDiscountScaled = remainingAfterVoucherScaled;
             }
           }
 
-          const grandRes = await client.query<CompletePosSaleQueryRow3>(
-            COMPLETE_POS_SALE_SELECT_SQL,
-            [subtotal, discountTotal],
+          const totalDiscountScaled =
+            voucherDiscountScaled + tierDiscountScaled > grossSubtotalScaled
+              ? grossSubtotalScaled
+              : voucherDiscountScaled + tierDiscountScaled;
+          const voucherDiscountOnly = formatMoneyScaled(voucherDiscountScaled);
+
+          // Alokasikan diskon header secara proporsional ke tiap baris agar SUM(invoice_lines.line_total) == invoices.grand_total
+          const lineDiscounts = allocateDiscountProportionally(
+            resolvedLines.map((rl) => rl.lineGrossScaled),
+            totalDiscountScaled,
           );
-          const grandTotal = grandRes.rows[0]!.grand;
+
+          let subtotalScaled = 0n;
+          let discountTotalScaled = 0n;
+          let taxTotalScaled = 0n;
+          let grandTotalScaled = 0n;
+
+          for (let i = 0; i < resolvedLines.length; i++) {
+            const rl = resolvedLines[i]!;
+            const lineDiscountScaled = lineDiscounts[i] ?? 0n;
+            const taxCalc = computeLineTaxScaled({
+              lineGrossScaled: rl.lineGrossScaled,
+              discountScaled: lineDiscountScaled,
+              taxRatePercentScaled: rl.taxRatePercentScaled,
+              isInclusive: rl.taxIsInclusive,
+            });
+            rl.discountScaled = lineDiscountScaled;
+            rl.taxAmountScaled = taxCalc.taxAmountScaled;
+            rl.lineTotalScaled = taxCalc.lineTotalScaled;
+            rl.headerSubtotalContribScaled = taxCalc.headerSubtotalContribScaled;
+
+            subtotalScaled += taxCalc.headerSubtotalContribScaled;
+            discountTotalScaled += lineDiscountScaled;
+            taxTotalScaled += taxCalc.taxAmountScaled;
+            grandTotalScaled += taxCalc.lineTotalScaled;
+          }
+
+          const subtotal = formatMoneyScaled(subtotalScaled);
+          const discountTotal = formatMoneyScaled(discountTotalScaled);
+          const taxTotal = formatMoneyScaled(taxTotalScaled);
+          const grandTotal = formatMoneyScaled(grandTotalScaled);
+
+          let cashReceivedOut: string | null = null;
+          let changeAmountOut: string | null = null;
+          if (
+            dto.payment_method === 'CASH' &&
+            dto.cash_received !== undefined &&
+            dto.cash_received.trim() !== ''
+          ) {
+            const cashScaled = parseMoneyScaled(dto.cash_received);
+            if (cashScaled === null || cashScaled < grandTotalScaled) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message: 'Uang tunai yang diterima kurang dari total tagihan.',
+                details: [
+                  {
+                    field: 'cash_received',
+                    code: 'INSUFFICIENT_CASH_RECEIVED',
+                    message: 'Uang tunai yang diterima kurang dari total tagihan.',
+                  },
+                ],
+              });
+            }
+            cashReceivedOut = formatMoneyScaled(cashScaled);
+            changeAmountOut = formatMoneyScaled(cashScaled - grandTotalScaled);
+          }
 
           // 1. Buat Invoice (ISSUED + PAID untuk sync POS)
           const invRes = await client.query<OpenCashSessionQueryRow>(
@@ -1810,7 +2327,9 @@ export class FinanceService {
               branchId,
               dto.customer_id ?? null,
               invSeq.formattedCode,
+              currencyCode,
               subtotal,
+              taxTotal,
               discountTotal,
               grandTotal,
               auth.userId,
@@ -1828,8 +2347,10 @@ export class FinanceService {
               cashSessionId,
               invoiceId,
               saleSeq.formattedCode,
+              currencyCode,
               subtotal,
               discountTotal,
+              taxTotal,
               grandTotal,
               auth.userId,
             ],
@@ -1839,7 +2360,71 @@ export class FinanceService {
           const saleLinesOut: SaleView['lines'] = [];
           const movements: StockMovementLineInput[] = [];
 
+          // Siapkan alokasi FEFO otomatis untuk item POS tanpa batch_id eksplisit
+          const autoAllocVariantIds = [
+            ...new Set(resolvedLines.filter((r) => r.batchId === null).map((r) => r.variantId)),
+          ].sort();
+
+          const fefoPoolsByVariant = new Map<
+            string,
+            Array<{ batchId: string | null; remainingMicros: bigint }>
+          >();
+
+          for (const variantId of autoAllocVariantIds) {
+            const balRes = await client.query<PosFefoStockBalanceRow>(
+              SELECT_POS_FEFO_STOCK_BALANCES_SQL,
+              [orgId, dto.warehouse_id, variantId],
+            );
+
+            // Urutkan prioritas: stok tanpa batch (NULL) terlebih dahulu, lalu FEFO (expires_at ASC NULLS LAST, created_at ASC)
+            const sortedBuckets = [...balRes.rows]
+              .sort((a, b) => {
+                if (a.batch_id === null && b.batch_id !== null) return -1;
+                if (a.batch_id !== null && b.batch_id === null) return 1;
+                if (a.expires_date !== b.expires_date) {
+                  if (a.expires_date === null) return 1;
+                  if (b.expires_date === null) return -1;
+                  return a.expires_date.localeCompare(b.expires_date);
+                }
+                const ca = a.batch_created_at
+                  ? new Date(a.batch_created_at).getTime()
+                  : Number.MAX_SAFE_INTEGER;
+                const cb = b.batch_created_at
+                  ? new Date(b.batch_created_at).getTime()
+                  : Number.MAX_SAFE_INTEGER;
+                if (ca !== cb) return ca - cb;
+                return (a.batch_id ?? '').localeCompare(b.batch_id ?? '');
+              })
+              .map((row) => ({
+                batchId: row.batch_id,
+                remainingMicros: this.parseQtyMicros(row.quantity_on_hand),
+              }));
+
+            fefoPoolsByVariant.set(variantId, sortedBuckets);
+          }
+
+          // Kurangi saldo pool in-memory untuk baris dengan batch_id eksplisit di keranjang yang sama agar tidak terpakai ganda
           for (const rl of resolvedLines) {
+            if (rl.batchId !== null) {
+              const buckets = fefoPoolsByVariant.get(rl.variantId);
+              if (buckets) {
+                const matched = buckets.find((b) => b.batchId === rl.batchId);
+                if (matched) {
+                  const explicitMicros = this.parseQtyMicros(rl.quantity);
+                  matched.remainingMicros =
+                    matched.remainingMicros > explicitMicros
+                      ? matched.remainingMicros - explicitMicros
+                      : 0n;
+                }
+              }
+            }
+          }
+
+          for (const rl of resolvedLines) {
+            const lineDiscountStr = formatMoneyScaled(rl.discountScaled);
+            const lineTaxStr = formatMoneyScaled(rl.taxAmountScaled);
+            const lineTotalStr = formatMoneyScaled(rl.lineTotalScaled);
+
             const slRes = await client.query<OpenCashSessionQueryRow>(
               COMPLETE_POS_SALE_INSERT_SALE_LINES_SQL,
               [
@@ -1849,7 +2434,9 @@ export class FinanceService {
                 rl.description,
                 rl.quantity,
                 rl.unitPrice,
-                rl.lineSubtotal,
+                lineDiscountStr,
+                lineTaxStr,
+                lineTotalStr,
               ],
             );
             const saleLineId = slRes.rows[0]!.id;
@@ -1860,21 +2447,93 @@ export class FinanceService {
               rl.description,
               rl.quantity,
               rl.unitPrice,
-              rl.lineSubtotal,
+              lineDiscountStr,
+              rl.taxRateId,
+              lineTaxStr,
+              lineTotalStr,
               saleLineId,
             ]);
 
-            movements.push({
-              warehouseId: dto.warehouse_id,
-              branchId,
-              productVariantId: rl.variantId,
-              batchId: rl.batchId,
-              movementType: 'SALE',
-              quantityDelta: `-${rl.quantity}`,
-              referenceType: 'SALE',
-              referenceId: sale.id,
-              reason: `Penjualan POS ${saleSeq.formattedCode}`,
-            });
+            if (rl.batchId !== null) {
+              movements.push({
+                warehouseId: dto.warehouse_id,
+                branchId,
+                productVariantId: rl.variantId,
+                batchId: rl.batchId,
+                movementType: 'SALE',
+                quantityDelta: `-${rl.quantity}`,
+                referenceType: 'SALE',
+                referenceId: sale.id,
+                reason: `Penjualan POS ${saleSeq.formattedCode}`,
+              });
+            } else {
+              const needMicros = this.parseQtyMicros(rl.quantity);
+              if (needMicros <= 0n) {
+                movements.push({
+                  warehouseId: dto.warehouse_id,
+                  branchId,
+                  productVariantId: rl.variantId,
+                  batchId: null,
+                  movementType: 'SALE',
+                  quantityDelta: `-${rl.quantity}`,
+                  referenceType: 'SALE',
+                  referenceId: sale.id,
+                  reason: `Penjualan POS ${saleSeq.formattedCode}`,
+                });
+              } else {
+                const buckets = fefoPoolsByVariant.get(rl.variantId) ?? [];
+                const nullBucket = buckets[0]?.batchId === null ? buckets[0] : undefined;
+
+                if (nullBucket && nullBucket.remainingMicros >= needMicros) {
+                  nullBucket.remainingMicros -= needMicros;
+                  movements.push({
+                    warehouseId: dto.warehouse_id,
+                    branchId,
+                    productVariantId: rl.variantId,
+                    batchId: null,
+                    movementType: 'SALE',
+                    quantityDelta: `-${this.formatQtyMicros(needMicros)}`,
+                    referenceType: 'SALE',
+                    referenceId: sale.id,
+                    reason: `Penjualan POS ${saleSeq.formattedCode}`,
+                  });
+                } else {
+                  const totalAvailMicros = buckets.reduce((acc, b) => acc + b.remainingMicros, 0n);
+                  if (totalAvailMicros < needMicros) {
+                    throw new DomainException({
+                      status: HttpStatus.UNPROCESSABLE_ENTITY,
+                      code: 'BUSINESS_RULE_VIOLATION',
+                      subCode: 'INSUFFICIENT_STOCK',
+                      message: 'Stok gudang/batch tidak mencukupi untuk pengurangan ini.',
+                    });
+                  }
+
+                  let remainingNeed = needMicros;
+                  for (const bucket of buckets) {
+                    if (remainingNeed <= 0n) break;
+                    if (bucket.remainingMicros <= 0n) continue;
+                    const takeMicros =
+                      bucket.remainingMicros >= remainingNeed
+                        ? remainingNeed
+                        : bucket.remainingMicros;
+                    bucket.remainingMicros -= takeMicros;
+                    remainingNeed -= takeMicros;
+
+                    movements.push({
+                      warehouseId: dto.warehouse_id,
+                      branchId,
+                      productVariantId: rl.variantId,
+                      batchId: bucket.batchId,
+                      movementType: 'SALE',
+                      quantityDelta: `-${this.formatQtyMicros(takeMicros)}`,
+                      referenceType: 'SALE',
+                      referenceId: sale.id,
+                      reason: `Penjualan POS ${saleSeq.formattedCode}`,
+                    });
+                  }
+                }
+              }
+            }
 
             saleLinesOut.push({
               id: saleLineId,
@@ -1882,7 +2541,7 @@ export class FinanceService {
               description: rl.description,
               quantity: rl.quantity,
               unit_price: rl.unitPrice,
-              line_total: rl.lineSubtotal,
+              line_total: lineTotalStr,
             });
           }
 
@@ -1895,7 +2554,7 @@ export class FinanceService {
           });
 
           // 4. Catat Payment + Allocation + CashMovement hanya jika nominal bayar > 0 (cegah crash diskon 100%)
-          if (Number(grandTotal) > 0) {
+          if (grandTotalScaled > 0n) {
             const payRes = await client.query<OpenCashSessionQueryRow>(
               COMPLETE_POS_SALE_INSERT_PAYMENTS_SQL,
               [
@@ -1904,6 +2563,7 @@ export class FinanceService {
                 cashSessionId,
                 dto.payment_method,
                 dto.qris_mode ?? null,
+                currencyCode,
                 grandTotal,
                 auth.userId,
               ],
@@ -1940,8 +2600,8 @@ export class FinanceService {
             ]);
           }
 
-          // 6. Tambah poin loyalitas pelanggan bila program aktif
-          if (dto.customer_id) {
+          // 6. Tambah poin loyalitas pelanggan bila program & modul loyalitas aktif
+          if (dto.customer_id && hasLoyaltyEntitlement) {
             const progRes = await client.query<CompletePosSaleQueryRow5>(
               COMPLETE_POS_SALE_SELECT_LOYALTY_PROGRAMS_SQL,
               [orgId, grandTotal],
@@ -2016,6 +2676,17 @@ export class FinanceService {
             }
           }
 
+          const loadedSale = await this.loadSaleInTx(client, orgId, sale.id);
+          if (loadedSale) {
+            return {
+              ...loadedSale,
+              payment_method: loadedSale.payment_method ?? dto.payment_method,
+              voucher_code: loadedSale.voucher_code ?? evaluatedVoucherCode,
+              cash_received: cashReceivedOut,
+              change_amount: changeAmountOut,
+            };
+          }
+
           return {
             id: sale.id,
             branch_id: branchId,
@@ -2024,11 +2695,23 @@ export class FinanceService {
             invoice_id: invoiceId,
             sale_number: saleSeq.formattedCode,
             status: 'COMPLETED',
-            currency_code: 'IDR',
+            currency_code: currencyCode,
             subtotal,
             discount_total: discountTotal,
-            tax_total: '0.0000',
+            tax_total: taxTotal,
             grand_total: grandTotal,
+            org_name: null,
+            org_logo_url: null,
+            branch_name: null,
+            branch_code: null,
+            branch_address: null,
+            branch_phone: null,
+            cashier_name: null,
+            customer_name: null,
+            payment_method: dto.payment_method,
+            voucher_code: evaluatedVoucherCode,
+            cash_received: cashReceivedOut,
+            change_amount: changeAmountOut,
             completed_at: sale.completed_at.toISOString(),
             version: 1,
             lines: saleLinesOut,
@@ -2065,6 +2748,81 @@ export class FinanceService {
     return exec.body;
   }
 
+  async listSales(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<EnvelopedPayload<{ items: SaleView[] }>> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const conds = ['s.organization_id = $1', 's.branch_id = $2'];
+      const vals: unknown[] = [orgId, branchId];
+      let idx = 3;
+      if (query.q?.trim()) {
+        conds.push(
+          `(s.sale_number ILIKE $${idx} OR COALESCE(cust.full_name, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+
+      const whereClause = conds.join(' AND ');
+      const countRes = await client.query<{ total: number }>(
+        buildCountSalesSql(whereClause),
+        vals,
+      );
+      const total = Number(countRes.rows[0]?.total ?? 0);
+      const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
+      const safePage = Math.min(pag.page, totalPages);
+      const safeOffset = (safePage - 1) * pag.pageSize;
+
+      const idRes = await client.query<OpenCashSessionQueryRow>(
+        buildListSalesSql(
+          whereClause,
+          `LIMIT $${vals.length + 1} OFFSET $${vals.length + 2}`,
+        ),
+        [...vals, pag.pageSize, safeOffset],
+      );
+
+      const items: SaleView[] = [];
+      for (const r of idRes.rows) {
+        const view = await this.loadSaleInTx(client, orgId, r.id);
+        if (view) items.push(view);
+      }
+
+      return envelopedPaginated({ items }, safePage, pag.pageSize, total);
+    });
+  }
+
+  async getSale(auth: AuthContext, saleId: string): Promise<SaleView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+    const view = await this.prisma.withTenantTransaction(orgId, (client) =>
+      this.loadSaleInTx(client, orgId, saleId),
+    );
+    if (!view) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Transaksi penjualan POS tidak ditemukan.',
+      });
+    }
+    if (view.branch_id !== branchId) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'BRANCH_SCOPE_MISMATCH',
+        message: 'Transaksi penjualan ini milik cabang lain.',
+      });
+    }
+    return view;
+  }
+
   async getPosCheckoutOptions(auth: AuthContext): Promise<PosCheckoutOptionsView> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
@@ -2091,18 +2849,8 @@ export class FinanceService {
         },
       ];
 
-      if (hasDynamicQris) {
-        const providerLabel = dynamicProvider === 'XENDIT' ? 'Xendit' : 'Midtrans';
-        methods.push({
-          code: 'QRIS_DYNAMIC',
-          payment_method: 'QRIS',
-          qris_mode: 'DYNAMIC',
-          label: `QRIS Dinamis (${providerLabel})`,
-          description:
-            'Nominal otomatis sesuai tagihan dan diverifikasi langsung dari payment gateway.',
-        });
-      }
-
+      // QRIS Dinamis diverifikasi asinkron melalui webhook payment gateway (Faktur + POST /payments),
+      // sehingga tidak ditawarkan pada jalur checkout POS sinkron (`POST /sales/complete`).
       if (hasStaticQris) {
         methods.push({
           code: 'QRIS_STATIC',
@@ -2149,68 +2897,113 @@ export class FinanceService {
     });
   }
 
-  async listExpenseCategories(auth: AuthContext): Promise<{ items: ExpenseCategoryOptionView[] }> {
+  async listExpenseCategories(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: ExpenseCategoryOptionView[] } | EnvelopedPayload<{ items: ExpenseCategoryOptionView[] }>
+  > {
     const orgId = auth.organizationId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ExpenseCoaAccountRow>(LIST_EXPENSE_COA_ACCOUNTS_SQL, [orgId]);
-      if (res.rows.length > 0) {
-        return {
-          items: res.rows.map((r) => ({
-            coa_account_id: r.id,
-            code: r.code,
-            name: r.name,
-            label: `${r.code} — ${r.name}`,
-            from_coa: true,
-          })),
-        };
+      const hasCoaRes = await client.query<HasExpenseCoaAccountsRow>(HAS_EXPENSE_COA_ACCOUNTS_SQL, [
+        orgId,
+      ]);
+      if (hasCoaRes.rows[0]?.has_coa) {
+        const conds = [
+          'organization_id = $1::uuid',
+          "account_type = 'EXPENSE'",
+          'is_active = true',
+        ];
+        const vals: unknown[] = [orgId];
+        let idx = 2;
+        if (query.q?.trim()) {
+          conds.push(`(code ILIKE $${idx} OR name ILIKE $${idx})`);
+          vals.push(`%${query.q.trim()}%`);
+          idx++;
+        }
+        const { rows, meta } = await queryPaginatedRows<ExpenseCoaAccountRow>(
+          client,
+          buildListExpenseCoaAccountsSql(conds.join(' AND ')),
+          vals,
+          query.page,
+          query.page_size,
+          { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
+        );
+        const items: ExpenseCategoryOptionView[] = rows.map((r) => ({
+          coa_account_id: r.id,
+          code: r.code,
+          name: r.name,
+          label: `${r.code} — ${r.name}`,
+          from_coa: true,
+        }));
+        return wrapOptionalPagination({ items }, meta);
       }
+
       // Fallback kategori COA beban standar bila modul Buku Besar belum diinisialisasi
-      return {
-        items: [
-          {
-            coa_account_id: null,
-            code: '5101',
-            name: 'Beban Gaji & Tunjangan',
-            label: '5101 — Beban Gaji & Tunjangan',
-            from_coa: false,
-          },
-          {
-            coa_account_id: null,
-            code: '5201',
-            name: 'Beban Listrik, Air & Internet',
-            label: '5201 — Beban Listrik, Air & Internet',
-            from_coa: false,
-          },
-          {
-            coa_account_id: null,
-            code: '5202',
-            name: 'Beban Sewa & Kebersihan Cabang',
-            label: '5202 — Beban Sewa & Kebersihan Cabang',
-            from_coa: false,
-          },
-          {
-            coa_account_id: null,
-            code: '5203',
-            name: 'Beban Perlengkapan Medis & Grooming',
-            label: '5203 — Beban Perlengkapan Medis & Grooming',
-            from_coa: false,
-          },
-          {
-            coa_account_id: null,
-            code: '5204',
-            name: 'Beban Pemasaran & Promosi',
-            label: '5204 — Beban Pemasaran & Promosi',
-            from_coa: false,
-          },
-          {
-            coa_account_id: null,
-            code: '5299',
-            name: 'Beban Operasional Lainnya',
-            label: '5299 — Beban Operasional Lainnya',
-            from_coa: false,
-          },
-        ],
-      };
+      const fallbackItems: ExpenseCategoryOptionView[] = [
+        {
+          coa_account_id: null,
+          code: '5101',
+          name: 'Beban Gaji & Tunjangan',
+          label: '5101 — Beban Gaji & Tunjangan',
+          from_coa: false,
+        },
+        {
+          coa_account_id: null,
+          code: '5201',
+          name: 'Beban Listrik, Air & Internet',
+          label: '5201 — Beban Listrik, Air & Internet',
+          from_coa: false,
+        },
+        {
+          coa_account_id: null,
+          code: '5202',
+          name: 'Beban Sewa & Kebersihan Cabang',
+          label: '5202 — Beban Sewa & Kebersihan Cabang',
+          from_coa: false,
+        },
+        {
+          coa_account_id: null,
+          code: '5203',
+          name: 'Beban Perlengkapan Medis & Grooming',
+          label: '5203 — Beban Perlengkapan Medis & Grooming',
+          from_coa: false,
+        },
+        {
+          coa_account_id: null,
+          code: '5204',
+          name: 'Beban Pemasaran & Promosi',
+          label: '5204 — Beban Pemasaran & Promosi',
+          from_coa: false,
+        },
+        {
+          coa_account_id: null,
+          code: '5299',
+          name: 'Beban Operasional Lainnya',
+          label: '5299 — Beban Operasional Lainnya',
+          from_coa: false,
+        },
+      ];
+
+      const search = query.q?.trim().toLowerCase();
+      const filtered = search
+        ? fallbackItems.filter(
+            (item) =>
+              item.code.toLowerCase().includes(search) ||
+              item.name.toLowerCase().includes(search) ||
+              item.label.toLowerCase().includes(search),
+          )
+        : fallbackItems;
+
+      if (!pag.requested) {
+        return { items: filtered };
+      }
+      const { slice, pagination } = paginateArray(filtered, pag.page, pag.pageSize);
+      return wrapOptionalPagination({ items: slice }, pagination);
     });
   }
 
@@ -2243,23 +3036,35 @@ export class FinanceService {
         query.page_size,
         { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
       );
-      const items = rows.map((r) => ({
-        ...r,
-        incurred_date: formatDateOnly(r.incurred_date),
-        created_at: r.created_at.toISOString(),
-      }));
+      const items = rows.map((r) => this.mapExpenseRow(r));
       return wrapOptionalPagination({ items }, meta);
     });
   }
 
-  async createExpense(auth: AuthContext, dto: CreateExpenseDto): Promise<ExpenseView> {
+  async createExpense(
+    auth: AuthContext,
+    dto: CreateExpenseDto,
+    correlationId?: string,
+  ): Promise<ExpenseView> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
-    const incurred = dto.incurred_date
-      ? dto.incurred_date.slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const todayDate = await this.resolveBranchTodayDateInTx(client, orgId, branchId);
+      const incurred = dto.incurred_date ? dto.incurred_date.slice(0, 10) : todayDate;
+
+      assertValidExpensePayload({
+        category: dto.category,
+        description: dto.description,
+        amount: dto.amount,
+        incurredDate: incurred,
+        todayDate,
+      });
+
+      await this.assertExpenseDateNotClosedInTx(client, orgId, incurred);
+      await this.assertExpenseCoaAccountInTx(client, orgId, dto.coa_account_id ?? null);
+
+      const currencyCode = await this.resolveBranchCurrencyCodeInTx(client, orgId, branchId);
       const res = await client.query<ListExpensesQueryRow>(CREATE_EXPENSE_INSERT_EXPENSES_SQL, [
         orgId,
         branchId,
@@ -2267,20 +3072,418 @@ export class FinanceService {
         dto.description.trim(),
         dto.amount,
         incurred,
-        dto.vendor_name?.trim() ?? null,
+        dto.vendor_name?.trim() || null,
         auth.userId,
         dto.coa_account_id ?? null,
+        currencyCode,
       ]);
-      const r = res.rows[0]!;
-      return {
-        ...r,
-        incurred_date: formatDateOnly(r.incurred_date),
-        created_at: r.created_at.toISOString(),
-      };
+      const insertedId = res.rows[0]!.id;
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'expense.created',
+        resourceType: 'EXPENSE',
+        resourceId: insertedId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          category: dto.category.trim(),
+          amount: dto.amount,
+          incurred_date: incurred,
+        },
+      });
+
+      const loaded = await client.query<ListExpensesQueryRow>(LOAD_EXPENSE_BY_ID_SQL, [
+        insertedId,
+        orgId,
+      ]);
+      return this.mapExpenseRow(loaded.rows[0] ?? res.rows[0]!);
+    });
+  }
+
+  async updateExpense(
+    auth: AuthContext,
+    expenseId: string,
+    dto: UpdateExpenseDto,
+    correlationId?: string,
+  ): Promise<ExpenseView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<ExpenseLockQueryRow>(SELECT_EXPENSE_FOR_UPDATE_SQL, [
+        expenseId,
+        orgId,
+      ]);
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Catatan biaya operasional tidak ditemukan.',
+        });
+      }
+      if (existing.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Biaya operasional ini milik cabang lain.',
+        });
+      }
+
+      await this.assertExpenseNotPostedToGlInTx(client, orgId, expenseId);
+
+      const todayDate = await this.resolveBranchTodayDateInTx(client, orgId, branchId);
+      const existingDate = formatDateOnly(existing.incurred_date);
+      const nextCategory = dto.category !== undefined ? dto.category.trim() : existing.category;
+      const nextDescription =
+        dto.description !== undefined ? dto.description.trim() : existing.description;
+      const nextAmount = dto.amount !== undefined ? dto.amount.trim() : existing.amount;
+      const nextIncurred =
+        dto.incurred_date !== undefined ? dto.incurred_date.slice(0, 10) : existingDate;
+      const nextCoaAccountId =
+        dto.coa_account_id !== undefined ? dto.coa_account_id : existing.coa_account_id;
+      const nextVendorName =
+        dto.vendor_name !== undefined
+          ? dto.vendor_name?.trim() || null
+          : existing.vendor_name;
+
+      assertValidExpensePayload({
+        category: nextCategory,
+        description: nextDescription,
+        amount: nextAmount,
+        incurredDate: nextIncurred,
+        todayDate,
+      });
+
+      await this.assertExpenseDateNotClosedInTx(client, orgId, existingDate);
+      if (nextIncurred !== existingDate) {
+        await this.assertExpenseDateNotClosedInTx(client, orgId, nextIncurred);
+      }
+      await this.assertExpenseCoaAccountInTx(client, orgId, nextCoaAccountId);
+
+      await client.query(UPDATE_EXPENSE_SQL, [
+        expenseId,
+        orgId,
+        nextCoaAccountId,
+        nextCategory,
+        nextDescription,
+        nextAmount,
+        nextIncurred,
+        nextVendorName,
+      ]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'expense.updated',
+        resourceType: 'EXPENSE',
+        resourceId: expenseId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          category: nextCategory,
+          amount: nextAmount,
+          incurred_date: nextIncurred,
+        },
+      });
+
+      const loaded = await client.query<ListExpensesQueryRow>(LOAD_EXPENSE_BY_ID_SQL, [
+        expenseId,
+        orgId,
+      ]);
+      return this.mapExpenseRow(loaded.rows[0]!);
+    });
+  }
+
+  async deleteExpense(
+    auth: AuthContext,
+    expenseId: string,
+    correlationId?: string,
+  ): Promise<{ id: string; deleted: true }> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<ExpenseLockQueryRow>(SELECT_EXPENSE_FOR_UPDATE_SQL, [
+        expenseId,
+        orgId,
+      ]);
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Catatan biaya operasional tidak ditemukan.',
+        });
+      }
+      if (existing.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Biaya operasional ini milik cabang lain.',
+        });
+      }
+
+      await this.assertExpenseNotPostedToGlInTx(client, orgId, expenseId);
+      await this.assertExpenseDateNotClosedInTx(
+        client,
+        orgId,
+        formatDateOnly(existing.incurred_date),
+      );
+
+      await client.query(DELETE_EXPENSE_SQL, [expenseId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'expense.deleted',
+        resourceType: 'EXPENSE',
+        resourceId: expenseId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          category: existing.category,
+          amount: existing.amount,
+          incurred_date: formatDateOnly(existing.incurred_date),
+        },
+      });
+
+      return { id: expenseId, deleted: true };
     });
   }
 
   // ==================== HELPERS ====================
+
+  private mapExpenseRow(r: ListExpensesQueryRow): ExpenseView {
+    return {
+      id: r.id,
+      branch_id: r.branch_id,
+      coa_account_id: r.coa_account_id,
+      coa_account_code: r.coa_account_code ?? null,
+      coa_account_name: r.coa_account_name ?? null,
+      category: r.category,
+      description: r.description,
+      currency_code: r.currency_code,
+      amount: r.amount,
+      incurred_date: formatDateOnly(r.incurred_date),
+      vendor_name: r.vendor_name,
+      journal_entry_number: r.journal_entry_number ?? null,
+      is_posted_to_gl: Boolean(r.is_posted_to_gl),
+      created_at: r.created_at.toISOString(),
+    };
+  }
+
+  private async resolveBranchCurrencyCodeInTx(
+    client: PoolClient,
+    orgId: string,
+    branchId: string,
+    explicitCode?: string,
+  ): Promise<string> {
+    if (explicitCode?.trim()) {
+      return explicitCode.trim().toUpperCase();
+    }
+    const res = await client.query<BranchCurrencyCodeRow>(FIND_BRANCH_CURRENCY_CODE_SQL, [
+      branchId,
+      orgId,
+    ]);
+    return res.rows[0]?.currency_code?.trim().toUpperCase() || 'IDR';
+  }
+
+  private async assertActiveCustomerInOrgInTx(
+    client: PoolClient,
+    orgId: string,
+    customerId: string,
+  ): Promise<void> {
+    const res = await client.query<VerifyActiveCustomerRow>(VERIFY_ACTIVE_CUSTOMER_IN_ORG_SQL, [
+      customerId,
+      orgId,
+    ]);
+    const cust = res.rows[0];
+    if (!cust) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Pelanggan tidak ditemukan pada organisasi aktif.',
+      });
+    }
+    if (!cust.is_active) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        message: 'Pelanggan berstatus nonaktif dan tidak dapat digunakan pada transaksi.',
+      });
+    }
+  }
+
+  private async resolveBranchTodayDateInTx(
+    client: PoolClient,
+    orgId: string,
+    branchId: string,
+  ): Promise<string> {
+    const res = await client.query<BranchTimezoneRow>(FIND_BRANCH_TIMEZONE_SQL, [branchId, orgId]);
+    const tz = res.rows[0]?.tz ?? 'Asia/Jakarta';
+    return formatDateInTimeZone(new Date(), tz);
+  }
+
+  private async assertExpenseDateNotClosedInTx(
+    client: PoolClient,
+    orgId: string,
+    incurredDate: string,
+  ): Promise<void> {
+    const periodRes = await client.query<ExpenseGlPeriodCheckRow>(
+      FIND_CLOSED_GL_PERIOD_FOR_DATE_SQL,
+      [orgId, incurredDate],
+    );
+    const closed = periodRes.rows[0];
+    if (closed) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'PERIOD_CLOSED',
+        message: `Periode akuntansi ${closed.period_code} sudah ${closed.status === 'LOCKED' ? 'dikunci' : 'ditutup'}. Biaya pada tanggal tersebut tidak dapat dicatat, diubah, atau dihapus.`,
+      });
+    }
+  }
+
+  private async assertExpenseCoaAccountInTx(
+    client: PoolClient,
+    orgId: string,
+    coaAccountId: string | null,
+  ): Promise<void> {
+    if (!coaAccountId) return;
+    const res = await client.query<ExpenseCoaVerifyRow>(VERIFY_EXPENSE_COA_ACCOUNT_SQL, [
+      coaAccountId,
+      orgId,
+    ]);
+    const account = res.rows[0];
+    if (!account || !account.is_active || account.account_type !== 'EXPENSE') {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        message:
+          'Akun COA biaya tidak ditemukan, nonaktif, atau bukan akun bertipe Beban (EXPENSE).',
+        details: [
+          {
+            field: 'coa_account_id',
+            message: 'Pilih akun beban (EXPENSE) yang aktif dari Bagan Akun.',
+          },
+        ],
+      });
+    }
+  }
+
+  private async assertExpenseNotPostedToGlInTx(
+    client: PoolClient,
+    orgId: string,
+    expenseId: string,
+  ): Promise<void> {
+    const glRes = await client.query<ExpenseGlJournalCheckRow>(
+      FIND_ACTIVE_GL_JOURNAL_FOR_EXPENSE_SQL,
+      [orgId, expenseId],
+    );
+    const gl = glRes.rows[0];
+    if (gl) {
+      const msg = `Biaya ini sudah tercatat pada Jurnal Umum (No. ${gl.entry_number}). Balik jurnal terlebih dahulu di menu Jurnal Umum sebelum mengubah atau menghapus.`;
+      throw new DomainException({
+        status: HttpStatus.CONFLICT,
+        code: 'CONFLICT',
+        message: msg,
+        details: [
+          {
+            code: 'EXPENSE_POSTED_TO_GL',
+            journal_entry_number: gl.entry_number,
+            message: msg,
+          },
+        ],
+      });
+    }
+  }
+
+  private async resolveOrgLogoUrl(
+    objectKey: string | null | undefined,
+    mimeType: string | null | undefined,
+  ): Promise<string | null> {
+    if (!objectKey) return null;
+    try {
+      return await this.storage.createPresignedGetUrl({
+        objectKey,
+        expiresInSeconds: 300,
+        contentType: mimeType ?? undefined,
+        disposition: 'inline',
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  private async loadSaleInTx(
+    client: PoolClient,
+    orgId: string,
+    saleId: string,
+  ): Promise<SaleView | null> {
+    const res = await client.query<LoadSaleQueryRow>(LOAD_SALE_BY_ID_SQL, [saleId, orgId]);
+    const row = res.rows[0];
+    if (!row) return null;
+
+    const [lineRes, orgLogoUrl] = await Promise.all([
+      client.query<LoadSaleLineQueryRow>(LOAD_SALE_LINES_SQL, [orgId, saleId]),
+      this.resolveOrgLogoUrl(row.org_logo_object_key, row.org_logo_mime_type),
+    ]);
+    return {
+      id: row.id,
+      branch_id: row.branch_id,
+      customer_id: row.customer_id,
+      cash_session_id: row.cash_session_id,
+      invoice_id: row.invoice_id,
+      sale_number: row.sale_number,
+      status: row.status,
+      currency_code: row.currency_code,
+      subtotal: row.subtotal,
+      discount_total: row.discount_total,
+      tax_total: row.tax_total,
+      grand_total: row.grand_total,
+      org_name: row.org_name,
+      org_logo_url: orgLogoUrl,
+      branch_name: row.branch_name,
+      branch_code: row.branch_code,
+      branch_address: row.branch_address,
+      branch_phone: row.branch_phone,
+      cashier_name: row.cashier_name,
+      customer_name: row.customer_name,
+      payment_method: row.payment_method,
+      voucher_code: row.voucher_code,
+      cash_received: null,
+      change_amount: null,
+      completed_at: row.completed_at ? row.completed_at.toISOString() : null,
+      version: row.version,
+      lines: lineRes.rows,
+      created_at: row.created_at.toISOString(),
+    };
+  }
+
+  private parseQtyMicros(raw: string): bigint {
+    const cleaned = raw.trim();
+    const [intPart = '0', fracPart = ''] = cleaned.split('.');
+    const fracPadded = fracPart.slice(0, 6).padEnd(6, '0');
+    return BigInt(intPart) * 1_000_000n + BigInt(fracPadded);
+  }
+
+  private formatQtyMicros(micros: bigint): string {
+    const intPart = micros / 1_000_000n;
+    const fracPart = micros % 1_000_000n;
+    if (fracPart === 0n) {
+      return intPart.toString();
+    }
+    const fracStr = fracPart.toString().padStart(6, '0').replace(/0+$/, '');
+    return `${intPart.toString()}.${fracStr}`;
+  }
 
   private async requireOpenCashSessionIdInTx(
     client: PoolClient,
@@ -2369,12 +3572,17 @@ export class FinanceService {
     const inv = res.rows[0];
     if (!inv) return null;
 
-    const lineRes = await client.query<InvoiceLineView>(
-      LOAD_INVOICE_IN_TX_SELECT_INVOICE_LINES_SQL,
-      [orgId, invoiceId],
-    );
+    const [lineRes, orgLogoUrl] = await Promise.all([
+      client.query<InvoiceLineView>(LOAD_INVOICE_IN_TX_SELECT_INVOICE_LINES_SQL, [
+        orgId,
+        invoiceId,
+      ]),
+      this.resolveOrgLogoUrl(inv.org_logo_object_key, inv.org_logo_mime_type),
+    ]);
+    const { org_logo_object_key: _k, org_logo_mime_type: _m, ...invoiceBase } = inv;
     return {
-      ...inv,
+      ...invoiceBase,
+      org_logo_url: orgLogoUrl,
       issued_at: inv.issued_at ? inv.issued_at.toISOString() : null,
       voided_at: inv.voided_at ? inv.voided_at.toISOString() : null,
       lines: lineRes.rows,

@@ -32,6 +32,13 @@ export interface LabResultItem {
 export interface LabOrderItem {
   id: string;
   branch_id: string;
+  org_name?: string | null;
+  org_logo_url?: string | null;
+  branch_name?: string | null;
+  branch_address?: string | null;
+  branch_phone?: string | null;
+  ordered_by_name?: string | null;
+  verified_by_name?: string | null;
   order_number: string;
   pet_id: string;
   pet_name: string;
@@ -40,6 +47,9 @@ export interface LabOrderItem {
   priority: LabOrderPriority;
   status: LabOrderStatus;
   clinical_notes: string | null;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+  invoice_status?: string | null;
   verified_at: string | null;
   created_at: string;
   updated_at: string;

@@ -12,6 +12,8 @@ import {
   toAbsoluteMediaUrl,
 } from '@/lib/seo';
 
+export const dynamic = 'force-dynamic';
+
 interface BranchStorefrontPageProps {
   params: Promise<{ orgSlug: string; branchCode: string }>;
 }

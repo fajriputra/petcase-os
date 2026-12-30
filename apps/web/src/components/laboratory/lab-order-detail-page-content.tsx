@@ -1,24 +1,32 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, Lock, Plus, Printer } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Lock, Plus, Printer, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { QuickBillDrawer } from '@/components/finance/quick-bill-drawer';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Drawer } from '@/components/ui/drawer';
 import { Alert, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
+import type { MyOrganizationSummary } from '@/components/workspace-shell.types';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { extractList } from '@/lib/extract-list';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
+import { printLabResultA4 } from '@/lib/print-document';
+import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
 import {
+  LAB_PRIORITY_LABELS,
   LAB_RESULT_CREATE_INITIAL,
   LAB_RESULT_FLAG_OPTIONS,
   LAB_SAMPLE_CREATE_INITIAL,
   LAB_STATUS_LABELS,
 } from './laboratory.constants';
+import { getLabInvoiceBadgeTone, useLabBillingPermissions } from './laboratory.hooks';
 import {
   createLabResultSchema,
   createLabSampleSchema,
@@ -34,6 +42,9 @@ export function LabOrderDetailPageContent({
   orderId,
   canManage,
   canVerify,
+  canIssueInvoice,
+  canRecordPayment,
+  canReadInvoice,
 }: {
   orgId: string;
   orgSlug: string;
@@ -41,18 +52,48 @@ export function LabOrderDetailPageContent({
   orderId: string;
   canManage: boolean;
   canVerify: boolean;
+  canIssueInvoice?: boolean;
+  canRecordPayment?: boolean;
+  canReadInvoice?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [confirmVerify, setConfirmVerify] = useState(false);
+  const [showSampleDrawer, setShowSampleDrawer] = useState(false);
+  const [showResultDrawer, setShowResultDrawer] = useState(false);
+  const [quickBillOpen, setQuickBillOpen] = useState(false);
+
+  const billingPerms = useLabBillingPermissions(orgId, branchId, {
+    canIssueInvoice,
+    canRecordPayment,
+    canReadInvoice,
+  });
+  const canViewInvoice = billingPerms.canIssueInvoice || billingPerms.canReadInvoice;
 
   const sampleForm = useZodForm(createLabSampleSchema, LAB_SAMPLE_CREATE_INITIAL);
   const resultForm = useZodForm(createLabResultSchema, LAB_RESULT_CREATE_INITIAL);
 
   const orderQuery = useQuery({
-    queryKey: ['lab-order', orgId, orderId],
+    queryKey: ['lab-order', orgId, branchId ?? 'org', orderId],
     queryFn: async () =>
-      (await apiRequest<LabOrderItem>(`/laboratory/orders/${orderId}`, { organizationId: orgId }))
-        .data,
+      (
+        await apiRequest<LabOrderItem>(`/laboratory/orders/${orderId}`, {
+          organizationId: orgId,
+          branchId,
+        })
+      ).data,
+  });
+
+  const branchesQuery = useQuery({
+    queryKey: ['branches', orgId, 'print-branding'],
+    staleTime: 300_000,
+    retry: false,
+    queryFn: async () =>
+      extractList<{
+        id: string;
+        name: string;
+        address?: string | null;
+        phone?: string | null;
+      }>((await apiRequest<unknown>('/branches?page=1&page_size=100', { organizationId: orgId })).data),
   });
 
   const addSampleMutation = useMutation({
@@ -65,6 +106,7 @@ export function LabOrderDetailPageContent({
       }),
     onSuccess: () => {
       sampleForm.reset(LAB_SAMPLE_CREATE_INITIAL);
+      setShowSampleDrawer(false);
       toast.success('Sampel laboratorium berhasil dicatat.');
       void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
     },
@@ -89,6 +131,7 @@ export function LabOrderDetailPageContent({
       }),
     onSuccess: () => {
       resultForm.reset(LAB_RESULT_CREATE_INITIAL);
+      setShowResultDrawer(false);
       toast.success('Parameter hasil laboratorium berhasil ditambahkan.');
       void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
     },
@@ -120,46 +163,110 @@ export function LabOrderDetailPageContent({
 
   const order = orderQuery.data;
   const isLocked = order.status === 'VERIFIED' || order.status === 'CANCELLED';
+  const hasInvoice = Boolean(order.invoice_id && order.invoice_number);
+  const canCreateBill =
+    billingPerms.canIssueInvoice && !hasInvoice && Boolean(branchId) && order.status !== 'CANCELLED';
+  const canViewExistingInvoice = hasInvoice && canViewInvoice && Boolean(branchId);
+
+  const handlePrintA4 = () => {
+    const priorityLabel =
+      LAB_PRIORITY_LABELS[order.priority] ?? formatEnumLabel(order.priority);
+    const cachedOrgs = queryClient.getQueryData<MyOrganizationSummary[]>(['me', 'organizations']);
+    const activeOrg = cachedOrgs?.find((o) => o.organization_id === orgId);
+    const targetBranchId = order.branch_id || branchId;
+    const branchDetail = (branchesQuery.data ?? []).find((b) => b.id === targetBranchId);
+    const fallbackBranch = activeOrg?.branches.find((b) => b.id === targetBranchId);
+
+    printLabResultA4({
+      org_name: order.org_name ?? activeOrg?.name ?? null,
+      org_logo_url: order.org_logo_url ?? null,
+      branch_name: order.branch_name ?? branchDetail?.name ?? fallbackBranch?.name ?? null,
+      branch_address: order.branch_address ?? branchDetail?.address ?? null,
+      branch_phone: order.branch_phone ?? branchDetail?.phone ?? null,
+      verified_by_name: order.verified_by_name ?? null,
+      ordered_by_name: order.ordered_by_name ?? null,
+      order_number: order.order_number,
+      panel_name: order.panel_name,
+      pet_name: order.pet_name,
+      status_label: LAB_STATUS_LABELS[order.status] ?? formatEnumLabel(order.status),
+      priority_label: priorityLabel,
+      created_at: order.created_at,
+      verified_at: order.verified_at,
+      clinical_notes: order.clinical_notes,
+      samples: order.samples.map((s) => ({
+        sample_type: s.sample_type,
+        barcode: s.sample_code,
+        status: s.status,
+      })),
+      results: order.results.map((r) => ({
+        parameter_code: r.parameter_code,
+        parameter_name: r.parameter_name,
+        result_value: r.result_value,
+        unit: r.unit,
+        reference_range: r.reference_range,
+        flag: r.flag,
+      })),
+    });
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={`/org/${orgSlug}/laboratory`}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-paper-deep hover:text-ink"
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-soft transition-colors hover:bg-paper-deep hover:text-ink"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Kembali ke daftar lab</span>
+          <span>Kembali ke Daftar Laboratorium</span>
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {(canCreateBill || canViewExistingInvoice) && (
+            <Button
+              type="button"
+              variant={hasInvoice ? 'secondary' : 'primary'}
+              size="sm"
+              iconLeft={<Receipt className="h-4 w-4" />}
+              onClick={() => setQuickBillOpen(true)}
+            >
+              {hasInvoice ? 'Lihat Faktur' : 'Tagih / Faktur'}
+            </Button>
+          )}
           <Button
+            type="button"
             variant="secondary"
             size="sm"
             iconLeft={<Printer className="h-4 w-4" />}
-            onClick={() => window.print()}
+            onClick={handlePrintA4}
           >
-            Cetak Hasil Lab
+            Cetak Hasil Lab A4
           </Button>
           {canVerify && !isLocked && order.results.length > 0 && (
             <Button
+              type="button"
               size="sm"
               iconLeft={<CheckCircle2 className="h-4 w-4" />}
               onClick={() => setConfirmVerify(true)}
             >
-              Verifikasi & Kunci Hasil
+              Verifikasi &amp; Kunci Hasil
             </Button>
           )}
         </div>
       </div>
 
       {isLocked && (
-        <Alert tone="ok">
-          <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            Hasil laboratorium ini sudah diverifikasi pada{' '}
-            <strong>{order.verified_at ? formatDateTime(order.verified_at) : '—'}</strong> dan
-            bersifat permanen (tidak dapat diubah).
-          </span>
+        <Alert tone={order.status === 'CANCELLED' ? 'warn' : 'ok'}>
+          <p className="leading-relaxed">
+            <Lock className="mr-1.5 inline h-3.5 w-3.5 align-text-bottom" aria-hidden="true" />
+            {order.status === 'CANCELLED' ? (
+              <>Order laboratorium ini telah dibatalkan dan tidak dapat diubah.</>
+            ) : (
+              <>
+                Hasil laboratorium ini sudah diverifikasi pada{' '}
+                <strong>{order.verified_at ? formatDateTime(order.verified_at) : '—'}</strong> dan
+                bersifat permanen (tidak dapat diubah).
+              </>
+            )}
+          </p>
         </Alert>
       )}
 
@@ -167,13 +274,46 @@ export function LabOrderDetailPageContent({
         title={`${order.order_number} · ${order.panel_name}`}
         description={`Pasien: ${order.pet_name} · Dibuat ${formatDateTime(order.created_at)}`}
         actions={
-          <div className="flex items-center gap-2">
-            <Badge tone={order.priority === 'STAT' ? 'danger' : 'neutral'}>
-              {formatEnumLabel(order.priority)}
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              tone={
+                order.priority === 'STAT'
+                  ? 'danger'
+                  : order.priority === 'URGENT'
+                    ? 'warn'
+                    : 'neutral'
+              }
+            >
+              {LAB_PRIORITY_LABELS[order.priority] ?? formatEnumLabel(order.priority)}
             </Badge>
             <Badge tone={order.status === 'VERIFIED' ? 'ok' : 'forest'}>
               {LAB_STATUS_LABELS[order.status] ?? formatEnumLabel(order.status)}
             </Badge>
+            {hasInvoice &&
+              (canViewExistingInvoice ? (
+                <button
+                  type="button"
+                  onClick={() => setQuickBillOpen(true)}
+                  className="inline-flex cursor-pointer rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-600/40"
+                  title="Lihat ringkasan faktur & cetak A4"
+                >
+                  <Badge
+                    tone={getLabInvoiceBadgeTone(order.invoice_status)}
+                    className="gap-1 font-mono text-xs"
+                  >
+                    <Receipt className="h-3 w-3" aria-hidden="true" />
+                    Faktur #{order.invoice_number}
+                  </Badge>
+                </button>
+              ) : (
+                <Badge
+                  tone={getLabInvoiceBadgeTone(order.invoice_status)}
+                  className="gap-1 font-mono text-xs"
+                >
+                  <Receipt className="h-3 w-3" aria-hidden="true" />
+                  Faktur #{order.invoice_number}
+                </Badge>
+              ))}
           </div>
         }
       >
@@ -182,8 +322,25 @@ export function LabOrderDetailPageContent({
         )}
       </Panel>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title={`Sampel Tercatat (${order.samples.length})`}>
+      <div className="space-y-6">
+        <Panel
+          title={`Sampel Tercatat (${order.samples.length})`}
+          actions={
+            canManage && !isLocked ? (
+              <Button
+                type="button"
+                size="sm"
+                iconLeft={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  sampleForm.reset(LAB_SAMPLE_CREATE_INITIAL);
+                  setShowSampleDrawer(true);
+                }}
+              >
+                Catat Sampel
+              </Button>
+            ) : undefined
+          }
+        >
           {order.samples.length === 0 ? (
             <p className="text-sm text-ink-mute">Belum ada sampel yang dicatat.</p>
           ) : (
@@ -202,53 +359,31 @@ export function LabOrderDetailPageContent({
               ))}
             </ul>
           )}
-
-          {canManage && !isLocked && (
-            <form
-              noValidate
-              onSubmit={sampleForm.handleSubmit((v) => addSampleMutation.mutate(v))}
-              className="mt-4 space-y-3 border-t border-line pt-4 print:hidden"
-            >
-              <Field
-                label="Jenis sampel"
-                htmlFor="smp-type"
-                required
-                error={sampleForm.errors.sample_type}
-              >
-                <Input
-                  id="smp-type"
-                  placeholder="Contoh: Darah EDTA 2 mL / Urin / Swab"
-                  value={sampleForm.values.sample_type}
-                  onChange={(e) => sampleForm.setValue('sample_type', e.target.value)}
-                />
-              </Field>
-              <Field label="Catatan pengambilan (opsional)" htmlFor="smp-note">
-                <Input
-                  id="smp-note"
-                  placeholder="Contoh: Diambil dari vena sefalika, kondisi baik"
-                  value={sampleForm.values.notes}
-                  onChange={(e) => sampleForm.setValue('notes', e.target.value)}
-                />
-              </Field>
-              <Button
-                type="submit"
-                size="sm"
-                variant="secondary"
-                iconLeft={<Plus className="h-3.5 w-3.5" />}
-                loading={addSampleMutation.isPending}
-              >
-                Catat Sampel
-              </Button>
-            </form>
-          )}
         </Panel>
 
-        <Panel title={`Hasil Parameter Pemeriksaan (${order.results.length})`}>
+        <Panel
+          title={`Hasil Parameter Pemeriksaan (${order.results.length})`}
+          actions={
+            canManage && !isLocked ? (
+              <Button
+                type="button"
+                size="sm"
+                iconLeft={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  resultForm.reset(LAB_RESULT_CREATE_INITIAL);
+                  setShowResultDrawer(true);
+                }}
+              >
+                Tambah Parameter Hasil
+              </Button>
+            ) : undefined
+          }
+        >
           {order.results.length === 0 ? (
             <p className="text-sm text-ink-mute">Belum ada parameter hasil yang diinput.</p>
           ) : (
             <>
-              <div className="space-y-2.5 md:hidden print:hidden">
+              <div className="space-y-2.5 md:hidden">
                 {order.results.map((r) => (
                   <div
                     key={r.id}
@@ -287,7 +422,7 @@ export function LabOrderDetailPageContent({
                 ))}
               </div>
 
-              <div className="hidden overflow-x-auto md:block print:block">
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-line text-xs text-ink-mute">
                     <tr>
@@ -330,93 +465,177 @@ export function LabOrderDetailPageContent({
               </div>
             </>
           )}
-
-          {canManage && !isLocked && (
-            <form
-              noValidate
-              onSubmit={resultForm.handleSubmit((v) => addResultMutation.mutate(v))}
-              className="mt-4 space-y-3 border-t border-line pt-4 print:hidden"
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field
-                  label="Kode parameter"
-                  htmlFor="res-code"
-                  required
-                  error={resultForm.errors.parameter_code}
-                >
-                  <Input
-                    id="res-code"
-                    placeholder="Contoh: WBC"
-                    value={resultForm.values.parameter_code}
-                    onChange={(e) => resultForm.setValue('parameter_code', e.target.value)}
-                  />
-                </Field>
-                <Field
-                  label="Nama parameter"
-                  htmlFor="res-name"
-                  required
-                  error={resultForm.errors.parameter_name}
-                >
-                  <Input
-                    id="res-name"
-                    placeholder="Contoh: Leukosit (Sel Darah Putih)"
-                    value={resultForm.values.parameter_name}
-                    onChange={(e) => resultForm.setValue('parameter_name', e.target.value)}
-                  />
-                </Field>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Field
-                  label="Nilai hasil"
-                  htmlFor="res-val"
-                  required
-                  error={resultForm.errors.result_value}
-                >
-                  <Input
-                    id="res-val"
-                    placeholder="Contoh: 12.4"
-                    value={resultForm.values.result_value}
-                    onChange={(e) => resultForm.setValue('result_value', e.target.value)}
-                  />
-                </Field>
-                <Field label="Satuan" htmlFor="res-unit">
-                  <Input
-                    id="res-unit"
-                    placeholder="Contoh: 10^9/L"
-                    value={resultForm.values.unit}
-                    onChange={(e) => resultForm.setValue('unit', e.target.value)}
-                  />
-                </Field>
-                <Field label="Rentang rujukan" htmlFor="res-ref">
-                  <Input
-                    id="res-ref"
-                    placeholder="Contoh: 5.5 - 19.5"
-                    value={resultForm.values.reference_range}
-                    onChange={(e) => resultForm.setValue('reference_range', e.target.value)}
-                  />
-                </Field>
-              </div>
-              <Field label="Penanda klinis (Flag)" htmlFor="res-flag">
-                <Select
-                  id="res-flag"
-                  placeholder="Pilih flag hasil…"
-                  value={resultForm.values.flag}
-                  options={LAB_RESULT_FLAG_OPTIONS}
-                  onChange={(e) => resultForm.setValue('flag', e.target.value as LabResultFlag)}
-                />
-              </Field>
-              <Button
-                type="submit"
-                size="sm"
-                iconLeft={<Plus className="h-3.5 w-3.5" />}
-                loading={addResultMutation.isPending}
-              >
-                Tambah Parameter Hasil
-              </Button>
-            </form>
-          )}
         </Panel>
       </div>
+
+      {/* Drawer Catat Sampel */}
+      <Drawer
+        open={showSampleDrawer && !isLocked}
+        onClose={() => {
+          if (!addSampleMutation.isPending) setShowSampleDrawer(false);
+        }}
+        title="Catat Sampel Laboratorium"
+        description={`Order ${order.order_number} · ${order.pet_name}`}
+        size="md"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={addSampleMutation.isPending}
+              onClick={() => setShowSampleDrawer(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="lab-sample-drawer-form"
+              loading={addSampleMutation.isPending}
+            >
+              Simpan Sampel
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="lab-sample-drawer-form"
+          noValidate
+          onSubmit={sampleForm.handleSubmit((v) => addSampleMutation.mutate(v))}
+          className="space-y-4"
+        >
+          <Field
+            label="Jenis sampel"
+            htmlFor="smp-type"
+            required
+            error={sampleForm.errors.sample_type}
+          >
+            <Input
+              id="smp-type"
+              placeholder="Contoh: Darah EDTA 2 mL / Urin / Swab"
+              invalid={Boolean(sampleForm.errors.sample_type)}
+              value={sampleForm.values.sample_type}
+              onChange={(e) => sampleForm.setValue('sample_type', e.target.value)}
+            />
+          </Field>
+          <Field label="Catatan pengambilan (opsional)" htmlFor="smp-note">
+            <Input
+              id="smp-note"
+              placeholder="Contoh: Diambil dari vena sefalika, kondisi baik"
+              value={sampleForm.values.notes}
+              onChange={(e) => sampleForm.setValue('notes', e.target.value)}
+            />
+          </Field>
+        </form>
+      </Drawer>
+
+      {/* Drawer Tambah Parameter Hasil */}
+      <Drawer
+        open={showResultDrawer && !isLocked}
+        onClose={() => {
+          if (!addResultMutation.isPending) setShowResultDrawer(false);
+        }}
+        title="Tambah Parameter Hasil Pemeriksaan"
+        description={`Order ${order.order_number} · ${order.panel_name}`}
+        size="lg"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={addResultMutation.isPending}
+              onClick={() => setShowResultDrawer(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="lab-result-drawer-form"
+              loading={addResultMutation.isPending}
+            >
+              Simpan Parameter Hasil
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="lab-result-drawer-form"
+          noValidate
+          onSubmit={resultForm.handleSubmit((v) => addResultMutation.mutate(v))}
+          className="space-y-4"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Kode parameter"
+              htmlFor="res-code"
+              required
+              error={resultForm.errors.parameter_code}
+            >
+              <Input
+                id="res-code"
+                placeholder="Contoh: WBC"
+                invalid={Boolean(resultForm.errors.parameter_code)}
+                value={resultForm.values.parameter_code}
+                onChange={(e) => resultForm.setValue('parameter_code', e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Nama parameter"
+              htmlFor="res-name"
+              required
+              error={resultForm.errors.parameter_name}
+            >
+              <Input
+                id="res-name"
+                placeholder="Contoh: Leukosit (Sel Darah Putih)"
+                invalid={Boolean(resultForm.errors.parameter_name)}
+                value={resultForm.values.parameter_name}
+                onChange={(e) => resultForm.setValue('parameter_name', e.target.value)}
+              />
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field
+              label="Nilai hasil"
+              htmlFor="res-val"
+              required
+              error={resultForm.errors.result_value}
+            >
+              <Input
+                id="res-val"
+                placeholder="Contoh: 12.4"
+                invalid={Boolean(resultForm.errors.result_value)}
+                value={resultForm.values.result_value}
+                onChange={(e) => resultForm.setValue('result_value', e.target.value)}
+              />
+            </Field>
+            <Field label="Satuan" htmlFor="res-unit">
+              <Input
+                id="res-unit"
+                placeholder="Contoh: 10^9/L"
+                value={resultForm.values.unit}
+                onChange={(e) => resultForm.setValue('unit', e.target.value)}
+              />
+            </Field>
+            <Field label="Rentang rujukan" htmlFor="res-ref">
+              <Input
+                id="res-ref"
+                placeholder="Contoh: 5.5 - 19.5"
+                value={resultForm.values.reference_range}
+                onChange={(e) => resultForm.setValue('reference_range', e.target.value)}
+              />
+            </Field>
+          </div>
+          <Field label="Penanda klinis (Flag)" htmlFor="res-flag">
+            <Select
+              id="res-flag"
+              placeholder="Pilih flag hasil…"
+              value={resultForm.values.flag}
+              options={LAB_RESULT_FLAG_OPTIONS}
+              onChange={(e) => resultForm.setValue('flag', e.target.value as LabResultFlag)}
+            />
+          </Field>
+        </form>
+      </Drawer>
 
       <ConfirmDialog
         open={confirmVerify}
@@ -426,6 +645,28 @@ export function LabOrderDetailPageContent({
         loading={verifyMutation.isPending}
         onCancel={() => setConfirmVerify(false)}
         onConfirm={() => verifyMutation.mutate()}
+      />
+
+      <QuickBillDrawer
+        open={quickBillOpen}
+        orgId={orgId}
+        branchId={branchId}
+        sourceType="LAB_ORDER"
+        sourceId={order.id}
+        title={
+          hasInvoice
+            ? `Faktur Lab ${order.order_number} — ${order.pet_name}`
+            : `Tagih Order Lab ${order.order_number} — ${order.pet_name}`
+        }
+        canIssueInvoice={billingPerms.canIssueInvoice}
+        canRecordPayment={billingPerms.canRecordPayment}
+        onClose={() => setQuickBillOpen(false)}
+        onSuccess={async () => {
+          await queryClient.invalidateQueries({ queryKey: ['lab-order', orgId] });
+          await queryClient.invalidateQueries({
+            queryKey: tenantQueryKey(orgId, branchId ?? null, 'lab-orders'),
+          });
+        }}
       />
     </div>
   );

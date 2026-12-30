@@ -1,4 +1,5 @@
-export const LIST_STOCK_RESERVATIONS_SQL = `
+export function buildListStockReservationsSql(whereClause: string): string {
+  return `
   SELECT
     sr.id, sr.branch_id, sr.warehouse_id, w.name AS warehouse_name,
     sr.product_variant_id, p.name || ' — ' || pv.name AS product_name, pv.sku,
@@ -8,11 +9,11 @@ export const LIST_STOCK_RESERVATIONS_SQL = `
   JOIN warehouses w ON w.id = sr.warehouse_id AND w.organization_id = sr.organization_id
   JOIN product_variants pv ON pv.id = sr.product_variant_id AND pv.organization_id = sr.organization_id
   JOIN products p ON p.id = pv.product_id AND p.organization_id = pv.organization_id
-  WHERE sr.organization_id = $1 AND sr.branch_id = $2
-    AND ($3::text IS NULL OR sr.status::text = $3)
+  WHERE ${whereClause}
   ORDER BY sr.created_at DESC
   LIMIT 100
 `;
+}
 
 export const INSERT_MANUAL_STOCK_RESERVATION_SQL = `
   INSERT INTO stock_reservations (

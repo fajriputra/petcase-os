@@ -10,7 +10,7 @@ export default function OrgBranchesSettingsPage() {
     <WorkspaceShell
       orgSlug={params.orgSlug}
       title="Cabang & lokasi"
-      permission="org.branch.manage"
+      permission="org.branch.read"
       description={(label) =>
         `Kelola cabang fisik, jam operasional 7 hari, kesiapan darurat, dan kuota ${label.toLowerCase()}.`
       }

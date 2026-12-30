@@ -3,11 +3,17 @@
 import { CalendarPlus } from 'lucide-react';
 import Link from 'next/link';
 import { TabAccessDenied } from '@/components/layout/tab-access-denied';
-import { BoardingPanel } from '@/components/pet-services/boarding-panel';
+import { BoardingReservationsPanel } from '@/components/pet-services/boarding-reservations-panel';
+import { BoardingRoomsPanel } from '@/components/pet-services/boarding-rooms-panel';
+import { BoardingStaysPanel } from '@/components/pet-services/boarding-stays-panel';
 import { GroomingBoardPanel } from '@/components/pet-services/grooming-board-panel';
-import { PET_SERVICES_TABS } from '@/components/pet-services/pet-services.constants';
-import { TabBar } from '@/components/ui/tab-bar';
-import { useAuthorizedTabs } from '@/components/ui/tab-bar.utils';
+
+export type PetServicesSectionId =
+  | 'grooming'
+  | 'reservations'
+  | 'boarding-rooms'
+  | 'boarding-stays'
+  | 'boarding';
 
 export function PetServicesPageContent({
   orgId,
@@ -15,25 +21,42 @@ export function PetServicesPageContent({
   branchId,
   can,
   hasEntitlement,
+  section,
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
   can: (p: string) => boolean;
   hasEntitlement?: (featureCode: string | undefined) => boolean;
+  section?: PetServicesSectionId;
 }) {
-  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(
-    PET_SERVICES_TABS,
-    can,
-    hasEntitlement,
-  );
+  const canGrooming =
+    can('grooming.manage') && (hasEntitlement ? hasEntitlement('module.grooming') : true);
+  const canBoarding =
+    can('boarding.manage') && (hasEntitlement ? hasEntitlement('module.boarding') : true);
 
-  if (!activeTab) return <TabAccessDenied />;
+  const normalizedSection: PetServicesSectionId | undefined =
+    section === 'boarding' ? 'boarding-rooms' : section;
+
+  const activeSection: PetServicesSectionId | null = normalizedSection
+    ? normalizedSection === 'grooming'
+      ? canGrooming
+        ? 'grooming'
+        : null
+      : canBoarding
+        ? normalizedSection
+        : null
+    : canGrooming
+      ? 'grooming'
+      : canBoarding
+        ? 'reservations'
+        : null;
+
+  if (!activeSection) return <TabAccessDenied />;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabBar tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} />
+      <div className="flex justify-end">
         <Link
           href="/me/security#sinkron-kalender"
           className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
@@ -42,20 +65,41 @@ export function PetServicesPageContent({
           <span>Sinkron Kalender</span>
         </Link>
       </div>
-      {activeTab === 'grooming' && (
+
+      {activeSection === 'grooming' && (
         <GroomingBoardPanel
           orgId={orgId}
           orgSlug={orgSlug}
           branchId={branchId}
           canManage={can('grooming.manage')}
+          canIssueInvoice={can('finance.invoice.manage')}
+          canRecordPayment={can('finance.payment.record')}
+          canReadInvoice={can('finance.invoice.read')}
         />
       )}
-      {activeTab === 'boarding' && (
-        <BoardingPanel
+      {activeSection === 'reservations' && (
+        <BoardingReservationsPanel
           orgId={orgId}
           orgSlug={orgSlug}
           branchId={branchId}
           canManage={can('boarding.manage')}
+        />
+      )}
+      {activeSection === 'boarding-rooms' && (
+        <BoardingRoomsPanel
+          orgId={orgId}
+          branchId={branchId}
+          canManage={can('boarding.manage')}
+        />
+      )}
+      {activeSection === 'boarding-stays' && (
+        <BoardingStaysPanel
+          orgId={orgId}
+          orgSlug={orgSlug}
+          branchId={branchId}
+          canManage={can('boarding.manage')}
+          canIssueInvoice={can('finance.invoice.manage')}
+          canRecordPayment={can('finance.payment.record')}
         />
       )}
     </div>

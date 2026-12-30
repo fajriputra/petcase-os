@@ -3,9 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PawPrint, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input } from '@/components/ui/field';
@@ -24,9 +25,13 @@ export function CustomerDetailDrawer({
   customerId,
   canManage,
   canPseudonymize,
-}: CustomerDetailDrawerProps) {
+  onEdit,
+}: CustomerDetailDrawerProps & {
+  onEdit?: (customer: CustomerItem) => void;
+}) {
   const queryClient = useQueryClient();
   const [showPseudoBox, setShowPseudoBox] = useState(false);
+  const [pendingPseudoReason, setPendingPseudoReason] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ['customers', orgId, 'detail', customerId],
@@ -47,6 +52,13 @@ export function CustomerDetailDrawer({
   });
 
   const pseudoForm = useZodForm(pseudonymizeCustomerSchema, { reason: '' });
+  const resetPseudoForm = pseudoForm.reset;
+
+  useEffect(() => {
+    setShowPseudoBox(false);
+    setPendingPseudoReason(null);
+    resetPseudoForm({ reason: '' });
+  }, [open, customerId, resetPseudoForm]);
 
   const pseudoMutation = useMutation({
     mutationFn: (reason: string) =>
@@ -58,29 +70,47 @@ export function CustomerDetailDrawer({
     onSuccess: () => {
       toast.success('Data pribadi pelanggan telah disamarkan.');
       setShowPseudoBox(false);
-      pseudoForm.reset({ reason: '' });
+      setPendingPseudoReason(null);
+      resetPseudoForm({ reason: '' });
       void queryClient.invalidateQueries({ queryKey: ['customers', orgId] });
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal menyamarkan data pelanggan.')),
+    onError: (err) => {
+      setPendingPseudoReason(null);
+      toast.error(describeApiError(err, 'Gagal menyamarkan data pelanggan.'));
+    },
   });
 
   const customer = detailQuery.data;
 
   return (
-    <Drawer
+    <>
+      <Drawer
       open={open}
       onClose={onClose}
       title={customer ? customer.full_name : 'Detail pelanggan'}
       description={customer ? `Kode ${customer.code}` : undefined}
       footer={
         customer && canManage && !customer.is_pseudonymized ? (
-          <Link
-            href={`/org/${orgSlug}/customers/${customer.id}/edit`}
-            onClick={onClose}
-            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink transition-colors hover:bg-paper-deep"
-          >
-            Ubah profil
-          </Link>
+          onEdit ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                onClose();
+                onEdit(customer);
+              }}
+            >
+              Ubah profil
+            </Button>
+          ) : (
+            <Link
+              href={`/org/${orgSlug}/customers/${customer.id}/edit`}
+              onClick={onClose}
+              className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink transition-colors hover:bg-paper-deep"
+            >
+              Ubah profil
+            </Link>
+          )
         ) : undefined
       }
     >
@@ -228,7 +258,9 @@ export function CustomerDetailDrawer({
                   ) : (
                     <form
                       noValidate
-                      onSubmit={pseudoForm.handleSubmit((v) => pseudoMutation.mutate(v.reason))}
+                      onSubmit={pseudoForm.handleSubmit((v) =>
+                        setPendingPseudoReason(v.reason.trim()),
+                      )}
                       className="mt-3 space-y-2.5"
                     >
                       <Field
@@ -271,6 +303,29 @@ export function CustomerDetailDrawer({
           )}
         </div>
       )}
-    </Drawer>
+      </Drawer>
+
+      <ConfirmDialog
+        open={Boolean(pendingPseudoReason)}
+        tone="danger"
+        title={`Samarkan data pribadi ${customer?.full_name ?? 'pelanggan ini'}?`}
+        description={
+          <>
+            Tindakan ini bersifat <strong>permanen dan tidak dapat dibatalkan</strong>. Nama,
+            telepon, email, dan alamat milik{' '}
+            <strong>{customer?.full_name ?? 'pelanggan ini'}</strong> akan dihapus secara permanen,
+            sementara rekam medis dan riwayat faktur tetap dipertahankan.
+          </>
+        }
+        confirmLabel="Ya, samarkan permanen"
+        loading={pseudoMutation.isPending}
+        onCancel={() => {
+          if (!pseudoMutation.isPending) setPendingPseudoReason(null);
+        }}
+        onConfirm={() => {
+          if (pendingPseudoReason) pseudoMutation.mutate(pendingPseudoReason);
+        }}
+      />
+    </>
   );
 }

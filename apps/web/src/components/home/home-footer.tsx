@@ -1,19 +1,30 @@
 'use client';
 
 import Link from 'next/link';
-import { Wordmark } from '@/components/ui/logo';
+import { LogoMark, Wordmark } from '@/components/ui/logo';
 import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 
 export function HomeFooter() {
   const siteConfig = usePublicSiteConfig();
   const profile = siteConfig.data?.site_profile;
+  const brandName = profile?.brand_name?.trim() || 'Pawsnora';
+  const isDefaultBrand = brandName.toLowerCase() === 'pawsnora';
 
   return (
     <footer className="border-t border-line bg-white">
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-3">
-            <Wordmark />
+            {isDefaultBrand ? (
+              <Wordmark />
+            ) : (
+              <span className="inline-flex items-center gap-2.5 select-none">
+                <LogoMark className="h-8 w-8 shrink-0 text-forest-800" />
+                <span className="font-display text-[20px] font-semibold leading-none tracking-tight text-ink">
+                  {brandName}
+                </span>
+              </span>
+            )}
             <p className="text-sm leading-relaxed text-ink-soft">
               {profile?.footer_summary ??
                 'Ekosistem digital untuk pemilik hewan dan pelaku usaha pet care di Indonesia—mendukung zona waktu WIB/WITA/WIT, pembayaran lokal QRIS, serta perlindungan data pribadi sesuai UU PDP.'}
@@ -35,12 +46,12 @@ export function HomeFooter() {
             <ul className="mt-3 space-y-2 text-sm text-ink-soft">
               <li>
                 <Link href="/#module" className="hover:text-forest-700 hover:underline">
-                  Salon Grooming & Spa
+                  Salon Grooming &amp; Spa
                 </Link>
               </li>
               <li>
                 <Link href="/#module" className="hover:text-forest-700 hover:underline">
-                  Kasir POS, Stok & Toko Online
+                  Kasir POS, Stok &amp; Toko Online
                 </Link>
               </li>
               <li>
@@ -50,12 +61,12 @@ export function HomeFooter() {
               </li>
               <li>
                 <Link href="/#module" className="hover:text-forest-700 hover:underline">
-                  Klinik & Rumah Sakit Hewan
+                  Klinik &amp; Rumah Sakit Hewan
                 </Link>
               </li>
               <li>
                 <Link href="/#pricing" className="hover:text-forest-700 hover:underline">
-                  Paket & Harga Langganan
+                  Paket &amp; Harga Langganan
                 </Link>
               </li>
             </ul>
@@ -63,17 +74,17 @@ export function HomeFooter() {
 
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
-              Direktori & Pawrents
+              Direktori &amp; Pawrents
             </p>
             <ul className="mt-3 space-y-2 text-sm text-ink-soft">
               <li>
                 <Link href="/app" className="hover:text-forest-700 hover:underline">
-                  Aplikasi & Portal Anabul
+                  Aplikasi &amp; Portal Anabul
                 </Link>
               </li>
               <li>
                 <Link href="/discover" className="hover:text-forest-700 hover:underline">
-                  Cari Petshop & Klinik Terdekat
+                  Cari Petshop &amp; Klinik Terdekat
                 </Link>
               </li>
               <li>
@@ -93,7 +104,7 @@ export function HomeFooter() {
               </li>
               <li>
                 <Link href="/portal" className="hover:text-forest-700 hover:underline">
-                  Lacak Pesanan & Booking
+                  Lacak Pesanan &amp; Booking
                 </Link>
               </li>
             </ul>
@@ -101,22 +112,22 @@ export function HomeFooter() {
 
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
-              Bantuan & Legal
+              Bantuan &amp; Legal
             </p>
             <ul className="mt-3 space-y-2 text-sm text-ink-soft">
               <li>
                 <Link href="/help" className="hover:text-forest-700 hover:underline">
-                  Pusat Bantuan & Kontak
+                  Pusat Bantuan &amp; Kontak
                 </Link>
               </li>
               <li>
                 <Link href="/about" className="hover:text-forest-700 hover:underline">
-                  Tentang Pawsnora
+                  Tentang {brandName}
                 </Link>
               </li>
               <li>
                 <Link href="/terms" className="hover:text-forest-700 hover:underline">
-                  Syarat & Ketentuan
+                  Syarat &amp; Ketentuan
                 </Link>
               </li>
               <li>
@@ -126,7 +137,7 @@ export function HomeFooter() {
               </li>
               <li>
                 <Link href="/account-deletion" className="hover:text-forest-700 hover:underline">
-                  Penghapusan Akun & Data
+                  Penghapusan Akun &amp; Data
                 </Link>
               </li>
             </ul>
@@ -134,8 +145,13 @@ export function HomeFooter() {
         </div>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-5 text-xs text-ink-mute">
-          <span>© {new Date().getFullYear()} Pawsnora. Seluruh hak cipta dilindungi.</span>
-          <span>Dirancang untuk petshop, grooming, boarding, klinik & RS hewan Indonesia.</span>
+          <span>
+            © {new Date().getFullYear()} {brandName}. Seluruh hak cipta dilindungi.
+          </span>
+          <span>
+            Dirancang untuk petshop, grooming, boarding, klinik &amp; RS hewan{' '}
+            {profile?.country_served ?? 'Indonesia'}.
+          </span>
         </div>
       </div>
     </footer>

@@ -9,6 +9,14 @@ export const createLabOrderSchema = z.object({
 
 export type CreateLabOrderValues = z.infer<typeof createLabOrderSchema>;
 
+export const updateLabOrderSchema = z.object({
+  panel_name: z.string().trim().min(2, 'Nama panel pemeriksaan minimal 2 karakter.').max(160),
+  priority: z.enum(['ROUTINE', 'URGENT', 'STAT']),
+  clinical_notes: z.string().trim().max(1000).optional().default(''),
+});
+
+export type UpdateLabOrderValues = z.infer<typeof updateLabOrderSchema>;
+
 export const createLabSampleSchema = z.object({
   sample_type: z
     .string()

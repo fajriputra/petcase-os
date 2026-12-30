@@ -1,12 +1,25 @@
 import { formatEnumLabel } from '@/lib/format';
 import { SUBSCRIPTION_PLAN_LABEL_MAP } from './subscription-checkout.constants';
 
-export function formatSubscriptionPlanDisplayName(rawPlanName: string): string {
-  const key = rawPlanName.trim().toUpperCase();
+export function formatSubscriptionPlanDisplayName(
+  rawPlanName: string,
+  livePlans?: ReadonlyArray<{ code: string; name: string }> | ReadonlyMap<string, string>,
+): string {
+  const trimmed = rawPlanName.trim();
+  const key = trimmed.toUpperCase();
+  if (livePlans) {
+    if (Array.isArray(livePlans)) {
+      const matched = livePlans.find((p) => p.code.toUpperCase() === key);
+      if (matched?.name) return matched.name;
+    } else if ('get' in livePlans) {
+      const mapped = livePlans.get(key);
+      if (mapped) return mapped;
+    }
+  }
   if (SUBSCRIPTION_PLAN_LABEL_MAP[key]) {
     return SUBSCRIPTION_PLAN_LABEL_MAP[key];
   }
-  return rawPlanName.includes('_') ? formatEnumLabel(rawPlanName) : rawPlanName;
+  return trimmed.includes('_') ? formatEnumLabel(trimmed) : trimmed;
 }
 
 export function formatCountdown(ms: number): string {

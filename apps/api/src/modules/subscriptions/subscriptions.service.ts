@@ -11,6 +11,7 @@ import {
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
+import { formatEmailDateTime, formatEmailIdr } from '../../common/mail/mail-template.builder';
 import { MailService } from '../../common/mail/mail.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { AppConfigService } from '../../config/app-config.service';
@@ -44,6 +45,7 @@ import {
   LIST_ALL_ACTIVE_PLAN_ENTITLEMENTS_SQL,
   LIST_AVAILABLE_PLANS_SQL,
   LIST_BRANCHES_FOR_QUOTA_ENFORCEMENT_SQL,
+  LIST_EFFECTIVE_QUOTA_ENTITLEMENTS_SQL,
   LIST_ORG_ENTITLEMENTS_SQL,
   LIST_PLAN_ENTITLEMENTS_SQL,
   LIST_SUBSCRIPTION_INVOICES_SQL,
@@ -66,6 +68,7 @@ import type {
   CheckoutSubscriptionQueryRow,
   CheckoutSubscriptionQueryRow2,
   DeactivatedBranchSummary,
+  EffectiveQuotaEntitlementRow,
   GetUsageQueryRow,
   GetUsageQueryRow2,
   OrganizationEntitlementRow,
@@ -160,15 +163,8 @@ export class SubscriptionsService {
     planId: string,
   ): Promise<{ maxBranches: number | null; maxStaff: number | null }> {
     const planEnts = await client.query<PlanEntitlementRow>(LIST_PLAN_ENTITLEMENTS_SQL, [planId]);
-    let maxBranches: number | null = null;
-    let maxStaff: number | null = null;
 
     for (const ent of planEnts.rows) {
-      if (ent.feature_code === 'limit.max_branches') {
-        maxBranches = ent.limit_value;
-      } else if (ent.feature_code === 'limit.max_staff') {
-        maxStaff = ent.limit_value;
-      }
       await client.query(UPSERT_ORG_ENTITLEMENT_FROM_PLAN_SQL, [
         organizationId,
         ent.feature_code,
@@ -177,6 +173,23 @@ export class SubscriptionsService {
         ent.limit_value,
       ]);
     }
+
+    // Baca ulang kuota efektif dari organization_entitlements agar OVERRIDE / ADDON tetap dihormati
+    const effectiveRes = await client.query<EffectiveQuotaEntitlementRow>(
+      LIST_EFFECTIVE_QUOTA_ENTITLEMENTS_SQL,
+      [organizationId],
+    );
+    let maxBranches: number | null = null;
+    let maxStaff: number | null = null;
+    for (const row of effectiveRes.rows) {
+      const effectiveLimit = row.is_enabled ? row.limit_value : null;
+      if (row.feature_code === 'limit.max_branches') {
+        maxBranches = effectiveLimit;
+      } else if (row.feature_code === 'limit.max_staff') {
+        maxStaff = effectiveLimit;
+      }
+    }
+
     return { maxBranches, maxStaff };
   }
 
@@ -314,13 +327,16 @@ export class SubscriptionsService {
 
   /**
    * Menghitung nilai kredit prorata dari sisa masa aktif paket berbayar (`ACTIVE`) saat ini.
-   * Hanya berlaku jika status `ACTIVE` dan masih ada sisa waktu sebelum `current_period_end`.
+   * Tarif harian dihitung dari `monthlyPrice / 30` (atau `yearlyPrice / 365` untuk siklus YEARLY/ANNUAL)
+   * dikalikan sisa hari tak terpakai agar perpanjangan dini bertumpuk (60/90+ hari) tidak hangus.
    */
   private computeUnusedActivePeriodCredit(params: {
     status: string;
     periodStart: Date;
     periodEnd: Date;
     currentMonthlyPrice: number;
+    billingInterval?: string | null;
+    planBillingInterval?: string | null;
   }): { creditNumeric: number; remainingDays: number } {
     if (params.status !== 'ACTIVE' || params.currentMonthlyPrice <= 0) {
       return { creditNumeric: 0, remainingDays: 0 };
@@ -328,17 +344,31 @@ export class SubscriptionsService {
     const nowMs = Date.now();
     const startMs = params.periodStart.getTime();
     const endMs = params.periodEnd.getTime();
-    const remainingMs = Math.max(0, endMs - nowMs);
-    if (remainingMs <= 0) {
+    const rawRemainingMs = Math.max(0, endMs - nowMs);
+    if (rawRemainingMs <= 0) {
       return { creditNumeric: 0, remainingDays: 0 };
     }
     const totalMs = Math.max(86_400_000, endMs - startMs);
-    const totalDays = Math.round(totalMs / 86_400_000);
-    const cyclePaid =
-      totalDays >= 300 ? params.currentMonthlyPrice * 10 : params.currentMonthlyPrice;
-    const ratio = Math.min(1, remainingMs / totalMs);
-    const creditNumeric = Math.max(0, Math.round(cyclePaid * ratio));
-    const remainingDays = Math.max(1, Math.ceil(remainingMs / 86_400_000));
+    const effectiveRemainingMs = Math.min(rawRemainingMs, totalMs);
+    const totalDays = totalMs / 86_400_000;
+    const remainingExactDays = Math.max(0, effectiveRemainingMs / 86_400_000);
+
+    const normalizedInterval = (params.billingInterval ?? '').trim().toUpperCase();
+    const isYearly =
+      params.planBillingInterval === 'ANNUAL' ||
+      normalizedInterval === 'YEARLY' ||
+      normalizedInterval === 'ANNUAL' ||
+      (!normalizedInterval && Math.round(totalDays) >= 300);
+
+    const yearlyPrice =
+      params.planBillingInterval === 'ANNUAL'
+        ? params.currentMonthlyPrice
+        : params.currentMonthlyPrice * 10;
+    const dailyRate = isYearly ? yearlyPrice / 365 : params.currentMonthlyPrice / 30;
+    // Batasi kredit prorata maksimum setara 3 tahun (1.095 hari) agar anomali tanggal tidak meluap
+    const cappedDays = Math.min(remainingExactDays, 1095);
+    const creditNumeric = Math.max(0, Math.round(dailyRate * cappedDays));
+    const remainingDays = Math.max(1, Math.ceil(effectiveRemainingMs / 86_400_000));
     return { creditNumeric, remainingDays };
   }
 
@@ -402,6 +432,8 @@ export class SubscriptionsService {
         periodStart: row.current_period_start,
         periodEnd: row.current_period_end,
         currentMonthlyPrice: Number(row.price_amount),
+        billingInterval: row.latest_settled_billing_interval,
+        planBillingInterval: row.billing_interval,
       });
 
       return {
@@ -431,9 +463,11 @@ export class SubscriptionsService {
       if (scheduledDeactivatedBranches.length > 0) {
         await Promise.all([
           this.cache.deleteKey('public:promos:all:v1'),
-          ...scheduledDeactivatedBranches.map((b) =>
+          this.cache.invalidateOrgMembersAuthz(organizationId),
+          ...scheduledDeactivatedBranches.flatMap((b) => [
             this.cache.deleteKey(`org:${organizationId}:public:products:v2:${b.id}`),
-          ),
+            this.cache.invalidateBranchActive(organizationId, b.id),
+          ]),
         ]);
       }
       this.realtime.publishBranchEvent({
@@ -539,8 +573,7 @@ export class SubscriptionsService {
           const currentPrice = Number(currentSub.current_price_amount);
           const allowDirectUpgrade =
             auth.principalType === 'PLATFORM_ADMIN' ||
-            this.config.get('ALLOW_DIRECT_PLAN_CHANGE') ||
-            process.env['ALLOW_DIRECT_PLAN_CHANGE'] === 'true';
+            Boolean(this.config.get('ALLOW_DIRECT_PLAN_CHANGE'));
 
           if (!allowDirectUpgrade) {
             if (targetPlan.id === currentSub.plan_id) {
@@ -644,7 +677,7 @@ export class SubscriptionsService {
               organizationId,
             ]);
             await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [organizationId, currentSub.id]);
-            const { maxBranches } = await this.syncEntitlementsFromPlanInTx(
+            const { maxBranches, maxStaff } = await this.syncEntitlementsFromPlanInTx(
               client,
               organizationId,
               targetPlan.id,
@@ -656,6 +689,13 @@ export class SubscriptionsService {
               auth.userId,
               correlationId,
             );
+            const activeStaffCountRes = await client.query<GetUsageQueryRow>(
+              COUNT_ACTIVE_STAFF_SQL,
+              [organizationId],
+            );
+            const activeStaffCount = Number(activeStaffCountRes.rows[0]?.count ?? 0);
+            const excessStaffCount =
+              maxStaff !== null ? Math.max(0, activeStaffCount - maxStaff) : 0;
 
             await this.outbox.publishInTx(client, {
               organizationId,
@@ -668,6 +708,7 @@ export class SubscriptionsService {
                 subscription_id: currentSub.id,
                 plan_code: targetPlan.code,
                 deactivated_branch_ids: deactivatedBranches.map((b) => b.id),
+                excess_staff_count: excessStaffCount,
               },
             });
 
@@ -681,6 +722,7 @@ export class SubscriptionsService {
               metadata: {
                 new_plan_code: targetPlan.code,
                 deactivated_branches: deactivatedBranches.map((b) => b.code),
+                excess_staff_count: excessStaffCount,
               },
             });
 
@@ -693,6 +735,7 @@ export class SubscriptionsService {
               plan_code: targetPlan.code,
               plan_name: targetPlan.name,
               deactivated_branches: deactivatedBranches,
+              excess_staff_count: excessStaffCount,
             };
           }
 
@@ -760,9 +803,11 @@ export class SubscriptionsService {
     if (Array.isArray(deactivatedList) && deactivatedList.length > 0) {
       await Promise.all([
         this.cache.deleteKey('public:promos:all:v1'),
-        ...deactivatedList.map((b) =>
+        this.cache.invalidateOrgMembersAuthz(organizationId),
+        ...deactivatedList.flatMap((b) => [
           this.cache.deleteKey(`org:${organizationId}:public:products:v2:${b.id}`),
-        ),
+          this.cache.invalidateBranchActive(organizationId, b.id),
+        ]),
       ]);
     }
     this.realtime.publishBranchEvent({
@@ -951,6 +996,7 @@ export class SubscriptionsService {
               eventId,
               normalizedStatus: isSettled ? 'SUCCEEDED' : 'FAILED',
               rawTransactionStatus: rawUpper,
+              grossAmount: liveStatus.grossAmount,
             }),
           );
 
@@ -960,6 +1006,10 @@ export class SubscriptionsService {
               terminalStatus: subOutcome.terminalStatus,
               planName: subOutcome.planName,
               ownerContact: subOutcome.ownerContact,
+              invoiceNumber: subOutcome.invoiceNumber,
+              billingInterval: subOutcome.billingInterval,
+              amount: subOutcome.amount,
+              paymentMethod: subOutcome.paymentMethod,
             });
             lastReconciledEvent = {
               status: subOutcome.terminalStatus,
@@ -989,6 +1039,15 @@ export class SubscriptionsService {
     correlationId?: string,
   ): Promise<SubscriptionCheckoutResponse> {
     const organizationId = auth.organizationId as string;
+
+    if (!(await isEmailVerified(this.prisma, auth.userId))) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Verifikasi email Anda terlebih dahulu sebelum melakukan checkout langganan.',
+      });
+    }
 
     const executeCheckout = async (client: PoolClient): Promise<SubscriptionCheckoutResponse> => {
       const planRes = await client.query<CheckoutSubscriptionQueryRow>(
@@ -1023,6 +1082,23 @@ export class SubscriptionsService {
         throw new Error('Gagal menyiapkan catatan langganan untuk checkout.');
       }
 
+      const targetMonthlyPrice = Number(targetPlan.price_amount);
+      const currentMonthlyPrice = Number(existingSub?.current_price_amount ?? 0);
+
+      // P0 Downgrade Checkout Guard: cegah pembuatan tagihan bayar untuk paket yang lebih rendah saat ACTIVE
+      if (
+        existingSub &&
+        subscriptionStatus === 'ACTIVE' &&
+        targetMonthlyPrice < currentMonthlyPrice
+      ) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Untuk turun paket (downgrade), gunakan tombol Ubah Paket tanpa perlu pembayaran baru.',
+        });
+      }
+
       // Batalkan / expire transaksi PENDING lama di Midtrans sebelum menerbitkan tagihan baru
       const pendingRes = await client.query<PendingSubscriptionCheckoutRow>(
         FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL,
@@ -1045,27 +1121,51 @@ export class SubscriptionsService {
         cancelledPreviousOrders.push(prevOrderId);
       }
 
-      const targetMonthlyPrice = Number(targetPlan.price_amount);
       const baseNumeric =
         dto.billing_interval === 'YEARLY' && targetPlan.billing_interval !== 'ANNUAL'
           ? targetMonthlyPrice * 10
           : targetMonthlyPrice;
 
-      // Hitung kredit prorata otomatis jika UPGRADE dari paket ACTIVE berbayar yang masih memiliki sisa periode
-      const currentMonthlyPrice = Number(existingSub?.current_price_amount ?? 0);
+      // Hitung kredit prorata otomatis jika:
+      // 1) UPGRADE dari paket ACTIVE berbayar yang masih memiliki sisa periode, ATAU
+      // 2) Beralih dari Bulanan -> Tahunan pada paket ACTIVE yang sama agar sisa hari tidak pernah hangus
+      const currentCycleDays = existingSub
+        ? Math.round(
+            Math.max(
+              86_400_000,
+              existingSub.current_period_end.getTime() - existingSub.current_period_start.getTime(),
+            ) / 86_400_000,
+          )
+        : 0;
       const isMidCycleUpgrade =
-        Boolean(existingSub) &&
+        existingSub !== undefined &&
         subscriptionStatus === 'ACTIVE' &&
         targetMonthlyPrice > currentMonthlyPrice;
+      const currentSettledInterval = (existingSub?.latest_settled_billing_interval ?? '')
+        .trim()
+        .toUpperCase();
+      const isCurrentlyMonthly =
+        currentSettledInterval === 'MONTHLY' ||
+        (!currentSettledInterval &&
+          existingSub?.current_billing_interval !== 'ANNUAL' &&
+          currentCycleDays < 300);
+      const isSamePlanMonthlyToYearly =
+        existingSub !== undefined &&
+        subscriptionStatus === 'ACTIVE' &&
+        targetPlan.id === existingSub.plan_id &&
+        dto.billing_interval === 'YEARLY' &&
+        isCurrentlyMonthly;
 
       let prorationCreditNumeric = 0;
       let remainingDays = 0;
-      if (isMidCycleUpgrade && existingSub) {
+      if ((isMidCycleUpgrade || isSamePlanMonthlyToYearly) && existingSub) {
         const proration = this.computeUnusedActivePeriodCredit({
           status: subscriptionStatus,
           periodStart: existingSub.current_period_start,
           periodEnd: existingSub.current_period_end,
           currentMonthlyPrice,
+          billingInterval: existingSub.latest_settled_billing_interval,
+          planBillingInterval: existingSub.current_billing_interval,
         });
         // Pastikan nominal tagihan bersih tetap >= Rp 10.000 (batas minimum aman VA & gerai retail Midtrans)
         const maxAllowedCredit = Math.max(0, baseNumeric - 10_000);
@@ -1197,20 +1297,110 @@ export class SubscriptionsService {
       };
     };
 
-    return this.prisma.withTenantTransaction(organizationId, async (client) => {
-      if (idempotencyKey?.trim()) {
-        const res = await this.idempotency.executeInTenantTx(client, {
-          organizationId,
-          endpointKey: 'POST:/api/v1/subscriptions/checkout',
-          idempotencyKey,
-          payload: dto,
-          statusCode: 200,
-          handler: () => executeCheckout(client),
-        });
-        return res.body;
+    let freshCheckout: SubscriptionCheckoutResponse | null = null;
+
+    const checkoutResult = await this.prisma.withTenantTransaction(
+      organizationId,
+      async (client) => {
+        const runAndCapture = async (): Promise<SubscriptionCheckoutResponse> => {
+          const created = await executeCheckout(client);
+          freshCheckout = created;
+          return created;
+        };
+        if (idempotencyKey?.trim()) {
+          const res = await this.idempotency.executeInTenantTx(client, {
+            organizationId,
+            endpointKey: 'POST:/api/v1/subscriptions/checkout',
+            idempotencyKey,
+            payload: dto,
+            statusCode: 200,
+            handler: runAndCapture,
+          });
+          return res.body;
+        }
+        return runAndCapture();
+      },
+    );
+
+    if (freshCheckout && auth.email) {
+      const created = freshCheckout as SubscriptionCheckoutResponse;
+      const invoiceNumber = `INV-${created.order_id}`;
+      const cycleLabel =
+        created.billing_interval === 'YEARLY' ? 'Tahunan (365 Hari)' : 'Bulanan (30 Hari)';
+      const prorationNum = Number(created.proration_credit ?? 0);
+      const highlight = created.va_number
+        ? {
+            label: `Nomor Virtual Account${created.bank_code ? ` (${created.bank_code.toUpperCase()})` : ''}`,
+            value: created.va_number,
+            hint: `Nomor Invoice: ${invoiceNumber} · Berlaku hingga ${formatEmailDateTime(created.expires_at)}`,
+          }
+        : created.payment_code
+          ? {
+              label: 'Kode Pembayaran',
+              value: created.payment_code,
+              hint: `Nomor Invoice: ${invoiceNumber} · Berlaku hingga ${formatEmailDateTime(created.expires_at)}`,
+            }
+          : {
+              label: 'Nomor Invoice Langganan',
+              value: invoiceNumber,
+              hint: `Batas pembayaran: ${formatEmailDateTime(created.expires_at)}`,
+            };
+
+      const itemRows: Array<[string, string, string]> = [
+        [
+          `Langganan Paket ${created.plan_name}`,
+          cycleLabel,
+          formatEmailIdr(created.base_amount ?? created.amount),
+        ],
+      ];
+      if (prorationNum > 0) {
+        itemRows.push([
+          `Kredit Prorata Sisa Masa Aktif${created.remaining_days ? ` (${created.remaining_days} hari)` : ''}`,
+          'Potongan',
+          `-${formatEmailIdr(prorationNum)}`,
+        ]);
       }
-      return executeCheckout(client);
-    });
+
+      void this.mail
+        .sendActionEmail({
+          to: auth.email,
+          subject: `Tagihan Langganan ${created.plan_name} (${invoiceNumber}) — Pawsnora`,
+          brandName: 'Pawsnora',
+          brandSubtitle: 'Penagihan Langganan SaaS',
+          badge: { text: 'TAGIHAN LANGGANAN', tone: 'info' },
+          heading: `Tagihan paket ${created.plan_name} siap dibayar`,
+          body: `Halo ${auth.fullName || 'Pemilik Bisnis'}, tagihan langganan Pawsnora untuk paket ${created.plan_name} telah diterbitkan. Selesaikan pembayaran sebelum batas waktu agar paket dan seluruh modul aktif otomatis.`,
+          highlightBox: highlight,
+          details: [
+            { label: 'Nomor Invoice', value: invoiceNumber },
+            { label: 'Paket Langganan', value: created.plan_name, emphasize: true },
+            { label: 'Siklus Tagihan', value: cycleLabel },
+            { label: 'Metode Pembayaran', value: created.payment_method },
+            { label: 'Nominal Tagihan', value: formatEmailIdr(created.amount), emphasize: true },
+            { label: 'Jatuh Tempo', value: formatEmailDateTime(created.expires_at) },
+          ],
+          itemsTable: {
+            title: 'Rincian Tagihan Langganan',
+            columns: ['Deskripsi', 'Siklus', 'Nominal'],
+            rows: itemRows,
+            footerLabel: 'Total Pembayaran',
+            footerValue: formatEmailIdr(created.amount),
+          },
+          noticeBox: {
+            tone: 'info',
+            title: 'Aktivasi Otomatis',
+            text:
+              created.instructions[0] ||
+              'Setelah pembayaran terkonfirmasi oleh Midtrans, paket dan kuota organisasi Anda akan langsung aktif secara otomatis.',
+          },
+          actionLabel: created.payment_url ? 'Bayar Tagihan Sekarang' : 'Buka Halaman Langganan',
+          actionUrl: created.payment_url ?? `${this.mail.webBaseUrl}/select-org`,
+          footnote: 'Email tagihan ini dikirim otomatis oleh sistem penagihan Pawsnora.',
+        })
+        .catch(() => undefined);
+    }
+
+    return checkoutResult;
   }
 
   async cancelPendingCheckout(
@@ -1436,6 +1626,7 @@ export class SubscriptionsService {
       eventId: string;
       normalizedStatus: 'SUCCEEDED' | 'FAILED' | 'PENDING';
       rawTransactionStatus?: string;
+      grossAmount?: string;
     },
   ): Promise<{
     matched: boolean;
@@ -1445,6 +1636,10 @@ export class SubscriptionsService {
     activated?: boolean;
     terminalStatus?: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
     ownerContact?: OrgOwnerContactRow | null;
+    invoiceNumber?: string;
+    billingInterval?: string;
+    amount?: string;
+    paymentMethod?: string;
   }> {
     const extRes = await client.query<SubscriptionCheckoutExtRefRow>(
       FIND_SUBSCRIPTION_CHECKOUT_EXT_REF_SQL,
@@ -1460,8 +1655,25 @@ export class SubscriptionsService {
       typeof meta['settlement_status'] === 'string' ? meta['settlement_status'] : 'PENDING';
     const metaPlanName = typeof meta['plan_name'] === 'string' ? meta['plan_name'] : undefined;
     const metaPlanCode = typeof meta['plan_code'] === 'string' ? meta['plan_code'] : undefined;
+    const metaOrderId =
+      typeof meta['order_id'] === 'string' ? meta['order_id'] : ext.external_id;
+    const metaInvoiceNumber = `INV-${metaOrderId}`;
+    const metaBillingInterval =
+      typeof meta['billing_interval'] === 'string' ? meta['billing_interval'] : undefined;
+    const metaAmount = typeof meta['amount'] === 'string' ? meta['amount'] : undefined;
+    const metaPaymentMethod =
+      typeof meta['payment_method'] === 'string' ? meta['payment_method'] : undefined;
 
     if (params.normalizedStatus === 'FAILED') {
+      if (currentStatus === 'SETTLEMENT' || currentStatus === 'PAID') {
+        return {
+          matched: true,
+          subscriptionId: ext.subscription_id,
+          planCode: metaPlanCode,
+          planName: metaPlanName,
+          activated: false,
+        };
+      }
       const terminalStatus = this.classifyWebhookFailureStatus(params.rawTransactionStatus);
       if (currentStatus === 'PENDING') {
         await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
@@ -1471,6 +1683,9 @@ export class SubscriptionsService {
           `MIDTRANS_WEBHOOK_${terminalStatus}`,
         ]);
       }
+      const ownerRes = await client.query<OrgOwnerContactRow>(FIND_ORG_OWNER_CONTACT_SQL, [
+        params.organizationId,
+      ]);
       return {
         matched: true,
         subscriptionId: ext.subscription_id,
@@ -1478,6 +1693,11 @@ export class SubscriptionsService {
         planName: metaPlanName,
         activated: false,
         terminalStatus,
+        ownerContact: ownerRes.rows[0] ?? null,
+        invoiceNumber: metaInvoiceNumber,
+        billingInterval: metaBillingInterval,
+        amount: metaAmount,
+        paymentMethod: metaPaymentMethod,
       };
     }
 
@@ -1486,6 +1706,70 @@ export class SubscriptionsService {
     }
 
     if (currentStatus === 'SETTLEMENT' || currentStatus === 'PAID') {
+      return {
+        matched: true,
+        subscriptionId: ext.subscription_id,
+        planCode: metaPlanCode,
+        planName: metaPlanName,
+        activated: false,
+      };
+    }
+
+    if (params.grossAmount !== undefined) {
+      const incomingAmt = Number(params.grossAmount);
+      const expectedAmt = Number(meta['amount']);
+      if (
+        !Number.isFinite(incomingAmt) ||
+        !Number.isFinite(expectedAmt) ||
+        Math.abs(incomingAmt - expectedAmt) > 1
+      ) {
+        await this.audit.recordBestEffort({
+          organizationId: params.organizationId,
+          actorType: 'WEBHOOK',
+          action: 'SUBSCRIPTION_WEBHOOK_AMOUNT_MISMATCH',
+          resourceType: 'Subscription',
+          resourceId: ext.subscription_id,
+          outcome: 'DENIED',
+          reason: `Nominal webhook (${params.grossAmount}) tidak cocok dengan tagihan checkout langganan (${String(meta['amount'] ?? '')}).`,
+          metadata: {
+            provider: params.provider,
+            provider_event_id: params.eventId,
+            payment_reference: ext.external_id,
+            plan_code: metaPlanCode ?? null,
+            expected_amount: meta['amount'] ?? null,
+            received_amount: params.grossAmount,
+          },
+        });
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message: 'Nominal pembayaran webhook tidak sesuai dengan tagihan langganan.',
+        });
+      }
+    }
+
+    if (
+      currentStatus === 'CANCELLED' ||
+      currentStatus === 'EXPIRED' ||
+      currentStatus === 'DENY'
+    ) {
+      await this.audit.recordInTx(client, {
+        organizationId: params.organizationId,
+        actorType: 'WEBHOOK',
+        action: 'SUBSCRIPTION_LATE_WEBHOOK_ANOMALY',
+        resourceType: 'Subscription',
+        resourceId: ext.subscription_id,
+        outcome: 'DENIED',
+        reason: `Webhook pelunasan terlambat (${params.provider}) diterima untuk checkout berstatus ${currentStatus}; langganan aktif tidak diubah dan memerlukan verifikasi manual.`,
+        metadata: {
+          provider: params.provider,
+          provider_event_id: params.eventId,
+          payment_reference: ext.external_id,
+          previous_settlement_status: currentStatus,
+          plan_code: metaPlanCode ?? null,
+          requires_manual_review: true,
+        },
+      });
       return {
         matched: true,
         subscriptionId: ext.subscription_id,
@@ -1511,6 +1795,10 @@ export class SubscriptionsService {
     const billingInterval =
       typeof meta['billing_interval'] === 'string' ? meta['billing_interval'] : 'MONTHLY';
     const durationDays = billingInterval === 'YEARLY' ? 365 : 30;
+    const prorationCreditUsed = Number(meta['proration_credit'] ?? 0);
+    // Untuk perpanjangan dini pada paket yang sama (tanpa potongan kredit prorata),
+    // tambahkan durasi di atas GREATEST(current_period_end, NOW()) agar sisa hari berbayar tidak pernah hilang.
+    const shouldStackDuration = prorationCreditUsed <= 0;
 
     await client.query(ACTIVATE_SUBSCRIPTION_FROM_CHECKOUT_SQL, [
       ext.subscription_id,
@@ -1518,6 +1806,7 @@ export class SubscriptionsService {
       params.organizationId,
       String(durationDays),
       ext.external_id,
+      shouldStackDuration,
     ]);
 
     await client.query(DELETE_SCHEDULED_PLAN_CHANGE_SQL, [
@@ -1581,6 +1870,10 @@ export class SubscriptionsService {
       activated: true,
       terminalStatus: 'SETTLEMENT',
       ownerContact: ownerRes.rows[0] ?? null,
+      invoiceNumber: metaInvoiceNumber,
+      billingInterval,
+      amount: metaAmount,
+      paymentMethod: metaPaymentMethod,
     };
   }
 
@@ -1589,8 +1882,18 @@ export class SubscriptionsService {
     terminalStatus?: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
     planName?: string;
     ownerContact?: OrgOwnerContactRow | null;
+    invoiceNumber?: string;
+    billingInterval?: string;
+    amount?: string;
+    paymentMethod?: string;
   }): Promise<void> {
     const status = params.terminalStatus ?? 'SETTLEMENT';
+    const cycleLabel =
+      params.billingInterval === 'YEARLY'
+        ? 'Tahunan (365 Hari)'
+        : params.billingInterval === 'MONTHLY'
+          ? 'Bulanan (30 Hari)'
+          : null;
 
     if (status === 'SETTLEMENT') {
       await Promise.all([
@@ -1622,8 +1925,35 @@ export class SubscriptionsService {
           .sendActionEmail({
             to: params.ownerContact.email,
             subject: `Langganan ${params.planName} Pawsnora Aktif`,
+            brandName: 'Pawsnora',
+            brandSubtitle: 'Konfirmasi Pembayaran Langganan',
+            badge: { text: 'PEMBAYARAN LUNAS', tone: 'forest' },
             heading: `Pembayaran langganan ${params.ownerContact.organization_name} telah diterima`,
             body: `Terima kasih ${params.ownerContact.full_name}. Paket ${params.planName} Anda kini berstatus AKTIF dan seluruh modul pada paket tersebut sudah terbuka otomatis.`,
+            highlightBox: params.invoiceNumber
+              ? {
+                  label: 'Nomor Invoice',
+                  value: params.invoiceNumber,
+                  hint: 'Pembayaran telah terkonfirmasi lunas (Settlement)',
+                }
+              : undefined,
+            details: [
+              { label: 'Organisasi', value: params.ownerContact.organization_name },
+              { label: 'Paket Aktif', value: params.planName, emphasize: true },
+              ...(cycleLabel ? [{ label: 'Siklus Langganan', value: cycleLabel }] : []),
+              ...(params.amount
+                ? [{ label: 'Nominal Dibayar', value: formatEmailIdr(params.amount), emphasize: true }]
+                : []),
+              ...(params.paymentMethod
+                ? [{ label: 'Metode Pembayaran', value: params.paymentMethod }]
+                : []),
+              { label: 'Status', value: 'AKTIF · Lunas' },
+            ],
+            noticeBox: {
+              tone: 'forest',
+              title: 'Seluruh Modul Terbuka Otomatis',
+              text: 'Kuota cabang, staf, serta fitur pada paket Anda sudah disinkronkan. Riwayat invoice dapat diunduh kapan saja dari menu Langganan.',
+            },
             actionLabel: 'Buka Ruang Kerja',
             actionUrl: `${this.mail.webBaseUrl}/select-org`,
             footnote: 'Email ini dikirim otomatis oleh sistem penagihan Pawsnora.',
@@ -1675,8 +2005,37 @@ export class SubscriptionsService {
         .sendActionEmail({
           to: params.ownerContact.email,
           subject: `${info.title} — Langganan Pawsnora`,
+          brandName: 'Pawsnora',
+          brandSubtitle: 'Penagihan Langganan SaaS',
+          badge: {
+            text: status === 'DENY' ? 'PEMBAYARAN DITOLAK' : 'TAGIHAN KEDALUWARSA',
+            tone: status === 'DENY' ? 'danger' : 'warning',
+          },
           heading: `${info.title} untuk ${params.ownerContact.organization_name}`,
           body: `Halo ${params.ownerContact.full_name}, ${info.message}`,
+          highlightBox: params.invoiceNumber
+            ? {
+                label: 'Referensi Tagihan',
+                value: params.invoiceNumber,
+                hint: status === 'DENY' ? 'Pembayaran ditolak penyedia' : 'Melewati batas waktu pembayaran',
+              }
+            : undefined,
+          details: [
+            { label: 'Organisasi', value: params.ownerContact.organization_name },
+            ...(params.planName ? [{ label: 'Paket', value: params.planName }] : []),
+            ...(cycleLabel ? [{ label: 'Siklus', value: cycleLabel }] : []),
+            ...(params.amount ? [{ label: 'Nominal', value: formatEmailIdr(params.amount) }] : []),
+            {
+              label: 'Status Tagihan',
+              value: status === 'DENY' ? 'Ditolak (Deny)' : 'Kedaluwarsa (Expired)',
+              emphasize: true,
+            },
+          ],
+          noticeBox: {
+            tone: 'warning',
+            title: 'Terbitkan Tagihan Baru',
+            text: 'Anda dapat memilih metode pembayaran lain dan menerbitkan tagihan baru kapan saja melalui halaman Langganan.',
+          },
           actionLabel: 'Buka Halaman Langganan',
           actionUrl: `${this.mail.webBaseUrl}/select-org`,
           footnote: 'Email ini dikirim otomatis oleh sistem penagihan Pawsnora.',

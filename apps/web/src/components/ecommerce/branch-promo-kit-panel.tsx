@@ -8,7 +8,17 @@ import { Panel } from '@/components/ui/panel';
 import { QrCodeImage } from '@/components/ui/qr-code-image';
 import { cn } from '@/lib/cn';
 import { printBranchQrPoster } from '@/lib/print-document';
+import { getSiteUrl } from '@/lib/seo';
 import { toast } from '@/stores/toast.store';
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export function BranchPromoKitPanel({ profile }: { profile: PublicDirectoryBranch }) {
   const [posterMode, setPosterMode] = useState<'STORE' | 'REVIEW'>('STORE');
@@ -17,11 +27,13 @@ export function BranchPromoKitPanel({ profile }: { profile: PublicDirectoryBranc
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://pawsnora.com';
-  const baseStoreUrl = `${origin}/stores/${profile.org_slug}/${profile.branch_code}`;
+      : getSiteUrl();
+  const baseStoreUrl = `${origin}/stores/${encodeURIComponent(profile.org_slug)}/${encodeURIComponent(profile.branch_code)}`;
   const targetQrUrl = posterMode === 'REVIEW' ? `${baseStoreUrl}?tab=reviews` : baseStoreUrl;
+  const escapedBaseStoreUrl = escapeHtml(baseStoreUrl);
+  const escapedBranchName = escapeHtml(profile.branch_name);
 
-  const embedSnippet = `<a href="${baseStoreUrl}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;background:#1b4332;color:#f7f5f0;font-family:system-ui,-apple-system,sans-serif;font-size:13px;font-weight:600;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,0.12);"><span>★ ${Number(profile.average_rating).toFixed(1)} · Booking &amp; Belanja di ${profile.branch_name}</span><span style="padding:3px 8px;border-radius:999px;background:#d8f3dc;color:#1b4332;font-size:11px;">Pawsnora</span></a>`;
+  const embedSnippet = `<a href="${escapedBaseStoreUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;background:#1b4332;color:#f7f5f0;font-family:system-ui,-apple-system,sans-serif;font-size:13px;font-weight:600;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,0.12);"><span>★ ${Number(profile.average_rating).toFixed(1)} · Booking &amp; Belanja di ${escapedBranchName}</span><span style="padding:3px 8px;border-radius:999px;background:#d8f3dc;color:#1b4332;font-size:11px;">Pawsnora</span></a>`;
 
   async function handlePrint(preset: 'a5' | 'a4') {
     try {
@@ -50,7 +62,7 @@ export function BranchPromoKitPanel({ profile }: { profile: PublicDirectoryBranc
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="space-y-6">
       {/* Poster Cetak QR Fisik A5 / A4 */}
       <Panel
         title="Poster Cetak QR Cabang (Meja Kasir & Pintu Toko)"

@@ -13,6 +13,17 @@ export type StorefrontOrderStatus =
 
 export type PublicBookingStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CONVERTED';
 
+export type BookingDepositType = 'FIXED' | 'PERCENTAGE';
+
+export type PublicBookingDepositStatus = 'NOT_REQUIRED' | 'PENDING' | 'PAID';
+
+export type StorefrontSettlementPaymentMethod =
+  | 'CASH'
+  | 'QRIS'
+  | 'CARD'
+  | 'BANK_TRANSFER'
+  | 'EWALLET';
+
 export type BranchGalleryCategory =
   'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'HOTEL' | 'CLINIC' | 'PRODUCTS' | 'TEAM';
 
@@ -114,6 +125,9 @@ export interface PublicDirectoryBranchView {
   description: string | null;
   accepts_online_booking: boolean;
   accepts_ecommerce: boolean;
+  require_booking_deposit: boolean;
+  booking_deposit_type: BookingDepositType;
+  booking_deposit_value: string;
   delivery_radius_km: string | null;
   supported_couriers: string[];
   base_shipping_fee: string;
@@ -168,6 +182,8 @@ export interface PublicGlobalProductView extends PublicStorefrontCatalogItem {
   province: string | null;
   distance_km: number | null;
   base_shipping_fee: string;
+  has_qris: boolean;
+  supported_couriers: string[];
 }
 
 export interface PublicRegionCityCount {
@@ -211,8 +227,11 @@ export interface CourierQuoteView {
 }
 
 export interface ConvertBookingResultView {
+  booking_id: string;
   booking: PublicBookingView;
-  appointment_id: string;
+  converted_target: 'APPOINTMENT' | 'GROOMING';
+  appointment_id: string | null;
+  grooming_booking_id: string | null;
   customer_id: string;
   pet_id: string;
 }
@@ -252,6 +271,7 @@ export interface PublicCheckoutPaymentOption {
   label: string;
   description: string;
   provider_label: string | null;
+  allowed_delivery_methods?: DeliveryMethod[];
 }
 
 export interface PublicBranchCheckoutOptions {
@@ -277,12 +297,29 @@ export interface PublicBranchDetailView {
   checkout_options?: PublicBranchCheckoutOptions;
 }
 
+export interface PublicBookingDepositQrisInstructionView {
+  static_qris_url: string | null;
+  merchant_name: string | null;
+  amount: string;
+}
+
 export interface PublicBookingView {
   id: string;
   branch_id: string;
   booking_code: string;
   service_id: string | null;
   service_name_snapshot: string;
+  service_price_snapshot: string;
+  discount_amount: string;
+  deposit_required_amount: string;
+  deposit_paid_amount: string;
+  deposit_status: PublicBookingDepositStatus;
+  deposit_payment_proof_url: string | null;
+  deposit_sender_note: string | null;
+  deposit_verified_at: string | null;
+  converted_appointment_id: string | null;
+  converted_grooming_booking_id: string | null;
+  deposit_qris_instruction?: PublicBookingDepositQrisInstructionView | null;
   customer_name: string;
   customer_phone: string;
   customer_email: string | null;
@@ -327,10 +364,15 @@ export interface StorefrontOrderPaymentInstructionView {
   payment_proof_url?: string | null;
   payment_proof_uploaded_at?: string | null;
   payment_proof_note?: string | null;
+  settlement_payment_method?: StorefrontSettlementPaymentMethod | null;
+  settlement_note?: string | null;
+  paid_at?: string | null;
 }
 
 export interface BranchStaticQrisKeyRow {
   object_key: string | null;
+  merchant_name?: string | null;
+  branch_name?: string | null;
 }
 
 export interface StorefrontOrderPaymentRefRow {
@@ -358,6 +400,10 @@ export interface StorefrontOrderView {
   total_amount: string;
   tracking_number: string | null;
   notes: string | null;
+  destination_latitude?: string | null;
+  destination_longitude?: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
   payment_instruction?: StorefrontOrderPaymentInstructionView | null;
   created_at: string;
   updated_at: string;
@@ -431,6 +477,7 @@ export interface CreatePublicStorefrontOrderQueryRow4 {
 }
 
 export interface ConvertOnlineBookingToAppointmentQueryRow {
+  category: string;
   duration_minutes: number;
   base_price: string;
 }
@@ -440,6 +487,37 @@ export interface AdvanceStorefrontOrderQueryRow {
   warehouse_id: string;
   product_variant_id: string;
   quantity: string;
+}
+
+export interface StorefrontFefoStockBalanceRow {
+  batch_id: string | null;
+  quantity_on_hand: string;
+  expires_date: string | null;
+  batch_created_at: Date | string | null;
+}
+
+export interface StorefrontDeductedSaleMovementRow {
+  warehouse_id: string;
+  product_variant_id: string;
+  batch_id: string | null;
+  quantity: string;
+}
+
+export interface StorefrontLinkedInvoiceRow {
+  id: string;
+  branch_id: string;
+  customer_id: string | null;
+  invoice_number: string;
+  currency_code: string;
+  grand_total: string;
+  amount_paid: string;
+  amount_credited: string;
+  status: string;
+}
+
+export interface BranchQrisAvailabilityRow {
+  branch_id: string;
+  has_qris: boolean;
 }
 
 export interface BranchGooglePlaceConfigRow {

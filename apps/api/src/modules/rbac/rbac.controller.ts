@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -37,8 +40,17 @@ export class RbacController {
   @Get('roles')
   @RouteScope('ORG_WIDE')
   @RequirePermission('org.role.read')
-  listRoles(@CurrentAuth() auth: AuthContext) {
-    return this.rbacService.listRoles(auth.organizationId as string);
+  listRoles(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.rbacService.listRoles(auth.organizationId as string, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('roles')
@@ -62,6 +74,29 @@ export class RbacController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.rbacService.updateRole(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('roles/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.role.manage')
+  deleteRole(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.rbacService.deleteRole(auth, id, meta.correlationId || undefined);
+  }
+
+  @Post('roles/:id/reset-default')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.role.manage')
+  @HttpCode(HttpStatus.OK)
+  resetSystemRoleDefault(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.rbacService.resetSystemRoleDefault(auth, id, meta.correlationId || undefined);
   }
 
   @Get('memberships')
@@ -91,6 +126,18 @@ export class RbacController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.rbacService.inviteMember(auth, dto, meta.correlationId || undefined);
+  }
+
+  @Post('memberships/:id/resend-invite')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.membership.manage')
+  @HttpCode(HttpStatus.OK)
+  resendMemberInvite(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.rbacService.resendMemberInvite(auth, id, meta.correlationId || undefined);
   }
 
   @Patch('memberships/:id')

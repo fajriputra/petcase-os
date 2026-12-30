@@ -1,6 +1,16 @@
 import crypto from 'node:crypto';
+import { normalizeSupportedCouriers } from './ecommerce.constants';
 import { evaluateBranchOpenStatus } from './ecommerce-geo.helpers';
-import type { PublicDirectoryBranchView } from './ecommerce.types';
+import type { BookingDepositType, PublicDirectoryBranchView } from './ecommerce.types';
+
+export function normalizeIdPhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0062')) return `62${digits.slice(4)}`;
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
 
 /**
  * Menghitung jarak permukaan bumi (Haversine) dalam kilometer antara dua koordinat GPS.
@@ -53,8 +63,11 @@ export function mapDirectoryRow(
   });
   const rawCouriers = row.supported_couriers_json;
   const supportedCouriers = Array.isArray(rawCouriers)
-    ? rawCouriers.map((item) => String(item))
+    ? normalizeSupportedCouriers(rawCouriers.map((item) => String(item)))
     : ['SELF_PICKUP'];
+  const rawDepositType = String(row.booking_deposit_type ?? 'FIXED').toUpperCase();
+  const bookingDepositType: BookingDepositType =
+    rawDepositType === 'PERCENTAGE' ? 'PERCENTAGE' : 'FIXED';
 
   return {
     id: String(row.id),
@@ -86,6 +99,9 @@ export function mapDirectoryRow(
     description: row.description ? String(row.description) : null,
     accepts_online_booking: Boolean(row.accepts_online_booking),
     accepts_ecommerce: Boolean(row.accepts_ecommerce),
+    require_booking_deposit: Boolean(row.require_booking_deposit),
+    booking_deposit_type: bookingDepositType,
+    booking_deposit_value: String(row.booking_deposit_value ?? '0.0000'),
     delivery_radius_km: row.delivery_radius_km != null ? String(row.delivery_radius_km) : null,
     supported_couriers: supportedCouriers,
     base_shipping_fee: String(row.base_shipping_fee ?? '0.0000'),

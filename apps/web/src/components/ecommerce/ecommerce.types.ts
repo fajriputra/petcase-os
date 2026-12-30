@@ -1,4 +1,7 @@
-import type { CourierProvider } from '@/components/public/public.types';
+import type {
+  CourierProvider,
+  PublicBookingItem,
+} from '@/components/public/public.types';
 
 export interface CourierCatalogEntry {
   provider: CourierProvider;
@@ -27,7 +30,18 @@ export interface EcommerceOrderPaymentProofPanelProps {
   proofUrl: string;
   uploadedAt?: string | null;
   note?: string | null;
+  isCancelled?: boolean;
   canVerifyPaid: boolean;
   verifying: boolean;
   onConfirmPaid: () => void;
+}
+
+export interface ConvertBookingResultResponse {
+  booking_id: string;
+  booking: PublicBookingItem;
+  converted_target: 'APPOINTMENT' | 'GROOMING';
+  appointment_id: string | null;
+  grooming_booking_id: string | null;
+  customer_id: string;
+  pet_id: string;
 }

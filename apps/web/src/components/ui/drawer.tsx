@@ -61,7 +61,7 @@ export function Drawer({
           DRAWER_SIZE_CLASSES[size],
         )}
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line/80 bg-paper/50 px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-paper px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6">
           <div className="min-w-0">
             <h2
               id="drawer-title"
@@ -83,10 +83,12 @@ export function Drawer({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto bg-white px-5 py-5 sm:px-6 sm:py-6">
+          {children}
+        </div>
 
         {footer && (
-          <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line/80 bg-paper/50 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+          <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line bg-paper px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
             {footer}
           </footer>
         )}

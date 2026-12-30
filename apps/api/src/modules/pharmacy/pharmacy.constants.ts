@@ -1,3 +1,12 @@
+export const PRESCRIPTION_STATUSES = [
+  'DRAFT',
+  'PENDING_REVIEW',
+  'AUTHORIZED',
+  'PARTIALLY_DISPENSED',
+  'DISPENSED',
+  'CANCELLED',
+] as const;
+
 export const DOSAGE_FORMS = ['TABLET', 'CAPSULE', 'LIQUID', 'INJECTION', 'OINTMENT'] as const;
 export const ADMINISTRATION_ROUTES = [
   'ORAL',

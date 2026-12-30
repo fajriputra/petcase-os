@@ -3,6 +3,7 @@
 import { Clock, Mail, MessageSquare, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { HomeFooter } from '@/components/home/home-footer';
+import { resolveAdminWhatsappDigits } from '@/components/shared/whatsapp-floating-button.utils';
 import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { HELP_BUSINESS_GUIDES, HELP_PAWRENT_GUIDES } from './public-pages.constants';
 import { PublicNavbar } from './public-navbar';
@@ -11,6 +12,9 @@ export function HelpCenterView() {
   const siteConfig = usePublicSiteConfig();
   const profile = siteConfig.data?.site_profile;
   const help = siteConfig.data?.help_guides;
+  const verifiedSupportWhatsapp = resolveAdminWhatsappDigits(null, profile?.support_whatsapp)
+    ? profile?.support_whatsapp?.trim()
+    : null;
 
   const businessGuides =
     help?.business_guides && help.business_guides.length > 0
@@ -37,7 +41,7 @@ export function HelpCenterView() {
               <MessageSquare className="h-5 w-5 text-forest-700" aria-hidden="true" />
               <p className="mt-2 text-sm font-semibold text-ink">
                 WhatsApp Operasional
-                {profile?.support_whatsapp ? ` · ${profile.support_whatsapp}` : ''}
+                {verifiedSupportWhatsapp ? ` · ${verifiedSupportWhatsapp}` : ''}
               </p>
               <p className="mt-0.5 text-xs text-ink-soft">
                 {profile?.whatsapp_sla_label ?? 'Estimasi balas ±15 menit pada jam kerja'}

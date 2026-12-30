@@ -14,7 +14,7 @@ import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
 import { PublicRateLimit } from '../../common/rate-limit/public-rate-limit.decorator';
-import { CreatePortalReviewDto, LinkPhoneDto } from './portal.dto';
+import { CreatePortalReviewDto, LinkPhoneDto, RequestPhoneLinkOtpDto } from './portal.dto';
 import { PortalService } from './portal.service';
 
 @Controller('portal/me')
@@ -26,6 +26,17 @@ export class PortalController {
   @Get('dashboard')
   getDashboard(@CurrentAuth() auth: AuthContext) {
     return this.portal.getDashboard(auth);
+  }
+
+  @Post('link-phone/request-otp')
+  @PublicRateLimit({ keyPrefix: 'portal-link-phone-otp', limit: 5, windowSeconds: 900 })
+  @HttpCode(HttpStatus.OK)
+  requestPhoneLinkOtp(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: RequestPhoneLinkOtpDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.portal.requestPhoneLinkOtp(auth, dto, meta.correlationId || undefined);
   }
 
   @Post('link-phone')

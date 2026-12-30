@@ -99,7 +99,19 @@ export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProp
                       <p className="font-mono text-sm font-semibold text-ink">
                         {order.order_number}
                       </p>
-                      <Badge tone="forest">{formatEnumLabel(order.status)}</Badge>
+                      <Badge
+                        tone={
+                          order.status === 'CANCELLED'
+                            ? 'danger'
+                            : order.status === 'PENDING_PAYMENT'
+                              ? 'warn'
+                              : order.status === 'COMPLETED' || order.status === 'PAID'
+                                ? 'forest'
+                                : 'neutral'
+                        }
+                      >
+                        {formatEnumLabel(order.status)}
+                      </Badge>
                     </div>
                     <p className="mt-1 text-ink-soft">
                       {order.organization_name}

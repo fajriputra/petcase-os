@@ -1,28 +1,27 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Receipt, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Lock, Pencil, Plus, Receipt, Search, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Combobox } from '@/components/ui/combobox';
-import { EmptyState } from '@/components/ui/feedback';
-import { Field, Input } from '@/components/ui/field';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
+import { Input } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Badge, Panel } from '@/components/ui/panel';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { formatEnumLabel, formatMoney } from '@/lib/format';
-import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
-import { EXPENSE_CREATE_INITIAL } from './finance.constants';
-import { createExpenseSchema, type CreateExpenseValues } from './finance.schemas';
+import { ExpenseFormDrawer } from './expense-form-drawer';
 import type { ExpenseCategoryOption, ExpenseListItem, ExpensesPanelProps } from './finance.types';
 
 export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps) {
   const queryClient = useQueryClient();
-  const form = useZodForm(createExpenseSchema, EXPENSE_CREATE_INITIAL);
-  const [selectedCoaId, setSelectedCoaId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<ExpenseListItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ExpenseListItem | null>(null);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 350);
   const pagination = useServerPagination(10, debouncedSearch.trim());
@@ -39,15 +38,6 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
         })
       ).data.items,
   });
-
-  const categoryOptions = useMemo(
-    () =>
-      (categoriesQuery.data ?? []).map((c) => ({
-        value: c.name,
-        label: c.label,
-      })),
-    [categoriesQuery.data],
-  );
 
   const query = useQuery({
     queryKey: [
@@ -74,141 +64,192 @@ export function ExpensesPanel({ orgId, branchId, canManage }: ExpensesPanelProps
     },
   });
 
-  const mutation = useMutation({
-    mutationFn: (v: CreateExpenseValues) =>
-      apiRequest('/expenses', {
-        method: 'POST',
+  const deleteMutation = useMutation({
+    mutationFn: (expenseId: string) =>
+      apiRequest(`/expenses/${expenseId}`, {
+        method: 'DELETE',
         organizationId: orgId,
         branchId,
-        body: {
-          category: v.category.trim(),
-          coa_account_id: selectedCoaId || undefined,
-          description: v.description.trim(),
-          amount: v.amount.trim(),
-          vendor_name: v.vendor_name?.trim() || undefined,
-        },
       }),
     onSuccess: () => {
-      toast.success('Biaya operasional berhasil dicatat dan terhubung ke kategori beban COA.');
-      form.reset(EXPENSE_CREATE_INITIAL);
-      setSelectedCoaId(null);
+      toast.success('Catatan biaya operasional berhasil dihapus.');
+      setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['finance', orgId, branchId, 'expenses'] });
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal mencatat biaya operasional.')),
+    onError: (err) => toast.error(describeApiError(err, 'Gagal menghapus biaya operasional.')),
   });
+
+  function openCreateDrawer() {
+    setEditingExpense(null);
+    setFormOpen(true);
+  }
+
+  function openEditDrawer(expense: ExpenseListItem) {
+    setEditingExpense(expense);
+    setFormOpen(true);
+  }
 
   const items = query.data?.data.items ?? [];
   const meta = pagination.resolveMeta(query.data?.meta, items.length);
 
   return (
-    <Panel
-      title="Biaya operasional cabang"
-      description="Kategori biaya terhubung ke Bagan Akun (COA) Beban agar laporan Laba Rugi tetap konsisten."
-      actions={
-        <div className="relative w-full sm:w-60">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
-            aria-hidden="true"
-          />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari deskripsi, COA, vendor…"
-            className="h-9 pl-9"
-          />
-        </div>
-      }
-    >
-      {canManage && (
-        <form
-          noValidate
-          onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
-          className="mb-5 grid gap-3 rounded-lg border border-line bg-paper-deep/40 p-4 sm:grid-cols-4 sm:items-end"
-        >
-          <Field
-            label="Kategori Beban (COA)"
-            htmlFor="exp-cat"
-            required
-            error={form.errors.category}
-          >
-            <Combobox
-              id="exp-cat"
-              placeholder="Pilih akun beban COA…"
-              searchPlaceholder="Cari beban listrik, gaji, sewa…"
-              value={form.values.category}
-              options={categoryOptions}
-              onValueChange={(nextName) => {
-                form.setValue('category', nextName);
-                const matched = (categoriesQuery.data ?? []).find((c) => c.name === nextName);
-                setSelectedCoaId(matched?.coa_account_id ?? null);
-              }}
-            />
-          </Field>
-          <Field label="Deskripsi" htmlFor="exp-desc" required error={form.errors.description}>
-            <Input
-              id="exp-desc"
-              placeholder="Tagihan PLN Desember"
-              invalid={Boolean(form.errors.description)}
-              value={form.values.description}
-              onChange={(e) => form.setValue('description', e.target.value)}
-            />
-          </Field>
-          <Field label="Nominal (Rp)" htmlFor="exp-amt" required error={form.errors.amount}>
-            <Input
-              id="exp-amt"
-              placeholder="450000"
-              invalid={Boolean(form.errors.amount)}
-              value={form.values.amount}
-              onChange={(e) => form.setValue('amount', e.target.value)}
-            />
-          </Field>
-          <Button type="submit" loading={mutation.isPending}>
-            <Plus className="h-4 w-4" />
-            Catat biaya
-          </Button>
-        </form>
-      )}
-
-      {items.length === 0 ? (
-        <EmptyState
-          compact
-          icon={<Receipt className="h-5 w-5" aria-hidden="true" />}
-          title="Belum ada biaya operasional"
-          description="Catat pengeluaran operasional cabang agar arus kas dan Laba Rugi tetap terpantau."
-        />
-      ) : (
-        <div className="space-y-3">
-          <ul className="divide-y divide-line text-sm">
-            {items.map((e) => (
-              <li key={e.id} className="flex items-center justify-between gap-2 py-2.5">
-                <div>
-                  <div className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
-                    {e.coa_account_code && <Badge tone="neutral">{e.coa_account_code}</Badge>}
-                    <span>
-                      {formatEnumLabel(e.category)} — {e.description}
-                    </span>
-                  </div>
-                  <div className="text-xs text-ink-mute">
-                    {e.incurred_date}
-                    {e.vendor_name ? ` · ${e.vendor_name}` : ''}
-                  </div>
-                </div>
-                <span className="font-mono text-xs font-semibold text-danger-600">
-                  {formatMoney(e.amount, e.currency_code)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="overflow-hidden rounded-xl border border-line bg-white">
-            <TablePagination
-              {...meta}
-              pageSizeOptions={[10, 25, 50]}
-              onPageChange={pagination.setPage}
-              onPageSizeChange={pagination.setPageSize}
-            />
+    <>
+      <Panel
+        title="Biaya operasional cabang"
+        description="Kategori biaya terhubung ke Bagan Akun (COA) Beban agar laporan Laba Rugi tetap konsisten. Biaya yang sudah masuk Jurnal Umum terkunci otomatis."
+        actions={
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="relative w-full sm:w-60">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+                aria-hidden="true"
+              />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari deskripsi, COA, vendor…"
+                className="h-9 pl-9"
+              />
+            </div>
+            {canManage && (
+              <Button size="sm" iconLeft={<Plus className="h-4 w-4" />} onClick={openCreateDrawer}>
+                Catat Biaya
+              </Button>
+            )}
           </div>
-        </div>
-      )}
-    </Panel>
+        }
+      >
+        {query.isLoading && items.length === 0 ? (
+          <Skeleton className="h-44 w-full" />
+        ) : query.isError ? (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : items.length === 0 ? (
+          <EmptyState
+            compact
+            icon={<Receipt className="h-5 w-5" aria-hidden="true" />}
+            title="Belum ada biaya operasional"
+            description="Catat pengeluaran operasional cabang agar arus kas dan Laba Rugi tetap terpantau."
+          />
+        ) : (
+          <div className="space-y-3">
+            <ul className="divide-y divide-line text-sm">
+              {items.map((e) => {
+                const locked = Boolean(e.is_posted_to_gl);
+                const lockTooltip = locked
+                  ? `Sudah dijurnal${e.journal_entry_number ? ` (${e.journal_entry_number})` : ''}. Balik jurnal di menu Jurnal Umum sebelum mengubah atau menghapus.`
+                  : undefined;
+
+                return (
+                  <li
+                    key={e.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
+                        {e.coa_account_code && <Badge tone="neutral">{e.coa_account_code}</Badge>}
+                        <span>
+                          {formatEnumLabel(e.category)} — {e.description}
+                        </span>
+                        {locked && (
+                          <span
+                            title={lockTooltip}
+                            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-600/25"
+                          >
+                            <Lock className="h-3 w-3" aria-hidden="true" />
+                            Sudah Dijurnal
+                            {e.journal_entry_number ? ` · ${e.journal_entry_number}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-ink-mute">
+                        {e.incurred_date}
+                        {e.vendor_name ? ` · ${e.vendor_name}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-danger-600">
+                        {formatMoney(e.amount, e.currency_code)}
+                      </span>
+                      {canManage && (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={locked}
+                            title={lockTooltip ?? 'Ubah biaya'}
+                            aria-label={`Ubah biaya ${e.description}`}
+                            onClick={() => openEditDrawer(e)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={locked}
+                            title={lockTooltip ?? 'Hapus biaya'}
+                            aria-label={`Hapus biaya ${e.description}`}
+                            className="text-danger-600 hover:bg-danger-50 disabled:text-ink-mute"
+                            onClick={() => setDeleteTarget(e)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <TablePagination
+                {...meta}
+                pageSizeOptions={[10, 25, 50]}
+                onPageChange={pagination.setPage}
+                onPageSizeChange={pagination.setPageSize}
+              />
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      <ExpenseFormDrawer
+        open={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setEditingExpense(null);
+        }}
+        orgId={orgId}
+        branchId={branchId}
+        categories={categoriesQuery.data ?? []}
+        editingExpense={editingExpense}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Hapus Biaya Operasional?"
+        description={
+          deleteTarget ? (
+            <>
+              Catatan biaya <strong>{deleteTarget.description}</strong> sebesar{' '}
+              <strong className="font-mono">
+                {formatMoney(deleteTarget.amount, deleteTarget.currency_code)}
+              </strong>{' '}
+              akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, Hapus Biaya"
+        tone="danger"
+        loading={deleteMutation.isPending}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          deleteMutation.mutate(deleteTarget.id);
+        }}
+      />
+    </>
   );
 }

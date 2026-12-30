@@ -42,6 +42,35 @@ export class AuthCacheService {
     }
   }
 
+  async invalidateBranchActive(organizationId: string, branchId: string): Promise<void> {
+    await this.deleteKey(`org:${organizationId}:branch-active:${branchId}`);
+  }
+
+  async invalidateOrgMembersAuthz(organizationId: string): Promise<void> {
+    try {
+      const pattern = `org:${organizationId}:authz:member:*`;
+      let cursor = '0';
+      do {
+        const [nextCursor, keys] = await this.redis.cacheClient.scan(
+          cursor,
+          'MATCH',
+          pattern,
+          'COUNT',
+          100,
+        );
+        cursor = nextCursor;
+        if (keys.length > 0) {
+          await this.redis.cacheClient.del(...keys);
+        }
+      } while (cursor !== '0');
+    } catch (err) {
+      this.logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Gagal menginvalidasi cache authz anggota organisasi',
+      );
+    }
+  }
+
   async invalidateOrgEntitlements(organizationId: string): Promise<void> {
     try {
       await this.redis.cacheClient.del(`org:${organizationId}:entitlements`);

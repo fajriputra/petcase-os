@@ -1,19 +1,22 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, PawPrint } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, PawPrint, Pencil } from 'lucide-react';
 import Link from 'next/link';
+import { useState } from 'react';
 import { PrivateFilePreview } from '@/components/files/private-file-preview';
 import { PrivateFileUploader } from '@/components/files/private-file-uploader';
 import { TabAccessDenied } from '@/components/layout/tab-access-denied';
 import { PetAllergyPanel } from '@/components/patients/pet-allergy-panel';
 import { PetConditionPanel } from '@/components/patients/pet-condition-panel';
+import { PetEditDrawer } from '@/components/patients/pet-edit-drawer';
 import { PetOwnerTransferPanel } from '@/components/patients/pet-owner-transfer-panel';
 import { PetTimelinePanel } from '@/components/patients/pet-timeline-panel';
 import { PetWeightPanel } from '@/components/patients/pet-weight-panel';
 import { PET_360_TABS, PET_GENDER_LABELS } from '@/components/patients/patients.constants';
 import type { PetDetailPayload } from '@/components/patients/patients.types';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/feedback';
 import { Panel } from '@/components/ui/panel';
 import { TabBar } from '@/components/ui/tab-bar';
@@ -36,6 +39,7 @@ export function Pet360PageContent({
   can: (p: string) => boolean;
 }) {
   const queryClient = useQueryClient();
+  const [editOpen, setEditOpen] = useState(false);
   const {
     visibleTabs,
     activeTab: tab,
@@ -57,7 +61,7 @@ export function Pet360PageContent({
       }),
     onSuccess: () => {
       toast.success('Foto profil pasien diperbarui.');
-      void queryClient.invalidateQueries({ queryKey: ['pets', orgId, 'detail', petId] });
+      void queryClient.invalidateQueries({ queryKey: ['pets', orgId] });
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menautkan foto pasien.')),
   });
@@ -75,13 +79,21 @@ export function Pet360PageContent({
 
   return (
     <div className="space-y-6">
-      <Link
-        href={`/org/${orgSlug}/patients`}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-forest-700"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Kembali ke daftar pasien
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href={`/org/${orgSlug}/patients`}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-forest-700"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Kembali ke daftar pasien
+        </Link>
+        {canManage && (
+          <Button size="sm" variant="secondary" onClick={() => setEditOpen(true)}>
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+            Ubah Data Pasien
+          </Button>
+        )}
+      </div>
 
       {/* Header Pasien 360 Persisten */}
       <div className="rounded-xl border border-line bg-white p-5 shadow-xs">
@@ -106,6 +118,7 @@ export function Pet360PageContent({
                 <Badge tone="forest">{pet.species_name}</Badge>
                 {pet.breed_name && <Badge tone="neutral">{pet.breed_name}</Badge>}
                 <Badge tone="neutral">{PET_GENDER_LABELS[pet.gender] ?? pet.gender}</Badge>
+                {pet.is_neutered && <Badge tone="ok">Sudah Steril</Badge>}
               </div>
               <p className="text-xs text-ink-soft">
                 Pemilik utama:{' '}
@@ -115,12 +128,15 @@ export function Pet360PageContent({
                     : '—'}
                 </span>
               </p>
-              <div className="flex flex-wrap gap-3 text-xs text-ink-muted">
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">
                 <span>Microchip: {pet.microchip_no ?? '—'}</span>
+                <span>Warna: {pet.color ?? '—'}</span>
                 <span>Lahir: {pet.birth_date ?? '—'}</span>
                 <span>
                   Berat terakhir:{' '}
-                  {pet.latest_weight_kg ? `${Number(pet.latest_weight_kg).toFixed(2)} kg` : '—'}
+                  <strong className="font-mono text-ink">
+                    {pet.latest_weight_kg ? `${Number(pet.latest_weight_kg).toFixed(2)} kg` : '—'}
+                  </strong>
                 </span>
               </div>
             </div>
@@ -156,7 +172,7 @@ export function Pet360PageContent({
       {tab ? <TabBar tabs={visibleTabs} activeTab={tab} onChange={setTab} /> : <TabAccessDenied />}
 
       {tab === 'overview' && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
           <PetAllergyPanel
             orgId={orgId}
             petId={pet.id}
@@ -169,33 +185,31 @@ export function Pet360PageContent({
             conditions={pet.conditions}
             canManage={canManage}
           />
-          <div className="lg:col-span-2">
-            <Panel title="Identifikasi & dokumen fisik">
-              {pet.identifications.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon={<PawPrint className="h-5 w-5" aria-hidden="true" />}
-                  title="Belum ada identitas fisik"
-                  description="Catatan paspor hewan, mikrochip, atau tag akan tampil di sini."
-                />
-              ) : (
-                <ul className="grid gap-2.5 sm:grid-cols-2">
-                  {pet.identifications.map((idItem) => (
-                    <li
-                      key={idItem.id}
-                      className="rounded-lg border border-line bg-paper-deep/30 px-3.5 py-2.5 text-sm"
-                    >
-                      <span className="font-semibold">{idItem.type}:</span>{' '}
-                      <span className="font-mono">{idItem.identifier}</span>
-                      {idItem.issued_by && (
-                        <p className="text-xs text-ink-muted">Penerbit: {idItem.issued_by}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
-          </div>
+          <Panel title="Identifikasi & dokumen fisik">
+            {pet.identifications.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<PawPrint className="h-5 w-5" aria-hidden="true" />}
+                title="Belum ada identitas fisik"
+                description="Catatan paspor hewan, mikrochip, atau tag akan tampil di sini."
+              />
+            ) : (
+              <ul className="grid gap-2.5 sm:grid-cols-2">
+                {pet.identifications.map((idItem) => (
+                  <li
+                    key={idItem.id}
+                    className="rounded-lg border border-line bg-paper-deep/30 px-3.5 py-2.5 text-sm"
+                  >
+                    <span className="font-semibold">{idItem.type}:</span>{' '}
+                    <span className="font-mono">{idItem.identifier}</span>
+                    {idItem.issued_by && (
+                      <p className="text-xs text-ink-muted">Penerbit: {idItem.issued_by}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
         </div>
       )}
 
@@ -211,6 +225,13 @@ export function Pet360PageContent({
       )}
 
       {tab === 'timeline' && <PetTimelinePanel orgId={orgId} branchId={branchId} petId={pet.id} />}
+
+      <PetEditDrawer
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        orgId={orgId}
+        pet={pet}
+      />
     </div>
   );
 }

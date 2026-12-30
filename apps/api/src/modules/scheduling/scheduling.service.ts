@@ -5,6 +5,8 @@ import { DomainException } from '../../common/exceptions/domain.exception';
 import {
   envelopedPaginated,
   parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
 import { OutboxService } from '../../common/outbox/outbox.service';
@@ -26,6 +28,7 @@ import type {
   ListQueuesQueryDto,
   NoShowAppointmentDto,
   RescheduleAppointmentDto,
+  UpdateQueueTicketDto,
   VersionedActionDto,
 } from './scheduling.dto';
 import type {
@@ -68,9 +71,11 @@ import {
   LOCK_APPOINTMENT_FOR_BRANCH_IN_TX_SELECT_APPOINTMENTS_SQL,
   MARK_NO_SHOW_UPDATE_APPOINTMENTS_SQL,
   RECORD_BOOKING_CHANGE_IN_TX_INSERT_BOOKING_CHANGES_SQL,
+  RECALL_QUEUE_TICKET_UPDATE_SQL,
   RESCHEDULE_APPOINTMENT_SELECT_APPOINTMENT_RESOURCES_SQL,
   RESCHEDULE_APPOINTMENT_UPDATE_APPOINTMENTS_SQL,
   RESCHEDULE_APPOINTMENT_UPDATE_APPOINTMENT_RESOURCES_SQL,
+  SELECT_BRANCH_TIMEZONE_SQL,
   TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_2_SQL,
   TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_SQL,
   TRANSITION_SIMPLE_UPDATE_APPOINTMENTS_SQL,
@@ -78,6 +83,7 @@ import {
   buildListAppointmentsSELECTAppointmentsSql,
   buildListQueuesSELECTQueueTicketsSql,
   buildTransitionQueueTicketUPDATEQueueTicketsSql,
+  buildUpdateQueueTicketSql,
 } from './scheduling.queries';
 
 @Injectable()
@@ -818,14 +824,14 @@ export class SchedulingService {
   async listQueues(
     auth: AuthContext,
     query: ListQueuesQueryDto,
-  ): Promise<{ items: QueueTicketView[] }> {
+  ): Promise<{ items: QueueTicketView[] } | EnvelopedPayload<{ items: QueueTicketView[] }>> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
-    const queueDate = query.queue_date
-      ? query.queue_date.slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const queueDate = query.queue_date
+        ? query.queue_date.slice(0, 10)
+        : await this.resolveBranchTodayInTx(client, orgId, branchId);
       const conditions: string[] = [
         'q.organization_id = $1',
         'q.branch_id = $2',
@@ -842,20 +848,33 @@ export class SchedulingService {
         conditions.push(`q.status = $${idx++}::"QueueStatus"`);
         params.push(query.status);
       }
+      if (query.q?.trim()) {
+        conditions.push(
+          `(q.ticket_number ILIKE $${idx} OR p.name ILIKE $${idx} OR COALESCE(c.full_name, '') ILIKE $${idx})`,
+        );
+        params.push(`%${query.q.trim()}%`);
+        idx++;
+      }
 
-      const res = await client.query<ListQueuesQueryRow>(
+      const { rows, meta } = await queryPaginatedRows<ListQueuesQueryRow>(
+        client,
         buildListQueuesSELECTQueueTicketsSql(conditions.join(' AND ')),
         params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 200 },
       );
 
       return {
-        items: res.rows.map((r) => ({
+        items: rows.map((r) => ({
           id: r.id,
           organization_id: r.organization_id,
           branch_id: r.branch_id,
           pet_id: r.pet_id,
           pet_name: r.pet_name,
+          customer_id: r.customer_id ?? null,
           owner_name: r.owner_name,
+          owner_phone: r.owner_phone ?? null,
           appointment_id: r.appointment_id,
           queue_date: formatDateOnly(r.queue_date),
           ticket_number: r.ticket_number,
@@ -866,8 +885,11 @@ export class SchedulingService {
           completed_at: r.completed_at ? r.completed_at.toISOString() : null,
           created_at: r.created_at.toISOString(),
         })),
+        meta,
       };
     });
+
+    return wrapOptionalPagination({ items: result.items }, result.meta);
   }
 
   async createQueueTicket(
@@ -878,7 +900,7 @@ export class SchedulingService {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
 
-    return this.prisma.withTenantTransaction(orgId, async (client) => {
+    const ticket = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const petRes = await client.query<ListAppointmentsQueryRow>(
         CREATE_APPOINTMENT_SELECT_PETS_SQL,
         [dto.pet_id, orgId],
@@ -891,14 +913,18 @@ export class SchedulingService {
         });
       }
 
-      const ticket = await this.insertQueueTicketInTx(client, {
+      const queueDate = dto.queue_date
+        ? dto.queue_date.slice(0, 10)
+        : await this.resolveBranchTodayInTx(client, orgId, branchId);
+
+      const created = await this.insertQueueTicketInTx(client, {
         orgId,
         branchId,
         petId: dto.pet_id,
         appointmentId: dto.appointment_id ?? null,
         serviceType: dto.service_type,
         priority: dto.priority ?? 0,
-        queueDate: dto.queue_date ? dto.queue_date.slice(0, 10) : undefined,
+        queueDate,
       });
 
       await this.audit.recordInTx(client, {
@@ -907,14 +933,227 @@ export class SchedulingService {
         actorUserId: auth.userId,
         action: 'queue.ticket.created',
         resourceType: 'QUEUE_TICKET',
-        resourceId: ticket.id,
+        resourceId: created.id,
         outcome: 'SUCCESS',
         correlationId,
-        metadata: { ticket_number: ticket.ticket_number, service_type: ticket.service_type },
+        metadata: { ticket_number: created.ticket_number, service_type: created.service_type },
       });
 
-      return ticket;
+      return created;
     });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'queue.updated',
+      title: `Antrean Baru ${ticket.ticket_number}`,
+      message: `${ticket.pet_name} masuk ke antrean cabang.`,
+      invalidateKeys: ['queues', 'dashboard'],
+    });
+
+    return ticket;
+  }
+
+  async recallQueueTicket(
+    auth: AuthContext,
+    ticketId: string,
+    correlationId?: string,
+  ): Promise<QueueTicketView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const curRes = await client.query<TransitionQueueTicketQueryRow>(
+        TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_SQL,
+        [ticketId, orgId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Tiket antrean tidak ditemukan.',
+        });
+      }
+      if (cur.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Tiket antrean milik cabang lain.',
+        });
+      }
+      if (cur.status !== 'CALLED' && cur.status !== 'SKIPPED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Panggil ulang hanya dapat dilakukan untuk tiket yang sedang dipanggil atau dilewati.',
+        });
+      }
+
+      await client.query(RECALL_QUEUE_TICKET_UPDATE_SQL, [ticketId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'queue.ticket.recalled',
+        resourceType: 'QUEUE_TICKET',
+        resourceId: ticketId,
+        outcome: 'SUCCESS',
+        correlationId,
+      });
+
+      const viewRes = await client.query<ListQueuesQueryRow>(
+        TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_2_SQL,
+        [ticketId, orgId],
+      );
+      const r = viewRes.rows[0]!;
+
+      if (r.owner_phone) {
+        await this.autoNotify.enqueueWhatsappInTx(client, {
+          organizationId: orgId,
+          recipientCustomerId: r.customer_id ?? null,
+          recipientPhone: r.owner_phone,
+          subject: `Panggilan Ulang Antrean ${r.ticket_number}`,
+          body: `Halo ${r.owner_name ?? 'Pemilik Anabul'}, panggilan ulang untuk antrean ${r.ticket_number} (${r.pet_name ?? 'anabul Anda'}). Silakan segera menuju ruang layanan.`,
+          idempotencyKey: `auto:queue-recalled:${ticketId}:${Math.floor(Date.now() / 60000)}`,
+        });
+      }
+
+      return {
+        id: r.id,
+        organization_id: r.organization_id,
+        branch_id: r.branch_id,
+        pet_id: r.pet_id,
+        pet_name: r.pet_name,
+        customer_id: r.customer_id ?? null,
+        owner_name: r.owner_name,
+        owner_phone: r.owner_phone ?? null,
+        appointment_id: r.appointment_id,
+        queue_date: formatDateOnly(r.queue_date),
+        ticket_number: r.ticket_number,
+        service_type: r.service_type,
+        priority: r.priority,
+        status: r.status,
+        called_at: r.called_at ? r.called_at.toISOString() : null,
+        completed_at: r.completed_at ? r.completed_at.toISOString() : null,
+        created_at: r.created_at.toISOString(),
+      };
+    });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'queue.updated',
+      title: `Panggilan Ulang ${result.ticket_number}`,
+      message: `Antrean ${result.ticket_number} (${result.pet_name}) dipanggil ulang.`,
+      invalidateKeys: ['queues', 'dashboard'],
+    });
+    return result;
+  }
+
+  async updateQueueTicket(
+    auth: AuthContext,
+    ticketId: string,
+    dto: UpdateQueueTicketDto,
+    correlationId?: string,
+  ): Promise<QueueTicketView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const curRes = await client.query<TransitionQueueTicketQueryRow>(
+        TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_SQL,
+        [ticketId, orgId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Tiket antrean tidak ditemukan.',
+        });
+      }
+      if (cur.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Tiket antrean milik cabang lain.',
+        });
+      }
+      if (cur.status === 'COMPLETED' || cur.status === 'CANCELLED') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Tiket yang sudah selesai atau dibatalkan tidak dapat diubah.',
+        });
+      }
+
+      const sets: string[] = [];
+      const vals: unknown[] = [ticketId, orgId];
+      let idx = 3;
+      if (dto.priority !== undefined) {
+        sets.push(`priority = $${idx++}`);
+        vals.push(dto.priority);
+      }
+      if (dto.service_type !== undefined) {
+        sets.push(`service_type = $${idx++}`);
+        vals.push(dto.service_type);
+      }
+      if (sets.length > 0) {
+        await client.query(buildUpdateQueueTicketSql(sets.join(', ')), vals);
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorUserId: auth.userId,
+          action: 'queue.ticket.updated',
+          resourceType: 'QUEUE_TICKET',
+          resourceId: ticketId,
+          outcome: 'SUCCESS',
+          correlationId,
+          metadata: { priority: dto.priority, service_type: dto.service_type },
+        });
+      }
+
+      const viewRes = await client.query<ListQueuesQueryRow>(
+        TRANSITION_QUEUE_TICKET_SELECT_QUEUE_TICKETS_2_SQL,
+        [ticketId, orgId],
+      );
+      const r = viewRes.rows[0]!;
+      return {
+        id: r.id,
+        organization_id: r.organization_id,
+        branch_id: r.branch_id,
+        pet_id: r.pet_id,
+        pet_name: r.pet_name,
+        customer_id: r.customer_id ?? null,
+        owner_name: r.owner_name,
+        owner_phone: r.owner_phone ?? null,
+        appointment_id: r.appointment_id,
+        queue_date: formatDateOnly(r.queue_date),
+        ticket_number: r.ticket_number,
+        service_type: r.service_type,
+        priority: r.priority,
+        status: r.status,
+        called_at: r.called_at ? r.called_at.toISOString() : null,
+        completed_at: r.completed_at ? r.completed_at.toISOString() : null,
+        created_at: r.created_at.toISOString(),
+      };
+    });
+
+    this.realtime.publishBranchEvent({
+      organizationId: orgId,
+      branchId,
+      eventType: 'queue.updated',
+      title: `Prioritas Antrean ${result.ticket_number}`,
+      message: `Data antrean ${result.ticket_number} telah diperbarui.`,
+      invalidateKeys: ['queues', 'dashboard'],
+    });
+    return result;
   }
 
   async transitionQueueTicket(
@@ -1202,6 +1441,23 @@ export class SchedulingService {
     ]);
   }
 
+  private async resolveBranchTodayInTx(
+    client: PoolClient,
+    orgId: string,
+    branchId: string,
+  ): Promise<string> {
+    const res = await client.query<{ timezone: string | null }>(SELECT_BRANCH_TIMEZONE_SQL, [
+      orgId,
+      branchId,
+    ]);
+    const tz = res.rows[0]?.timezone?.trim() || 'Asia/Jakarta';
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    } catch {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    }
+  }
+
   private async insertQueueTicketInTx(
     client: PoolClient,
     input: {
@@ -1214,7 +1470,8 @@ export class SchedulingService {
       queueDate?: string;
     },
   ): Promise<QueueTicketView> {
-    const queueDate = input.queueDate ?? new Date().toISOString().slice(0, 10);
+    const queueDate =
+      input.queueDate ?? (await this.resolveBranchTodayInTx(client, input.orgId, input.branchId));
     const prefix = QUEUE_PREFIX_MAP[input.serviceType] ?? 'WLK';
     const seq = await this.sequences.nextInTx(client, {
       organizationId: input.orgId,

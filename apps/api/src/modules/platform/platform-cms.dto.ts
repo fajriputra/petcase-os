@@ -1,7 +1,10 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDefined,
+  IsISO8601,
   IsInt,
   IsOptional,
   IsString,
@@ -10,7 +13,45 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+
+export class CmsArticleSectionDto {
+  @IsString()
+  @MinLength(1, { message: 'Judul bagian artikel wajib diisi.' })
+  @MaxLength(200)
+  heading!: string;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  paragraphs!: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  checklist?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  bullets?: string[];
+}
+
+export class CmsArticleFaqDto {
+  @IsString()
+  @MinLength(1, { message: 'Pertanyaan FAQ artikel wajib diisi.' })
+  @MaxLength(300)
+  question!: string;
+
+  @IsString()
+  @MinLength(1, { message: 'Jawaban FAQ artikel wajib diisi.' })
+  @MaxLength(2000)
+  answer!: string;
+}
 
 export class UpsertCmsArticleDto {
   @IsOptional()
@@ -43,6 +84,7 @@ export class UpsertCmsArticleDto {
   reading_minutes?: number;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(500)
   cover_image_url?: string | null;
@@ -64,32 +106,44 @@ export class UpsertCmsArticleDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
   keywords?: string[];
 
   @IsOptional()
   @IsArray()
-  sections?: Array<{ heading: string; paragraphs: string[]; checklist?: string[] }>;
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => CmsArticleSectionDto)
+  sections?: CmsArticleSectionDto[];
 
   @IsOptional()
   @IsArray()
-  faqs?: Array<{ question: string; answer: string }>;
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => CmsArticleFaqDto)
+  faqs?: CmsArticleFaqDto[];
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(120)
   author_name?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(120)
   author_role?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(80)
   author_org_slug?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(40)
   author_branch_code?: string | null;
@@ -133,6 +187,7 @@ export class UpdateCmsArticleDto {
   reading_minutes?: number;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(500)
   cover_image_url?: string | null;
@@ -154,32 +209,44 @@ export class UpdateCmsArticleDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
   keywords?: string[];
 
   @IsOptional()
   @IsArray()
-  sections?: Array<{ heading: string; paragraphs: string[]; checklist?: string[] }>;
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => CmsArticleSectionDto)
+  sections?: CmsArticleSectionDto[];
 
   @IsOptional()
   @IsArray()
-  faqs?: Array<{ question: string; answer: string }>;
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => CmsArticleFaqDto)
+  faqs?: CmsArticleFaqDto[];
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(120)
   author_name?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(120)
   author_role?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(80)
   author_org_slug?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(40)
   author_branch_code?: string | null;
@@ -199,12 +266,17 @@ export class UpdateBranchFeaturedAdDto {
   is_featured!: boolean;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsString()
   @MaxLength(180)
   featured_tagline?: string | null;
 
   @IsOptional()
-  @IsString()
+  @ValidateIf((_, value) => value !== null && value !== '')
+  @IsISO8601(
+    { strict: true },
+    { message: 'Tanggal masa berlaku Mitra Unggulan harus berformat ISO-8601 valid.' },
+  )
   @MaxLength(40)
   featured_until?: string | null;
 }
@@ -227,14 +299,16 @@ export class UpdatePlatformPlanDto {
   price_amount?: string;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsInt()
   @Min(1)
   @Max(500)
-  max_branches?: number;
+  max_branches?: number | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsInt()
   @Min(1)
   @Max(5000)
-  max_staff?: number;
+  max_staff?: number | null;
 }

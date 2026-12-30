@@ -1,8 +1,9 @@
 'use client';
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { History, Printer, Search } from 'lucide-react';
-import { useState } from 'react';
+import { FileText, History, Printer, Search, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
@@ -15,15 +16,39 @@ import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
-import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
-import type { InvoiceHistoryRow, PosSalesHistoryInnerProps } from './pos.types';
+import { formatDateTime, formatEnumLabel, formatIdr, formatMoney } from '@/lib/format';
+import { printInvoiceDocument, printThermalPosReceipt } from '@/lib/print-document';
+import type {
+  InvoiceDetailView,
+  InvoiceHistoryRow,
+  PosSalesHistoryInnerProps,
+} from './pos.types';
 
 export function PosSalesHistoryInner({ orgId, branchId }: PosSalesHistoryInnerProps) {
   const isMobile = useIsMobile();
+  const [mounted, setMounted] = useState(false);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
   const [selected, setSelected] = useState<InvoiceHistoryRow | null>(null);
   const pagination = useServerPagination(10, debouncedSearch);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    document.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [selected]);
 
   const query = useQuery({
     queryKey: [
@@ -49,6 +74,18 @@ export function PosSalesHistoryInner({ orgId, branchId }: PosSalesHistoryInnerPr
     },
   });
 
+  const detailQuery = useQuery({
+    queryKey: ['pos', orgId, branchId, 'invoice-detail', selected?.id],
+    enabled: Boolean(selected?.id),
+    queryFn: async () =>
+      (
+        await apiRequest<InvoiceDetailView>(`/invoices/${selected!.id}`, {
+          organizationId: orgId,
+          branchId,
+        })
+      ).data,
+  });
+
   const rawRows = extractList<InvoiceHistoryRow>(query.data?.data);
   const rows = useMobileAccumulatedRows(rawRows, {
     page: pagination.page,
@@ -58,6 +95,8 @@ export function PosSalesHistoryInner({ orgId, branchId }: PosSalesHistoryInnerPr
     getKey: (inv) => inv.id,
   });
   const meta = pagination.resolveMeta(query.data?.meta, rawRows.length);
+
+  const detail = detailQuery.data;
 
   return (
     <div className="space-y-6">
@@ -106,7 +145,11 @@ export function PosSalesHistoryInner({ orgId, branchId }: PosSalesHistoryInnerPr
                     />
                     <Badge
                       tone={
-                        inv.status === 'PAID' ? 'ok' : inv.status === 'VOID' ? 'danger' : 'warn'
+                        inv.status === 'PAID'
+                          ? 'ok'
+                          : inv.status === 'VOID' || inv.status === 'VOIDED'
+                            ? 'danger'
+                            : 'warn'
                       }
                     >
                       {formatEnumLabel(inv.status)}
@@ -161,7 +204,11 @@ export function PosSalesHistoryInner({ orgId, branchId }: PosSalesHistoryInnerPr
                       <td className="px-4 py-3">
                         <Badge
                           tone={
-                            inv.status === 'PAID' ? 'ok' : inv.status === 'VOID' ? 'danger' : 'warn'
+                            inv.status === 'PAID'
+                              ? 'ok'
+                              : inv.status === 'VOID' || inv.status === 'VOIDED'
+                                ? 'danger'
+                                : 'warn'
                           }
                         >
                           {formatEnumLabel(inv.status)}
@@ -212,32 +259,270 @@ export function PosSalesHistoryInner({ orgId, branchId }: PosSalesHistoryInnerPr
         )}
       </Panel>
 
-      {selected && (
-        <Panel
-          title={`Pratinjau Struk — ${selected.invoice_number}`}
-          actions={
-            <Button
-              type="button"
-              size="sm"
-              iconLeft={<Printer className="h-3.5 w-3.5" />}
-              onClick={() => window.print()}
+      {/* Modal Pratinjau & Cetak Ulang Struk Lengkap */}
+      {selected &&
+        mounted &&
+        createPortal(
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+            <div
+              className="fixed inset-0 animate-fade-in bg-ink/45 backdrop-blur-[2px]"
+              aria-hidden="true"
+              onClick={() => setSelected(null)}
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="reprint-receipt-title"
+              className="relative z-10 max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-white p-5 shadow-2xl sm:p-6"
             >
-              Cetak Sekarang
-            </Button>
-          }
-        >
-          <div className="max-w-sm space-y-1.5 rounded-xl border border-dashed border-line-strong bg-paper/45 p-5 font-mono text-xs text-ink">
-            <p className="text-center text-sm font-bold">PAWSNORA · STRUK RESMI</p>
-            <p>Nomor: {selected.invoice_number}</p>
-            <p>Waktu: {formatDateTime(selected.created_at)}</p>
-            <p>Status: {formatEnumLabel(selected.status)}</p>
-            <div className="border-t border-dashed border-line-strong pt-2">
-              <p className="font-bold">Total Tagihan: {formatIdr(selected.grand_total)}</p>
-              <p>Total Dibayar: {formatIdr(selected.amount_paid)}</p>
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h2 id="reprint-receipt-title" className="font-display text-xl text-ink">
+                    Pratinjau Struk &amp; Faktur
+                  </h2>
+                  <p className="font-mono text-xs text-ink-mute">{selected.invoice_number}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  aria-label="Tutup pratinjau struk"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-mute hover:bg-paper hover:text-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {detailQuery.isLoading ? (
+                <Skeleton className="h-56 w-full" />
+              ) : detailQuery.isError ? (
+                <ErrorState error={detailQuery.error} onRetry={() => void detailQuery.refetch()} />
+              ) : detail ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-dashed border-line-strong bg-paper/40 p-4 text-xs text-ink">
+                    <div className="border-b border-dashed border-line-strong pb-3 text-center">
+                      <p className="font-mono text-sm font-bold">
+                        {detail.org_name?.trim() || detail.branch_name?.trim() || 'Struk Penjualan'}
+                      </p>
+                      {detail.branch_name && detail.branch_name.trim() !== detail.org_name?.trim() && (
+                        <p className="mt-0.5 text-xs font-semibold text-forest-800">
+                          {detail.branch_name}
+                          {detail.branch_code ? ` (${detail.branch_code})` : ''}
+                        </p>
+                      )}
+                      {detail.branch_address && (
+                        <p className="mt-0.5 text-[11px] text-ink-soft">{detail.branch_address}</p>
+                      )}
+                      {detail.branch_phone && (
+                        <p className="text-[11px] text-ink-mute">Telp: {detail.branch_phone}</p>
+                      )}
+                      <p className="mt-1.5 font-mono text-ink-soft">{detail.invoice_number}</p>
+                      <p className="text-[11px] text-ink-mute">
+                        {formatDateTime(detail.created_at)}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-ink-mute">
+                          Pelanggan:{' '}
+                          <strong className="text-ink">
+                            {detail.customer_name ?? 'Pelanggan Walk-In'}
+                          </strong>
+                        </span>
+                        <Badge
+                          tone={
+                            detail.status === 'PAID'
+                              ? 'ok'
+                              : detail.status === 'VOID' || detail.status === 'VOIDED'
+                                ? 'danger'
+                                : 'warn'
+                          }
+                        >
+                          {formatEnumLabel(detail.status)}
+                        </Badge>
+                      </div>
+                      {detail.cashier_name && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-ink-mute">Kasir / Petugas</span>
+                          <span className="font-medium text-ink">{detail.cashier_name}</span>
+                        </div>
+                      )}
+                      {detail.payment_method && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-ink-mute">Metode Bayar</span>
+                          <span className="font-medium text-ink">
+                            {formatEnumLabel(detail.payment_method)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="my-3 border-y border-dashed border-line-strong py-3">
+                      {detail.lines.length === 0 ? (
+                        <p className="text-center text-ink-mute">Tidak ada rincian baris item.</p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {detail.lines.map((line) => (
+                            <li
+                              key={line.id}
+                              className="flex items-start justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-medium text-ink">{line.description}</p>
+                                <p className="font-mono text-[11px] text-ink-mute">
+                                  {Number(line.quantity)} ×{' '}
+                                  {formatMoney(line.unit_price, detail.currency_code)}
+                                </p>
+                              </div>
+                              <span className="shrink-0 font-mono font-semibold text-ink">
+                                {formatMoney(line.line_total, detail.currency_code)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-ink-soft">
+                        <span>Subtotal</span>
+                        <span className="font-mono">
+                          {formatMoney(detail.subtotal, detail.currency_code)}
+                        </span>
+                      </div>
+                      {Number(detail.discount_total) > 0 && (
+                        <div className="flex justify-between text-forest-700">
+                          <span>
+                            Diskon{detail.voucher_code ? ` (${detail.voucher_code})` : ''}
+                          </span>
+                          <span className="font-mono">
+                            -{formatMoney(detail.discount_total, detail.currency_code)}
+                          </span>
+                        </div>
+                      )}
+                      {Number(detail.tax_total) > 0 && (
+                        <div className="flex justify-between text-ink-soft">
+                          <span>PPN / Pajak</span>
+                          <span className="font-mono">
+                            {formatMoney(detail.tax_total, detail.currency_code)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between border-t border-dashed border-line-strong pt-2 text-sm font-bold text-ink">
+                        <span>Total Tagihan</span>
+                        <span className="font-mono text-forest-800">
+                          {formatMoney(detail.grand_total, detail.currency_code)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-ink-soft">
+                        <span>Total Dibayar</span>
+                        <span className="font-mono">
+                          {formatMoney(detail.amount_paid, detail.currency_code)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      iconLeft={<Printer className="h-3.5 w-3.5" />}
+                      onClick={() =>
+                        printThermalPosReceipt({
+                          sale_number: detail.invoice_number,
+                          completed_at: detail.created_at,
+                          org_name: detail.org_name,
+                          org_logo_url: detail.org_logo_url,
+                          branch_name: detail.branch_name,
+                          branch_code: detail.branch_code,
+                          branch_address: detail.branch_address,
+                          branch_phone: detail.branch_phone,
+                          cashier_name: detail.cashier_name,
+                          customer_name: detail.customer_name,
+                          payment_method: detail.payment_method,
+                          voucher_code: detail.voucher_code,
+                          subtotal: detail.subtotal,
+                          discount_total: detail.discount_total,
+                          tax_total: detail.tax_total,
+                          grand_total: detail.grand_total,
+                          lines: detail.lines,
+                          width: '58',
+                        })
+                      }
+                    >
+                      Cetak Termal 58mm
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      iconLeft={<Printer className="h-3.5 w-3.5" />}
+                      onClick={() =>
+                        printThermalPosReceipt({
+                          sale_number: detail.invoice_number,
+                          completed_at: detail.created_at,
+                          org_name: detail.org_name,
+                          org_logo_url: detail.org_logo_url,
+                          branch_name: detail.branch_name,
+                          branch_code: detail.branch_code,
+                          branch_address: detail.branch_address,
+                          branch_phone: detail.branch_phone,
+                          cashier_name: detail.cashier_name,
+                          customer_name: detail.customer_name,
+                          payment_method: detail.payment_method,
+                          voucher_code: detail.voucher_code,
+                          subtotal: detail.subtotal,
+                          discount_total: detail.discount_total,
+                          tax_total: detail.tax_total,
+                          grand_total: detail.grand_total,
+                          lines: detail.lines,
+                          width: '80',
+                        })
+                      }
+                    >
+                      Cetak Termal 80mm
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      iconLeft={<FileText className="h-3.5 w-3.5" />}
+                      onClick={() =>
+                        printInvoiceDocument({
+                          invoice_number: detail.invoice_number,
+                          org_name: detail.org_name,
+                          org_logo_url: detail.org_logo_url,
+                          branch_name: detail.branch_name,
+                          branch_code: detail.branch_code,
+                          branch_address: detail.branch_address,
+                          branch_phone: detail.branch_phone,
+                          customer_name: detail.customer_name,
+                          cashier_name: detail.cashier_name,
+                          payment_method: detail.payment_method,
+                          voucher_code: detail.voucher_code,
+                          status: detail.status,
+                          subtotal: detail.subtotal,
+                          discount_total: detail.discount_total,
+                          tax_total: detail.tax_total,
+                          grand_total: detail.grand_total,
+                          amount_paid: detail.amount_paid,
+                          currency_code: detail.currency_code,
+                          created_at: detail.created_at,
+                          lines: detail.lines,
+                          preset: 'a4',
+                        })
+                      }
+                    >
+                      Cetak Faktur A4
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
-          </div>
-        </Panel>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

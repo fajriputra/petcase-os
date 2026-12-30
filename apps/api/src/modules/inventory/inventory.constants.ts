@@ -13,5 +13,16 @@ export const STOCK_MOVEMENT_TYPES = [
   'WASTAGE',
 ] as const;
 
+export const MANUAL_ADJUSTMENT_MOVEMENT_TYPES = [
+  'OPENING',
+  'ADJUSTMENT',
+  'WASTAGE',
+  'RETURN',
+] as const;
+
+export const MANUAL_REVERSIBLE_MOVEMENT_TYPE_SET = new Set<string>(
+  MANUAL_ADJUSTMENT_MOVEMENT_TYPES,
+);
+
 export const STOCK_COUNT_DOC_TYPE = 'STOCK_COUNT';
 export const STOCK_TRANSFER_DOC_TYPE = 'STOCK_TRANSFER';

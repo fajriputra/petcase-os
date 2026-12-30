@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -9,22 +9,34 @@ import {
   Layers,
   Lock,
   Pencil,
+  RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
+  Users,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useMemo, useState } from 'react';
+import { RoleCreateForm } from '@/components/settings/role-create-form';
+import { RoleEditForm } from '@/components/settings/role-edit-form';
 import {
   ROLE_PERMISSION_MENU_MATRIX,
   ROLE_PERMISSION_SECTION_ORDER,
 } from '@/components/settings/role-permissions-matrix.constants';
 import { countEffectiveRolePermissions } from '@/components/settings/role-permissions-matrix.utils';
 import type { RoleDetailViewProps, RoleRow } from '@/components/settings/settings.types';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Drawer } from '@/components/ui/drawer';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
-import { apiRequest } from '@/lib/api-client';
+import type { MyOrganizationSummary } from '@/components/workspace-shell.types';
+import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { extractList } from '@/lib/extract-list';
 import { tenantQueryKey } from '@/lib/query-keys';
+import { toast } from '@/stores/toast.store';
 
 export function RoleDetailView({
   orgId,
@@ -33,13 +45,80 @@ export function RoleDetailView({
   canManage,
   hasEntitlement,
 }: RoleDetailViewProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
+  const [editOpen, setEditOpen] = useState(false);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editReady, setEditReady] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneSubmitting, setCloneSubmitting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const backHref = `/org/${orgSlug}/settings/roles`;
+
+  const cachedOrgs = queryClient.getQueryData<MyOrganizationSummary[]>(['me', 'organizations']);
+  const currentOrg = cachedOrgs?.find((o) => o.organization_id === orgId);
+  const permissionSet = useMemo(() => {
+    const codes = new Set<string>(
+      currentOrg?.org_wide_permissions ?? currentOrg?.permissions ?? [],
+    );
+    if (currentOrg?.permissions_by_branch) {
+      for (const list of Object.values(currentOrg.permissions_by_branch)) {
+        for (const c of list) codes.add(c);
+      }
+    }
+    return codes;
+  }, [currentOrg]);
+  const canCode = useCallback(
+    (code: string) => (permissionSet.size > 0 ? permissionSet.has(code) : true),
+    [permissionSet],
+  );
 
   const rolesQuery = useQuery({
     queryKey: tenantQueryKey(orgId, null, 'roles'),
-    queryFn: async () => (await apiRequest<RoleRow[]>('/roles', { organizationId: orgId })).data,
+    queryFn: async () => {
+      const res = await apiRequest<RoleRow[]>('/roles', { organizationId: orgId });
+      return extractList<RoleRow>(res.data);
+    },
     retry: false,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () =>
+      apiRequest(`/roles/${roleId}`, {
+        method: 'DELETE',
+        organizationId: orgId,
+      }),
+    onSuccess: () => {
+      setConfirmDelete(false);
+      toast.success('Peran kustom berhasil dihapus.');
+      void queryClient.invalidateQueries({ queryKey: tenantQueryKey(orgId, null, 'roles') });
+      router.push(backHref);
+    },
+    onError: (err) => {
+      setConfirmDelete(false);
+      toast.error(describeApiError(err, 'Gagal menghapus peran kustom.'));
+    },
+  });
+
+  const resetMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<RoleRow>(`/roles/${roleId}/reset-default`, {
+        method: 'POST',
+        organizationId: orgId,
+        body: {},
+      }),
+    onSuccess: (res) => {
+      setConfirmReset(false);
+      toast.success(`Peran "${res.data.name}" berhasil dikembalikan ke izin bawaan.`);
+      void queryClient.invalidateQueries({ queryKey: tenantQueryKey(orgId, null, 'roles') });
+      void queryClient.invalidateQueries({ queryKey: ['me', 'organizations'] });
+    },
+    onError: (err) => {
+      setConfirmReset(false);
+      toast.error(describeApiError(err, 'Gagal mengembalikan peran ke izin bawaan.'));
+    },
   });
 
   const role = useMemo(
@@ -147,6 +226,8 @@ export function RoleDetailView({
   }
 
   const isLockedOwner = role.is_system && role.code === 'ORG_OWNER';
+  const isEditableSystem = role.is_system && !isLockedOwner;
+  const memberCount = role.member_count ?? 0;
   const permStats = countEffectiveRolePermissions(role.permission_codes, hasEntitlement);
 
   return (
@@ -162,22 +243,53 @@ export function RoleDetailView({
 
         <div className="flex flex-wrap items-center gap-2">
           {canManage && !isLockedOwner && (
-            <Link
-              href={`/org/${orgSlug}/settings/roles/${role.id}/edit`}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+            <Button
+              type="button"
+              size="sm"
+              iconLeft={<Pencil className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => setEditOpen(true)}
             >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit peran & izin
-            </Link>
+              Edit peran &amp; izin
+            </Button>
+          )}
+          {canManage && isEditableSystem && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              iconLeft={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => setConfirmReset(true)}
+            >
+              Reset ke Bawaan
+            </Button>
           )}
           {canManage && (
-            <Link
-              href={`/org/${orgSlug}/settings/roles/new?cloneFrom=${role.id}`}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line-strong bg-white px-3.5 text-sm font-medium text-ink transition-colors hover:bg-paper"
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              iconLeft={<Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => setCloneOpen(true)}
             >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               Duplikat ke peran baru
-            </Link>
+            </Button>
+          )}
+          {canManage && !role.is_system && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={memberCount > 0}
+              title={
+                memberCount > 0
+                  ? `Peran masih dipakai oleh ${memberCount} staf. Pindahkan peran staf terlebih dahulu.`
+                  : 'Hapus peran kustom ini'
+              }
+              iconLeft={<Trash2 className="h-3.5 w-3.5 text-danger-600" aria-hidden="true" />}
+              onClick={() => setConfirmDelete(true)}
+            >
+              Hapus Peran
+            </Button>
           )}
         </div>
       </div>
@@ -197,6 +309,10 @@ export function RoleDetailView({
               ) : (
                 <Badge tone="forest">Peran Kustom</Badge>
               )}
+              <Badge tone="neutral">
+                <Users className="mr-1 h-3 w-3" aria-hidden="true" />
+                {memberCount} staf
+              </Badge>
             </div>
             <p className="font-mono text-xs text-ink-mute">Kode: {role.code}</p>
             <p className="text-sm text-ink-soft">
@@ -361,6 +477,112 @@ export function RoleDetailView({
           </div>
         )}
       </Panel>
+
+      <Drawer
+        open={editOpen}
+        onClose={() => {
+          if (!editSubmitting) setEditOpen(false);
+        }}
+        size="lg"
+        title={`Ubah Peran — ${role.name}`}
+        description="Perubahan hanya berlaku pada bisnis Anda sendiri dan langsung memperbarui akses staf terkait."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={editSubmitting}
+              onClick={() => setEditOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="role-detail-edit-form"
+              loading={editSubmitting}
+              disabled={!editReady}
+            >
+              Simpan perubahan peran
+            </Button>
+          </>
+        }
+      >
+        <RoleEditForm
+          orgId={orgId}
+          orgSlug={orgSlug}
+          roleId={role.id}
+          can={canCode}
+          hasEntitlement={hasEntitlement}
+          embedded
+          formId="role-detail-edit-form"
+          hideFooter
+          onSubmittingChange={setEditSubmitting}
+          onFormReadyChange={setEditReady}
+          onSuccess={() => setEditOpen(false)}
+          onCancel={() => setEditOpen(false)}
+        />
+      </Drawer>
+
+      <Drawer
+        open={cloneOpen}
+        onClose={() => {
+          if (!cloneSubmitting) setCloneOpen(false);
+        }}
+        size="lg"
+        title={`Duplikat Peran — ${role.name}`}
+        description="Buat peran kustom baru berdasarkan konfigurasi hak akses peran ini."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={cloneSubmitting}
+              onClick={() => setCloneOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" form="role-detail-clone-form" loading={cloneSubmitting}>
+              Simpan peran kustom
+            </Button>
+          </>
+        }
+      >
+        <RoleCreateForm
+          orgId={orgId}
+          orgSlug={orgSlug}
+          can={canCode}
+          hasEntitlement={hasEntitlement}
+          cloneFromId={role.id}
+          embedded
+          formId="role-detail-clone-form"
+          hideFooter
+          onSubmittingChange={setCloneSubmitting}
+          onSuccess={() => setCloneOpen(false)}
+          onCancel={() => setCloneOpen(false)}
+        />
+      </Drawer>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        tone="danger"
+        title={`Hapus peran "${role.name}"?`}
+        description="Peran kustom ini akan dihapus permanen dari organisasi. Tindakan ini tidak dapat dibatalkan."
+        confirmLabel="Ya, hapus peran"
+        loading={deleteMutation.isPending}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => deleteMutation.mutate()}
+      />
+
+      <ConfirmDialog
+        open={confirmReset}
+        tone="primary"
+        title={`Reset "${role.name}" ke izin bawaan?`}
+        description="Seluruh hak akses peran bawaan ini akan dikembalikan ke konfigurasi standar Pawsnora dan langsung berlaku untuk staf terkait."
+        confirmLabel="Ya, reset ke bawaan"
+        loading={resetMutation.isPending}
+        onCancel={() => setConfirmReset(false)}
+        onConfirm={() => resetMutation.mutate()}
+      />
     </div>
   );
 }

@@ -33,7 +33,12 @@ import type {
   UserCalendarConnectionRow,
 } from './calendar.types';
 import { GoogleCalendarOAuthService } from './google-calendar-oauth.service';
-import { buildIcsFeedCalendar, type IcsEventInput } from './ics-builder.util';
+import {
+  buildIcsFeedCalendar,
+  normalizeCalendarTimeZone,
+  resolveIcsUidDomain,
+  type IcsEventInput,
+} from './ics-builder.util';
 
 function formatBranchLocation(
   branchName: string,
@@ -58,14 +63,24 @@ export class CalendarService {
   private buildPublicApiOrigin(): string {
     const publicBase =
       this.config.get('APP_PUBLIC_URL')?.trim() ||
-      this.config.get('WEB_BASE_URL') ||
-      `http://localhost:${this.config.get('API_PORT')}`;
+      this.config.get('WEB_BASE_URL').trim();
     const clean = publicBase.replace(/\/$/, '');
-    // Di pengembangan lokal, Next.js di :3000 tidak selalu mem-proxy /api/v1; arahkan langsung ke port API
-    if (clean.includes('localhost:3000') || clean.includes('127.0.0.1:3000')) {
-      return `http://localhost:${this.config.get('API_PORT')}/api/v1`;
+    try {
+      const parsed = new URL(clean);
+      if (
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+        parsed.port === '3000'
+      ) {
+        return `${parsed.protocol}//${parsed.hostname}:${this.config.get('API_PORT')}/api/v1`;
+      }
+    } catch {
+      // gunakan nilai bersih langsung
     }
     return `${clean}/api/v1`;
+  }
+
+  private get uidDomain(): string {
+    return resolveIcsUidDomain(this.config.get('WEB_BASE_URL'));
   }
 
   private toStatusView(row: UserCalendarConnectionRow): CalendarConnectionStatusView {
@@ -139,7 +154,7 @@ export class CalendarService {
       });
     }
 
-    const events =
+    const { events, timezone } =
       user.principal_type === 'PORTAL_CUSTOMER'
         ? await this.collectPortalFeedEvents(user)
         : await this.collectStaffFeedEvents(user);
@@ -150,22 +165,30 @@ export class CalendarService {
         : `Pawsnora — Jadwal Praktik (${user.full_name})`;
     const calendarDescription =
       user.principal_type === 'PORTAL_CUSTOMER'
-        ? 'Jadwal janji temu klinik, grooming, pet hotel, booster vaksin, dan operasi anabul Anda dari Pawsnora.'
-        : 'Jadwal pasien klinik, sesi grooming, dan tindakan operasi yang ditugaskan kepada Anda di Pawsnora.';
+        ? 'Jadwal janji temu klinik, grooming, pet hotel, booster vaksin, dan operasi anabul Anda.'
+        : 'Jadwal pasien klinik, sesi grooming, dan tindakan operasi yang ditugaskan kepada Anda.';
 
     return buildIcsFeedCalendar({
       calendarName,
       calendarDescription,
+      timezone,
       events,
     });
   }
 
-  private async collectPortalFeedEvents(user: FeedUserRow): Promise<IcsEventInput[]> {
+  private async collectPortalFeedEvents(
+    user: FeedUserRow,
+  ): Promise<{ events: IcsEventInput[]; timezone: string }> {
     const events: IcsEventInput[] = [];
     const portalUrl = `${this.config.get('WEB_BASE_URL').replace(/\/$/, '')}/portal`;
+    const domain = this.uidDomain;
 
     const { linkedCustomers, publicBookings } = await this.prisma.withPortalUserTransaction(
-      { userId: user.user_id, email: user.email, phone: user.phone },
+      {
+        userId: user.user_id,
+        email: user.email_verified_at ? user.email : null,
+        phone: user.phone_verified_at ? user.phone : null,
+      },
       async (client) => {
         const custRes = await client.query<CalendarFeedLinkedCustomerRow>(
           FEED_PORTAL_LINKED_CUSTOMERS_SQL,
@@ -177,11 +200,13 @@ export class CalendarService {
       },
     );
 
+    const timezone = normalizeCalendarTimeZone(linkedCustomers[0]?.timezone);
+
     for (const b of publicBookings) {
       const startsAt = new Date(b.requested_start_at);
       const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
       events.push({
-        uid: `public_booking-${b.id}@pawsnora.com`,
+        uid: `public_booking-${b.id}@${domain}`,
         summary: `Booking ${b.service_name_snapshot}: ${b.pet_name} (${b.organization_name})`,
         description: `Kode Booking: ${b.booking_code} · Status: ${b.status === 'CONFIRMED' ? 'Dikonfirmasi' : 'Menunggu Konfirmasi'}`,
         location: b.organization_name,
@@ -227,7 +252,7 @@ export class CalendarService {
         for (const a of appts.rows) {
           const svc = a.service_names || a.reason || 'Janji Temu Klinik';
           out.push({
-            uid: `appointment-${a.id}@pawsnora.com`,
+            uid: `appointment-${a.id}@${domain}`,
             summary: `${svc}: ${a.pet_name} (${a.branch_name})`,
             description: `Kunjungan ${svc} untuk anabul ${a.pet_name} di ${a.organization_name} — ${a.branch_name}.`,
             location: formatBranchLocation(a.branch_name, a.branch_address, a.branch_city),
@@ -241,7 +266,7 @@ export class CalendarService {
 
         for (const g of groomings.rows) {
           out.push({
-            uid: `grooming-${g.id}@pawsnora.com`,
+            uid: `grooming-${g.id}@${domain}`,
             summary: `Grooming (${g.service_name}): ${g.pet_name} — ${g.branch_name}`,
             description: `Jadwal grooming ${g.service_name} untuk anabul ${g.pet_name} di ${g.organization_name}.`,
             location: formatBranchLocation(g.branch_name, g.branch_address, g.branch_city),
@@ -255,7 +280,7 @@ export class CalendarService {
 
         for (const br of boardings.rows) {
           out.push({
-            uid: `boarding-${br.id}@pawsnora.com`,
+            uid: `boarding-${br.id}@${domain}`,
             summary: `Pet Hotel / Boarding: ${br.pet_name} — ${br.branch_name}`,
             description: `Penitipan anabul ${br.pet_name} di ${br.organization_name} (${br.branch_name}).`,
             location: formatBranchLocation(br.branch_name, br.branch_address, br.branch_city),
@@ -270,7 +295,7 @@ export class CalendarService {
         for (const v of vaccines.rows) {
           const due = new Date(`${v.next_due_date}T00:00:00.000Z`);
           out.push({
-            uid: `vaccination-${v.id}@pawsnora.com`,
+            uid: `vaccination-${v.id}@${domain}`,
             summary: `Booster Vaksin ${v.vaccine_name}: ${v.pet_name}`,
             description: `Jadwal vaksinasi ulang (${v.vaccine_name}) untuk anabul ${v.pet_name} di ${v.organization_name}.`,
             location: formatBranchLocation(v.branch_name, v.branch_address, v.branch_city),
@@ -285,7 +310,7 @@ export class CalendarService {
         for (const s of surgeries.rows) {
           const start = new Date(s.scheduled_at);
           out.push({
-            uid: `surgery-${s.id}@pawsnora.com`,
+            uid: `surgery-${s.id}@${domain}`,
             summary: `Operasi (${s.procedure_name}): ${s.pet_name} — ${s.branch_name}`,
             description: `Jadwal tindakan bedah ${s.procedure_name} untuk anabul ${s.pet_name} di ${s.organization_name}.`,
             location: formatBranchLocation(s.branch_name, s.branch_address, s.branch_city),
@@ -302,12 +327,15 @@ export class CalendarService {
       events.push(...orgEvents);
     }
 
-    return events;
+    return { events, timezone };
   }
 
-  private async collectStaffFeedEvents(user: FeedUserRow): Promise<IcsEventInput[]> {
+  private async collectStaffFeedEvents(
+    user: FeedUserRow,
+  ): Promise<{ events: IcsEventInput[]; timezone: string }> {
     const events: IcsEventInput[] = [];
     const workspaceUrl = `${this.config.get('WEB_BASE_URL').replace(/\/$/, '')}/select-org`;
+    const domain = this.uidDomain;
 
     const memberships = await this.prisma.withSystemAuthTransaction(user.user_id, async (client) => {
       const res = await client.query<CalendarFeedMembershipRow>(
@@ -316,6 +344,8 @@ export class CalendarService {
       );
       return res.rows;
     });
+
+    const timezone = normalizeCalendarTimeZone(memberships[0]?.timezone);
 
     for (const mem of memberships) {
       const orgEvents = await this.prisma.withTenantTransaction(
@@ -338,7 +368,7 @@ export class CalendarService {
           for (const a of appts.rows) {
             const svc = a.service_names || a.reason || 'Janji Temu Klinik';
             out.push({
-              uid: `appointment-${a.id}@pawsnora.com`,
+              uid: `appointment-${a.id}@${domain}`,
               summary: `[Pasien] ${svc}: ${a.pet_name} (${a.branch_name})`,
               description: `Jadwal tugas: ${svc} untuk pasien ${a.pet_name} di ${a.organization_name} — ${a.branch_name}.`,
               location: formatBranchLocation(a.branch_name, a.branch_address, a.branch_city),
@@ -352,7 +382,7 @@ export class CalendarService {
 
           for (const g of groomings.rows) {
             out.push({
-              uid: `grooming-${g.id}@pawsnora.com`,
+              uid: `grooming-${g.id}@${domain}`,
               summary: `[Grooming] ${g.service_name}: ${g.pet_name} (${g.branch_name})`,
               description: `Penugasan grooming ${g.service_name} untuk anabul ${g.pet_name} di ${g.branch_name}.`,
               location: formatBranchLocation(g.branch_name, g.branch_address, g.branch_city),
@@ -367,7 +397,7 @@ export class CalendarService {
           for (const s of surgeries.rows) {
             const start = new Date(s.scheduled_at);
             out.push({
-              uid: `surgery-${s.id}@pawsnora.com`,
+              uid: `surgery-${s.id}@${domain}`,
               summary: `[Operasi] ${s.procedure_name}: ${s.pet_name} (${s.branch_name})`,
               description: `Jadwal tim bedah: ${s.procedure_name} untuk pasien ${s.pet_name} di ${s.branch_name}.`,
               location: formatBranchLocation(s.branch_name, s.branch_address, s.branch_city),
@@ -385,6 +415,6 @@ export class CalendarService {
       events.push(...orgEvents);
     }
 
-    return events;
+    return { events, timezone };
   }
 }

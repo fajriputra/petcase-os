@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Query, Res } from '@nestjs/common';
+import { Controller, Get, Header, ParseUUIDPipe, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
@@ -16,7 +16,7 @@ export class ReportsController {
     @CurrentAuth() auth: AuthContext,
     @Query('from') from?: string,
     @Query('to') to?: string,
-    @Query('branch_id') branchId?: string,
+    @Query('branch_id', new ParseUUIDPipe({ optional: true })) branchId?: string,
   ) {
     return this.reports.getOverview(auth, { from, to, branch_id: branchId });
   }
@@ -24,8 +24,18 @@ export class ReportsController {
   @Get('inventory-valuation')
   @RouteScope('ORG_WIDE')
   @RequirePermission('reports.read')
-  getInventoryValuation(@CurrentAuth() auth: AuthContext, @Query('branch_id') branchId?: string) {
-    return this.reports.getInventoryValuation(auth, branchId);
+  getInventoryValuation(
+    @CurrentAuth() auth: AuthContext,
+    @Query('branch_id', new ParseUUIDPipe({ optional: true })) branchId?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.reports.getInventoryValuation(auth, branchId, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('export')
@@ -37,7 +47,7 @@ export class ReportsController {
     @Query('dataset') dataset: ReportExportDataset = 'revenue',
     @Query('from') from: string | undefined,
     @Query('to') to: string | undefined,
-    @Query('branch_id') branchId: string | undefined,
+    @Query('branch_id', new ParseUUIDPipe({ optional: true })) branchId: string | undefined,
     @Res() res: Response,
   ) {
     const file = await this.reports.exportCsv(auth, dataset, { from, to, branch_id: branchId });
@@ -53,7 +63,7 @@ export class ReportsController {
     @CurrentAuth() auth: AuthContext,
     @Query('from') from: string | undefined,
     @Query('to') to: string | undefined,
-    @Query('branch_id') branchId: string | undefined,
+    @Query('branch_id', new ParseUUIDPipe({ optional: true })) branchId: string | undefined,
     @Res() res: Response,
   ) {
     const file = await this.reports.exportXlsx(auth, { from, to, branch_id: branchId });

@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -16,79 +16,166 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
-  DECIMAL_STR_REGEX,
+  DIAGNOSIS_CODE_REGEX,
   ISO_DATE_REGEX,
   OBSERVATION_VALUE_KINDS,
   RESOURCE_TYPES,
   SERVICE_CATEGORIES,
+  SIGNED_DECIMAL_STR_REGEX,
   TIME_HHMM_REGEX,
 } from './catalogs.constants';
 
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+const trimUpper = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+const emptyToUndefinedUpper = ({ value }: { value: unknown }) => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim().toUpperCase();
+  return trimmed.length === 0 ? undefined : trimmed;
+};
+
+const emptyToNull = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && value.trim() === '' ? null : value;
+
 export class CreateDiagnosisDto {
   @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MaxLength(32)
   code_system?: string;
 
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
-  @MinLength(2)
-  @MaxLength(64)
-  code!: string;
+  @Matches(DIAGNOSIS_CODE_REGEX, {
+    message:
+      'Kode diagnosis harus 2–64 karakter (huruf kapital, angka, titik, garis bawah, atau tanda hubung).',
+  })
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(200)
   display_name!: string;
 }
 
+export class UpdateDiagnosisDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
+  @IsString()
+  @MaxLength(32)
+  code_system?: string;
+
+  @IsOptional()
+  @Transform(trimUpper)
+  @IsString()
+  @Matches(DIAGNOSIS_CODE_REGEX, {
+    message:
+      'Kode diagnosis harus 2–64 karakter (huruf kapital, angka, titik, garis bawah, atau tanda hubung).',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(200)
+  display_name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+}
+
 export class CreateObservationTypeDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(2)
   @MaxLength(64)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode observasi hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(150)
   display_name!: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @MaxLength(32)
-  default_unit?: string;
+  default_unit?: string | null;
 
   @IsOptional()
   @IsIn(OBSERVATION_VALUE_KINDS)
   value_kind?: (typeof OBSERVATION_VALUE_KINDS)[number];
 }
 
+export class UpdateObservationTypeDto {
+  @IsOptional()
+  @Transform(trimUpper)
+  @IsString()
+  @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode observasi hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(150)
+  display_name?: string;
+
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsString()
+  @MaxLength(32)
+  default_unit?: string | null;
+
+  @IsOptional()
+  @IsIn(OBSERVATION_VALUE_KINDS)
+  value_kind?: (typeof OBSERVATION_VALUE_KINDS)[number];
+
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+}
+
 export class CreateProcedureDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(2)
   @MaxLength(64)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode prosedur hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(150)
   name!: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @MaxLength(64)
-  category?: string;
+  category?: string | null;
 
   @IsString()
-  @Matches(DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
+  @Matches(SIGNED_DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
   default_price!: string;
 
   @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MaxLength(8)
   currency_code?: string;
@@ -96,19 +183,30 @@ export class CreateProcedureDto {
 
 export class UpdateProcedureDto {
   @IsOptional()
+  @Transform(trimUpper)
   @IsString()
   @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode prosedur hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
   @MaxLength(150)
   name?: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @MaxLength(64)
-  category?: string;
+  category?: string | null;
 
   @IsOptional()
   @IsString()
-  @Matches(DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
+  @Matches(SIGNED_DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
   default_price?: string;
 
   @IsOptional()
@@ -117,16 +215,18 @@ export class UpdateProcedureDto {
 }
 
 export class CreateServiceDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(2)
   @MaxLength(64)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode layanan hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(150)
   name!: string;
 
@@ -139,23 +239,35 @@ export class CreateServiceDto {
   duration_minutes!: number;
 
   @IsString()
-  @Matches(DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
+  @Matches(SIGNED_DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
   default_price!: string;
 
   @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MaxLength(8)
   currency_code?: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
   tax_rate_id?: string | null;
 }
 
 export class UpdateServiceDto {
   @IsOptional()
+  @Transform(trimUpper)
   @IsString()
   @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode layanan hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
   @MaxLength(150)
   name?: string;
 
@@ -171,10 +283,11 @@ export class UpdateServiceDto {
 
   @IsOptional()
   @IsString()
-  @Matches(DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
+  @Matches(SIGNED_DECIMAL_STR_REGEX, { message: 'default_price harus string desimal valid.' })
   default_price?: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
   tax_rate_id?: string | null;
 
@@ -187,30 +300,52 @@ export class CreateResourceDto {
   @IsIn(RESOURCE_TYPES)
   type!: (typeof RESOURCE_TYPES)[number];
 
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(2)
   @MaxLength(64)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode resource hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(150)
   name!: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
   staff_user_id?: string | null;
 }
 
 export class UpdateResourceDto {
   @IsOptional()
+  @IsIn(RESOURCE_TYPES)
+  type?: (typeof RESOURCE_TYPES)[number];
+
+  @IsOptional()
+  @Transform(trimUpper)
   @IsString()
   @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode resource hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
   @MaxLength(150)
   name?: string;
+
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsUUID('4')
+  staff_user_id?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -225,6 +360,7 @@ export class ResourceAvailabilitySlotDto {
   day_of_week?: number | null;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @Matches(ISO_DATE_REGEX)
   specific_date?: string | null;
@@ -250,16 +386,18 @@ export class ReplaceResourceAvailabilityDto {
 }
 
 export class CreateUnitOfMeasureDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(1)
   @MaxLength(32)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode satuan hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(100)
   name!: string;
 
@@ -268,31 +406,71 @@ export class CreateUnitOfMeasureDto {
   is_fractional?: boolean;
 }
 
+export class UpdateUnitOfMeasureDto {
+  @IsOptional()
+  @Transform(trimUpper)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(32)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode satuan hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_fractional?: boolean;
+}
+
 export class CreateProductCategoryDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(2)
   @MaxLength(64)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode kategori hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(150)
   name!: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
   parent_id?: string | null;
 }
 
 export class UpdateProductCategoryDto {
   @IsOptional()
+  @Transform(trimUpper)
   @IsString()
   @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode kategori hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
   @MaxLength(150)
   name?: string;
+
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsUUID('4')
+  parent_id?: string | null;
 
   @IsOptional()
   @IsBoolean()
@@ -300,26 +478,31 @@ export class UpdateProductCategoryDto {
 }
 
 export class CreateTaxRateDto {
+  @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MinLength(2)
   @MaxLength(64)
   @Matches(/^[A-Z0-9_-]+$/, {
     message: 'Kode pajak hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
   })
-  code!: string;
+  code?: string;
 
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
   @MaxLength(150)
   name!: string;
 
   @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
   @MaxLength(8)
   country_code?: string;
 
   @IsString()
-  @Matches(DECIMAL_STR_REGEX, { message: 'rate_percent harus string desimal valid (mis. 11.00).' })
+  @Matches(SIGNED_DECIMAL_STR_REGEX, {
+    message: 'rate_percent harus string desimal valid (mis. 11.00).',
+  })
   rate_percent!: string;
 
   @IsOptional()
@@ -331,6 +514,7 @@ export class CreateTaxRateDto {
   effective_from!: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @Matches(ISO_DATE_REGEX, { message: 'effective_until harus berformat YYYY-MM-DD.' })
   effective_until?: string | null;
@@ -338,14 +522,47 @@ export class CreateTaxRateDto {
 
 export class UpdateTaxRateDto {
   @IsOptional()
+  @Transform(trimUpper)
   @IsString()
   @MinLength(2)
+  @MaxLength(64)
+  @Matches(/^[A-Z0-9_-]+$/, {
+    message: 'Kode pajak hanya boleh huruf kapital, angka, tanda hubung, atau garis bawah.',
+  })
+  code?: string;
+
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
   @MaxLength(150)
   name?: string;
 
   @IsOptional()
+  @Transform(emptyToUndefinedUpper)
   @IsString()
-  @Matches(ISO_DATE_REGEX)
+  @MaxLength(8)
+  country_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(SIGNED_DECIMAL_STR_REGEX, {
+    message: 'rate_percent harus string desimal valid (mis. 11.00).',
+  })
+  rate_percent?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_inclusive?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Matches(ISO_DATE_REGEX, { message: 'effective_from harus berformat YYYY-MM-DD.' })
+  effective_from?: string;
+
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsString()
+  @Matches(ISO_DATE_REGEX, { message: 'effective_until harus berformat YYYY-MM-DD.' })
   effective_until?: string | null;
 
   @IsOptional()

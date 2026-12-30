@@ -1,13 +1,15 @@
-export const LIST_VOUCHERS_SELECT_PROMO_VOUCHERS_SQL = `
+export function buildListVouchersSql(whereClause: string): string {
+  return `
   SELECT pv.id, pv.branch_id, b.name AS branch_name, pv.code, pv.name, pv.discount_type,
          pv.discount_value::text, pv.max_discount_amount::text, pv.min_order_amount::text,
          pv.usage_limit_total, pv.usage_limit_per_customer, pv.usage_count,
          pv.starts_at, pv.ends_at, pv.is_active
   FROM promo_vouchers pv
   LEFT JOIN branches b ON b.id = pv.branch_id AND b.organization_id = pv.organization_id
-  WHERE pv.organization_id = $1
+  WHERE ${whereClause}
   ORDER BY pv.created_at DESC
 `;
+}
 
 export const CREATE_VOUCHER_INSERT_PROMO_VOUCHERS_SQL = `
   INSERT INTO promo_vouchers (
@@ -120,8 +122,79 @@ export const REDEEM_POINTS_INSERT_LOYALTY_POINT_LEDGERS_SQL = `
   VALUES (gen_random_uuid(), $1, $2, $3, 'REDEEM', $4, $5, 'MANUAL_REDEEM', $6, $7, NOW())
 `;
 
+export const VERIFY_ORG_BRANCH_EXISTS_SQL = `
+  SELECT id FROM branches
+  WHERE id = $1::uuid AND organization_id = $2::uuid AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const LOAD_VOUCHER_BY_ID_SQL = `
+  SELECT pv.id, pv.branch_id, b.name AS branch_name, pv.code, pv.name, pv.discount_type,
+         pv.discount_value::text, pv.max_discount_amount::text, pv.min_order_amount::text,
+         pv.usage_limit_total, pv.usage_limit_per_customer, pv.usage_count,
+         pv.starts_at, pv.ends_at, pv.is_active
+  FROM promo_vouchers pv
+  LEFT JOIN branches b ON b.id = pv.branch_id AND b.organization_id = pv.organization_id
+  WHERE pv.id = $1::uuid AND pv.organization_id = $2::uuid
+  LIMIT 1
+`;
+
+export const SELECT_VOUCHER_FOR_UPDATE_SQL = `
+  SELECT id, branch_id, code, name, discount_type::text AS discount_type,
+         discount_value::text, max_discount_amount::text, min_order_amount::text,
+         usage_limit_total, usage_limit_per_customer, usage_count,
+         starts_at, ends_at, is_active
+  FROM promo_vouchers
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+  FOR UPDATE
+`;
+
+export const UPDATE_VOUCHER_SQL = `
+  UPDATE promo_vouchers
+  SET branch_id = $3::uuid,
+      code = $4,
+      name = $5,
+      discount_type = $6::"DiscountType",
+      discount_value = $7::numeric(20,4),
+      max_discount_amount = $8::numeric(20,4),
+      min_order_amount = $9::numeric(20,4),
+      usage_limit_total = $10,
+      usage_limit_per_customer = $11,
+      starts_at = $12::timestamptz,
+      ends_at = $13::timestamptz,
+      is_active = $14,
+      version = version + 1,
+      updated_at = NOW()
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+`;
+
+export const CHECK_VOUCHER_USAGE_REFERENCES_SQL = `
+  SELECT
+    EXISTS (
+      SELECT 1 FROM voucher_redemptions
+      WHERE organization_id = $1::uuid AND voucher_id = $2::uuid
+    ) AS has_redemptions,
+    EXISTS (
+      SELECT 1 FROM storefront_orders
+      WHERE organization_id = $1::uuid AND voucher_id = $2::uuid
+    ) AS has_storefront_orders
+`;
+
+export const DELETE_VOUCHER_SQL = `
+  DELETE FROM promo_vouchers
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+`;
+
+export const DEACTIVATE_VOUCHER_SQL = `
+  UPDATE promo_vouchers
+  SET is_active = false,
+      version = version + 1,
+      updated_at = NOW()
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+`;
+
 export function buildEvaluateVoucherInTxSELECTPromoVouchersSql(lockClause: string): string {
-  return `SELECT id, branch_id, code, discount_type, discount_value::text, max_discount_amount::text,
+  return `SELECT id, branch_id, code, name, discount_type, discount_value::text, max_discount_amount::text,
               min_order_amount::text, usage_limit_total, usage_limit_per_customer, usage_count, is_active,
               (NOW() >= starts_at AND NOW() <= ends_at) AS within_window
        FROM promo_vouchers

@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import {
@@ -8,13 +9,24 @@ import {
 } from '../../common/http/pagination.util';
 import type { EnvelopedPayload } from '../../common/http/response-envelope.interceptor';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { BranchShowcaseService } from '../ecommerce/branch-showcase.service';
 import { PaymentGatewayAdapterService } from '../subscriptions/payment-gateway-adapter.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import {
+  ACTIVE_SYNC_SUBSCRIPTION_STATUSES,
+  ALLOWED_SETTING_KEYS,
+  FALLBACK_ABOUT_CONFIG,
+  FALLBACK_HELP_CONFIG,
+  FALLBACK_HOME_HERO,
+  FALLBACK_SITE_PROFILE,
+  PLATFORM_ORG_SCAN_LIMIT,
+} from './platform-cms.constants';
 import type {
   UpdateBranchFeaturedAdDto,
+  UpdateCmsArticleDto,
   UpdatePlatformPlanDto,
   UpdatePlatformSiteSettingDto,
   UpsertCmsArticleDto,
@@ -22,27 +34,36 @@ import type {
 import {
   COUNT_CMS_ARTICLES_SQL,
   DELETE_CMS_ARTICLE_SQL,
+  FIND_ACTIVE_BRANCH_FOR_ORG_SQL,
   FIND_CMS_ARTICLE_BY_ID_SQL,
   FIND_CMS_ARTICLE_BY_SLUG_SQL,
+  FIND_ORG_LATEST_SUBSCRIPTION_FOR_SYNC_SQL,
   FIND_TENANT_LATEST_SUBSCRIPTION_WITH_PRICE_SQL,
   FIND_TENANT_ORG_STATS_SQL,
   INSERT_CMS_ARTICLE_SQL,
+  LIST_ALL_ACTIVE_ORG_IDS_SQL,
   LIST_CMS_ARTICLES_PAGED_SQL,
+  LIST_PLATFORM_ORGANIZATION_OPTIONS_SQL,
   LIST_PLATFORM_SITE_SETTINGS_SQL,
   LIST_PLATFORM_TENANT_SUMMARIES_SQL,
+  LIST_SYSTEM_AUDIT_LOGS_FOR_PLATFORM_SQL,
   LIST_TENANT_AUDIT_LOGS_FOR_PLATFORM_SQL,
   LIST_TENANT_BRANCHES_WITH_SHOWCASE_SQL,
   PLATFORM_OVERVIEW_COUNTS_SQL,
+  SYNC_ORG_PLAN_ENTITLEMENT_LIMIT_SQL,
   UPDATE_CMS_ARTICLE_SQL,
-  UPDATE_PLATFORM_PLAN_LIMIT_SQL,
   UPDATE_PLATFORM_PLAN_SQL,
+  UPSERT_PLATFORM_PLAN_LIMIT_SQL,
   UPSERT_PLATFORM_SITE_SETTING_SQL,
 } from './platform-cms.queries';
 import type {
+  BranchActiveCheckRow,
   CmsArticleFaq,
   CmsArticleSection,
   DeleteCmsArticleRow,
+  OrgLatestSubForSyncRow,
   PlatformAboutConfig,
+  PlatformAuditLogQueryInput,
   PlatformCmsArticleRow,
   PlatformCmsArticleView,
   PlatformGlobalAuditRow,
@@ -50,8 +71,13 @@ import type {
   PlatformGlobalOverviewView,
   PlatformHelpGuidesConfig,
   PlatformHomeFaqItem,
+  PlatformHomeHeroConfig,
+  PlatformOrganizationOptionRow,
+  PlatformOrganizationOptionView,
   PlatformOrgBasicRow,
+  PlatformOrgIdRow,
   PlatformOverviewCountsRow,
+  PlatformPlanUpdateResult,
   PlatformPlanUpdateRow,
   PlatformSiteProfileConfig,
   PlatformSiteSettingRow,
@@ -61,46 +87,20 @@ import type {
   TenantLatestSubWithPriceRow,
   TenantOrgStatsRow,
 } from './platform-cms.types';
+import {
+  buildAuditLogsCsv,
+  normalizeFeaturedUntil,
+  validateArticleFaqs,
+  validateArticleKeywords,
+  validateArticleSections,
+  validateAuditDateFilter,
+  validatePlanUpdateDto,
+  validateSafeCoverImageUrl,
+  validateSafeDiscoverHref,
+  validateSiteSettingPayload,
+} from './platform-cms.validators';
 
-const ALLOWED_SETTING_KEYS = new Set([
-  'site_profile',
-  'about_content',
-  'help_guides',
-  'home_faqs',
-  'midtrans_payment_methods',
-]);
-
-const FALLBACK_SITE_PROFILE: PlatformSiteProfileConfig = {
-  brand_name: 'Pawsnora',
-  tagline: 'Direktori Klinik Hewan, Petshop & Platform Operasional Pet Care',
-  description:
-    'Temukan klinik hewan, IGD 24 jam, petshop, salon grooming & pet hotel terdekat dengan ulasan terverifikasi dan booking 24/7.',
-  support_email: 'hellopawsnora@gmail.com',
-  support_whatsapp: '+62 812-0000-0000',
-  support_hours: 'Senin–Sabtu, 08.00–20.00 WIB',
-  whatsapp_sla_label: 'Estimasi balas ±15 menit pada jam kerja',
-  footer_summary:
-    'Ekosistem digital untuk pemilik hewan dan pelaku usaha pet care di Indonesia—mendukung zona waktu WIB/WITA/WIT, pembayaran lokal QRIS, serta perlindungan data pribadi sesuai UU PDP.',
-  country_served: 'Indonesia',
-};
-
-const FALLBACK_ABOUT_CONFIG: PlatformAboutConfig = {
-  eyebrow: 'Tentang Pawsnora',
-  headline: 'Infrastruktur Digital Terpadu untuk Ekosistem Perawatan Hewan Indonesia',
-  lead: 'Pawsnora menjembatani pelaku usaha pet care dan pemilik hewan di seluruh Indonesia.',
-  b2b_title: 'Untuk Mitra Bisnis (B2B)',
-  b2b_description:
-    'Sistem operasional multi-cabang dengan isolasi data per bisnis, POS, stok FEFO, rekam medis SOAP & akuntansi.',
-  b2c_title: 'Untuk Pemilik Hewan (B2C)',
-  b2c_description:
-    'Direktori lokasi GPS, IGD 24 jam, belanja toko online cabang, buku vaksin digital & chat cabang gratis.',
-};
-
-const FALLBACK_HELP_CONFIG: PlatformHelpGuidesConfig = {
-  headline: 'Kami Siap Membantu Tim Bisnis & Pemilik Anabul',
-  business_guides: [],
-  pawrent_guides: [],
-};
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function slugifyTitle(raw: string): string {
   return raw
@@ -118,9 +118,11 @@ export class PlatformCmsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly authCache: AuthCacheService,
     private readonly paymentGateway: PaymentGatewayAdapterService,
     private readonly subscriptions: SubscriptionsService,
     private readonly showcase: BranchShowcaseService,
+    private readonly config: AppConfigService,
   ) {}
 
   private mapArticleRow(row: PlatformCmsArticleRow): PlatformCmsArticleView {
@@ -160,7 +162,7 @@ export class PlatformCmsService {
   // ==================== PUBLIC CMS & SITE CONFIG ====================
 
   private async listArticlesPaged(
-    publishedOnly: boolean,
+    publishedFilter: boolean | null,
     query: { category?: string; q?: string; page?: string; page_size?: string } = {},
   ): Promise<EnvelopedPayload<PlatformCmsArticleView[]>> {
     const pag = parsePaginationQuery(query.page, query.page_size, {
@@ -170,7 +172,7 @@ export class PlatformCmsService {
     const cat = query.category?.trim() || null;
     const search = query.q?.trim() || null;
     const countRes = await this.prisma.queryGlobal<{ total: number }>(COUNT_CMS_ARTICLES_SQL, [
-      publishedOnly,
+      publishedFilter,
       cat,
       search,
     ]);
@@ -180,7 +182,7 @@ export class PlatformCmsService {
     const safeOffset = (safePage - 1) * pag.pageSize;
 
     const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(LIST_CMS_ARTICLES_PAGED_SQL, [
-      publishedOnly,
+      publishedFilter,
       cat,
       search,
       pag.pageSize,
@@ -226,9 +228,10 @@ export class PlatformCmsService {
     const byKey = new Map(settingsRes.rows.map((r) => [r.key, r.value_json]));
     const rawProfile = (byKey.get('site_profile') ?? {}) as Partial<PlatformSiteProfileConfig>;
     const rawAbout = (byKey.get('about_content') ?? {}) as Partial<PlatformAboutConfig>;
+    const rawHero = (byKey.get('home_hero') ?? {}) as Partial<PlatformHomeHeroConfig>;
     const rawHelp = (byKey.get('help_guides') ?? {}) as Partial<PlatformHelpGuidesConfig>;
     const rawFaqs = byKey.get('home_faqs');
-    const envAdminWa = process.env['ADMIN_WHATSAPP_NUMBER']?.trim();
+    const envAdminWa = this.config.get('ADMIN_WHATSAPP_NUMBER')?.trim();
     const mergedSiteProfile: PlatformSiteProfileConfig = {
       ...FALLBACK_SITE_PROFILE,
       ...rawProfile,
@@ -238,6 +241,7 @@ export class PlatformCmsService {
     return {
       site_profile: mergedSiteProfile,
       about_content: { ...FALLBACK_ABOUT_CONFIG, ...rawAbout },
+      home_hero: { ...FALLBACK_HOME_HERO, ...rawHero },
       help_guides: {
         headline: rawHelp.headline ?? FALLBACK_HELP_CONFIG.headline,
         business_guides: Array.isArray(rawHelp.business_guides) ? rawHelp.business_guides : [],
@@ -261,12 +265,32 @@ export class PlatformCmsService {
     };
   }
 
+  // ==================== PLATFORM ADMIN: LIGHTWEIGHT ORG OPTIONS ====================
+
+  async listOrganizationOptions(q?: string): Promise<PlatformOrganizationOptionView[]> {
+    const search = q?.trim() || null;
+    const res = await this.prisma.queryGlobal<PlatformOrganizationOptionRow>(
+      LIST_PLATFORM_ORGANIZATION_OPTIONS_SQL,
+      [search],
+    );
+    return res.rows;
+  }
+
   // ==================== PLATFORM ADMIN: CMS ARTICLES ====================
 
   async listAllArticlesAdmin(
-    query: { category?: string; q?: string; page?: string; page_size?: string } = {},
+    query: {
+      category?: string;
+      status?: string;
+      q?: string;
+      page?: string;
+      page_size?: string;
+    } = {},
   ) {
-    return this.listArticlesPaged(false, query);
+    const rawStatus = query.status?.trim().toLowerCase();
+    const publishedFilter =
+      rawStatus === 'published' ? true : rawStatus === 'draft' ? false : null;
+    return this.listArticlesPaged(publishedFilter, query);
   }
 
   async createCmsArticle(
@@ -277,11 +301,19 @@ export class PlatformCmsService {
     const slug = dto.slug?.trim() || slugifyTitle(dto.title);
     if (!slug) {
       throw new DomainException({
-        status: HttpStatus.BAD_REQUEST,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'VALIDATION_ERROR',
         message: 'Slug artikel tidak valid.',
       });
     }
+
+    const safeHref = validateSafeDiscoverHref(dto.target_discover_href ?? '/discover');
+    const safeCoverUrl = validateSafeCoverImageUrl(dto.cover_image_url);
+    const validatedKeywords =
+      dto.keywords !== undefined ? validateArticleKeywords(dto.keywords) : [];
+    const validatedSections =
+      dto.sections !== undefined ? validateArticleSections(dto.sections) : [];
+    const validatedFaqs = dto.faqs !== undefined ? validateArticleFaqs(dto.faqs) : [];
 
     try {
       const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(INSERT_CMS_ARTICLE_SQL, [
@@ -290,13 +322,13 @@ export class PlatformCmsService {
         dto.summary.trim(),
         dto.category.trim(),
         dto.reading_minutes ?? 5,
-        dto.cover_image_url?.trim() || null,
-        dto.target_discover_href?.trim() || '/discover',
+        safeCoverUrl,
+        safeHref,
         dto.target_discover_label?.trim() || 'Cari Mitra Terdekat',
         dto.recommended_business_type?.trim() || 'VETERINARY_CLINIC',
-        JSON.stringify(dto.keywords ?? []),
-        JSON.stringify(dto.sections ?? []),
-        JSON.stringify(dto.faqs ?? []),
+        JSON.stringify(validatedKeywords),
+        JSON.stringify(validatedSections),
+        JSON.stringify(validatedFaqs),
         dto.author_name?.trim() || null,
         dto.author_role?.trim() || null,
         dto.author_org_slug?.trim() || null,
@@ -329,7 +361,7 @@ export class PlatformCmsService {
   async updateCmsArticle(
     auth: AuthContext,
     id: string,
-    dto: Partial<UpsertCmsArticleDto>,
+    dto: UpdateCmsArticleDto,
     correlationId?: string,
   ): Promise<PlatformCmsArticleView> {
     const existingRes = await this.prisma.queryGlobal<PlatformCmsArticleRow>(
@@ -345,6 +377,20 @@ export class PlatformCmsService {
       });
     }
 
+    const safeHref =
+      dto.target_discover_href !== undefined
+        ? validateSafeDiscoverHref(dto.target_discover_href)
+        : null;
+    const safeCoverUrl =
+      dto.cover_image_url !== undefined
+        ? validateSafeCoverImageUrl(dto.cover_image_url)
+        : existing.cover_image_url;
+    const validatedKeywords =
+      dto.keywords !== undefined ? validateArticleKeywords(dto.keywords) : null;
+    const validatedSections =
+      dto.sections !== undefined ? validateArticleSections(dto.sections) : null;
+    const validatedFaqs = dto.faqs !== undefined ? validateArticleFaqs(dto.faqs) : null;
+
     try {
       const res = await this.prisma.queryGlobal<PlatformCmsArticleRow>(UPDATE_CMS_ARTICLE_SQL, [
         id,
@@ -353,15 +399,13 @@ export class PlatformCmsService {
         dto.summary !== undefined ? dto.summary.trim() : null,
         dto.category !== undefined ? dto.category.trim() : null,
         dto.reading_minutes ?? null,
-        dto.cover_image_url !== undefined
-          ? dto.cover_image_url?.trim() || null
-          : existing.cover_image_url,
-        dto.target_discover_href !== undefined ? dto.target_discover_href.trim() : null,
+        safeCoverUrl,
+        safeHref,
         dto.target_discover_label !== undefined ? dto.target_discover_label.trim() : null,
         dto.recommended_business_type !== undefined ? dto.recommended_business_type.trim() : null,
-        dto.keywords !== undefined ? JSON.stringify(dto.keywords) : null,
-        dto.sections !== undefined ? JSON.stringify(dto.sections) : null,
-        dto.faqs !== undefined ? JSON.stringify(dto.faqs) : null,
+        validatedKeywords !== null ? JSON.stringify(validatedKeywords) : null,
+        validatedSections !== null ? JSON.stringify(validatedSections) : null,
+        validatedFaqs !== null ? JSON.stringify(validatedFaqs) : null,
         dto.author_name !== undefined ? dto.author_name?.trim() || null : existing.author_name,
         dto.author_role !== undefined ? dto.author_role?.trim() || null : existing.author_role,
         dto.author_org_slug !== undefined
@@ -427,6 +471,8 @@ export class PlatformCmsService {
       ...publicConfig,
       midtrans_catalog: allMidtransCatalog,
       midtrans_runtime: runtime,
+      whatsapp_env_override_active: Boolean(this.config.get('ADMIN_WHATSAPP_NUMBER')?.trim()),
+      xendit_configured: Boolean(this.config.get('XENDIT_SECRET_KEY')?.trim()),
     };
   }
 
@@ -439,22 +485,27 @@ export class PlatformCmsService {
     const cleanKey = key.trim();
     if (!ALLOWED_SETTING_KEYS.has(cleanKey)) {
       throw new DomainException({
-        status: HttpStatus.BAD_REQUEST,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'VALIDATION_ERROR',
         message: `Kunci pengaturan '${cleanKey}' tidak dikenal.`,
       });
     }
     if (dto.value === undefined || dto.value === null || typeof dto.value !== 'object') {
       throw new DomainException({
-        status: HttpStatus.BAD_REQUEST,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'VALIDATION_ERROR',
         message: 'Nilai pengaturan wajib berupa objek atau array JSON valid.',
       });
     }
 
+    const validMidtransCodes = new Set(
+      this.paymentGateway.getAllMidtransPaymentMethodsCatalog().map((m) => m.code.toUpperCase()),
+    );
+    const sanitizedValue = validateSiteSettingPayload(cleanKey, dto.value, validMidtransCodes);
+
     const res = await this.prisma.queryGlobal<PlatformSiteSettingRow>(
       UPSERT_PLATFORM_SITE_SETTING_SQL,
-      [cleanKey, JSON.stringify(dto.value), auth.userId],
+      [cleanKey, JSON.stringify(sanitizedValue), auth.userId],
     );
 
     if (cleanKey === 'midtrans_payment_methods') {
@@ -472,7 +523,7 @@ export class PlatformCmsService {
 
     return {
       key: cleanKey,
-      value: res.rows[0]?.value_json ?? dto.value,
+      value: res.rows[0]?.value_json ?? sanitizedValue,
       updated_at: res.rows[0]?.updated_at?.toISOString() ?? new Date().toISOString(),
     };
   }
@@ -482,9 +533,12 @@ export class PlatformCmsService {
     planCode: string,
     dto: UpdatePlatformPlanDto,
     correlationId?: string,
-  ) {
+  ): Promise<PlatformPlanUpdateResult> {
+    const normalizedCode = planCode.trim().toUpperCase();
+    validatePlanUpdateDto(normalizedCode, dto);
+
     const res = await this.prisma.queryGlobal<PlatformPlanUpdateRow>(UPDATE_PLATFORM_PLAN_SQL, [
-      planCode.trim(),
+      normalizedCode,
       dto.name?.trim() ?? null,
       dto.description?.trim() ?? null,
       dto.price_amount ?? null,
@@ -494,23 +548,67 @@ export class PlatformCmsService {
       throw new DomainException({
         status: HttpStatus.NOT_FOUND,
         code: 'RESOURCE_NOT_FOUND',
-        message: `Paket '${planCode}' tidak ditemukan.`,
+        message: `Paket '${normalizedCode}' tidak ditemukan.`,
       });
     }
 
+    const limitsToSync: Array<{ featureCode: string; limitValue: number | null }> = [];
     if (dto.max_branches !== undefined) {
-      await this.prisma.queryGlobal(UPDATE_PLATFORM_PLAN_LIMIT_SQL, [
+      await this.prisma.queryGlobal(UPSERT_PLATFORM_PLAN_LIMIT_SQL, [
         updated.id,
         'limit.max_branches',
         dto.max_branches,
       ]);
+      limitsToSync.push({ featureCode: 'limit.max_branches', limitValue: dto.max_branches });
     }
     if (dto.max_staff !== undefined) {
-      await this.prisma.queryGlobal(UPDATE_PLATFORM_PLAN_LIMIT_SQL, [
+      await this.prisma.queryGlobal(UPSERT_PLATFORM_PLAN_LIMIT_SQL, [
         updated.id,
         'limit.max_staff',
         dto.max_staff,
       ]);
+      limitsToSync.push({ featureCode: 'limit.max_staff', limitValue: dto.max_staff });
+    }
+
+    // Sinkronkan kuota baru secara otomatis ke semua organisasi aktif yang menggunakan paket ini
+    // (hanya baris dengan source = 'PLAN', menjaga OVERRIDE & ADDON kustom tetap utuh).
+    const syncedOrgIds: string[] = [];
+    if (limitsToSync.length > 0) {
+      const orgsRes = await this.prisma.queryGlobal<PlatformOrgIdRow>(LIST_ALL_ACTIVE_ORG_IDS_SQL);
+      for (const org of orgsRes.rows) {
+        const synced = await this.prisma.withTenantTransaction(org.id, async (client) => {
+          const subRes = await client.query<OrgLatestSubForSyncRow>(
+            FIND_ORG_LATEST_SUBSCRIPTION_FOR_SYNC_SQL,
+            [org.id],
+          );
+          const sub = subRes.rows[0];
+          if (
+            !sub ||
+            sub.plan_id !== updated.id ||
+            !ACTIVE_SYNC_SUBSCRIPTION_STATUSES.has(sub.status)
+          ) {
+            return false;
+          }
+          let touched = false;
+          for (const lim of limitsToSync) {
+            const syncRes = await client.query<{ id: string }>(
+              SYNC_ORG_PLAN_ENTITLEMENT_LIMIT_SQL,
+              [org.id, lim.featureCode, lim.limitValue],
+            );
+            if (syncRes.rows.length > 0) {
+              touched = true;
+            }
+          }
+          return touched;
+        });
+        if (synced) {
+          syncedOrgIds.push(org.id);
+        }
+      }
+
+      await Promise.all(
+        syncedOrgIds.map((orgId) => this.authCache.invalidateOrgEntitlements(orgId)),
+      );
     }
 
     await this.audit.recordBestEffort({
@@ -523,12 +621,16 @@ export class PlatformCmsService {
       metadata: {
         code: updated.code,
         price_amount: updated.price_amount,
-        max_branches: dto.max_branches ?? null,
-        max_staff: dto.max_staff ?? null,
+        max_branches: dto.max_branches !== undefined ? dto.max_branches : undefined,
+        max_staff: dto.max_staff !== undefined ? dto.max_staff : undefined,
+        synced_organizations_count: syncedOrgIds.length,
       },
     });
 
-    return updated;
+    return {
+      ...updated,
+      synced_organizations_count: syncedOrgIds.length,
+    };
   }
 
   // ==================== PLATFORM ADMIN: GLOBAL OVERVIEW, TENANTS & AUDIT ====================
@@ -539,6 +641,7 @@ export class PlatformCmsService {
       this.prisma.queryGlobal<PlatformOrgBasicRow>(LIST_PLATFORM_TENANT_SUMMARIES_SQL),
     ]);
     const base = countsRes.rows[0];
+    const totalOrganizations = Number(base?.total_organizations ?? 0);
 
     let totalActiveBranches = 0;
     let listedPublicBranches = 0;
@@ -550,6 +653,7 @@ export class PlatformCmsService {
       TRIALING: 0,
       ACTIVE: 0,
       PAST_DUE: 0,
+      GRACE_PERIOD: 0,
       SUSPENDED: 0,
       CANCELLED: 0,
     };
@@ -569,7 +673,8 @@ export class PlatformCmsService {
         const sub = subRes.rows[0];
         if (sub) {
           subStatusCounts[sub.status] = (subStatusCounts[sub.status] ?? 0) + 1;
-          if (sub.status === 'ACTIVE') {
+          // Hanya hitung MRR dari langganan ACTIVE pada organisasi yang juga ACTIVE (tidak SUSPENDED)
+          if (sub.status === 'ACTIVE' && org.status === 'ACTIVE') {
             estimatedMrr += Number(sub.price_amount ?? 0);
           }
         }
@@ -586,8 +691,13 @@ export class PlatformCmsService {
       });
     }
 
+    const truncatedNotice =
+      totalOrganizations > PLATFORM_ORG_SCAN_LIMIT
+        ? `Metrik agregat cabang, MRR & antrean dihitung dari ${orgsRes.rows.length} dari ${totalOrganizations} organisasi terbaru (batas pemindaian ${PLATFORM_ORG_SCAN_LIMIT} organisasi).`
+        : null;
+
     return {
-      total_organizations: Number(base?.total_organizations ?? 0),
+      total_organizations: totalOrganizations,
       active_organizations: Number(base?.active_organizations ?? 0),
       total_active_branches: totalActiveBranches,
       listed_public_branches: listedPublicBranches,
@@ -599,11 +709,19 @@ export class PlatformCmsService {
       draft_articles: Number(base?.draft_articles ?? 0),
       pending_outbox_events: pendingOutbox,
       failed_outbox_events: failedOutbox,
+      truncated_notice: truncatedNotice,
     };
   }
 
   async listPlatformTenants(
-    query: { q?: string; page?: string; page_size?: string } = {},
+    query: {
+      q?: string;
+      business_type?: string;
+      subscription_status?: string;
+      featured_only?: string;
+      page?: string;
+      page_size?: string;
+    } = {},
   ): Promise<PlatformTenantSummaryView[] | EnvelopedPayload<PlatformTenantSummaryView[]>> {
     const orgsRes = await this.prisma.queryGlobal<PlatformOrgBasicRow>(
       LIST_PLATFORM_TENANT_SUMMARIES_SQL,
@@ -660,16 +778,35 @@ export class PlatformCmsService {
     }
 
     const q = query.q?.trim().toLowerCase();
-    const filtered = q
-      ? items.filter(
-          (t) =>
-            t.name.toLowerCase().includes(q) ||
-            t.slug.toLowerCase().includes(q) ||
-            t.branches.some(
-              (b) => b.name.toLowerCase().includes(q) || (b.city ?? '').toLowerCase().includes(q),
-            ),
-        )
-      : items;
+    const businessTypeFilter = query.business_type?.trim().toUpperCase() || null;
+    const subStatusFilter = query.subscription_status?.trim().toUpperCase() || null;
+    const featuredOnly = query.featured_only === 'true' || query.featured_only === '1';
+
+    const filtered = items.filter((t) => {
+      if (businessTypeFilter && t.business_type.toUpperCase() !== businessTypeFilter) {
+        return false;
+      }
+      if (subStatusFilter && (t.subscription_status ?? '').toUpperCase() !== subStatusFilter) {
+        return false;
+      }
+      if (featuredOnly && !t.branches.some((b) => b.is_featured)) {
+        return false;
+      }
+      if (q) {
+        const matchesOrg =
+          t.name.toLowerCase().includes(q) ||
+          t.slug.toLowerCase().includes(q) ||
+          t.id.toLowerCase().includes(q);
+        const matchesBranch = t.branches.some(
+          (b) =>
+            b.name.toLowerCase().includes(q) ||
+            b.code.toLowerCase().includes(q) ||
+            (b.city ?? '').toLowerCase().includes(q),
+        );
+        if (!matchesOrg && !matchesBranch) return false;
+      }
+      return true;
+    });
 
     const pag = parsePaginationQuery(query.page, query.page_size, {
       defaultPageSize: 10,
@@ -689,13 +826,34 @@ export class PlatformCmsService {
     dto: UpdateBranchFeaturedAdDto,
     correlationId?: string,
   ) {
+    const normalizedUntil = normalizeFeaturedUntil(dto.featured_until, dto.is_featured);
+    const normalizedTagline = dto.is_featured ? dto.featured_tagline?.trim() || null : null;
+
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const branchRes = await client.query<BranchActiveCheckRow>(FIND_ACTIVE_BRANCH_FOR_ORG_SQL, [
+        branchId,
+        organizationId,
+      ]);
+      const branch = branchRes.rows[0];
+      if (!branch) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Cabang tidak ditemukan pada organisasi yang dipilih.',
+        });
+      }
+      if (!branch.is_active && dto.is_featured) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message: 'Cabang nonaktif tidak dapat dijadikan Mitra Unggulan.',
+        });
+      }
+
       const updated = await this.showcase.upsertShowcaseMetaInTx(client, organizationId, branchId, {
         is_featured: dto.is_featured,
-        featured_tagline:
-          dto.featured_tagline !== undefined ? dto.featured_tagline?.trim() || null : undefined,
-        featured_until:
-          dto.featured_until !== undefined ? dto.featured_until?.trim() || null : undefined,
+        featured_tagline: normalizedTagline,
+        featured_until: normalizedUntil,
       });
 
       await this.audit.recordInTx(client, {
@@ -724,15 +882,89 @@ export class PlatformCmsService {
     });
   }
 
-  async listGlobalAuditLogs(query: {
-    organization_id?: string;
-    action?: string;
-    outcome?: string;
-    q?: string;
-    limit?: number;
-    page?: string;
-    page_size?: string;
-  }): Promise<PlatformGlobalAuditView[] | EnvelopedPayload<PlatformGlobalAuditView[]>> {
+  private async collectGlobalAuditLogs(
+    query: PlatformAuditLogQueryInput,
+    fetchCap: number,
+  ): Promise<PlatformGlobalAuditView[]> {
+    const rawOrgFilter = query.organization_id?.trim() || null;
+    const isSystemOnly = rawOrgFilter?.toUpperCase() === 'SYSTEM';
+
+    if (rawOrgFilter && !isSystemOnly && !UUID_REGEX.test(rawOrgFilter)) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Parameter organization_id harus berupa UUID valid atau SYSTEM.',
+      });
+    }
+
+    const actionFilter = query.action?.trim() || null;
+    const rawOutcome = query.outcome?.trim().toUpperCase() || null;
+    const outcomeFilter = rawOutcome === 'FAILURE' ? 'FAILED' : rawOutcome;
+    const searchFilter = query.q?.trim() || null;
+    const dateFromIso = validateAuditDateFilter(query.date_from, 'tanggal mulai', false);
+    const dateToIso = validateAuditDateFilter(query.date_to, 'tanggal akhir', true);
+
+    if (dateFromIso && dateToIso && Date.parse(dateFromIso) > Date.parse(dateToIso)) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Tanggal mulai tidak boleh melebihi tanggal akhir.',
+      });
+    }
+
+    const collected: PlatformGlobalAuditView[] = [];
+
+    // 1. Ambil log audit Sistem Global / Platform Admin (`organization_id IS NULL`) via withPlatformSystemTransaction
+    if (!rawOrgFilter || isSystemOnly) {
+      const systemLimit = isSystemOnly ? fetchCap : Math.min(120, fetchCap);
+      const sysRows = await this.prisma.withPlatformSystemTransaction(async (client) => {
+        const res = await client.query<PlatformGlobalAuditRow>(
+          LIST_SYSTEM_AUDIT_LOGS_FOR_PLATFORM_SQL,
+          [actionFilter, outcomeFilter, searchFilter, dateFromIso, dateToIso, systemLimit],
+        );
+        return res.rows;
+      });
+      for (const r of sysRows) {
+        collected.push({
+          ...r,
+          created_at: r.created_at.toISOString(),
+        });
+      }
+    }
+
+    // 2. Ambil log audit tenant kecuali filter khusus SYSTEM
+    if (!isSystemOnly) {
+      const orgIds = rawOrgFilter
+        ? [rawOrgFilter]
+        : (
+            await this.prisma.queryGlobal<PlatformOrgBasicRow>(LIST_PLATFORM_TENANT_SUMMARIES_SQL)
+          ).rows.map((o) => o.id);
+      const perOrgLimit = rawOrgFilter ? fetchCap : Math.min(80, fetchCap);
+
+      for (const orgId of orgIds) {
+        const rows = await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const res = await client.query<PlatformGlobalAuditRow>(
+            LIST_TENANT_AUDIT_LOGS_FOR_PLATFORM_SQL,
+            [orgId, actionFilter, outcomeFilter, searchFilter, dateFromIso, dateToIso, perOrgLimit],
+          );
+          return res.rows;
+        });
+        for (const r of rows) {
+          collected.push({
+            ...r,
+            created_at: r.created_at.toISOString(),
+          });
+        }
+      }
+    }
+
+    collected.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return collected;
+  }
+
+  async listGlobalAuditLogs(
+    query: PlatformAuditLogQueryInput,
+  ): Promise<PlatformGlobalAuditView[] | EnvelopedPayload<PlatformGlobalAuditView[]>> {
     const pag = parsePaginationQuery(query.page, query.page_size, {
       defaultPageSize: 10,
       maxPageSize: 100,
@@ -742,52 +974,23 @@ export class PlatformCmsService {
     const fetchCap = pag.requested
       ? Math.min(Math.max(200, pag.page * pag.pageSize), 500)
       : Math.min(Math.max(1, Math.trunc(safeLimit)), 200);
-    const rawOrgFilter = query.organization_id?.trim() || null;
-    if (
-      rawOrgFilter &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrgFilter)
-    ) {
-      throw new DomainException({
-        status: HttpStatus.BAD_REQUEST,
-        code: 'VALIDATION_ERROR',
-        message: 'Parameter organization_id harus berupa UUID valid.',
-      });
-    }
-    const orgFilter = rawOrgFilter;
-    const actionFilter = query.action?.trim() || null;
-    const outcomeFilter = query.outcome?.trim() || null;
-    const searchFilter = query.q?.trim() || null;
 
-    const orgIds = orgFilter
-      ? [orgFilter]
-      : (
-          await this.prisma.queryGlobal<PlatformOrgBasicRow>(LIST_PLATFORM_TENANT_SUMMARIES_SQL)
-        ).rows.map((o) => o.id);
-
-    const collected: PlatformGlobalAuditView[] = [];
-    const perOrgLimit = orgFilter ? fetchCap : Math.min(80, fetchCap);
-
-    for (const orgId of orgIds) {
-      const rows = await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const res = await client.query<PlatformGlobalAuditRow>(
-          LIST_TENANT_AUDIT_LOGS_FOR_PLATFORM_SQL,
-          [orgId, actionFilter, outcomeFilter, searchFilter, perOrgLimit],
-        );
-        return res.rows;
-      });
-      for (const r of rows) {
-        collected.push({
-          ...r,
-          created_at: r.created_at.toISOString(),
-        });
-      }
-    }
-
-    collected.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const collected = await this.collectGlobalAuditLogs(query, fetchCap);
     if (!pag.requested) {
       return collected.slice(0, fetchCap);
     }
     const { slice, pagination } = paginateArray(collected, pag.page, pag.pageSize);
     return { data: slice, meta: { ...pagination } };
+  }
+
+  async exportGlobalAuditLogsCsv(
+    query: Omit<PlatformAuditLogQueryInput, 'page' | 'page_size' | 'limit'>,
+  ): Promise<{ filename: string; content: string }> {
+    const rows = await this.collectGlobalAuditLogs(query, 1000);
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      filename: `pawsnora-audit-logs-${today}.csv`,
+      content: buildAuditLogsCsv(rows.slice(0, 1000)),
+    };
   }
 }

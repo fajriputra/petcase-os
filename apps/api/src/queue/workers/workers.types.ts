@@ -52,6 +52,7 @@ export interface SubscriptionExpiryReminderCandidateRow {
   owner_name: string;
   organization_name: string;
   organization_slug: string;
+  timezone?: string | null;
 }
 
 export interface StorefrontOrderExpiryRunSummary {
@@ -99,6 +100,7 @@ export interface ActiveWhatsappChannelRow {
   sender_identifier: string;
   connection_status: string;
   encrypted_config: string | null;
+  timezone?: string | null;
 }
 
 export interface QuarantinedFileRow {

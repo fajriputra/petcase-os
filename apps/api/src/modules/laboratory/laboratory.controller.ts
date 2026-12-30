@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   CurrentAuth,
   RequireEntitlement,
@@ -8,7 +18,12 @@ import {
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
-import { AddLabResultDto, AddLabSampleDto, CreateLabOrderDto } from './laboratory.dto';
+import {
+  AddLabResultDto,
+  AddLabSampleDto,
+  CreateLabOrderDto,
+  UpdateLabOrderDto,
+} from './laboratory.dto';
 import { LaboratoryService } from './laboratory.service';
 
 @Controller('laboratory')
@@ -41,10 +56,40 @@ export class LaboratoryController {
   }
 
   @Get('orders/:id')
-  @RouteScope('ORG_WIDE')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
   @RequirePermission('laboratory.read')
-  getOrder(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
-    return this.lab.getOrder(auth, id);
+  getOrder(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.lab.getOrder(auth, id, {
+      correlationId: meta.correlationId || undefined,
+      ipAddress: meta.ipAddress,
+    });
+  }
+
+  @Patch('orders/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('laboratory.manage')
+  updateOrder(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateLabOrderDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.lab.updateOrder(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('orders/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('laboratory.manage')
+  deleteOrder(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.lab.deleteOrder(auth, id, meta.correlationId);
   }
 
   @Post('orders/:id/samples')
@@ -52,7 +97,7 @@ export class LaboratoryController {
   @RequirePermission('laboratory.manage')
   addSample(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AddLabSampleDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -64,7 +109,7 @@ export class LaboratoryController {
   @RequirePermission('laboratory.manage')
   addResult(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AddLabResultDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -76,7 +121,7 @@ export class LaboratoryController {
   @RequirePermission('laboratory.verify')
   verifyOrder(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.lab.verifyOrder(auth, id, meta.correlationId);

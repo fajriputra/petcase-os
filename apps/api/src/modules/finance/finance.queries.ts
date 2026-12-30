@@ -88,9 +88,37 @@ export const CREATE_INVOICE_INSERT_INVOICES_SQL = `
   RETURNING id
 `;
 
+export const FIND_BRANCH_CURRENCY_CODE_SQL = `
+  SELECT COALESCE(NULLIF(TRIM(b.currency_code), ''), NULLIF(TRIM(o.currency_code), ''), 'IDR') AS currency_code
+  FROM branches b
+  JOIN organizations o ON o.id = b.organization_id
+  WHERE b.id = $1::uuid AND o.id = $2::uuid AND b.deleted_at IS NULL AND o.deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const VERIFY_ACTIVE_CUSTOMER_IN_ORG_SQL = `
+  SELECT id, is_active
+  FROM customers
+  WHERE id = $1::uuid AND organization_id = $2::uuid AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const VERIFY_CREDIT_NOTE_FOR_REFUND_SQL = `
+  SELECT id, branch_id, status::text AS status
+  FROM credit_notes
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+  LIMIT 1
+`;
+
 export const CREATE_INVOICE_SELECT_TAX_RATES_SQL = `
-  SELECT rate_percent::text FROM tax_rates
-  WHERE id = $1 AND organization_id = $2 AND is_active = true LIMIT 1
+  SELECT id,
+         rate_percent::text AS rate_percent,
+         is_inclusive,
+         is_active,
+         (effective_from <= CURRENT_DATE AND (effective_until IS NULL OR effective_until >= CURRENT_DATE)) AS is_effective
+  FROM tax_rates
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+  LIMIT 1
 `;
 
 export const CREATE_INVOICE_INSERT_INVOICE_LINES_SQL = `
@@ -101,20 +129,17 @@ export const CREATE_INVOICE_INSERT_INVOICE_LINES_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4::numeric(20,6), $5::numeric(20,4),
-    $6::numeric(20,4), $7,
-    ROUND(GREATEST(0, ($4::numeric(20,6) * $5::numeric(20,4)) - $6::numeric(20,4)) * ($8::numeric(10,4) / 100), 4),
-    (GREATEST(0, ($4::numeric(20,6) * $5::numeric(20,4)) - $6::numeric(20,4))
-     + ROUND(GREATEST(0, ($4::numeric(20,6) * $5::numeric(20,4)) - $6::numeric(20,4)) * ($8::numeric(10,4) / 100), 4))::numeric(20,4),
-    $9, $10, true, NOW()
+    $6::numeric(20,4), $7::uuid, $8::numeric(20,4), $9::numeric(20,4),
+    $10, $11, true, NOW()
   )
 `;
 
 export const CREATE_INVOICE_UPDATE_INVOICES_SQL = `
   UPDATE invoices
-  SET subtotal = COALESCE((SELECT SUM((quantity * unit_price)::numeric(20,4)) FROM invoice_lines WHERE organization_id = $1 AND invoice_id = $2), 0),
-      discount_total = COALESCE((SELECT SUM(discount_amount) FROM invoice_lines WHERE organization_id = $1 AND invoice_id = $2), 0),
-      tax_total = COALESCE((SELECT SUM(tax_amount) FROM invoice_lines WHERE organization_id = $1 AND invoice_id = $2), 0),
-      grand_total = COALESCE((SELECT SUM(line_total) FROM invoice_lines WHERE organization_id = $1 AND invoice_id = $2), 0),
+  SET subtotal = $3::numeric(20,4),
+      discount_total = $4::numeric(20,4),
+      tax_total = $5::numeric(20,4),
+      grand_total = $6::numeric(20,4),
       updated_at = NOW()
   WHERE id = $2 AND organization_id = $1
 `;
@@ -300,11 +325,154 @@ export const CREATE_REFUND_INSERT_CASH_MOVEMENTS_SQL = `
 `;
 
 export const COMPLETE_POS_SALE_SELECT_PRODUCT_VARIANTS_SQL = `
-  SELECT name, sell_price::text,
-         (sell_price * $3::numeric(20,6))::numeric(20,4)::text AS line_sub
-  FROM product_variants
-  WHERE id = $1 AND organization_id = $2 AND is_active = true AND deleted_at IS NULL
+  SELECT
+    CASE
+      WHEN LOWER(TRIM(pv.name)) IN ('standar', 'standard', 'default')
+        OR LOWER(TRIM(pv.name)) = LOWER(TRIM(p.name))
+      THEN p.name
+      ELSE p.name || ' — ' || pv.name
+    END AS name,
+    pv.sell_price::text AS sell_price,
+    tr.id AS tax_rate_id,
+    tr.rate_percent::text AS tax_rate_percent,
+    tr.is_inclusive AS tax_is_inclusive
+  FROM product_variants pv
+  JOIN products p
+    ON p.id = pv.product_id
+   AND p.organization_id = pv.organization_id
+  LEFT JOIN tax_rates tr
+    ON tr.id = pv.tax_rate_id
+   AND tr.organization_id = pv.organization_id
+   AND tr.is_active = true
+   AND tr.effective_from <= CURRENT_DATE
+   AND (tr.effective_until IS NULL OR tr.effective_until >= CURRENT_DATE)
+  WHERE pv.id = $1
+    AND pv.organization_id = $2
+    AND pv.is_active = true
+    AND pv.deleted_at IS NULL
+    AND p.deleted_at IS NULL
   LIMIT 1
+`;
+
+export function buildCountSalesSql(whereClause: string): string {
+  return `
+  SELECT COUNT(*)::int AS total
+  FROM sales s
+  LEFT JOIN customers cust
+    ON cust.id = s.customer_id AND cust.organization_id = s.organization_id
+  WHERE ${whereClause}
+`;
+}
+
+export function buildListSalesSql(whereClause: string, limitClause = 'LIMIT 100'): string {
+  return `
+  SELECT s.id
+  FROM sales s
+  LEFT JOIN customers cust
+    ON cust.id = s.customer_id AND cust.organization_id = s.organization_id
+  WHERE ${whereClause}
+  ORDER BY s.created_at DESC
+  ${limitClause}
+`;
+}
+
+export const LOAD_SALE_BY_ID_SQL = `
+  SELECT
+    s.id,
+    s.branch_id,
+    s.customer_id,
+    s.cash_session_id,
+    s.invoice_id,
+    s.sale_number,
+    s.status::text AS status,
+    s.currency_code,
+    s.subtotal::text,
+    s.discount_total::text,
+    s.tax_total::text,
+    s.grand_total::text,
+    o.name AS org_name,
+    org_logo_fa.object_key AS org_logo_object_key,
+    COALESCE(org_logo_fa.verified_mime_type, org_logo_fa.declared_mime_type) AS org_logo_mime_type,
+    b.name AS branch_name,
+    b.code AS branch_code,
+    b.address AS branch_address,
+    b.phone AS branch_phone,
+    cashier.full_name AS cashier_name,
+    cust.full_name AS customer_name,
+    latest_pay.payment_method,
+    latest_voucher.voucher_code,
+    s.completed_at,
+    s.version,
+    s.created_at
+  FROM sales s
+  JOIN organizations o ON o.id = s.organization_id
+  LEFT JOIN file_assets org_logo_fa
+    ON org_logo_fa.id = o.logo_file_asset_id
+   AND org_logo_fa.organization_id = o.id
+   AND org_logo_fa.owner_resource_type = 'ORGANIZATION'
+   AND org_logo_fa.deleted_at IS NULL
+   AND org_logo_fa.upload_status = 'READY'
+  JOIN branches b ON b.id = s.branch_id AND b.organization_id = s.organization_id
+  LEFT JOIN users cashier ON cashier.id = s.cashier_user_id
+  LEFT JOIN customers cust ON cust.id = s.customer_id AND cust.organization_id = s.organization_id
+  LEFT JOIN LATERAL (
+    SELECT p.payment_method::text AS payment_method
+    FROM payment_allocations pa
+    JOIN payments p
+      ON p.id = pa.payment_id AND p.organization_id = pa.organization_id
+    WHERE pa.organization_id = s.organization_id
+      AND s.invoice_id IS NOT NULL
+      AND pa.invoice_id = s.invoice_id
+    ORDER BY p.created_at DESC
+    LIMIT 1
+  ) latest_pay ON true
+  LEFT JOIN LATERAL (
+    SELECT pv.code AS voucher_code
+    FROM voucher_redemptions vr
+    JOIN promo_vouchers pv
+      ON pv.id = vr.voucher_id AND pv.organization_id = vr.organization_id
+    WHERE vr.organization_id = s.organization_id
+      AND vr.sale_id = s.id
+    ORDER BY vr.redeemed_at DESC
+    LIMIT 1
+  ) latest_voucher ON true
+  WHERE s.id = $1 AND s.organization_id = $2
+  LIMIT 1
+`;
+
+export const LOAD_SALE_LINES_SQL = `
+  SELECT id, product_variant_id, description, quantity::text, unit_price::text, line_total::text
+  FROM sale_lines
+  WHERE organization_id = $1 AND sale_id = $2
+  ORDER BY created_at ASC
+`;
+
+export const SELECT_POS_FEFO_STOCK_BALANCES_SQL = `
+  SELECT
+    sb.batch_id,
+    sb.quantity_on_hand::numeric(20,6)::text AS quantity_on_hand,
+    to_char(pb.expires_at, 'YYYY-MM-DD') AS expires_date,
+    pb.created_at AS batch_created_at
+  FROM stock_balances sb
+  LEFT JOIN product_batches pb
+    ON pb.id = sb.batch_id
+   AND pb.organization_id = sb.organization_id
+   AND pb.warehouse_id = sb.warehouse_id
+   AND pb.product_variant_id = sb.product_variant_id
+  WHERE sb.organization_id = $1
+    AND sb.warehouse_id = $2
+    AND sb.product_variant_id = $3
+    AND sb.quantity_on_hand > 0
+    AND (
+      sb.batch_id IS NULL
+      OR (
+        pb.id IS NOT NULL
+        AND pb.is_recalled = false
+        AND (pb.expires_at IS NULL OR pb.expires_at >= CURRENT_DATE)
+      )
+    )
+  ORDER BY sb.batch_id ASC NULLS FIRST
+  FOR UPDATE OF sb
 `;
 
 export const COMPLETE_POS_SALE_SELECT_UNNEST_SQL = `
@@ -322,9 +490,9 @@ export const COMPLETE_POS_SALE_INSERT_INVOICES_SQL = `
     version, created_at, updated_at
   )
   VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, 'IDR',
-    1, $5::numeric(20,4), 0, $6::numeric(20,4), $7::numeric(20,4),
-    $7::numeric(20,4), 0, 'PAID', NOW(), $8,
+    gen_random_uuid(), $1, $2, $3, $4, $5,
+    1, $6::numeric(20,4), $7::numeric(20,4), $8::numeric(20,4), $9::numeric(20,4),
+    $9::numeric(20,4), 0, 'PAID', NOW(), $10,
     1, NOW(), NOW()
   )
   RETURNING id
@@ -338,8 +506,8 @@ export const COMPLETE_POS_SALE_INSERT_SALES_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5,
-    $6, 'COMPLETED', 'IDR', $7::numeric(20,4), $8::numeric(20,4), 0,
-    $9::numeric(20,4), $10, NOW(), 1, NOW(), NOW()
+    $6, 'COMPLETED', $7, $8::numeric(20,4), $9::numeric(20,4), $10::numeric(20,4),
+    $11::numeric(20,4), $12, NOW(), 1, NOW(), NOW()
   )
   RETURNING id, completed_at, created_at
 `;
@@ -351,7 +519,7 @@ export const COMPLETE_POS_SALE_INSERT_SALE_LINES_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4,
-    $5::numeric(20,6), $6::numeric(20,4), 0, 0, $7::numeric(20,4), NOW()
+    $5::numeric(20,6), $6::numeric(20,4), $7::numeric(20,4), $8::numeric(20,4), $9::numeric(20,4), NOW()
   )
   RETURNING id
 `;
@@ -359,12 +527,12 @@ export const COMPLETE_POS_SALE_INSERT_SALE_LINES_SQL = `
 export const COMPLETE_POS_SALE_INSERT_INVOICE_LINES_SQL = `
   INSERT INTO invoice_lines (
     id, organization_id, invoice_id, description, quantity, unit_price,
-    discount_amount, tax_amount, line_total, source_type, source_id,
+    discount_amount, tax_rate_id, tax_amount, line_total, source_type, source_id,
     is_active_claim, created_at
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4::numeric(20,6), $5::numeric(20,4),
-    0, 0, $6::numeric(20,4), 'SALE_LINE', $7, true, NOW()
+    $6::numeric(20,4), $7::uuid, $8::numeric(20,4), $9::numeric(20,4), 'SALE_LINE', $10, true, NOW()
   )
 `;
 
@@ -376,7 +544,7 @@ export const COMPLETE_POS_SALE_INSERT_PAYMENTS_SQL = `
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4::"PaymentMethod", $5::"QrisMode",
-    'MANUAL', 'IDR', 1, $6::numeric(20,4), 'SUCCEEDED', $7, NOW(), NOW(), NOW()
+    'MANUAL', $6, 1, $7::numeric(20,4), 'SUCCEEDED', $8, NOW(), NOW(), NOW()
   )
   RETURNING id
 `;
@@ -434,14 +602,111 @@ export function buildListExpensesSql(whereClause: string): string {
   SELECT e.id, e.branch_id, e.coa_account_id,
          ga.code AS coa_account_code, ga.name AS coa_account_name,
          e.category, e.description, e.currency_code, e.amount::text,
-         e.incurred_date, e.vendor_name, e.created_at
+         e.incurred_date, e.vendor_name, e.created_at,
+         gl.entry_number AS journal_entry_number,
+         (gl.id IS NOT NULL) AS is_posted_to_gl
   FROM expenses e
   LEFT JOIN gl_accounts ga
     ON ga.id = e.coa_account_id AND ga.organization_id = e.organization_id
+  LEFT JOIN LATERAL (
+    SELECT ge.id, ge.entry_number
+    FROM gl_journal_entries ge
+    WHERE ge.organization_id = e.organization_id
+      AND ge.source_type = 'EXPENSE'
+      AND ge.source_id = e.id::text
+      AND ge.status IN ('DRAFT', 'POSTED')
+    ORDER BY ge.created_at DESC
+    LIMIT 1
+  ) gl ON true
   WHERE ${whereClause}
   ORDER BY e.incurred_date DESC, e.created_at DESC
 `;
 }
+
+export const LOAD_EXPENSE_BY_ID_SQL = `
+  SELECT e.id, e.branch_id, e.coa_account_id,
+         ga.code AS coa_account_code, ga.name AS coa_account_name,
+         e.category, e.description, e.currency_code, e.amount::text,
+         e.incurred_date, e.vendor_name, e.created_at,
+         gl.entry_number AS journal_entry_number,
+         (gl.id IS NOT NULL) AS is_posted_to_gl
+  FROM expenses e
+  LEFT JOIN gl_accounts ga
+    ON ga.id = e.coa_account_id AND ga.organization_id = e.organization_id
+  LEFT JOIN LATERAL (
+    SELECT ge.id, ge.entry_number
+    FROM gl_journal_entries ge
+    WHERE ge.organization_id = e.organization_id
+      AND ge.source_type = 'EXPENSE'
+      AND ge.source_id = e.id::text
+      AND ge.status IN ('DRAFT', 'POSTED')
+    ORDER BY ge.created_at DESC
+    LIMIT 1
+  ) gl ON true
+  WHERE e.id = $1 AND e.organization_id = $2
+  LIMIT 1
+`;
+
+export const FIND_BRANCH_TIMEZONE_SQL = `
+  SELECT COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS tz
+  FROM branches b
+  JOIN organizations o ON o.id = b.organization_id
+  WHERE b.id = $1::uuid AND o.id = $2::uuid
+  LIMIT 1
+`;
+
+export const FIND_CLOSED_GL_PERIOD_FOR_DATE_SQL = `
+  SELECT period_code, status::text AS status
+  FROM gl_periods
+  WHERE organization_id = $1::uuid
+    AND $2::date >= starts_on
+    AND $2::date <= ends_on
+    AND status IN ('CLOSED', 'LOCKED')
+  LIMIT 1
+`;
+
+export const VERIFY_EXPENSE_COA_ACCOUNT_SQL = `
+  SELECT id, account_type::text AS account_type, is_active
+  FROM gl_accounts
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+  LIMIT 1
+`;
+
+export const SELECT_EXPENSE_FOR_UPDATE_SQL = `
+  SELECT id, branch_id, coa_account_id, category, description, amount::text,
+         incurred_date, vendor_name
+  FROM expenses
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+  FOR UPDATE
+`;
+
+export const FIND_ACTIVE_GL_JOURNAL_FOR_EXPENSE_SQL = `
+  SELECT id, entry_number, status::text AS status
+  FROM gl_journal_entries
+  WHERE organization_id = $1::uuid
+    AND source_type = 'EXPENSE'
+    AND source_id = $2::text
+    AND status IN ('DRAFT', 'POSTED')
+  ORDER BY created_at DESC
+  LIMIT 1
+`;
+
+export const UPDATE_EXPENSE_SQL = `
+  UPDATE expenses
+  SET coa_account_id = $3::uuid,
+      category = $4,
+      description = $5,
+      amount = $6::numeric(20,4),
+      incurred_date = $7::date,
+      vendor_name = $8,
+      updated_at = NOW()
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+`;
+
+export const DELETE_EXPENSE_SQL = `
+  DELETE FROM expenses
+  WHERE id = $1::uuid AND organization_id = $2::uuid
+`;
 
 export const CREATE_EXPENSE_INSERT_EXPENSES_SQL = `
   INSERT INTO expenses (
@@ -449,11 +714,19 @@ export const CREATE_EXPENSE_INSERT_EXPENSES_SQL = `
     amount, incurred_date, vendor_name, recorded_by_user_id, created_at, updated_at
   )
   VALUES (
-    gen_random_uuid(), $1, $2, $9::uuid, $3, $4, 'IDR',
+    gen_random_uuid(), $1, $2, $9::uuid, $3, $4, $10,
     $5::numeric(20,4), $6::date, $7, $8, NOW(), NOW()
   )
   RETURNING id, branch_id, coa_account_id, category, description, currency_code, amount::text,
             incurred_date, vendor_name, created_at
+`;
+
+export const CHECK_ORG_LOYALTY_ENTITLEMENT_SQL = `
+  SELECT is_enabled
+  FROM organization_entitlements
+  WHERE organization_id = $1::uuid
+    AND feature_code = 'module.loyalty'
+  LIMIT 1
 `;
 
 export const FIND_POS_BRANCH_STATIC_QRIS_SQL = `
@@ -473,14 +746,24 @@ export const FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL = `
   LIMIT 1
 `;
 
-export const LIST_EXPENSE_COA_ACCOUNTS_SQL = `
+export const HAS_EXPENSE_COA_ACCOUNTS_SQL = `
+  SELECT EXISTS (
+    SELECT 1
+    FROM gl_accounts
+    WHERE organization_id = $1::uuid
+      AND account_type = 'EXPENSE'
+      AND is_active = true
+  ) AS has_coa
+`;
+
+export function buildListExpenseCoaAccountsSql(whereClause: string): string {
+  return `
   SELECT id, code, name
   FROM gl_accounts
-  WHERE organization_id = $1::uuid
-    AND account_type = 'EXPENSE'
-    AND is_active = true
+  WHERE ${whereClause}
   ORDER BY code ASC
 `;
+}
 
 export const APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_SELECT_PAYMENT_ALLOCATIONS_SQL = `
   SELECT invoice_id, amount::text FROM payment_allocations
@@ -506,13 +789,59 @@ export const APPLY_ALLOCATIONS_TO_INVOICES_IN_TX_UPDATE_INVOICES_SQL = `
 `;
 
 export const LOAD_INVOICE_IN_TX_SELECT_INVOICES_SQL = `
-  SELECT i.id, i.organization_id, i.branch_id, i.customer_id, c.full_name AS customer_name,
+  SELECT i.id, i.organization_id, i.branch_id,
+         o.name AS org_name,
+         org_logo_fa.object_key AS org_logo_object_key,
+         COALESCE(org_logo_fa.verified_mime_type, org_logo_fa.declared_mime_type) AS org_logo_mime_type,
+         b.name AS branch_name, b.code AS branch_code,
+         b.address AS branch_address, b.phone AS branch_phone,
+         i.customer_id, c.full_name AS customer_name,
+         cashier.full_name AS cashier_name,
+         latest_pay.payment_method,
+         latest_voucher.voucher_code,
          i.invoice_number, i.currency_code, i.subtotal::text, i.tax_total::text,
          i.discount_total::text, i.grand_total::text, i.amount_paid::text,
          i.amount_credited::text, i.status, i.issued_at, i.voided_at,
          i.void_reason, i.version, i.created_at
   FROM invoices i
+  JOIN organizations o ON o.id = i.organization_id
+  LEFT JOIN file_assets org_logo_fa
+    ON org_logo_fa.id = o.logo_file_asset_id
+   AND org_logo_fa.organization_id = o.id
+   AND org_logo_fa.owner_resource_type = 'ORGANIZATION'
+   AND org_logo_fa.deleted_at IS NULL
+   AND org_logo_fa.upload_status = 'READY'
+  JOIN branches b ON b.id = i.branch_id AND b.organization_id = i.organization_id
   LEFT JOIN customers c ON c.id = i.customer_id AND c.organization_id = i.organization_id
+  LEFT JOIN LATERAL (
+    SELECT s.cashier_user_id
+    FROM sales s
+    WHERE s.invoice_id = i.id AND s.organization_id = i.organization_id
+    ORDER BY s.created_at DESC
+    LIMIT 1
+  ) latest_sale ON true
+  LEFT JOIN LATERAL (
+    SELECT p.payment_method::text AS payment_method, p.received_by_user_id
+    FROM payment_allocations pa
+    JOIN payments p
+      ON p.id = pa.payment_id AND p.organization_id = pa.organization_id
+    WHERE pa.organization_id = i.organization_id
+      AND pa.invoice_id = i.id
+    ORDER BY p.created_at DESC
+    LIMIT 1
+  ) latest_pay ON true
+  LEFT JOIN users cashier
+    ON cashier.id = COALESCE(latest_sale.cashier_user_id, i.issued_by_user_id, latest_pay.received_by_user_id)
+  LEFT JOIN LATERAL (
+    SELECT pv.code AS voucher_code
+    FROM voucher_redemptions vr
+    JOIN promo_vouchers pv
+      ON pv.id = vr.voucher_id AND pv.organization_id = vr.organization_id
+    WHERE vr.organization_id = i.organization_id
+      AND vr.invoice_id = i.id
+    ORDER BY vr.redeemed_at DESC
+    LIMIT 1
+  ) latest_voucher ON true
   WHERE i.id = $1 AND i.organization_id = $2
   LIMIT 1
 `;
@@ -547,7 +876,8 @@ export function buildListInvoicesSELECTInvoicesSql(
 }
 
 export const FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL = `
-  SELECT er.id, er.entity_id AS order_id, so.order_number, so.status::text AS order_status, so.voucher_id
+  SELECT er.id, er.entity_id AS order_id, so.branch_id, so.order_number, so.status::text AS order_status, so.voucher_id, so.invoice_id,
+         so.total_amount::text AS total_amount
   FROM external_references er
   JOIN storefront_orders so
     ON so.id = er.entity_id AND so.organization_id = er.organization_id

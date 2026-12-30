@@ -1,18 +1,19 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Clock } from 'lucide-react';
+import { ArrowLeft, Clock, CopyCheck } from 'lucide-react';
 import Link from 'next/link';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { LocationPinPicker } from '@/components/maps/location-pin-picker';
 import type { GeoPoint } from '@/components/maps/map.types';
+import { TIMEZONE_OPTIONS } from '@/components/settings/settings.constants';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
-import { CheckboxField, TextField } from '@/components/ui/field';
+import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { type BranchEditValues, branchEditSchema } from '@/lib/forms/schemas';
@@ -20,6 +21,7 @@ import { useUnsavedChangesWarning } from '@/lib/forms/use-unsaved-warning';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
+import { BranchHolidaysSection } from './branch-holidays-section';
 import { BranchStaticQrisSection } from './branch-static-qris-section';
 import { DAY_NAMES, defaultWeekHours, normalizeWeekHours } from './branches.constants';
 import type { BranchRow, OperatingHourRow } from './branches.types';
@@ -44,6 +46,10 @@ export function BranchEditView({
   const [hourErrors, setHourErrors] = useState<Record<number, string>>({});
   const [editAddress, setEditAddress] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editEmergencyPhone, setEditEmergencyPhone] = useState('');
+  const [editTimezone, setEditTimezone] = useState('Asia/Jakarta');
+  const [maxDailyGrooming, setMaxDailyGrooming] = useState('');
+  const [maxDailyGroomingError, setMaxDailyGroomingError] = useState<string | undefined>();
   const [editRegion, setEditRegion] = useState<IndonesiaRegionValue>({
     ...EMPTY_INDONESIA_REGION,
   });
@@ -93,7 +99,7 @@ export function BranchEditView({
 
   useEffect(() => {
     if (!branch) return;
-    const key = `${branch.id}:${branch.name}:${branch.address ?? ''}:${branch.phone ?? ''}:${branch.latitude ?? ''}:${branch.longitude ?? ''}:${branch.province_code ?? ''}:${branch.city_code ?? ''}:${branch.district_code ?? ''}:${branch.village_code ?? ''}:${branch.postal_code ?? ''}:${branch.biteship_area_id ?? ''}:${branch.is_24_hours}:${branch.is_emergency_ready}:${branch.is_active}:${Boolean(branch.is_primary)}`;
+    const key = `${branch.id}:${branch.name}:${branch.address ?? ''}:${branch.phone ?? ''}:${branch.emergency_phone ?? ''}:${branch.timezone ?? ''}:${branch.latitude ?? ''}:${branch.longitude ?? ''}:${branch.province_code ?? ''}:${branch.city_code ?? ''}:${branch.district_code ?? ''}:${branch.village_code ?? ''}:${branch.postal_code ?? ''}:${branch.biteship_area_id ?? ''}:${branch.is_24_hours}:${branch.is_emergency_ready}:${branch.max_daily_grooming_bookings ?? ''}:${branch.is_active}:${Boolean(branch.is_primary)}`;
     if (lastBranchSync.current !== key) {
       lastBranchSync.current = key;
       resetEditForm({
@@ -105,6 +111,14 @@ export function BranchEditView({
       });
       setEditAddress(branch.address ?? '');
       setEditPhone(branch.phone ?? '');
+      setEditEmergencyPhone(branch.emergency_phone ?? '');
+      setEditTimezone(branch.timezone || 'Asia/Jakarta');
+      setMaxDailyGrooming(
+        branch.max_daily_grooming_bookings != null
+          ? String(branch.max_daily_grooming_bookings)
+          : '',
+      );
+      setMaxDailyGroomingError(undefined);
       setEditRegion({
         province: branch.province_code ?? '',
         city: branch.city_code ?? '',
@@ -135,11 +149,20 @@ export function BranchEditView({
     }
   }, [branch, hoursQuery.data, hoursQuery.dataUpdatedAt]);
 
+  const timezoneSelectOptions = useMemo(() => {
+    if (editTimezone && !TIMEZONE_OPTIONS.some((o) => o.value === editTimezone)) {
+      return [{ value: editTimezone, label: editTimezone }, ...TIMEZONE_OPTIONS];
+    }
+    return [...TIMEZONE_OPTIONS];
+  }, [editTimezone]);
+
   const editProfileDirty =
     branch !== null &&
     (branch.name !== editForm.values.editName.trim() ||
       (branch.address ?? '') !== editAddress.trim() ||
       (branch.phone ?? '') !== editPhone.trim() ||
+      (branch.emergency_phone ?? '') !== editEmergencyPhone.trim() ||
+      (branch.timezone || 'Asia/Jakarta') !== editTimezone ||
       (branch.latitude ? Number(branch.latitude).toFixed(5) : '') !==
         (editCoords ? editCoords.lat.toFixed(5) : '') ||
       (branch.longitude ? Number(branch.longitude).toFixed(5) : '') !==
@@ -152,6 +175,9 @@ export function BranchEditView({
       (branch.biteship_area_id ?? '') !== editRegion.biteshipAreaId ||
       branch.is_24_hours !== editForm.values.editIs24Hours ||
       branch.is_emergency_ready !== editForm.values.editIsEmergencyReady ||
+      (branch.max_daily_grooming_bookings != null
+        ? String(branch.max_daily_grooming_bookings)
+        : '') !== maxDailyGrooming.trim() ||
       branch.is_active !== editForm.values.editIsActive ||
       Boolean(branch.is_primary) !== Boolean(editForm.values.editIsPrimary));
 
@@ -166,10 +192,12 @@ export function BranchEditView({
         branchId,
         body: {
           name: values.editName,
-          address: editAddress.trim() || undefined,
-          phone: editPhone.trim() || undefined,
-          latitude: editCoords ? editCoords.lat.toFixed(6) : undefined,
-          longitude: editCoords ? editCoords.lng.toFixed(6) : undefined,
+          address: editAddress.trim() || null,
+          phone: editPhone.trim() || null,
+          emergency_phone: editEmergencyPhone.trim() || null,
+          timezone: editTimezone,
+          latitude: editCoords ? editCoords.lat.toFixed(6) : null,
+          longitude: editCoords ? editCoords.lng.toFixed(6) : null,
           province_code: editRegion.province,
           city_code: editRegion.city,
           district_code: editRegion.district,
@@ -178,16 +206,27 @@ export function BranchEditView({
           biteship_area_id: editRegion.biteshipAreaId,
           is_24_hours: values.editIs24Hours,
           is_emergency_ready: values.editIsEmergencyReady,
+          max_daily_grooming_bookings: maxDailyGrooming.trim()
+            ? Number(maxDailyGrooming.trim())
+            : null,
           is_active: values.editIsActive,
           ...(values.editIsPrimary && !branch?.is_primary ? { is_primary: true } : {}),
         },
       }),
-    onSuccess: () => {
+    onSuccess: (_res, values) => {
+      const wasReactivated = Boolean(branch && !branch.is_active && values.editIsActive);
       setPendingDeactivate(null);
-      toast.success('Profil cabang berhasil disimpan.');
+      toast.success(
+        wasReactivated
+          ? 'Cabang berhasil diaktifkan kembali. Jika ingin menampilkannya lagi di Direktori Publik & Beranda, aktifkan di menu Toko Online.'
+          : 'Profil cabang berhasil disimpan.',
+      );
       void queryClient.invalidateQueries({ queryKey: tenantQueryKey(orgId, null, 'branches') });
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, branchId, 'ecommerce-profile'),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, branchId, 'branch-operating-hours'),
       });
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, null, 'subscription-usage'),
@@ -225,6 +264,7 @@ export function BranchEditView({
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, branchId, 'branch-operating-hours'),
       });
+      void queryClient.invalidateQueries({ queryKey: ['public'] });
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyimpan jam operasional cabang.')),
   });
@@ -232,8 +272,25 @@ export function BranchEditView({
   function handleUpdateBranch(e: FormEvent) {
     e.preventDefault();
     if (!branch || !canManage) return;
+    const rawQuota = maxDailyGrooming.trim();
+    let quotaInvalid = false;
+    if (rawQuota !== '') {
+      const parsedQuota = Number(rawQuota);
+      if (
+        !/^\d+$/.test(rawQuota) ||
+        !Number.isInteger(parsedQuota) ||
+        parsedQuota < 1 ||
+        parsedQuota > 500
+      ) {
+        setMaxDailyGroomingError('Kuota harian harus berupa bilangan bulat antara 1 sampai 500.');
+        quotaInvalid = true;
+      }
+    }
+    if (!quotaInvalid) {
+      setMaxDailyGroomingError(undefined);
+    }
     const parsed = editForm.validate();
-    if (!parsed) return;
+    if (!parsed || quotaInvalid) return;
     if (branch.is_active && !parsed.editIsActive) {
       setPendingDeactivate(parsed);
       return;
@@ -249,6 +306,30 @@ export function BranchEditView({
       delete copy[day];
       return copy;
     });
+  }
+
+  function applyMondayPreset(mode: 'weekdays' | 'all') {
+    const monday = hours.find((h) => h.day_of_week === 1);
+    if (!monday) return;
+    setHours((prev) =>
+      prev.map((row) => {
+        const shouldApply =
+          mode === 'all' ? true : row.day_of_week >= 1 && row.day_of_week <= 5;
+        if (!shouldApply) return row;
+        return {
+          ...row,
+          is_closed: monday.is_closed,
+          open_time: monday.open_time,
+          close_time: monday.close_time,
+        };
+      }),
+    );
+    setHourErrors({});
+    toast.info(
+      mode === 'weekdays'
+        ? 'Jadwal hari Senin diterapkan ke seluruh hari kerja (Senin–Jumat).'
+        : 'Jadwal hari Senin diterapkan ke seluruh 7 hari.',
+    );
   }
 
   function handleSaveHours(e: FormEvent) {
@@ -301,26 +382,37 @@ export function BranchEditView({
             description={`Kode ${branch.code} · Perbarui identitas operasional dan status aktif cabang.`}
           >
             <form noValidate onSubmit={handleUpdateBranch} className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField
+                  placeholder="Masukkan nama cabang"
+                  name="editName"
+                  label="Nama cabang"
+                  disabled={!canManage}
+                  value={editForm.values.editName}
+                  error={editForm.errors.editName}
+                  onChange={(e) => editForm.setValue('editName', e.target.value)}
+                  onBlur={() => editForm.blur('editName')}
+                />
+                <SelectField
+                  name="editTimezone"
+                  label="Zona waktu cabang"
+                  disabled={!canManage}
+                  value={editTimezone}
+                  onChange={(e) => setEditTimezone(e.target.value)}
+                  options={timezoneSelectOptions}
+                />
+              </div>
+
               <TextField
-                placeholder="Masukkan nama cabang"
-                name="editName"
-                label="Nama cabang"
+                placeholder="Masukkan alamat lengkap cabang"
+                name="editAddress"
+                label="Alamat jalan cabang"
                 disabled={!canManage}
-                value={editForm.values.editName}
-                error={editForm.errors.editName}
-                onChange={(e) => editForm.setValue('editName', e.target.value)}
-                onBlur={() => editForm.blur('editName')}
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
               />
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField
-                  placeholder="Masukkan alamat lengkap cabang"
-                  name="editAddress"
-                  label="Alamat jalan cabang"
-                  disabled={!canManage}
-                  value={editAddress}
-                  onChange={(e) => setEditAddress(e.target.value)}
-                />
                 <TextField
                   placeholder="0812xxxxxxxx"
                   name="editPhone"
@@ -328,6 +420,14 @@ export function BranchEditView({
                   disabled={!canManage}
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
+                />
+                <TextField
+                  placeholder="0811xxxxxxxx"
+                  name="editEmergencyPhone"
+                  label="Nomor telepon darurat / IGD (Opsional)"
+                  disabled={!canManage}
+                  value={editEmergencyPhone}
+                  onChange={(e) => setEditEmergencyPhone(e.target.value)}
                 />
               </div>
 
@@ -347,10 +447,28 @@ export function BranchEditView({
                 value={editCoords}
                 disabled={!canManage}
                 suggestedAddressQuery={suggestedAddressQuery}
+                allowClear
                 onChange={(pt) => setEditCoords(pt)}
               />
 
               <div className="space-y-3">
+                <TextField
+                  type="number"
+                  min={1}
+                  max={500}
+                  step={1}
+                  name="maxDailyGrooming"
+                  label="Kuota Maksimal Grooming / Hari (Opsional)"
+                  placeholder="Kosong = tanpa batas"
+                  hint="Batasi jumlah antrean grooming aktif per hari di cabang ini. Kosongkan jika tanpa batas."
+                  disabled={!canManage}
+                  value={maxDailyGrooming}
+                  error={maxDailyGroomingError}
+                  onChange={(e) => {
+                    setMaxDailyGrooming(e.target.value);
+                    if (maxDailyGroomingError) setMaxDailyGroomingError(undefined);
+                  }}
+                />
                 <CheckboxField
                   name="editIs24Hours"
                   label="Buka 24 jam"
@@ -432,6 +550,28 @@ export function BranchEditView({
               <ErrorState error={hoursQuery.error} onRetry={() => void hoursQuery.refetch()} />
             ) : (
               <form noValidate onSubmit={handleSaveHours} className="space-y-4">
+                {canManage && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-paper/45 px-3 py-2">
+                    <span className="text-xs font-medium text-ink-soft">Preset cepat:</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      iconLeft={<CopyCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+                      onClick={() => applyMondayPreset('weekdays')}
+                    >
+                      Terapkan Senin ke Semua Hari Kerja
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => applyMondayPreset('all')}
+                    >
+                      Terapkan ke Semua Hari
+                    </Button>
+                  </div>
+                )}
                 <div className="divide-y divide-line rounded-lg border border-line bg-paper/30">
                   {hours.map((row) => {
                     const err = hourErrors[row.day_of_week];
@@ -523,6 +663,12 @@ export function BranchEditView({
               </form>
             )}
           </Panel>
+
+          <BranchHolidaysSection
+            organizationId={orgId}
+            branchId={branch.id}
+            canManage={canManage}
+          />
 
           <BranchStaticQrisSection
             organizationId={orgId}

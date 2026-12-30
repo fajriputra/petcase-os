@@ -92,7 +92,7 @@ export interface PasskeyLoginOptionsResult {
   challenge: string;
   rp_id: string;
   timeout: number;
-  user_verification: 'preferred';
+  user_verification: 'required' | 'preferred';
   allow_credentials: Array<{
     id: string;
     type: 'public-key';

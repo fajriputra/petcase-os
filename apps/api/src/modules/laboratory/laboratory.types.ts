@@ -41,6 +41,9 @@ export interface LabOrderView {
   priority: LabOrderPriority;
   status: LabOrderStatus;
   clinical_notes: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   verified_at: string | null;
   created_at: string;
   updated_at: string;

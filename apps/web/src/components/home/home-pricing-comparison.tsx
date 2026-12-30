@@ -29,7 +29,14 @@ export function HomePricingComparison({
 
   const activeTab =
     PRICING_COMPARISON_TABS.find((t) => t.key === selectedKey) ?? PRICING_COMPARISON_TABS[1]!;
-  const activeTier = tiers.find((t) => t.id === activeTab.planCode) ?? tiers[1] ?? tiers[0];
+  const tierByCode = new Map(tiers.map((t) => [t.id, t]));
+  const starterName =
+    tierByCode.get('PETSHOP_STARTER')?.name ?? PRICING_COMPARISON_TABS[0]!.shortLabel;
+  const professionalName =
+    tierByCode.get('CLINIC_PRO')?.name ?? PRICING_COMPARISON_TABS[1]!.shortLabel;
+  const enterpriseName =
+    tierByCode.get('HOSPITAL_ENTERPRISE')?.name ?? PRICING_COMPARISON_TABS[2]!.shortLabel;
+  const activeTier = tierByCode.get(activeTab.planCode) ?? tiers[1] ?? tiers[0];
   const displayMonthly = activeTier
     ? annual
       ? activeTier.annualMonthlyEquivalent
@@ -56,21 +63,23 @@ export function HomePricingComparison({
         >
           {PRICING_COMPARISON_TABS.map((tab) => {
             const active = tab.key === selectedKey;
+            const liveLabel = tierByCode.get(tab.planCode)?.name ?? tab.shortLabel;
             return (
               <button
                 key={tab.key}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                title={liveLabel}
                 onClick={() => setSelectedKey(tab.key)}
                 className={cn(
-                  'touch-press flex items-center justify-center whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-200',
+                  'touch-press flex min-w-0 items-center justify-center rounded-lg px-2 py-2 text-xs font-semibold transition-all duration-200',
                   active
                     ? 'bg-forest-700 text-white shadow-xs'
                     : 'text-ink-soft hover:bg-white/60 hover:text-ink',
                 )}
               >
-                {tab.shortLabel}
+                <span className="truncate">{liveLabel}</span>
               </button>
             );
           })}
@@ -97,7 +106,7 @@ export function HomePricingComparison({
                 onClick={() => onSelectPlan(activeTier.id)}
                 className="touch-press inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-forest-700 px-3 text-xs font-medium text-white hover:bg-forest-800"
               >
-                <span>Pilih Paket</span>
+                <span>Pilih {activeTier.name}</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </Link>
             </div>
@@ -107,7 +116,10 @@ export function HomePricingComparison({
         <ul key={`list-${selectedKey}`} className="mt-3 animate-fade-in divide-y divide-line/80">
           {rows.map((row) => {
             const val = row[selectedKey];
-            const unlockHint = val === false ? resolvePricingUnlockHint(row) : null;
+            const unlockHint =
+              val === false
+                ? resolvePricingUnlockHint(row, { professionalName, enterpriseName })
+                : null;
             return (
               <li
                 key={row.feature}
@@ -146,11 +158,11 @@ export function HomePricingComparison({
           <thead>
             <tr className="border-b border-line bg-paper/35 text-xs uppercase tracking-wide text-ink-mute">
               <th className="px-5 py-3 font-semibold">Kapabilitas &amp; Batas Kuota</th>
-              <th className="px-4 py-3 text-center font-semibold">Starter</th>
+              <th className="px-4 py-3 text-center font-semibold">{starterName}</th>
               <th className="px-4 py-3 text-center font-semibold text-forest-800">
-                Klinik Hewan Pro
+                {professionalName}
               </th>
-              <th className="px-4 py-3 text-center font-semibold">RS &amp; Jaringan</th>
+              <th className="px-4 py-3 text-center font-semibold">{enterpriseName}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line/70">

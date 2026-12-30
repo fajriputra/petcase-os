@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../common/auth/auth.types';
+import { DomainException } from '../../common/exceptions/domain.exception';
 import { buildPaginationMeta, parsePaginationQuery } from '../../common/http/pagination.util';
 import { requireOrgContext } from '../../common/utils/context.util';
 import { parseSafeLimit } from '../../common/utils/format.util';
@@ -22,6 +23,22 @@ import type {
 } from './audit.types';
 
 export type { AuditLogInput, MedicalAccessLogInput } from './audit.types';
+
+const VALID_AUDIT_OUTCOMES = new Set(['SUCCESS', 'DENIED', 'FAILED']);
+
+function validateAuditOutcomeFilter(raw?: string): 'SUCCESS' | 'DENIED' | 'FAILED' | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'ALL') return undefined;
+  if (!VALID_AUDIT_OUTCOMES.has(upper)) {
+    throw new DomainException({
+      status: HttpStatus.BAD_REQUEST,
+      code: 'VALIDATION_ERROR',
+      message: 'Filter outcome audit tidak valid. Gunakan SUCCESS, DENIED, atau FAILED.',
+    });
+  }
+  return upper as 'SUCCESS' | 'DENIED' | 'FAILED';
+}
 
 /**
  * Layanan Audit Append-Only kanonis (ADR-0002, ADR-0008, ADR-0011).
@@ -71,6 +88,7 @@ export class AuditService {
 
   async listAuditLogsEnvelope(auth: AuthContext, query: ListAuditLogsQueryInput) {
     const organizationId = requireOrgContext(auth);
+    const validatedOutcome = validateAuditOutcomeFilter(query.outcome);
     const pag = parsePaginationQuery(query.page, query.pageSize, {
       defaultPageSize: 10,
       maxPageSize: 100,
@@ -85,9 +103,9 @@ export class AuditService {
           conditions.push(`action = $${idx++}`);
           values.push(query.action);
         }
-        if (query.outcome && query.outcome !== 'ALL') {
+        if (validatedOutcome) {
           conditions.push(`outcome = $${idx++}::"AuditOutcome"`);
-          values.push(query.outcome);
+          values.push(validatedOutcome);
         }
         if (query.q?.trim()) {
           conditions.push(
@@ -140,7 +158,7 @@ export class AuditService {
     const result = await this.listForOrganization({
       organizationId,
       action: query.action,
-      outcome: query.outcome === 'ALL' ? undefined : query.outcome,
+      outcome: validatedOutcome,
       limit,
       cursor: query.cursor,
     });
@@ -161,6 +179,7 @@ export class AuditService {
     cursor?: string;
   }) {
     const safeLimit = Math.min(Math.max(params.limit, 1), 100);
+    const validatedOutcome = validateAuditOutcomeFilter(params.outcome);
     const decodedCursor = decodeTimeCursor(params.cursor);
 
     return this.prisma.withTenantTransaction(params.organizationId, async (client) => {
@@ -172,9 +191,9 @@ export class AuditService {
         conditions.push(`action = $${idx++}`);
         values.push(params.action);
       }
-      if (params.outcome) {
+      if (validatedOutcome) {
         conditions.push(`outcome = $${idx++}::"AuditOutcome"`);
-        values.push(params.outcome);
+        values.push(validatedOutcome);
       }
       if (decodedCursor) {
         conditions.push(`(created_at, id) < ($${idx++}::timestamptz, $${idx++}::uuid)`);

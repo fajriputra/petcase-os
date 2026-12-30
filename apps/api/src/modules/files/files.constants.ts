@@ -14,6 +14,7 @@ export const ALLOWED_FILE_MIME_TYPES = [
 export const ALLOWED_MIME_SET = new Set<string>(ALLOWED_FILE_MIME_TYPES);
 
 export const FILE_OWNER_RESOURCE_TYPES = [
+  'ORGANIZATION',
   'BRANCH',
   'PET',
   'ENCOUNTER',
@@ -32,6 +33,19 @@ export const CLINICAL_OWNER_RESOURCE_TYPES = new Set<string>([
   'MEDICAL_AMENDMENT',
   'CONSENT',
   'SURGERY',
+]);
+
+export const FINANCE_OWNER_RESOURCE_TYPES = new Set<string>(['INVOICE', 'PAYMENT']);
+
+export const PET_OWNER_RESOURCE_TYPES = new Set<string>(['PET']);
+
+export const GROOMING_OWNER_RESOURCE_TYPES = new Set<string>(['GROOMING']);
+
+export const BOARDING_OWNER_RESOURCE_TYPES = new Set<string>(['BOARDING', 'BOARDING_STAY']);
+
+export const ORG_MEMBER_READABLE_OWNER_RESOURCE_TYPES = new Set<string>([
+  'ORGANIZATION',
+  'BRANCH',
 ]);
 
 export const MIME_TO_EXTENSION: Readonly<Record<string, string>> = {

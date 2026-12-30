@@ -23,12 +23,12 @@ export function resolveAdminWhatsappDigits(
   siteConfigNumber: string | null | undefined,
 ): string | null {
   const fromEnv = normalizeIndonesianWhatsappNumber(envNumber);
-  if (fromEnv) return fromEnv;
+  if (fromEnv && !PLACEHOLDER_WA_DIGITS.has(fromEnv)) return fromEnv;
   const fromConfig = normalizeIndonesianWhatsappNumber(siteConfigNumber);
   if (fromConfig && !PLACEHOLDER_WA_DIGITS.has(fromConfig)) {
     return fromConfig;
   }
-  return fromConfig;
+  return null;
 }
 
 export function buildAdminWhatsappHref(phoneDigits: string, pathname?: string | null): string {

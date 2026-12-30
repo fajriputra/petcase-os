@@ -1,8 +1,7 @@
 import { ApiClientError } from '@/lib/api-client';
+import { getWebEnv } from '@/lib/env';
 import type {
-  CmsArticleFaqItem,
   CmsArticleFormState,
-  CmsArticleSectionItem,
   PlatformCmsArticleItem,
   PlatformPlanDraft,
   PlatformPlanEntry,
@@ -10,75 +9,6 @@ import type {
 
 export function isMfaRequiredError(err: unknown): boolean {
   return err instanceof ApiClientError && err.subCode === 'MFA_REQUIRED';
-}
-
-export function sectionsToText(sections: CmsArticleSectionItem[]): string {
-  return sections
-    .map((sec) => {
-      const lines = [`## ${sec.heading}`, ...sec.paragraphs];
-      if (sec.checklist?.length) {
-        lines.push(...sec.checklist.map((item) => `- ${item}`));
-      }
-      return lines.join('\n');
-    })
-    .join('\n\n');
-}
-
-export function textToSections(raw: string): CmsArticleSectionItem[] {
-  const blocks = raw
-    .split(/\n{2,}/)
-    .map((b) => b.trim())
-    .filter(Boolean);
-  const sections: CmsArticleSectionItem[] = [];
-  for (const block of blocks) {
-    const lines = block
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-    let heading = 'Penjelasan';
-    const paragraphs: string[] = [];
-    const checklist: string[] = [];
-    for (const line of lines) {
-      if (line.startsWith('## ')) {
-        heading = line.slice(3).trim();
-      } else if (line.startsWith('- ') || line.startsWith('* ')) {
-        checklist.push(line.slice(2).trim());
-      } else {
-        paragraphs.push(line);
-      }
-    }
-    sections.push({
-      heading,
-      paragraphs,
-      ...(checklist.length > 0 ? { checklist } : {}),
-    });
-  }
-  return sections;
-}
-
-export function faqsToText(faqs: CmsArticleFaqItem[]): string {
-  return faqs.map((f) => `Q: ${f.question}\nA: ${f.answer}`).join('\n\n');
-}
-
-export function textToFaqs(raw: string): CmsArticleFaqItem[] {
-  const blocks = raw
-    .split(/\n{2,}/)
-    .map((b) => b.trim())
-    .filter(Boolean);
-  const items: CmsArticleFaqItem[] = [];
-  for (const block of blocks) {
-    const lines = block.split('\n').map((l) => l.trim());
-    const q = lines
-      .find((l) => l.toLowerCase().startsWith('q:'))
-      ?.slice(2)
-      .trim();
-    const a = lines
-      .find((l) => l.toLowerCase().startsWith('a:'))
-      ?.slice(2)
-      .trim();
-    if (q && a) items.push({ question: q, answer: a });
-  }
-  return items;
 }
 
 export function articleToFormState(article: PlatformCmsArticleItem): CmsArticleFormState {
@@ -89,12 +19,32 @@ export function articleToFormState(article: PlatformCmsArticleItem): CmsArticleF
     summary: article.summary,
     category: article.category,
     readingMinutes: String(article.reading_minutes),
+    coverImageUrl: article.cover_image_url ?? '',
     targetDiscoverHref: article.target_discover_href,
     targetDiscoverLabel: article.target_discover_label,
     recommendedBusinessType: article.recommended_business_type,
     keywordsCsv: article.keywords.join(', '),
-    bodyMarkdown: sectionsToText(article.sections),
-    faqText: faqsToText(article.faqs),
+    sections:
+      article.sections.length > 0
+        ? article.sections.map((sec, idx) => ({
+            id: `sec-${idx}-${sec.heading.slice(0, 12)}`,
+            heading: sec.heading,
+            paragraphs: sec.paragraphs.length > 0 ? [...sec.paragraphs] : [''],
+            checklist: [...(sec.checklist ?? sec.bullets ?? [])],
+          }))
+        : [
+            {
+              id: 'sec-default-0',
+              heading: 'Ringkasan Utama',
+              paragraphs: [''],
+              checklist: [],
+            },
+          ],
+    faqs: article.faqs.map((f, idx) => ({
+      id: `faq-${idx}-${f.question.slice(0, 12)}`,
+      question: f.question,
+      answer: f.answer,
+    })),
     authorName: article.author_name ?? '',
     authorRole: article.author_role ?? '',
     authorOrgSlug: article.author_org_slug ?? '',
@@ -112,9 +62,151 @@ export function buildInitialPlansDraft(
       name: p.name,
       description: p.description ?? '',
       price: String(Math.round(Number(p.price_amount))),
-      maxBranches: String(p.max_branches ?? 1),
-      maxStaff: String(p.max_staff ?? 5),
+      maxBranches: p.max_branches !== null ? String(p.max_branches) : '',
+      maxStaff: p.max_staff !== null ? String(p.max_staff) : '',
+      unlimitedBranches: p.max_branches === null,
+      unlimitedStaff: p.max_staff === null,
     };
   }
   return init;
+}
+
+export function formatRemainingCountdown(iso: string, nowMs = Date.now()): {
+  label: string;
+  expired: boolean;
+  urgent: boolean;
+} {
+  const targetMs = Date.parse(iso);
+  if (Number.isNaN(targetMs)) {
+    return { label: 'Tanggal tidak valid', expired: true, urgent: false };
+  }
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) {
+    return { label: 'Kedaluwarsa', expired: true, urgent: false };
+  }
+  const totalMinutes = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days >= 1) {
+    return {
+      label: hours > 0 ? `Tersisa ${days}h ${hours}j` : `Tersisa ${days} hari`,
+      expired: false,
+      urgent: days <= 2,
+    };
+  }
+  if (hours >= 1) {
+    return {
+      label: `Tersisa ${hours}j ${minutes}m`,
+      expired: false,
+      urgent: true,
+    };
+  }
+  return {
+    label: `Tersisa ${Math.max(1, minutes)}m`,
+    expired: false,
+    urgent: true,
+  };
+}
+
+export function getTodayWibDateInput(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+export function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (toIndex < 0 || toIndex >= list.length || fromIndex === toIndex) return list;
+  const copy = [...list];
+  const [moved] = copy.splice(fromIndex, 1);
+  if (moved !== undefined) {
+    copy.splice(toIndex, 0, moved);
+  }
+  return copy;
+}
+
+function readBrowserCookie(name: string): string | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const match = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+}
+
+export async function downloadPlatformCsv(
+  path: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const { NEXT_PUBLIC_API_BASE_URL } = getWebEnv();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const targetUrl = `${NEXT_PUBLIC_API_BASE_URL}${normalizedPath}`;
+  const fetchCsv = () =>
+    fetch(targetUrl, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'text/csv, application/json' },
+    });
+
+  let response = await fetchCsv();
+
+  if (response.status === 401) {
+    const csrfToken = readBrowserCookie('pc_csrf');
+    let refreshed = false;
+    try {
+      const refreshHeaders: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (csrfToken) {
+        refreshHeaders['X-CSRF-Token'] = csrfToken;
+      }
+      const refreshRes = await fetch(`${NEXT_PUBLIC_API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: refreshHeaders,
+        body: '{}',
+      });
+      refreshed = refreshRes.ok;
+    } catch {
+      refreshed = false;
+    }
+    if (refreshed) {
+      response = await fetchCsv();
+    }
+  }
+
+  if (!response.ok) {
+    let message = 'Gagal mengunduh file CSV log audit.';
+    try {
+      const json = (await response.json()) as { error?: { message?: string } };
+      if (json?.error?.message) message = json.error.message;
+    } catch {
+      // abaikan jika bukan JSON
+    }
+    throw new Error(message);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename="?([^";\n]+)"?/i.exec(disposition);
+  const filename = match?.[1] ?? fallbackFilename;
+
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

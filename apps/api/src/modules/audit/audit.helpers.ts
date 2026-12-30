@@ -27,18 +27,47 @@ export function sanitizeAuditMetadata(
   return clean;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_TIMESTAMP_REGEX =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i;
+
 export function decodeTimeCursor(cursor?: string): DecodedTimeCursor | null {
   if (!cursor) {
     return null;
   }
   try {
-    const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
-      v?: string;
-      id?: string;
-    };
-    if (decoded.v && decoded.id) {
-      return { v: decoded.v, id: decoded.id };
+    const raw: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return null;
     }
+    const decoded = raw as { v?: unknown; id?: unknown };
+    if (typeof decoded.id !== 'string' || !UUID_REGEX.test(decoded.id)) {
+      return null;
+    }
+    if (typeof decoded.v !== 'string') {
+      return null;
+    }
+    const match = ISO_TIMESTAMP_REGEX.exec(decoded.v);
+    if (!match) {
+      return null;
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (
+      year < 1 ||
+      probe.getUTCFullYear() !== year ||
+      probe.getUTCMonth() + 1 !== month ||
+      probe.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    const parsedMs = Date.parse(decoded.v);
+    if (Number.isNaN(parsedMs)) {
+      return null;
+    }
+    return { v: new Date(parsedMs).toISOString(), id: decoded.id };
   } catch {
     // Abaikan cursor tidak valid dan kembalikan halaman pertama
   }

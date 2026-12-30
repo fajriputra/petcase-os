@@ -2,6 +2,8 @@ import { create } from 'zustand';
 
 export interface OfflineQueuedSale {
   id: string;
+  organization_id: string;
+  branch_id: string;
   queued_at: string;
   customer_label: string;
   total_estimate: string;
@@ -10,11 +12,20 @@ export interface OfflineQueuedSale {
 
 const STORAGE_KEY = 'petcare_pos_offline_queue_v1';
 
+function generateOfflineSaleId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `off_${crypto.randomUUID()}`;
+  }
+  return `off_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function loadInitialQueue(): OfflineQueuedSale[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as OfflineQueuedSale[]) : [];
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as OfflineQueuedSale[]) : [];
   } catch {
     return [];
   }
@@ -44,7 +55,7 @@ export const usePosOfflineStore = create<PosOfflineState>((set) => ({
         ...state.queue,
         {
           ...item,
-          id: `off_${Date.now().toString(36)}`,
+          id: generateOfflineSaleId(),
           queued_at: new Date().toISOString(),
         },
       ];

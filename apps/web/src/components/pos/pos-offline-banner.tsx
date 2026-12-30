@@ -1,7 +1,8 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/panel';
 import { apiRequest } from '@/lib/api-client';
@@ -16,10 +17,19 @@ export function PosOfflineBanner({
   orgId: string;
   branchId: string | undefined;
 }) {
+  const queryClient = useQueryClient();
   const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const queue = usePosOfflineStore((s) => s.queue);
   const remove = usePosOfflineStore((s) => s.remove);
+
+  const scopedQueue = useMemo(
+    () =>
+      branchId
+        ? queue.filter((item) => item.organization_id === orgId && item.branch_id === branchId)
+        : [],
+    [queue, orgId, branchId],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -35,15 +45,15 @@ export function PosOfflineBanner({
   }, []);
 
   async function syncOfflineQueue() {
-    if (!online || queue.length === 0) return;
+    if (!online || !branchId || scopedQueue.length === 0) return;
     setSyncing(true);
     let synced = 0;
-    for (const item of queue) {
+    for (const item of scopedQueue) {
       try {
         await apiRequest('/sales/complete', {
           method: 'POST',
-          organizationId: orgId,
-          branchId,
+          organizationId: item.organization_id,
+          branchId: item.branch_id,
           idempotencyKey: item.id,
           body: item.payload,
         });
@@ -56,6 +66,9 @@ export function PosOfflineBanner({
     setSyncing(false);
     if (synced > 0) {
       toast.success(`${synced} transaksi offline berhasil disinkronkan ke server.`);
+      void queryClient.invalidateQueries({ queryKey: ['inventory', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['finance', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['products', orgId, 'pos'] });
     } else {
       toast.info('Belum ada transaksi offline yang dapat disinkronkan saat ini.');
     }
@@ -83,8 +96,10 @@ export function PosOfflineBanner({
         </span>
       </div>
       <div className="flex items-center gap-2">
-        <Badge tone={queue.length > 0 ? 'warn' : 'ok'}>Antrean Offline: {queue.length}</Badge>
-        {queue.length > 0 && online && (
+        <Badge tone={scopedQueue.length > 0 ? 'warn' : 'ok'}>
+          Antrean Offline: {scopedQueue.length}
+        </Badge>
+        {scopedQueue.length > 0 && online && (
           <Button
             type="button"
             size="sm"

@@ -127,7 +127,7 @@ function buildRequest(path: string, options: ApiRequestOptions): [string, Reques
  */
 let refreshInFlight: Promise<boolean> | null = null;
 
-function refreshSession(): Promise<boolean> {
+export function refreshSession(): Promise<boolean> {
   if (!readBrowserCookie('pc_csrf')) {
     return Promise.resolve(false);
   }
@@ -231,6 +231,7 @@ const ACTIONABLE_FORBIDDEN_SUBCODES = new Set([
   'BRANCH_SCOPE_MISMATCH',
   'EMAIL_VERIFICATION_REQUIRED',
   'ORGANIZATION_CREATION_NOT_ALLOWED',
+  'APPROVER_ROLE_REQUIRED',
 ]);
 
 /** Pesan galat yang aman ditampilkan ke pengguna. */

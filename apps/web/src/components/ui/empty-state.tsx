@@ -8,14 +8,23 @@ export interface EmptyStateProps {
   action?: ReactNode;
   icon?: ReactNode;
   compact?: boolean;
+  /** Bungkus dengan kartu putih standar (identik dengan wrapper DataTable/Panel) saat dipakai mandiri di luar Panel. */
+  framed?: boolean;
 }
 
 /**
  * Tampilan kosong terstandar untuk seluruh modul & fitur Pawsnora.
- * Menggunakan latar hangat `bg-paper-deep/55` yang selaras di seluruh halaman & tabel.
+ * Menggunakan latar hangat `bg-paper-deep/55` dengan border putus-putus yang selaras di seluruh halaman & tabel.
  */
-export function EmptyState({ title, description, action, icon, compact = false }: EmptyStateProps) {
-  return (
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+  compact = false,
+  framed = false,
+}: EmptyStateProps) {
+  const inner = (
     <div
       className={cn(
         'flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong/80 bg-paper-deep/55 px-6 text-center',
@@ -33,5 +42,11 @@ export function EmptyState({ title, description, action, icon, compact = false }
       )}
       {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
+  );
+
+  if (!framed) return inner;
+
+  return (
+    <div className="rounded-2xl border border-line bg-white p-4 shadow-xs sm:p-5">{inner}</div>
   );
 }

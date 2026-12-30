@@ -258,6 +258,7 @@ export function DiscoverDirectoryView({
       },
     ],
     placeholderData: keepPreviousData,
+    staleTime: 10_000,
     queryFn: async () => {
       const qs = new URLSearchParams({
         page: String(pagination.page),
@@ -311,7 +312,7 @@ export function DiscoverDirectoryView({
       },
     ],
     placeholderData: keepPreviousData,
-    staleTime: 60_000,
+    staleTime: 15_000,
     queryFn: async () => {
       const qs = new URLSearchParams({
         page: '1',
@@ -575,6 +576,7 @@ export function DiscoverDirectoryView({
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : displayedBranches.length === 0 && !mapBounds ? (
           <EmptyState
+            framed
             icon={<Compass className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada klinik atau toko yang cocok"
             description="Coba ubah kata kunci pencarian, perluas filter kota, atau reset filter layanan."
@@ -590,6 +592,7 @@ export function DiscoverDirectoryView({
             />
             {displayedBranches.length === 0 ? (
               <EmptyState
+                framed
                 icon={<Compass className="h-5 w-5" aria-hidden="true" />}
                 title="Belum ada cabang pada area peta ini"
                 description="Geser peta ke area lain atau klik Reset Area Peta untuk melihat semua lokasi."

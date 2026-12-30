@@ -2,6 +2,7 @@ export interface DrugProfileView {
   id: string;
   product_id: string;
   product_name: string;
+  product_sku: string;
   generic_name: string;
   active_ingredient: string | null;
   dosage_form: string;
@@ -32,6 +33,7 @@ export interface MedicationAdministrationView {
   product_variant_id: string;
   variant_name: string;
   source_warehouse_id: string | null;
+  warehouse_name?: string | null;
   dose_quantity: string;
   dose_unit: string;
   route: string;
@@ -48,6 +50,7 @@ export interface ListMedicationAdministrationsQueryRow {
   product_variant_id: string;
   variant_name: string;
   source_warehouse_id: string | null;
+  warehouse_name: string | null;
   dose_quantity: string;
   dose_unit: string;
   route: string;
@@ -143,6 +146,7 @@ export interface MedicationRecallView {
 
 export interface DrugBatchFefoView {
   id: string;
+  batch_id: string;
   warehouse_id: string;
   warehouse_name: string;
   product_variant_id: string;
@@ -193,6 +197,11 @@ export interface CreateDrugProfileQueryRow {
   name: string;
 }
 
+export interface CreateDrugProfileProductRow {
+  name: string;
+  sku: string;
+}
+
 export interface CreateDrugProfileQueryRow2 {
   id: string;
   product_id: string;
@@ -204,6 +213,32 @@ export interface CreateDrugProfileQueryRow2 {
   is_controlled_substance: boolean;
   controlled_schedule_code: string | null;
   storage_requirements: string | null;
+}
+
+export interface LockDrugProfileForDeleteRow {
+  id: string;
+  product_id: string;
+  generic_name: string;
+}
+
+export interface DrugProfileInteractionUsageRow {
+  has_interactions: boolean;
+}
+
+export interface DeleteDrugInteractionRow {
+  id: string;
+  drug_profile_a_id: string;
+  drug_profile_b_id: string;
+}
+
+export interface LockCompoundingFormulaForDeleteRow {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface CompoundingFormulaUsageRow {
+  has_records: boolean;
 }
 
 export interface ListPrescriptionsQueryRow {
@@ -308,6 +343,7 @@ export interface RecordMedicationAdministrationQueryRow {
 
 export interface ListFefoBatchesQueryRow {
   id: string;
+  batch_id: string;
   warehouse_id: string;
   warehouse_name: string;
   product_variant_id: string;
@@ -447,4 +483,92 @@ export interface LoadDispensingInTxQueryRow {
   confirmed_at: Date | null;
   version: number;
   created_at: Date;
+}
+
+export interface PrescriptionProductExistsRow {
+  id: string;
+}
+
+export interface PrescriptionVariantMatchRow {
+  id: string;
+  product_id: string;
+}
+
+export interface LockPrescriptionForDeleteRow {
+  id: string;
+  branch_id: string;
+  pet_id: string;
+  status: string;
+}
+
+export interface PrescriptionUsageRow {
+  has_dispensings: boolean;
+  has_compounding: boolean;
+  has_mar: boolean;
+}
+
+export interface LockCompoundingRecordRow {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  formula_id: string;
+  pet_id: string | null;
+  prescription_id: string | null;
+  batch_code: string;
+  prepared_quantity: string;
+  unit_label: string;
+  beyond_use_date: Date;
+  prepared_by_user_id: string;
+  verified_by_user_id: string | null;
+  notes: string | null;
+  created_at: Date;
+}
+
+export interface MarStockAvailabilityRow {
+  available_qty: string;
+  is_insufficient: boolean;
+}
+
+export interface MarDosePosCheckRow {
+  is_pos: boolean;
+}
+
+export interface MarDoseCompareRow {
+  is_pos: boolean;
+  is_changed: boolean;
+}
+
+export interface LockMedAdminRow {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  pet_id: string;
+  prescription_id: string | null;
+  product_variant_id: string;
+  product_batch_id: string | null;
+  source_warehouse_id: string | null;
+  dose_quantity: string;
+  dose_unit: string;
+  route: string;
+  administered_by_user_id: string;
+  administered_at: Date;
+  notes: string | null;
+  has_controlled_log: boolean;
+  controlled_log_warehouse_id: string | null;
+  is_controlled: boolean;
+}
+
+export interface ActiveMembershipExistsRow {
+  ok: number;
+}
+
+export interface MarPrescriptionItemCheckRow {
+  id: string;
+  prescription_id: string;
+  product_id: string;
+  product_variant_id: string | null;
+}
+
+export interface ProductBatchWarehouseRow {
+  warehouse_id: string;
 }

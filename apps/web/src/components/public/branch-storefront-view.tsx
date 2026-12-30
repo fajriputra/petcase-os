@@ -37,7 +37,11 @@ import { BranchStorefrontBookingTab } from './branch-storefront-booking-tab';
 import { BranchStorefrontReviewsTab } from './branch-storefront-reviews-tab';
 import { BranchStorefrontShopTab } from './branch-storefront-shop-tab';
 import { StorefrontPromosModal } from './storefront-promos-modal';
-import { buildGoogleMapsRouteUrl, normalizeSocialUrl } from './branch-storefront.utils';
+import {
+  buildGoogleMapsRouteUrl,
+  normalizeExternalHttpUrl,
+  normalizeSocialUrl,
+} from './branch-storefront.utils';
 import {
   DAY_NAMES_ID,
   STOREFRONT_TABS,
@@ -86,6 +90,8 @@ export function BranchStorefrontView({
   const query = useQuery({
     queryKey: ['public', 'branch', orgSlug, branchCode],
     initialData: initialDetail ?? undefined,
+    initialDataUpdatedAt: 0,
+    staleTime: 0,
     queryFn: async () =>
       (await apiRequest<PublicBranchDetail>(`/public/branches/${orgSlug}/${branchCode}`)).data,
   });
@@ -124,6 +130,7 @@ export function BranchStorefrontView({
   const tiktokUrl = profile
     ? normalizeSocialUrl(profile.tiktok_handle, 'https://tiktok.com/@')
     : null;
+  const websiteUrl = normalizeExternalHttpUrl(profile?.website_url);
   const galleryPhotos = profile?.gallery_photos ?? [];
   const hasMediaGallery = galleryPhotos.length > 0 || Boolean(profile?.video_url);
   const mediaSummaryLabel = [
@@ -331,9 +338,9 @@ export function BranchStorefrontView({
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </a>
                     )}
-                    {profile.website_url && (
+                    {websiteUrl && (
                       <a
-                        href={profile.website_url}
+                        href={websiteUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="touch-press inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-paper/60 px-3 text-xs font-medium text-ink-soft hover:border-forest-600 hover:text-ink"

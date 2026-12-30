@@ -1,11 +1,11 @@
 'use client';
 
 import { TabAccessDenied } from '@/components/layout/tab-access-denied';
-import { TabBar } from '@/components/ui/tab-bar';
-import { useAuthorizedTabs } from '@/components/ui/tab-bar.utils';
-import { ECOMMERCE_WORKSPACE_TABS } from './ecommerce.constants';
+import { matchesPermissionRule } from '@/components/ui/tab-bar.utils';
+import { ECOMMERCE_SECTION_META, type EcommerceSectionId } from './ecommerce.constants';
 import { EcommerceOnlineBookingsTab } from './ecommerce-online-bookings-tab';
 import { EcommerceOrdersTab } from './ecommerce-orders-tab';
+import { EcommercePromoKitTab } from './ecommerce-promo-kit-tab';
 import { EcommerceReviewsTab } from './ecommerce-reviews-tab';
 import { EcommerceStoreProfileTab } from './ecommerce-store-profile-tab';
 
@@ -15,31 +15,34 @@ export function EcommercePageContent({
   branchId,
   branchCode,
   can,
+  section = 'orders',
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
   branchCode: string | undefined;
   can: (p: string) => boolean;
+  section?: EcommerceSectionId;
 }) {
-  const { visibleTabs, activeTab, setActiveTab } = useAuthorizedTabs(ECOMMERCE_WORKSPACE_TABS, can);
-  const canManage = can('ecommerce.manage');
+  const meta = ECOMMERCE_SECTION_META[section];
+  if (!matchesPermissionRule(meta.permission, can)) {
+    return <TabAccessDenied />;
+  }
 
-  if (!activeTab) return <TabAccessDenied />;
+  const canManage = can('ecommerce.manage');
 
   return (
     <div className="space-y-6">
-      <TabBar tabs={visibleTabs} activeTab={activeTab} onChange={setActiveTab} />
-      {activeTab === 'orders' && (
+      {section === 'orders' && (
         <EcommerceOrdersTab orgId={orgId} branchId={branchId} canManage={canManage} />
       )}
-      {activeTab === 'bookings' && (
+      {section === 'bookings' && (
         <EcommerceOnlineBookingsTab orgId={orgId} branchId={branchId} canManage={canManage} />
       )}
-      {activeTab === 'reviews' && (
+      {section === 'reviews' && (
         <EcommerceReviewsTab orgId={orgId} branchId={branchId} canManage={canManage} />
       )}
-      {activeTab === 'profile' && (
+      {section === 'profile' && (
         <EcommerceStoreProfileTab
           orgId={orgId}
           orgSlug={orgSlug}
@@ -48,6 +51,7 @@ export function EcommercePageContent({
           canManage={canManage}
         />
       )}
+      {section === 'promo-kit' && <EcommercePromoKitTab orgId={orgId} branchId={branchId} />}
     </div>
   );
 }

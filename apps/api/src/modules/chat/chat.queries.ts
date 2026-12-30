@@ -1,5 +1,5 @@
 export const CHAT_SELECT_USER_CONTACT_SQL = `
-  SELECT id, email, full_name, phone
+  SELECT id, email, full_name, phone, email_verified_at, phone_verified_at
   FROM users
   WHERE id = $1
   LIMIT 1

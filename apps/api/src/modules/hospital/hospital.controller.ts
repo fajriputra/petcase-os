@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   CurrentAuth,
   RequireEntitlement,
@@ -23,8 +33,12 @@ import {
   CreateTriageDto,
   CreateWardDto,
   DischargeAdmissionDto,
+  UpdateAdmissionDto,
   UpdateAdmissionStatusDto,
   UpdateBedDto,
+  UpdateEmergencyCaseDto,
+  UpdateRoomDto,
+  UpdateWardDto,
 } from './hospital.dto';
 import { HospitalService } from './hospital.service';
 
@@ -35,9 +49,19 @@ export class HospitalController {
   @Get('wards')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
-  @RequirePermission('hospital.admission.read')
-  listWards(@CurrentAuth() auth: AuthContext) {
-    return this.hospital.listWards(auth);
+  @RequirePermission([
+    'hospital.admission.read',
+    'hospital.admission.manage',
+    'hospital.facility.manage',
+    'hospital.care.record',
+  ])
+  listWards(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.hospital.listWards(auth, { q, page, page_size: pageSize });
   }
 
   @Post('wards')
@@ -52,17 +76,67 @@ export class HospitalController {
     return this.hospital.createWard(auth, dto, meta.correlationId);
   }
 
+  @Patch('wards/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.facility.manage')
+  updateWard(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateWardDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.updateWard(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('wards/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.facility.manage')
+  deleteWard(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.deleteWard(auth, id, meta.correlationId);
+  }
+
   @Post('wards/:wardId/rooms')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.hospital')
   @RequirePermission('hospital.facility.manage')
   createRoom(
     @CurrentAuth() auth: AuthContext,
-    @Param('wardId') wardId: string,
+    @Param('wardId', ParseUUIDPipe) wardId: string,
     @Body() dto: CreateRoomDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.hospital.createRoom(auth, wardId, dto, meta.correlationId);
+  }
+
+  @Patch('rooms/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.facility.manage')
+  updateRoom(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoomDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.updateRoom(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('rooms/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.facility.manage')
+  deleteRoom(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.deleteRoom(auth, id, meta.correlationId);
   }
 
   @Post('rooms/:roomId/beds')
@@ -71,7 +145,7 @@ export class HospitalController {
   @RequirePermission('hospital.facility.manage')
   createBed(
     @CurrentAuth() auth: AuthContext,
-    @Param('roomId') roomId: string,
+    @Param('roomId', ParseUUIDPipe) roomId: string,
     @Body() dto: CreateBedDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -84,20 +158,32 @@ export class HospitalController {
   @RequirePermission('hospital.facility.manage')
   updateBed(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateBedDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.hospital.updateBed(auth, id, dto, meta.correlationId);
   }
 
+  @Delete('beds/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.facility.manage')
+  deleteBed(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.deleteBed(auth, id, meta.correlationId);
+  }
+
   @Get('admissions')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
-  @RequirePermission('hospital.admission.read')
+  @RequirePermission(['hospital.admission.read', 'hospital.admission.manage', 'hospital.care.record'])
   listAdmissions(
     @CurrentAuth() auth: AuthContext,
-    @Query('ward_id') wardId?: string,
+    @Query('ward_id', new ParseUUIDPipe({ optional: true })) wardId?: string,
     @Query('status') status?: string,
     @Query('acuity_level') acuityLevel?: string,
     @Query('page') page?: string,
@@ -127,13 +213,38 @@ export class HospitalController {
   @Get('admissions/:id')
   @RouteScope('ORG_READ_BRANCH_WRITE')
   @RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
-  @RequirePermission('hospital.admission.read')
+  @RequirePermission(['hospital.admission.read', 'hospital.admission.manage', 'hospital.care.record'])
   getAdmission(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.hospital.getAdmission(auth, id, meta.correlationId, meta.ipAddress);
+  }
+
+  @Patch('admissions/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.admission.manage')
+  updateAdmission(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateAdmissionDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.updateAdmission(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('admissions/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.admission.manage')
+  deleteAdmission(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.deleteAdmission(auth, id, meta.correlationId);
   }
 
   @Patch('admissions/:id/status')
@@ -142,7 +253,7 @@ export class HospitalController {
   @RequirePermission('hospital.admission.manage')
   updateAdmissionStatus(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAdmissionStatusDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -155,7 +266,7 @@ export class HospitalController {
   @RequirePermission('hospital.admission.manage')
   assignBed(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AssignBedDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -168,7 +279,7 @@ export class HospitalController {
   @RequirePermission('hospital.care.record')
   addMonitoring(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateMonitoringDto,
   ) {
     return this.hospital.addMonitoring(auth, id, dto);
@@ -180,7 +291,7 @@ export class HospitalController {
   @RequirePermission('hospital.care.record')
   addNursingNote(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateNursingNoteDto,
   ) {
     return this.hospital.addNursingNote(auth, id, dto);
@@ -192,7 +303,7 @@ export class HospitalController {
   @RequirePermission('hospital.care.record')
   addDoctorRound(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateDoctorRoundDto,
   ) {
     return this.hospital.addDoctorRound(auth, id, dto);
@@ -204,7 +315,7 @@ export class HospitalController {
   @RequirePermission('hospital.care.record')
   addHandover(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateHandoverDto,
   ) {
     return this.hospital.addHandover(auth, id, dto);
@@ -216,7 +327,7 @@ export class HospitalController {
   @RequirePermission('hospital.care.record')
   addFeedingSchedule(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateFeedingScheduleDto,
   ) {
     return this.hospital.addFeedingSchedule(auth, id, dto);
@@ -228,7 +339,7 @@ export class HospitalController {
   @RequirePermission('hospital.care.record')
   addFluidTherapy(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateFluidTherapyDto,
   ) {
     return this.hospital.addFluidTherapy(auth, id, dto);
@@ -240,7 +351,7 @@ export class HospitalController {
   @RequirePermission('hospital.admission.manage')
   dischargeAdmission(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DischargeAdmissionDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -250,7 +361,7 @@ export class HospitalController {
   @Get('emergency-cases')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.hospital', { allowReadOnlyOnLapse: true })
-  @RequirePermission('hospital.admission.read')
+  @RequirePermission(['hospital.admission.read', 'hospital.admission.manage', 'hospital.care.record'])
   listEmergencyCases(
     @CurrentAuth() auth: AuthContext,
     @Query('page') page?: string,
@@ -271,13 +382,38 @@ export class HospitalController {
     return this.hospital.createEmergencyCase(auth, dto, meta.correlationId);
   }
 
+  @Patch('emergency-cases/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.admission.manage')
+  updateEmergencyCase(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateEmergencyCaseDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.updateEmergencyCase(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('emergency-cases/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.hospital')
+  @RequirePermission('hospital.admission.manage')
+  deleteEmergencyCase(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.hospital.deleteEmergencyCase(auth, id, meta.correlationId);
+  }
+
   @Post('emergency-cases/:id/triages')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.hospital')
   @RequirePermission('hospital.care.record')
   addTriageAssessment(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateTriageDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {

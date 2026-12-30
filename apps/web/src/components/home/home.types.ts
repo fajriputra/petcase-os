@@ -103,6 +103,7 @@ export interface HomePricingComparisonRow {
   readonly starter: string | boolean;
   readonly professional: string | boolean;
   readonly enterprise: string | boolean;
+  readonly requiredModules?: readonly string[];
 }
 
 export interface HomeFaqItem {

@@ -55,7 +55,7 @@ export function usePetCombobox(
  */
 export function useCustomerCombobox(
   orgId: string,
-  opts?: { enabled?: boolean; pageSize?: number; activeOnly?: boolean },
+  opts?: { enabled?: boolean; pageSize?: number; activeOnly?: boolean; hasPetsOnly?: boolean },
 ) {
   const mapCustomer = useCallback(
     (c: CustomerItem): SelectOption => ({
@@ -65,10 +65,12 @@ export function useCustomerCombobox(
     [],
   );
 
-  const extraParams = useMemo(
-    () => (opts?.activeOnly ? { is_active: 'true' } : undefined),
-    [opts?.activeOnly],
-  );
+  const extraParams = useMemo(() => {
+    const params: Record<string, string> = {};
+    if (opts?.activeOnly) params.is_active = 'true';
+    if (opts?.hasPetsOnly) params.has_pets = 'true';
+    return Object.keys(params).length > 0 ? params : undefined;
+  }, [opts?.activeOnly, opts?.hasPetsOnly]);
 
   const combo = useAsyncCombobox<CustomerItem>({
     queryKeyBase: ['combobox', 'customers', orgId],

@@ -74,10 +74,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
         const record = body as Record<string, unknown>;
         if (Array.isArray(record['message'])) {
           message = 'Validasi input permintaan gagal';
-          details = record['message'].map((item) => ({
-            code: ERROR_CODES.VALIDATION_ERROR,
-            message: String(item),
-          }));
+          details = record['message'].map((item) => {
+            if (item && typeof item === 'object' && 'message' in item) {
+              const obj = item as { field?: unknown; message?: unknown };
+              return {
+                ...(typeof obj.field === 'string' && obj.field ? { field: obj.field } : {}),
+                code: ERROR_CODES.VALIDATION_ERROR,
+                message: String(obj.message),
+              };
+            }
+            return {
+              code: ERROR_CODES.VALIDATION_ERROR,
+              message: String(item),
+            };
+          });
         } else if (typeof record['message'] === 'string') {
           message = record['message'];
         }

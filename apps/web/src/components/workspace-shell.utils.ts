@@ -25,7 +25,7 @@ export function createEntitlementChecker(
  * gabungan RBAC peran pada cabang aktif dan modul paket langganan aktif.
  */
 export function evaluateWorkspaceNavAccess(
-  item: Pick<WorkspaceNavItem, 'permission' | 'entitlement' | 'accessRules'>,
+  item: Pick<WorkspaceNavItem, 'permission' | 'entitlement' | 'accessRules' | 'children'>,
   can: (code: string) => boolean,
   hasEntitlement: (featureCode: string | undefined) => boolean,
 ): WorkspaceNavAccessDecision {
@@ -51,6 +51,23 @@ export function evaluateWorkspaceNavAccess(
     };
   }
 
+  if (item.children && item.children.length > 0) {
+    let matchedPermissionOnly = false;
+    for (const child of item.children) {
+      const decision = evaluateWorkspaceNavAccess(child, can, hasEntitlement);
+      if (decision.allowed) {
+        return { allowed: true, deniedReason: null };
+      }
+      if (decision.deniedReason === 'entitlement') {
+        matchedPermissionOnly = true;
+      }
+    }
+    return {
+      allowed: false,
+      deniedReason: matchedPermissionOnly ? 'entitlement' : 'permission',
+    };
+  }
+
   if (!matchesPermissionRule(item.permission, can)) {
     return { allowed: false, deniedReason: 'permission' };
   }
@@ -58,25 +75,35 @@ export function evaluateWorkspaceNavAccess(
   return { allowed: true, deniedReason: null };
 }
 
-/** Menyaring grup dan item sidebar agar hanya menampilkan menu yang benar-benar dapat diakses. */
+/** Menyaring grup, menu induk, dan sub-menu sidebar agar hanya menampilkan menu yang benar-benar dapat diakses. */
 export function filterWorkspaceNavGroups(
   groups: readonly WorkspaceNavGroup[],
   can: (code: string) => boolean,
   hasEntitlement: (featureCode: string | undefined) => boolean,
 ): WorkspaceNavGroup[] {
   return groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter(
-        (item) => evaluateWorkspaceNavAccess(item, can, hasEntitlement).allowed,
-      ),
-    }))
+    .map((group) => {
+      const filteredItems: WorkspaceNavItem[] = [];
+      for (const item of group.items) {
+        if (!evaluateWorkspaceNavAccess(item, can, hasEntitlement).allowed) continue;
+        if (item.children && item.children.length > 0) {
+          const visibleChildren = item.children.filter(
+            (child) => evaluateWorkspaceNavAccess(child, can, hasEntitlement).allowed,
+          );
+          if (visibleChildren.length === 0) continue;
+          filteredItems.push({ ...item, children: visibleChildren });
+        } else {
+          filteredItems.push(item);
+        }
+      }
+      return { ...group, items: filteredItems };
+    })
     .filter((group) => group.items.length > 0);
 }
 
 /**
- * Menemukan item navigasi dengan kecocokan awalan terpanjang (longest-prefix match)
- * agar rute turunan seperti `/pos/history` tidak salah mencocokkan `/pos`.
+ * Menemukan item navigasi (termasuk sub-menu) dengan kecocokan awalan terpanjang (longest-prefix match)
+ * agar rute turunan seperti `/pos/history` atau `/pharmacy/mar` cocok ke sub-menu spesifiknya.
  */
 export function findLongestMatchingNavItem(
   pathname: string,
@@ -86,13 +113,23 @@ export function findLongestMatchingNavItem(
   let best: WorkspaceNavItem | undefined;
   let bestLen = -1;
 
+  const checkCandidate = (item: WorkspaceNavItem) => {
+    const href = `/org/${orgSlug}/${item.path}`;
+    if (pathname === href || pathname.startsWith(`${href}/`)) {
+      // Bila panjang sama persis (mis. induk `pos` dan sub-menu `pos`), utamakan sub-menu (child dicek setelah parent).
+      if (href.length >= bestLen) {
+        best = item;
+        bestLen = href.length;
+      }
+    }
+  };
+
   for (const group of groups) {
     for (const item of group.items) {
-      const href = `/org/${orgSlug}/${item.path}`;
-      if (pathname === href || pathname.startsWith(`${href}/`)) {
-        if (href.length > bestLen) {
-          best = item;
-          bestLen = href.length;
+      checkCandidate(item);
+      if (item.children) {
+        for (const child of item.children) {
+          checkCandidate(child);
         }
       }
     }

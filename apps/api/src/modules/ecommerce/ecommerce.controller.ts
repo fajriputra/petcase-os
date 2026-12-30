@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -19,6 +20,7 @@ import {
   DispatchCourierDto,
   RejectPublicBookingDto,
   ReplyBranchReviewDto,
+  UpdateBranchGalleryPhotoDto,
   UploadBranchGalleryPhotoDto,
   UpsertBranchPublicProfileDto,
   UpsertGoogleReviewsConfigDto,
@@ -61,6 +63,18 @@ export class EcommerceController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.showcase.uploadGalleryPhoto(auth, dto, meta.correlationId);
+  }
+
+  @Patch('store-profile/gallery-photo/:photoId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('ecommerce.manage')
+  updateGalleryPhoto(
+    @CurrentAuth() auth: AuthContext,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+    @Body() dto: UpdateBranchGalleryPhotoDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.showcase.updateGalleryPhoto(auth, photoId, dto, meta.correlationId);
   }
 
   @Delete('store-profile/gallery-photo/:photoId')
@@ -155,6 +169,17 @@ export class EcommerceController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.ecommerce.decideOnlineBooking(auth, id, 'REJECTED', dto, meta.correlationId);
+  }
+
+  @Post('online-bookings/:id/verify-deposit')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('ecommerce.manage')
+  verifyOnlineBookingDeposit(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.ecommerce.verifyOnlineBookingDeposit(auth, id, meta.correlationId);
   }
 
   @Post('online-bookings/:id/convert')

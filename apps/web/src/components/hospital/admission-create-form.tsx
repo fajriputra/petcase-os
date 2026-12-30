@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { Alert } from '@/components/ui/feedback';
 import { Field, Select, Textarea } from '@/components/ui/field';
@@ -14,6 +14,7 @@ import { toast } from '@/stores/toast.store';
 import { ACUITY_SELECT_OPTIONS } from './hospital.constants';
 import { createAdmissionSchema } from './hospital.schemas';
 import type { HospitalWardItem } from './hospital.types';
+import { SmartBedPicker } from './smart-bed-picker';
 
 export function AdmissionCreateForm({
   orgId,
@@ -25,8 +26,11 @@ export function AdmissionCreateForm({
   branchId: string | undefined;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const branchCode = searchParams.get('branch');
+  const branchSuffix = branchCode ? `?branch=${encodeURIComponent(branchCode)}` : '';
   const qc = useQueryClient();
-  const backHref = `/org/${orgSlug}/hospital`;
+  const backHref = `/org/${orgSlug}/hospital/admissions${branchSuffix}`;
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const petCombo = usePetCombobox(orgId);
@@ -37,14 +41,6 @@ export function AdmissionCreateForm({
     queryFn: async () =>
       (await apiRequest<HospitalWardItem[]>('/wards', { organizationId: orgId, branchId })).data,
   });
-
-  const availableBeds = (wardsQuery.data ?? []).flatMap((w) =>
-    w.rooms.flatMap((r) =>
-      r.beds
-        .filter((b) => b.is_active && !b.is_occupied)
-        .map((b) => ({ value: b.id, label: `${w.name} / ${r.name} / ${b.code}` })),
-    ),
-  );
 
   const form = useZodForm(createAdmissionSchema, {
     pet_id: '',
@@ -114,14 +110,17 @@ export function AdmissionCreateForm({
             }
           />
         </Field>
-        <Field label="Penempatan tempat tidur (opsional)">
-          <Select
-            value={form.values.bed_id ?? ''}
-            placeholder="Tanpa tempat tidur dulu"
-            options={availableBeds}
-            onChange={(e) => form.setValue('bed_id', e.target.value)}
-          />
-        </Field>
+        <SmartBedPicker
+          orgSlug={orgSlug}
+          branchSuffix={branchSuffix}
+          wards={wardsQuery.data ?? []}
+          loading={wardsQuery.isLoading}
+          isError={wardsQuery.isError}
+          selectedBedId={form.values.bed_id ?? ''}
+          onSelectBedId={(bedId) => form.setValue('bed_id', bedId)}
+          mode="admission-create"
+          idPrefix="adm-form-bed"
+        />
         <Field label="Alasan / indikasi rawat inap" error={form.errors.reason} required>
           <Textarea
             placeholder="Tulis alasan / indikasi rawat inap…"

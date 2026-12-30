@@ -110,18 +110,30 @@ export class AutoNotificationService {
   sendCustomerEmailBestEffort(params: TransactionalEmailParams): void {
     const email = params.to?.trim();
     if (!email || !email.includes('@')) return;
+    const resolvedBrand = params.brandName?.trim() || undefined;
+    const resolvedSubtitle = params.brandSubtitle?.trim() || undefined;
+    const defaultFootnote = resolvedBrand
+      ? `Notifikasi otomatis dari ${resolvedBrand}.`
+      : 'Notifikasi otomatis layanan pelanggan.';
     void this.mail
       .sendActionEmail({
         to: email,
         subject: params.subject,
         heading: params.heading,
         body: params.body,
+        brandName: resolvedBrand,
+        brandSubtitle: resolvedSubtitle,
+        badge: params.badge,
+        highlightBox: params.highlightBox,
+        details: params.details,
+        itemsTable: params.itemsTable,
+        noticeBox: params.noticeBox,
         actionLabel: params.actionLabel ?? 'Buka Portal Anabul',
         actionUrl: params.actionUrl ?? `${this.mail.webBaseUrl}/portal`,
         secondaryActionLabel: params.secondaryActionLabel,
         secondaryActionUrl: params.secondaryActionUrl,
         icalEvent: params.icalEvent,
-        footnote: 'Notifikasi otomatis dari Pawsnora.',
+        footnote: params.footnote?.trim() || defaultFootnote,
       })
       .catch(() => undefined);
   }
@@ -129,20 +141,69 @@ export class AutoNotificationService {
   sendBusinessEmailBestEffort(params: TransactionalEmailParams): void {
     const email = params.to?.trim();
     if (!email || !email.includes('@')) return;
+    const resolvedBrand = params.brandName?.trim() || undefined;
+    const resolvedSubtitle = params.brandSubtitle?.trim() || undefined;
+    const defaultFootnote = resolvedBrand
+      ? `Notifikasi operasional otomatis untuk ${resolvedBrand}.`
+      : 'Notifikasi operasional otomatis.';
     void this.mail
       .sendActionEmail({
         to: email,
         subject: params.subject,
         heading: params.heading,
         body: params.body,
+        brandName: resolvedBrand,
+        brandSubtitle: resolvedSubtitle,
+        badge: params.badge,
+        highlightBox: params.highlightBox,
+        details: params.details,
+        itemsTable: params.itemsTable,
+        noticeBox: params.noticeBox,
         actionLabel: params.actionLabel ?? 'Buka Dashboard Bisnis',
         actionUrl: params.actionUrl ?? `${this.mail.webBaseUrl}/select-org`,
         secondaryActionLabel: params.secondaryActionLabel,
         secondaryActionUrl: params.secondaryActionUrl,
         icalEvent: params.icalEvent,
-        footnote: 'Notifikasi operasional otomatis dari Pawsnora.',
+        footnote: params.footnote?.trim() || defaultFootnote,
       })
       .catch(() => undefined);
+  }
+
+  formatDateTimeInTimezone(date: Date, timeZone?: string | null): string {
+    const tz = this.normalizeTimeZone(timeZone);
+    const formatted = new Intl.DateTimeFormat('id-ID', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: tz,
+    }).format(date);
+    const label = this.resolveTimeZoneLabel(tz);
+    return `${formatted} ${label}`;
+  }
+
+  private normalizeTimeZone(tz?: string | null): string {
+    const trimmed = tz?.trim();
+    if (!trimmed) return 'Asia/Jakarta';
+    try {
+      new Intl.DateTimeFormat('id-ID', { timeZone: trimmed }).format(new Date(0));
+      return trimmed;
+    } catch {
+      return 'Asia/Jakarta';
+    }
+  }
+
+  private resolveTimeZoneLabel(tz: string): string {
+    if (tz === 'Asia/Jakarta' || tz === 'Asia/Pontianak') return 'WIB';
+    if (tz === 'Asia/Makassar') return 'WITA';
+    if (tz === 'Asia/Jayapura') return 'WIT';
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        timeZoneName: 'short',
+      }).formatToParts(new Date());
+      return parts.find((p) => p.type === 'timeZoneName')?.value ?? tz;
+    } catch {
+      return 'WIB';
+    }
   }
 
   get webBaseUrl(): string {

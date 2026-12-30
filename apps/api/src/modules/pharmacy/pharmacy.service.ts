@@ -10,12 +10,19 @@ import {
 } from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
+import {
+  abbreviateCodeSegment,
+  formatCompoundingBatchCode,
+  generateUniqueCodeInTx,
+  normalizeManualCode,
+} from '../../common/utils/code-generator.util';
 import { formatDateOnly } from '../../common/utils/format.util';
-import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
+import { getPgErrorInfo, isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import type { StockMovementLineInput } from '../inventory/inventory.types';
+import { PRESCRIPTION_STATUSES } from './pharmacy.constants';
 import type {
   CancelPrescriptionDto,
   CreateCompoundingFormulaDto,
@@ -27,9 +34,18 @@ import type {
   CreateMedicationRecallDto,
   CreatePrescriptionDto,
   PharmacyVersionDto,
+  PrescriptionItemInputDto,
+  UpdateCompoundingFormulaDto,
+  UpdateCompoundingRecordDto,
+  UpdateDrugInteractionDto,
+  UpdateDrugProfileDto,
+  UpdateMedicationAdministrationDto,
+  UpdatePrescriptionDto,
 } from './pharmacy.dto';
 import type {
+  ActiveMembershipExistsRow,
   AuthorizePrescriptionQueryRow,
+  CompoundingFormulaUsageRow,
   CompoundingFormulaView,
   CompoundingRecordView,
   ConfirmDispensingQueryRow,
@@ -45,15 +61,18 @@ import type {
   CreateCompoundingRecordQueryRow3,
   CreateDispensingQueryRow,
   CreateDispensingQueryRow2,
+  CreateDrugProfileProductRow,
   CreateDrugProfileQueryRow,
   CreateDrugProfileQueryRow2,
   CreatePrescriptionEncounterQueryRow,
   CreateRecallQueryRow,
+  DeleteDrugInteractionRow,
   DispensingAggregatedQtyRow,
   DispensingItemView,
   DispensingView,
   DrugBatchFefoView,
   DrugInteractionRuleView,
+  DrugProfileInteractionUsageRow,
   DrugProfileView,
   ListCompoundingFormulasQueryRow,
   ListCompoundingRecordsQueryRow,
@@ -64,12 +83,25 @@ import type {
   ListRecallsQueryRow,
   LoadDispensingInTxQueryRow,
   LoadPrescriptionInTxQueryRow,
+  LockCompoundingFormulaForDeleteRow,
+  LockCompoundingRecordRow,
+  LockDrugProfileForDeleteRow,
+  LockMedAdminRow,
+  LockPrescriptionForDeleteRow,
+  MarDoseCompareRow,
+  MarDosePosCheckRow,
+  MarPrescriptionItemCheckRow,
+  MarStockAvailabilityRow,
   MedicationAdministrationView,
   MedicationRecallView,
   PrescriptionItemValidationRow,
   PrescriptionItemView,
+  PrescriptionProductExistsRow,
+  PrescriptionUsageRow,
+  PrescriptionVariantMatchRow,
   PrescriptionView,
   ProductBatchValidationRow,
+  ProductBatchWarehouseRow,
   ProductVariantPolicyRow,
   RecordMedicationAdministrationQueryRow,
 } from './pharmacy.types';
@@ -77,6 +109,18 @@ import {
   AUTHORIZE_PRESCRIPTION_SELECT_PRESCRIPTIONS_SQL,
   AUTHORIZE_PRESCRIPTION_UPDATE_PRESCRIPTIONS_SQL,
   CANCEL_PRESCRIPTION_UPDATE_PRESCRIPTIONS_SQL,
+  CHECK_ACTIVE_ORG_MEMBERSHIP_SQL,
+  CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_EXCL_SQL,
+  CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_SQL,
+  CHECK_COMPOUNDING_FORMULA_NAME_EXISTS_EXCL_SQL,
+  CHECK_COMPOUNDING_FORMULA_NAME_EXISTS_SQL,
+  CHECK_COMPOUNDING_FORMULA_USAGE_SQL,
+  CHECK_DRUG_PROFILE_INTERACTION_USAGE_SQL,
+  CHECK_MAR_DOSE_CHANGE_SQL,
+  CHECK_MAR_DOSE_POS_SQL,
+  CHECK_MAR_STOCK_AVAILABILITY_SQL,
+  CHECK_PRESCRIPTION_USAGE_SQL,
+  CHECK_RECENT_DUPLICATE_MAR_SQL,
   CONFIRM_DISPENSING_INSERT_CONTROLLED_MEDICINE_LOGS_SQL,
   CONFIRM_DISPENSING_SELECT_DISPENSINGS_SQL,
   CONFIRM_DISPENSING_SELECT_DISPENSING_ITEMS_SQL,
@@ -91,13 +135,12 @@ import {
   CREATE_COMPOUNDING_RECORD_SELECT_PETS_SQL,
   CREATE_COMPOUNDING_RECORD_SELECT_PRESCRIPTIONS_SQL,
   CREATE_COMPOUNDING_RECORD_SELECT_RECORDS_SQL,
-  LIST_DRUG_INTERACTIONS_SQL,
-  LIST_MEDICATION_ADMINISTRATIONS_SQL,
   CREATE_DISPENSING_INSERT_DISPENSINGS_SQL,
   CREATE_DISPENSING_INSERT_DISPENSING_ITEMS_SQL,
   CREATE_DISPENSING_SELECT_PRESCRIPTIONS_SQL,
   CREATE_DISPENSING_SELECT_WAREHOUSES_SQL,
   CREATE_DRUG_INTERACTION_INSERT_DRUG_INTERACTION_RULES_SQL,
+  CREATE_DRUG_PROFILE_CHECK_EXISTING_SQL,
   CREATE_DRUG_PROFILE_INSERT_DRUG_PROFILES_SQL,
   CREATE_DRUG_PROFILE_SELECT_PRODUCTS_SQL,
   CREATE_PRESCRIPTION_INSERT_PRESCRIPTIONS_SQL,
@@ -106,27 +149,60 @@ import {
   CREATE_RECALL_INSERT_MEDICATION_RECALLS_SQL,
   CREATE_RECALL_SELECT_PRODUCT_VARIANTS_SQL,
   CREATE_RECALL_UPDATE_PRODUCT_BATCHES_SQL,
+  DELETE_COMPOUNDING_FORMULA_SQL,
+  DELETE_COMPOUNDING_RECORD_SQL,
+  DELETE_DRUG_INTERACTION_SQL,
+  DELETE_DRUG_PROFILE_SQL,
+  DELETE_MEDICATION_ADMINISTRATION_SQL,
+  DELETE_PRESCRIPTION_ITEMS_BY_RX_SQL,
+  DELETE_PRESCRIPTION_SQL,
   INSERT_COMPOUNDING_FORMULA_SQL,
   INSERT_COMPOUNDING_RECORD_SQL,
   INSERT_CONTROLLED_MED_ADMIN_LOG_SQL,
-  LIST_COMPOUNDING_FORMULAS_SQL,
+  INSERT_CONTROLLED_MED_ADMIN_REVERSAL_LOG_SQL,
   LIST_CONTROLLED_LOGS_SELECT_CONTROLLED_MEDICINE_LOGS_SQL,
-  LIST_DRUG_PROFILES_SELECT_DRUG_PROFILES_SQL,
-  LIST_RECALLS_SELECT_MEDICATION_RECALLS_SQL,
+  LIST_MEDICATION_ADMINISTRATIONS_SQL,
+  LOAD_COMPOUNDING_RECORD_BY_ID_SQL,
   LOAD_DISPENSING_IN_TX_SELECT_DISPENSINGS_SQL,
   LOAD_DISPENSING_IN_TX_SELECT_DISPENSING_ITEMS_SQL,
+  LOAD_MEDICATION_ADMINISTRATION_BY_ID_SQL,
   LOAD_PRESCRIPTION_IN_TX_SELECT_PRESCRIPTIONS_SQL,
   LOAD_PRESCRIPTION_IN_TX_SELECT_PRESCRIPTION_ITEMS_SQL,
+  LOCK_COMPOUNDING_FORMULA_FOR_DELETE_SQL,
+  LOCK_COMPOUNDING_RECORD_SQL,
+  LOCK_DRUG_PROFILE_FOR_DELETE_SQL,
+  LOCK_MEDICATION_ADMINISTRATION_FOR_UPDATE_SQL,
+  LOCK_PRESCRIPTION_FOR_DELETE_SQL,
   RECORD_MEDICATION_ADMINISTRATION_INSERT_MEDICATION_ADMINISTRATIONS_SQL,
+  SELECT_ACTIVE_PET_BY_ID_SQL,
+  SELECT_ADMISSION_FOR_MAR_SQL,
   SELECT_AGGREGATED_DISPENSING_QTY_SQL,
   SELECT_COMPOUNDING_FORMULA_BY_ID_SQL,
+  SELECT_CONTROLLED_STOCK_BALANCE_SQL,
+  SELECT_EXISTING_PRODUCTS_BY_IDS_SQL,
+  SELECT_EXISTING_UOMS_BY_IDS_SQL,
+  SELECT_EXISTING_VARIANTS_BY_IDS_SQL,
+  SELECT_PRESCRIPTION_FOR_MAR_SQL,
   SELECT_PRESCRIPTION_ITEMS_FOR_VALIDATION_SQL,
+  SELECT_PRESCRIPTION_ITEM_FOR_MAR_SQL,
   SELECT_PRODUCT_BATCH_FOR_CLINICAL_USE_SQL,
+  SELECT_PRODUCT_BATCH_WAREHOUSE_SQL,
   SELECT_VARIANT_POLICY_SQL,
+  buildListCompoundingFormulasSql,
   buildListCompoundingRecordsSELECTCompoundingRecordsSql,
+  buildListDrugInteractionsSql,
+  buildListDrugProfilesSql,
   buildListFefoBatchesSELECTProductBatchesSql,
   buildListPrescriptionsSELECTPrescriptionsSql,
+  buildListRecallsSql,
+  buildUpdateCompoundingFormulaSql,
+  buildUpdateCompoundingRecordSql,
+  buildUpdateDrugInteractionSql,
+  buildUpdateDrugProfileSql,
+  buildUpdateMedicationAdministrationSql,
+  buildUpdatePrescriptionSql,
 } from './pharmacy.queries';
+import { assertNoDuplicatePrescriptionItems, isValidIsoDateOnly } from './pharmacy.utils';
 
 @Injectable()
 export class PharmacyService {
@@ -138,20 +214,38 @@ export class PharmacyService {
     private readonly audit: AuditService,
   ) {}
 
-  async listDrugProfiles(auth: AuthContext): Promise<{ items: DrugProfileView[] }> {
+  async listDrugProfiles(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<{ items: DrugProfileView[] } | EnvelopedPayload<{ items: DrugProfileView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<DrugProfileView>(LIST_DRUG_PROFILES_SELECT_DRUG_PROFILES_SQL, [
-        orgId,
-      ]);
-      return { items: res.rows };
+      const conds = ['dp.organization_id = $1'];
+      const vals: unknown[] = [orgId];
+      let idx = 2;
+      if (query.q?.trim()) {
+        conds.push(
+          `(dp.generic_name ILIKE $${idx} OR p.name ILIKE $${idx} OR p.sku ILIKE $${idx} OR COALESCE(dp.active_ingredient, '') ILIKE $${idx} OR dp.dosage_form ILIKE $${idx} OR COALESCE(dp.strength_description, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+      const { rows, meta } = await queryPaginatedRows<DrugProfileView>(
+        client,
+        buildListDrugProfilesSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
+      );
+      return wrapOptionalPagination({ items: rows }, meta);
     });
   }
 
   async createDrugProfile(auth: AuthContext, dto: CreateDrugProfileDto): Promise<DrugProfileView> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const pRes = await client.query<CreateDrugProfileQueryRow>(
+      const pRes = await client.query<CreateDrugProfileProductRow>(
         CREATE_DRUG_PROFILE_SELECT_PRODUCTS_SQL,
         [dto.product_id, orgId],
       );
@@ -163,37 +257,295 @@ export class PharmacyService {
         });
       }
 
-      const res = await client.query<CreateDrugProfileQueryRow2>(
-        CREATE_DRUG_PROFILE_INSERT_DRUG_PROFILES_SQL,
-        [
-          orgId,
-          dto.product_id,
-          dto.generic_name.trim(),
-          dto.active_ingredient?.trim() ?? null,
-          dto.dosage_form,
-          dto.strength_description?.trim() ?? null,
-          dto.is_prescription_required ?? true,
-          dto.is_controlled_substance ?? false,
-          dto.controlled_schedule_code?.trim() ?? null,
-          dto.storage_requirements?.trim() ?? null,
-        ],
+      const existingRes = await client.query<ListPrescriptionsQueryRow>(
+        CREATE_DRUG_PROFILE_CHECK_EXISTING_SQL,
+        [dto.product_id, orgId],
       );
-      return { ...res.rows[0]!, product_name: pRes.rows[0].name };
+      if (existingRes.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Produk ini sudah memiliki profil obat. Gunakan aksi Ubah untuk memperbarui profil obat tersebut.',
+        });
+      }
+
+      try {
+        const res = await client.query<CreateDrugProfileQueryRow2>(
+          CREATE_DRUG_PROFILE_INSERT_DRUG_PROFILES_SQL,
+          [
+            orgId,
+            dto.product_id,
+            dto.generic_name.trim(),
+            dto.active_ingredient?.trim() || null,
+            dto.dosage_form,
+            dto.strength_description?.trim() || null,
+            dto.is_prescription_required ?? true,
+            dto.is_controlled_substance ?? false,
+            dto.controlled_schedule_code?.trim() || null,
+            dto.storage_requirements?.trim() || null,
+          ],
+        );
+        return {
+          ...res.rows[0]!,
+          product_name: pRes.rows[0].name,
+          product_sku: pRes.rows[0].sku,
+        };
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message:
+              'Produk ini sudah memiliki profil obat. Gunakan aksi Ubah untuk memperbarui profil obat tersebut.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async updateDrugProfile(
+    auth: AuthContext,
+    drugProfileId: string,
+    dto: UpdateDrugProfileDto,
+  ): Promise<DrugProfileView> {
+    const orgId = auth.organizationId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const sets = ['updated_at = NOW()'];
+      const vals: unknown[] = [drugProfileId, orgId];
+      let idx = 3;
+
+      if (dto.generic_name !== undefined) {
+        sets.push(`generic_name = $${idx++}`);
+        vals.push(dto.generic_name.trim());
+      }
+      if (dto.active_ingredient !== undefined) {
+        sets.push(`active_ingredient = $${idx++}`);
+        vals.push(dto.active_ingredient?.trim() || null);
+      }
+      if (dto.dosage_form !== undefined) {
+        sets.push(`dosage_form = $${idx++}`);
+        vals.push(dto.dosage_form);
+      }
+      if (dto.strength_description !== undefined) {
+        sets.push(`strength_description = $${idx++}`);
+        vals.push(dto.strength_description?.trim() || null);
+      }
+      if (dto.is_prescription_required !== undefined) {
+        sets.push(`is_prescription_required = $${idx++}`);
+        vals.push(dto.is_prescription_required);
+      }
+      if (dto.is_controlled_substance !== undefined) {
+        sets.push(`is_controlled_substance = $${idx++}`);
+        vals.push(dto.is_controlled_substance);
+      }
+      if (dto.controlled_schedule_code !== undefined) {
+        sets.push(`controlled_schedule_code = $${idx++}`);
+        vals.push(dto.controlled_schedule_code?.trim() || null);
+      }
+      if (dto.storage_requirements !== undefined) {
+        sets.push(`storage_requirements = $${idx++}`);
+        vals.push(dto.storage_requirements?.trim() || null);
+      }
+
+      const res = await client.query<DrugProfileView>(
+        buildUpdateDrugProfileSql(sets.join(', ')),
+        vals,
+      );
+      if (!res.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Profil obat tidak ditemukan.',
+        });
+      }
+      return res.rows[0];
+    });
+  }
+
+  async deleteDrugProfile(
+    auth: AuthContext,
+    drugProfileId: string,
+    correlationId?: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = auth.organizationId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockDrugProfileForDeleteRow>(
+        LOCK_DRUG_PROFILE_FOR_DELETE_SQL,
+        [drugProfileId, orgId],
+      );
+      const profile = lockRes.rows[0];
+      if (!profile) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Profil obat tidak ditemukan.',
+        });
+      }
+
+      const usageRes = await client.query<DrugProfileInteractionUsageRow>(
+        CHECK_DRUG_PROFILE_INTERACTION_USAGE_SQL,
+        [orgId, drugProfileId],
+      );
+      if (usageRes.rows[0]?.has_interactions) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Profil obat masih terhubung dengan aturan interaksi obat. Hapus aturan interaksi terkait terlebih dahulu.',
+        });
+      }
+
+      await client.query(DELETE_DRUG_PROFILE_SQL, [drugProfileId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? null,
+        actorUserId: auth.userId,
+        action: 'pharmacy.drug_profile.deleted',
+        resourceType: 'DRUG_PROFILE',
+        resourceId: drugProfileId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { product_id: profile.product_id, generic_name: profile.generic_name },
+      });
+
+      return { deleted: true, id: drugProfileId };
     });
   }
 
   async createDrugInteraction(auth: AuthContext, dto: CreateDrugInteractionDto) {
     const orgId = auth.organizationId as string;
+    if (dto.drug_profile_a_id === dto.drug_profile_b_id) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Profil obat A dan obat B harus berbeda.',
+      });
+    }
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query(CREATE_DRUG_INTERACTION_INSERT_DRUG_INTERACTION_RULES_SQL, [
+      try {
+        const res = await client.query(CREATE_DRUG_INTERACTION_INSERT_DRUG_INTERACTION_RULES_SQL, [
+          orgId,
+          dto.drug_profile_a_id,
+          dto.drug_profile_b_id,
+          dto.severity,
+          dto.clinical_guidance.trim(),
+          dto.requires_override ?? true,
+        ]);
+        return res.rows[0];
+      } catch (err) {
+        const pg = getPgErrorInfo(err);
+        if (pg.code === '23505') {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: 'Aturan interaksi untuk pasangan obat ini sudah terdaftar.',
+          });
+        }
+        if (pg.code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Salah satu profil obat tidak ditemukan.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async updateDrugInteraction(
+    auth: AuthContext,
+    interactionId: string,
+    dto: UpdateDrugInteractionDto,
+    correlationId?: string,
+  ): Promise<DrugInteractionRuleView> {
+    const orgId = auth.organizationId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const sets = ['updated_at = NOW()'];
+      const vals: unknown[] = [interactionId, orgId];
+      let idx = 3;
+
+      if (dto.severity !== undefined) {
+        sets.push(`severity = $${idx++}::"SeverityLevel"`);
+        vals.push(dto.severity);
+      }
+      if (dto.clinical_guidance !== undefined) {
+        sets.push(`clinical_guidance = $${idx++}`);
+        vals.push(dto.clinical_guidance.trim());
+      }
+      if (dto.requires_override !== undefined) {
+        sets.push(`requires_override = $${idx++}`);
+        vals.push(dto.requires_override);
+      }
+
+      const res = await client.query<DrugInteractionRuleView>(
+        buildUpdateDrugInteractionSql(sets.join(', ')),
+        vals,
+      );
+      const row = res.rows[0];
+      if (!row) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Aturan interaksi obat tidak ditemukan.',
+        });
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? null,
+        actorUserId: auth.userId,
+        action: 'pharmacy.drug_interaction.updated',
+        resourceType: 'DRUG_INTERACTION_RULE',
+        resourceId: interactionId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { severity: row.severity, requires_override: row.requires_override },
+      });
+
+      return row;
+    });
+  }
+
+  async deleteDrugInteraction(
+    auth: AuthContext,
+    interactionId: string,
+    correlationId?: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = auth.organizationId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const res = await client.query<DeleteDrugInteractionRow>(DELETE_DRUG_INTERACTION_SQL, [
+        interactionId,
         orgId,
-        dto.drug_profile_a_id,
-        dto.drug_profile_b_id,
-        dto.severity,
-        dto.clinical_guidance.trim(),
-        dto.requires_override ?? true,
       ]);
-      return res.rows[0];
+      const deleted = res.rows[0];
+      if (!deleted) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Aturan interaksi obat tidak ditemukan.',
+        });
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? null,
+        actorUserId: auth.userId,
+        action: 'pharmacy.drug_interaction.deleted',
+        resourceType: 'DRUG_INTERACTION_RULE',
+        resourceId: interactionId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          drug_profile_a_id: deleted.drug_profile_a_id,
+          drug_profile_b_id: deleted.drug_profile_b_id,
+        },
+      });
+
+      return { deleted: true, id: interactionId };
     });
   }
 
@@ -204,13 +556,21 @@ export class PharmacyService {
     query: { page?: string; page_size?: string } = {},
   ): Promise<{ items: PrescriptionView[] } | EnvelopedPayload<{ items: PrescriptionView[] }>> {
     const orgId = auth.organizationId as string;
+    const trimmedStatus = status?.trim();
+    if (trimmedStatus && !(PRESCRIPTION_STATUSES as readonly string[]).includes(trimmedStatus)) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Filter status resep tidak valid.',
+      });
+    }
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['organization_id = $1'];
       const vals: unknown[] = [orgId];
       let idx = 2;
-      if (status) {
+      if (trimmedStatus) {
         conds.push(`status = $${idx++}::"PrescriptionStatus"`);
-        vals.push(status);
+        vals.push(trimmedStatus);
       }
       if (petId) {
         conds.push(`pet_id = $${idx++}`);
@@ -271,6 +631,8 @@ export class PharmacyService {
         });
       }
 
+      await this.validatePrescriptionItemsInTx(client, orgId, dto.items);
+
       const rxRes = await client.query<ListPrescriptionsQueryRow>(
         CREATE_PRESCRIPTION_INSERT_PRESCRIPTIONS_SQL,
         [
@@ -285,17 +647,28 @@ export class PharmacyService {
       );
       const id = rxRes.rows[0]!.id;
 
-      for (const item of dto.items) {
-        await client.query(CREATE_PRESCRIPTION_INSERT_PRESCRIPTION_ITEMS_SQL, [
-          orgId,
-          id,
-          item.product_id,
-          item.product_variant_id ?? null,
-          item.unit_of_measure_id ?? null,
-          item.instructions.trim(),
-          item.dosage_notes?.trim() ?? null,
-          item.quantity_prescribed,
-        ]);
+      try {
+        for (const item of dto.items) {
+          await client.query(CREATE_PRESCRIPTION_INSERT_PRESCRIPTION_ITEMS_SQL, [
+            orgId,
+            id,
+            item.product_id,
+            item.product_variant_id ?? null,
+            item.unit_of_measure_id ?? null,
+            item.instructions.trim(),
+            item.dosage_notes?.trim() ?? null,
+            item.quantity_prescribed,
+          ]);
+        }
+      } catch (err) {
+        if (getPgErrorInfo(err).code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Varian obat atau satuan ukur tidak ditemukan pada organisasi aktif.',
+          });
+        }
+        throw err;
       }
 
       await this.audit.recordInTx(client, {
@@ -313,6 +686,187 @@ export class PharmacyService {
     });
 
     return this.getPrescriptionById(auth, rxId, { correlationId });
+  }
+
+  async updatePrescription(
+    auth: AuthContext,
+    rxId: string,
+    dto: UpdatePrescriptionDto,
+    correlationId?: string,
+  ): Promise<PrescriptionView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const res = await client.query<AuthorizePrescriptionQueryRow>(
+        AUTHORIZE_PRESCRIPTION_SELECT_PRESCRIPTIONS_SQL,
+        [rxId, orgId],
+      );
+      const rx = res.rows[0];
+      if (!rx) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Resep tidak ditemukan.',
+        });
+      }
+      if (rx.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Resep milik cabang lain.',
+        });
+      }
+      if (rx.version !== dto.version) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'OPTIMISTIC_LOCK_CONFLICT',
+          subCode: 'STALE_VERSION',
+          message: 'Versi resep sudah berubah.',
+        });
+      }
+      if (rx.status !== 'DRAFT') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: `Hanya resep berstatus DRAFT yang dapat diubah (status saat ini: ${rx.status}).`,
+        });
+      }
+
+      if (dto.items !== undefined) {
+        await this.validatePrescriptionItemsInTx(client, orgId, dto.items);
+        await client.query(DELETE_PRESCRIPTION_ITEMS_BY_RX_SQL, [orgId, rxId]);
+        try {
+          for (const item of dto.items) {
+            await client.query(CREATE_PRESCRIPTION_INSERT_PRESCRIPTION_ITEMS_SQL, [
+              orgId,
+              rxId,
+              item.product_id,
+              item.product_variant_id ?? null,
+              item.unit_of_measure_id ?? null,
+              item.instructions.trim(),
+              item.dosage_notes?.trim() ?? null,
+              item.quantity_prescribed,
+            ]);
+          }
+        } catch (err) {
+          if (getPgErrorInfo(err).code === '23503') {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Varian obat atau satuan ukur tidak ditemukan pada organisasi aktif.',
+            });
+          }
+          throw err;
+        }
+      }
+
+      const sets = ['version = version + 1', 'updated_at = NOW()'];
+      const vals: unknown[] = [rxId, orgId];
+      let idx = 3;
+
+      if (dto.expires_at !== undefined) {
+        sets.push(`expires_at = $${idx++}::timestamptz`);
+        vals.push(dto.expires_at ?? null);
+      }
+      if (dto.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        vals.push(dto.notes?.trim() || null);
+      }
+
+      await client.query(buildUpdatePrescriptionSql(sets.join(', ')), vals);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'pharmacy.prescription.updated',
+        resourceType: 'PRESCRIPTION',
+        resourceId: rxId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          version: rx.version + 1,
+          items_replaced: dto.items !== undefined,
+          item_count: dto.items?.length,
+        },
+      });
+    });
+
+    return this.getPrescriptionById(auth, rxId, { correlationId });
+  }
+
+  async deletePrescription(
+    auth: AuthContext,
+    rxId: string,
+    correlationId?: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockPrescriptionForDeleteRow>(
+        LOCK_PRESCRIPTION_FOR_DELETE_SQL,
+        [rxId, orgId],
+      );
+      const rx = lockRes.rows[0];
+      if (!rx) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Resep tidak ditemukan.',
+        });
+      }
+      if (rx.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Resep milik cabang lain.',
+        });
+      }
+      if (rx.status !== 'DRAFT') {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: `Hanya resep berstatus DRAFT yang dapat dihapus (status saat ini: ${rx.status}).`,
+        });
+      }
+
+      const usageRes = await client.query<PrescriptionUsageRow>(CHECK_PRESCRIPTION_USAGE_SQL, [
+        orgId,
+        rxId,
+      ]);
+      const usage = usageRes.rows[0];
+      if (usage?.has_dispensings || usage?.has_compounding || usage?.has_mar) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Resep tidak dapat dihapus karena masih terhubung dengan catatan dispensing, batch racikan, atau pemberian obat (MAR).',
+        });
+      }
+
+      await client.query(DELETE_PRESCRIPTION_ITEMS_BY_RX_SQL, [orgId, rxId]);
+      await client.query(DELETE_PRESCRIPTION_SQL, [rxId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'pharmacy.prescription.deleted',
+        resourceType: 'PRESCRIPTION',
+        resourceId: rxId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { pet_id: rx.pet_id, previous_status: rx.status },
+      });
+
+      return { deleted: true, id: rxId };
+    });
   }
 
   async getPrescriptionById(
@@ -886,6 +1440,15 @@ export class PharmacyService {
                   p.product_variant_id === item.product_variant_id &&
                   p.batch_id === item.product_batch_id,
               );
+              const balanceAfter =
+                matched?.balance_after ??
+                (await this.resolveWarehouseStockBalanceInTx(
+                  client,
+                  orgId,
+                  disp.warehouse_id,
+                  item.product_variant_id,
+                  item.product_batch_id,
+                ));
               await client.query(CONFIRM_DISPENSING_INSERT_CONTROLLED_MEDICINE_LOGS_SQL, [
                 orgId,
                 branchId,
@@ -893,7 +1456,7 @@ export class PharmacyService {
                 item.product_variant_id,
                 item.product_batch_id,
                 `-${item.quantity}`,
-                matched?.balance_after ?? '0',
+                balanceAfter,
                 dispensingId,
                 auth.userId,
               ]);
@@ -965,6 +1528,85 @@ export class PharmacyService {
         payload: dto,
         statusCode: 201,
         handler: async () => {
+          // 0. Validasi dosis positif
+          const dosePosRes = await client.query<MarDosePosCheckRow>(CHECK_MAR_DOSE_POS_SQL, [
+            dto.dose_quantity,
+          ]);
+          if (!dosePosRes.rows[0]?.is_pos) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'VALIDATION_ERROR',
+              message: 'Jumlah dosis pemberian obat harus lebih besar dari nol.',
+            });
+          }
+
+          // 0b. Validasi referensi pasien, sesi rawat inap, dan resep milik tenant/pasien aktif
+          const petRes = await client.query<ListPrescriptionsQueryRow>(
+            SELECT_ACTIVE_PET_BY_ID_SQL,
+            [dto.pet_id, orgId],
+          );
+          if (!petRes.rows[0]) {
+            throw new DomainException({
+              status: HttpStatus.NOT_FOUND,
+              code: 'RESOURCE_NOT_FOUND',
+              message: 'Pasien hewan tidak ditemukan.',
+            });
+          }
+
+          if (dto.admission_id) {
+            const admRes = await client.query<ListPrescriptionsQueryRow>(
+              SELECT_ADMISSION_FOR_MAR_SQL,
+              [dto.admission_id, orgId, branchId, dto.pet_id],
+            );
+            if (!admRes.rows[0]) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message:
+                  'Sesi rawat inap tidak ditemukan atau bukan milik pasien dan cabang aktif.',
+              });
+            }
+          }
+
+          if (dto.prescription_id) {
+            const rxRes = await client.query<ListPrescriptionsQueryRow>(
+              SELECT_PRESCRIPTION_FOR_MAR_SQL,
+              [dto.prescription_id, orgId, dto.pet_id],
+            );
+            if (!rxRes.rows[0]) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message: 'Resep tidak ditemukan atau bukan milik pasien yang dipilih.',
+              });
+            }
+          }
+
+          let rxItem: MarPrescriptionItemCheckRow | undefined;
+          if (dto.prescription_item_id) {
+            const rxItemRes = await client.query<MarPrescriptionItemCheckRow>(
+              SELECT_PRESCRIPTION_ITEM_FOR_MAR_SQL,
+              [dto.prescription_item_id, orgId, dto.pet_id],
+            );
+            rxItem = rxItemRes.rows[0];
+            if (!rxItem || (dto.prescription_id && rxItem.prescription_id !== dto.prescription_id)) {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message:
+                  'Item resep tidak ditemukan atau tidak sesuai dengan resep dan pasien yang dipilih.',
+              });
+            }
+            if (rxItem.product_variant_id && rxItem.product_variant_id !== dto.product_variant_id) {
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                message:
+                  'Varian obat yang diberikan tidak sesuai dengan varian spesifik pada item resep yang dipilih.',
+              });
+            }
+          }
+
           // 1. Validasi gudang sumber milik cabang aktif & aktif
           if (dto.source_warehouse_id) {
             const whRes = await client.query<CreateDispensingQueryRow2>(
@@ -1000,6 +1642,14 @@ export class PharmacyService {
               status: HttpStatus.NOT_FOUND,
               code: 'RESOURCE_NOT_FOUND',
               message: 'Varian obat tidak ditemukan.',
+            });
+          }
+          if (rxItem && variant.product_id !== rxItem.product_id) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message:
+                'Varian obat yang diberikan tidak sesuai dengan produk obat pada item resep yang dipilih.',
             });
           }
           if ((variant.track_batch || variant.track_expiry) && !dto.product_batch_id) {
@@ -1060,28 +1710,79 @@ export class PharmacyService {
             });
           }
 
-          const ins = await client.query<RecordMedicationAdministrationQueryRow>(
-            RECORD_MEDICATION_ADMINISTRATION_INSERT_MEDICATION_ADMINISTRATIONS_SQL,
-            [
-              orgId,
-              branchId,
-              dto.pet_id,
-              dto.admission_id ?? null,
-              dto.prescription_id ?? null,
-              dto.prescription_item_id ?? null,
-              dto.product_variant_id,
-              dto.product_batch_id ?? null,
-              dto.source_warehouse_id ?? null,
-              dto.dose_quantity,
-              dto.dose_unit.trim(),
-              dto.route,
-              auth.userId,
-              dto.notes?.trim() ?? null,
-            ],
+          // 3. Guard anti-double-click 5 menit untuk pasien, varian, dan dosis yang identik
+          const dupMarRes = await client.query<RecordMedicationAdministrationQueryRow>(
+            CHECK_RECENT_DUPLICATE_MAR_SQL,
+            [orgId, branchId, dto.pet_id, dto.product_variant_id, dto.dose_quantity],
           );
+          if (dupMarRes.rows[0]) {
+            throw new DomainException({
+              status: HttpStatus.CONFLICT,
+              code: 'CONFLICT',
+              message:
+                'Pemberian obat untuk pasien, varian, dan dosis yang sama baru saja tercatat dalam 5 menit terakhir. Periksa daftar MAR atau ubah catatan yang ada.',
+            });
+          }
+
+          // 4. Validasi ketersediaan stok gudang (on_hand - reserved >= dose_quantity) sebelum memotong stok
+          if (dto.source_warehouse_id) {
+            const stockCheckRes = await client.query<MarStockAvailabilityRow>(
+              CHECK_MAR_STOCK_AVAILABILITY_SQL,
+              [
+                orgId,
+                dto.source_warehouse_id,
+                dto.product_variant_id,
+                dto.product_batch_id ?? null,
+                dto.dose_quantity,
+              ],
+            );
+            const stockRow = stockCheckRes.rows[0];
+            if (!stockRow || stockRow.is_insufficient) {
+              const availableNum = stockRow ? Number(stockRow.available_qty) : 0;
+              throw new DomainException({
+                status: HttpStatus.UNPROCESSABLE_ENTITY,
+                code: 'BUSINESS_RULE_VIOLATION',
+                subCode: 'INSUFFICIENT_STOCK',
+                message: `Stok gudang tidak mencukupi untuk pemberian obat ini (stok tersedia: ${availableNum}, dosis diminta: ${Number(dto.dose_quantity)}).`,
+              });
+            }
+          }
+
+          let ins;
+          try {
+            ins = await client.query<RecordMedicationAdministrationQueryRow>(
+              RECORD_MEDICATION_ADMINISTRATION_INSERT_MEDICATION_ADMINISTRATIONS_SQL,
+              [
+                orgId,
+                branchId,
+                dto.pet_id,
+                dto.admission_id ?? null,
+                dto.prescription_id ?? null,
+                dto.prescription_item_id ?? null,
+                dto.product_variant_id,
+                dto.product_batch_id ?? null,
+                dto.source_warehouse_id ?? null,
+                dto.dose_quantity,
+                dto.dose_unit.trim(),
+                dto.route,
+                auth.userId,
+                dto.notes?.trim() ?? null,
+              ],
+            );
+          } catch (err) {
+            if (getPgErrorInfo(err).code === '23503') {
+              throw new DomainException({
+                status: HttpStatus.NOT_FOUND,
+                code: 'RESOURCE_NOT_FOUND',
+                message:
+                  'Referensi pasien, rawat inap, resep, varian obat, batch, atau gudang tidak ditemukan.',
+              });
+            }
+            throw err;
+          }
           const rec = ins.rows[0]!;
 
-          let balanceAfter = '0';
+          let balanceAfter: string | null = null;
           if (dto.source_warehouse_id) {
             const posted = await this.inventory.postMovementsInTx(client, {
               organizationId: orgId,
@@ -1101,10 +1802,19 @@ export class PharmacyService {
                 },
               ],
             });
-            balanceAfter = posted[0]?.balance_after ?? '0';
+            balanceAfter = posted[0]?.balance_after ?? null;
           }
 
           if (variant.is_controlled && logWarehouseId) {
+            const resolvedBalance =
+              balanceAfter ??
+              (await this.resolveWarehouseStockBalanceInTx(
+                client,
+                orgId,
+                logWarehouseId,
+                dto.product_variant_id,
+                dto.product_batch_id ?? null,
+              ));
             await client.query(INSERT_CONTROLLED_MED_ADMIN_LOG_SQL, [
               orgId,
               branchId,
@@ -1112,7 +1822,7 @@ export class PharmacyService {
               dto.product_variant_id,
               dto.product_batch_id ?? null,
               `-${dto.dose_quantity}`,
-              balanceAfter,
+              resolvedBalance,
               rec.id,
               auth.userId,
             ]);
@@ -1122,6 +1832,7 @@ export class PharmacyService {
             id: rec.id,
             pet_id: dto.pet_id,
             product_variant_id: dto.product_variant_id,
+            source_warehouse_id: dto.source_warehouse_id ?? null,
             dose_quantity: dto.dose_quantity,
             dose_unit: dto.dose_unit,
             route: dto.route,
@@ -1134,6 +1845,238 @@ export class PharmacyService {
     return exec.body;
   }
 
+  async updateMedicationAdministration(
+    auth: AuthContext,
+    marId: string,
+    dto: UpdateMedicationAdministrationDto,
+    correlationId?: string,
+  ): Promise<MedicationAdministrationView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockMedAdminRow>(
+        LOCK_MEDICATION_ADMINISTRATION_FOR_UPDATE_SQL,
+        [marId, orgId],
+      );
+      const rec = lockRes.rows[0];
+      if (!rec) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Catatan pemberian obat (MAR) tidak ditemukan.',
+        });
+      }
+      if (rec.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Catatan MAR milik cabang lain.',
+        });
+      }
+
+      const sets: string[] = [];
+      const vals: unknown[] = [marId, orgId];
+      let idx = 3;
+
+      if (dto.dose_quantity !== undefined) {
+        const cmpRes = await client.query<MarDoseCompareRow>(CHECK_MAR_DOSE_CHANGE_SQL, [
+          dto.dose_quantity,
+          rec.dose_quantity,
+        ]);
+        const cmp = cmpRes.rows[0];
+        if (!cmp?.is_pos) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Jumlah dosis pemberian obat harus lebih besar dari nol.',
+          });
+        }
+        if ((rec.source_warehouse_id !== null || rec.has_controlled_log) && cmp.is_changed) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message:
+              'Catatan MAR yang sudah memotong stok gudang atau tercatat pada buku besar obat terkontrol tidak dapat diubah jumlah dosisnya secara langsung. Gunakan tombol Hapus (jurnal pembalik akan dibuat otomatis) lalu catat ulang dosis yang benar.',
+          });
+        }
+        if (rec.source_warehouse_id === null && !rec.has_controlled_log && cmp.is_changed) {
+          sets.push(`dose_quantity = $${idx++}::numeric(20,6)`);
+          vals.push(dto.dose_quantity);
+        }
+      }
+
+      if (dto.dose_unit !== undefined) {
+        sets.push(`dose_unit = $${idx++}`);
+        vals.push(dto.dose_unit.trim());
+      }
+      if (dto.route !== undefined) {
+        sets.push(`route = $${idx++}::"AdministrationRoute"`);
+        vals.push(dto.route);
+      }
+      if (dto.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        vals.push(dto.notes?.trim() || null);
+      }
+
+      if (sets.length > 0) {
+        await client.query(buildUpdateMedicationAdministrationSql(sets.join(', ')), vals);
+      }
+
+      const loadedRes = await client.query<ListMedicationAdministrationsQueryRow>(
+        LOAD_MEDICATION_ADMINISTRATION_BY_ID_SQL,
+        [marId, orgId],
+      );
+      const updated = loadedRes.rows[0]!;
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'pharmacy.mar.updated',
+        resourceType: 'MEDICATION_ADMINISTRATION',
+        resourceId: marId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          pet_id: rec.pet_id,
+          product_variant_id: rec.product_variant_id,
+          source_warehouse_id: rec.source_warehouse_id,
+          dose_quantity: updated.dose_quantity,
+          dose_unit: updated.dose_unit,
+          route: updated.route,
+        },
+      });
+
+      return {
+        ...updated,
+        administered_at: updated.administered_at.toISOString(),
+      };
+    });
+  }
+
+  async deleteMedicationAdministration(
+    auth: AuthContext,
+    marId: string,
+    correlationId?: string,
+  ): Promise<{ deleted: true; id: string; stock_reversed: boolean }> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockMedAdminRow>(
+        LOCK_MEDICATION_ADMINISTRATION_FOR_UPDATE_SQL,
+        [marId, orgId],
+      );
+      const rec = lockRes.rows[0];
+      if (!rec) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Catatan pemberian obat (MAR) tidak ditemukan.',
+        });
+      }
+      if (rec.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Catatan MAR milik cabang lain.',
+        });
+      }
+
+      let balanceAfter: string | null = null;
+      let logWarehouseId: string | null = rec.source_warehouse_id;
+
+      if (rec.source_warehouse_id !== null) {
+        const posted = await this.inventory.postMovementsInTx(client, {
+          organizationId: orgId,
+          actorUserId: auth.userId,
+          correlationId,
+          lines: [
+            {
+              warehouseId: rec.source_warehouse_id,
+              branchId,
+              productVariantId: rec.product_variant_id,
+              batchId: rec.product_batch_id,
+              movementType: 'RETURN',
+              quantityDelta: String(rec.dose_quantity),
+              referenceType: 'MED_ADMIN_REVERSAL',
+              referenceId: rec.id,
+              reason: 'Pembalik pembatalan catatan MAR',
+            },
+          ],
+        });
+        balanceAfter = posted[0]?.balance_after ?? null;
+      } else if (rec.product_batch_id !== null) {
+        const batchWhRes = await client.query<ProductBatchWarehouseRow>(
+          SELECT_PRODUCT_BATCH_WAREHOUSE_SQL,
+          [rec.product_batch_id, orgId],
+        );
+        logWarehouseId = batchWhRes.rows[0]?.warehouse_id ?? rec.controlled_log_warehouse_id;
+      } else if (rec.has_controlled_log) {
+        logWarehouseId = rec.controlled_log_warehouse_id;
+      }
+
+      const controlledLogReversed = Boolean(logWarehouseId && rec.has_controlled_log);
+      if (controlledLogReversed && logWarehouseId) {
+        const resolvedBalance =
+          balanceAfter ??
+          (await this.resolveWarehouseStockBalanceInTx(
+            client,
+            orgId,
+            logWarehouseId,
+            rec.product_variant_id,
+            rec.product_batch_id,
+          ));
+        await client.query(INSERT_CONTROLLED_MED_ADMIN_REVERSAL_LOG_SQL, [
+          orgId,
+          branchId,
+          logWarehouseId,
+          rec.product_variant_id,
+          rec.product_batch_id,
+          String(rec.dose_quantity),
+          resolvedBalance,
+          rec.id,
+          auth.userId,
+        ]);
+      }
+
+      await client.query(DELETE_MEDICATION_ADMINISTRATION_SQL, [marId, orgId]);
+
+      const stockReversed = Boolean(rec.source_warehouse_id);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'pharmacy.mar.deleted',
+        resourceType: 'MEDICATION_ADMINISTRATION',
+        resourceId: marId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          stock_reversed: stockReversed,
+          controlled_log_reversed: controlledLogReversed,
+          previous: {
+            pet_id: rec.pet_id,
+            product_variant_id: rec.product_variant_id,
+            product_batch_id: rec.product_batch_id,
+            source_warehouse_id: rec.source_warehouse_id,
+            dose_quantity: rec.dose_quantity,
+            dose_unit: rec.dose_unit,
+            route: rec.route,
+            administered_at: rec.administered_at.toISOString(),
+            notes: rec.notes,
+          },
+        },
+      });
+
+      return { deleted: true, id: marId, stock_reversed: stockReversed };
+    });
+  }
+
   async listFefoBatches(
     auth: AuthContext,
     warehouseId?: string,
@@ -1143,16 +2086,23 @@ export class PharmacyService {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const conds = ['pb.organization_id = $1', 'w.branch_id = $2', 'sb.quantity_on_hand > 0'];
+      const conds = [
+        'pb.organization_id = $1',
+        'w.branch_id = $2',
+        'w.deleted_at IS NULL',
+        'sb.quantity_on_hand > 0',
+      ];
       const vals: unknown[] = [orgId, branchId];
       let idx = 3;
-      if (warehouseId) {
+      const cleanWarehouseId = warehouseId?.trim();
+      if (cleanWarehouseId) {
         conds.push(`pb.warehouse_id = $${idx++}`);
-        vals.push(warehouseId);
+        vals.push(cleanWarehouseId);
       }
-      if (productVariantId) {
+      const cleanVariantId = productVariantId?.trim();
+      if (cleanVariantId) {
         conds.push(`pb.product_variant_id = $${idx++}`);
-        vals.push(productVariantId);
+        vals.push(cleanVariantId);
       }
       const { rows, meta } = await queryPaginatedRows<ListFefoBatchesQueryRow>(
         client,
@@ -1162,16 +2112,42 @@ export class PharmacyService {
         query.page_size,
         { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      const items = rows.map((r) => ({ ...r, expires_at: formatDateOnly(r.expires_at) }));
+      const items = rows.map((r) => ({
+        ...r,
+        batch_id: r.batch_id || r.id,
+        expires_at: formatDateOnly(r.expires_at),
+      }));
       return wrapOptionalPagination({ items }, meta);
     });
   }
 
-  async listDrugInteractions(auth: AuthContext): Promise<{ items: DrugInteractionRuleView[] }> {
+  async listDrugInteractions(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: DrugInteractionRuleView[] } | EnvelopedPayload<{ items: DrugInteractionRuleView[] }>
+  > {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<DrugInteractionRuleView>(LIST_DRUG_INTERACTIONS_SQL, [orgId]);
-      return { items: res.rows };
+      const conds = ['dir.organization_id = $1', 'dir.is_active = true'];
+      const vals: unknown[] = [orgId];
+      let idx = 2;
+      if (query.q?.trim()) {
+        conds.push(
+          `(dpa.generic_name ILIKE $${idx} OR dpb.generic_name ILIKE $${idx} OR dir.clinical_guidance ILIKE $${idx} OR dir.severity::text ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+      const { rows, meta } = await queryPaginatedRows<DrugInteractionRuleView>(
+        client,
+        buildListDrugInteractionsSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
+      );
+      return wrapOptionalPagination({ items: rows }, meta);
     });
   }
 
@@ -1225,20 +2201,38 @@ export class PharmacyService {
     });
   }
 
-  async listRecalls(auth: AuthContext): Promise<{ items: MedicationRecallView[] }> {
+  async listRecalls(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: MedicationRecallView[] } | EnvelopedPayload<{ items: MedicationRecallView[] }>
+  > {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListRecallsQueryRow>(
-        LIST_RECALLS_SELECT_MEDICATION_RECALLS_SQL,
-        [orgId],
+      const conds = ['mr.organization_id = $1'];
+      const vals: unknown[] = [orgId];
+      let idx = 2;
+      if (query.q?.trim()) {
+        conds.push(
+          `(pv.name ILIKE $${idx} OR mr.batch_number ILIKE $${idx} OR mr.recall_reason ILIKE $${idx} OR COALESCE(mr.authority_ref, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+      const { rows, meta } = await queryPaginatedRows<ListRecallsQueryRow>(
+        client,
+        buildListRecallsSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          issued_at: r.issued_at.toISOString(),
-          resolved_at: r.resolved_at ? r.resolved_at.toISOString() : null,
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        issued_at: r.issued_at.toISOString(),
+        resolved_at: r.resolved_at ? r.resolved_at.toISOString() : null,
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -1259,6 +2253,28 @@ export class PharmacyService {
           code: 'RESOURCE_NOT_FOUND',
           message: 'Varian obat tidak ditemukan.',
         });
+      }
+
+      if (dto.product_batch_id) {
+        const batchRes = await client.query<ProductBatchValidationRow>(
+          SELECT_PRODUCT_BATCH_FOR_CLINICAL_USE_SQL,
+          [dto.product_batch_id, orgId],
+        );
+        const batch = batchRes.rows[0];
+        if (!batch) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Batch obat tidak ditemukan pada organisasi aktif.',
+          });
+        }
+        if (batch.product_variant_id !== dto.product_variant_id) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Batch obat yang dipilih tidak sesuai dengan varian produk yang ditarik.',
+          });
+        }
       }
 
       // Tandai seluruh batch yang cocok sebagai is_recalled = true secara atomik
@@ -1312,21 +2328,39 @@ export class PharmacyService {
   // OBAT RACIKAN / COMPOUNDING (ADR-0015)
   // ===========================================================================
 
-  async listCompoundingFormulas(auth: AuthContext): Promise<{ items: CompoundingFormulaView[] }> {
+  async listCompoundingFormulas(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<
+    { items: CompoundingFormulaView[] } | EnvelopedPayload<{ items: CompoundingFormulaView[] }>
+  > {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListCompoundingFormulasQueryRow>(
-        LIST_COMPOUNDING_FORMULAS_SQL,
-        [orgId],
+      const conds = ['organization_id = $1'];
+      const vals: unknown[] = [orgId];
+      let idx = 2;
+      if (query.q?.trim()) {
+        conds.push(
+          `(code ILIKE $${idx} OR name ILIKE $${idx} OR dosage_form ILIKE $${idx} OR strength_label ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+      const { rows, meta } = await queryPaginatedRows<ListCompoundingFormulasQueryRow>(
+        client,
+        buildListCompoundingFormulasSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          created_at: r.created_at.toISOString(),
-          updated_at: r.updated_at.toISOString(),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        created_at: r.created_at.toISOString(),
+        updated_at: r.updated_at.toISOString(),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
@@ -1344,14 +2378,60 @@ export class PharmacyService {
       });
     }
 
+    const trimmedName = dto.name.trim();
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const dupNameRes = await client.query<ListPrescriptionsQueryRow>(
+        CHECK_COMPOUNDING_FORMULA_NAME_EXISTS_SQL,
+        [orgId, trimmedName],
+      );
+      if (dupNameRes.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: `Nama formula racikan '${trimmedName}' sudah terdaftar.`,
+        });
+      }
+
+      const manualCode = normalizeManualCode(dto.code);
+      let finalCode: string;
+      if (manualCode) {
+        const dupCodeRes = await client.query<ListPrescriptionsQueryRow>(
+          CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_SQL,
+          [orgId, manualCode],
+        );
+        if (dupCodeRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode formula racikan '${manualCode}' sudah terdaftar pada organisasi ini.`,
+          });
+        }
+        finalCode = manualCode;
+      } else {
+        finalCode = await generateUniqueCodeInTx(client, {
+          prefix: 'CMP',
+          segment: abbreviateCodeSegment(trimmedName, 3, 'RCK'),
+          padLength: 3,
+          alwaysIncludeSequence: true,
+          maxCodeLength: 40,
+          existsCheck: async (candidate, tx) => {
+            const existsRes = await tx.query<ListPrescriptionsQueryRow>(
+              CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_SQL,
+              [orgId, candidate],
+            );
+            return Boolean(existsRes.rows[0]);
+          },
+        });
+      }
+
       try {
         const res = await client.query<ListCompoundingFormulasQueryRow>(
           INSERT_COMPOUNDING_FORMULA_SQL,
           [
             orgId,
-            dto.code.trim().toUpperCase(),
-            dto.name.trim(),
+            finalCode,
+            trimmedName,
             dto.dosage_form.trim().toUpperCase(),
             dto.strength_label.trim(),
             JSON.stringify(dto.ingredients_json),
@@ -1391,15 +2471,211 @@ export class PharmacyService {
     });
   }
 
+  async updateCompoundingFormula(
+    auth: AuthContext,
+    formulaId: string,
+    dto: UpdateCompoundingFormulaDto,
+    correlationId?: string,
+  ): Promise<CompoundingFormulaView> {
+    const orgId = auth.organizationId as string;
+    if (
+      dto.ingredients_json !== undefined &&
+      (typeof dto.ingredients_json !== 'object' || dto.ingredients_json === null)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'ingredients_json harus berupa array atau objek JSON komposisi bahan.',
+      });
+    }
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const sets = ['updated_at = NOW()'];
+      const vals: unknown[] = [formulaId, orgId];
+      let idx = 3;
+
+      if (dto.code !== undefined) {
+        const normalizedCode = normalizeManualCode(dto.code);
+        if (!normalizedCode) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Kode formula racikan tidak boleh kosong.',
+          });
+        }
+        const dupCodeRes = await client.query<ListPrescriptionsQueryRow>(
+          CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_EXCL_SQL,
+          [orgId, normalizedCode, formulaId],
+        );
+        if (dupCodeRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode formula racikan '${normalizedCode}' sudah terdaftar pada organisasi ini.`,
+          });
+        }
+        sets.push(`code = $${idx++}`);
+        vals.push(normalizedCode);
+      }
+      if (dto.name !== undefined) {
+        const trimmedName = dto.name.trim();
+        const dupNameRes = await client.query<ListPrescriptionsQueryRow>(
+          CHECK_COMPOUNDING_FORMULA_NAME_EXISTS_EXCL_SQL,
+          [orgId, trimmedName, formulaId],
+        );
+        if (dupNameRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Nama formula racikan '${trimmedName}' sudah terdaftar.`,
+          });
+        }
+        sets.push(`name = $${idx++}`);
+        vals.push(trimmedName);
+      }
+      if (dto.dosage_form !== undefined) {
+        sets.push(`dosage_form = $${idx++}`);
+        vals.push(dto.dosage_form.trim().toUpperCase());
+      }
+      if (dto.strength_label !== undefined) {
+        sets.push(`strength_label = $${idx++}`);
+        vals.push(dto.strength_label.trim());
+      }
+      if (dto.ingredients_json !== undefined) {
+        sets.push(`ingredients_json = $${idx++}::jsonb`);
+        vals.push(JSON.stringify(dto.ingredients_json));
+      }
+      if (dto.beyond_use_days !== undefined) {
+        sets.push(`beyond_use_days = $${idx++}`);
+        vals.push(dto.beyond_use_days);
+      }
+      if (dto.instructions !== undefined) {
+        sets.push(`instructions = $${idx++}`);
+        vals.push(dto.instructions?.trim() || null);
+      }
+      if (dto.is_active !== undefined) {
+        sets.push(`is_active = $${idx++}`);
+        vals.push(dto.is_active);
+      }
+
+      try {
+        const res = await client.query<ListCompoundingFormulasQueryRow>(
+          buildUpdateCompoundingFormulaSql(sets.join(', ')),
+          vals,
+        );
+        const row = res.rows[0];
+        if (!row) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Formula racikan tidak ditemukan.',
+          });
+        }
+
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId: auth.activeBranchId ?? null,
+          actorUserId: auth.userId,
+          action: 'pharmacy.compounding.formula_updated',
+          resourceType: 'COMPOUNDING_FORMULA',
+          resourceId: formulaId,
+          outcome: 'SUCCESS',
+          correlationId,
+          metadata: { code: row.code, is_active: row.is_active },
+        });
+
+        return {
+          ...row,
+          created_at: row.created_at.toISOString(),
+          updated_at: row.updated_at.toISOString(),
+        };
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: 'Kode formula racikan sudah terdaftar pada organisasi ini.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async deleteCompoundingFormula(
+    auth: AuthContext,
+    formulaId: string,
+    correlationId?: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = auth.organizationId as string;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockCompoundingFormulaForDeleteRow>(
+        LOCK_COMPOUNDING_FORMULA_FOR_DELETE_SQL,
+        [formulaId, orgId],
+      );
+      const formula = lockRes.rows[0];
+      if (!formula) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Formula racikan tidak ditemukan.',
+        });
+      }
+
+      const usageRes = await client.query<CompoundingFormulaUsageRow>(
+        CHECK_COMPOUNDING_FORMULA_USAGE_SQL,
+        [orgId, formulaId],
+      );
+      if (usageRes.rows[0]?.has_records) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Formula racikan ini sudah memiliki riwayat batch peracikan sehingga tidak dapat dihapus.',
+        });
+      }
+
+      await client.query(DELETE_COMPOUNDING_FORMULA_SQL, [formulaId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? null,
+        actorUserId: auth.userId,
+        action: 'pharmacy.compounding.formula_deleted',
+        resourceType: 'COMPOUNDING_FORMULA',
+        resourceId: formulaId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { code: formula.code, name: formula.name },
+      });
+
+      return { deleted: true, id: formulaId };
+    });
+  }
+
   async listCompoundingRecords(
     auth: AuthContext,
     formulaId?: string,
     petId?: string,
-    query: { page?: string; page_size?: string } = {},
+    query: { page?: string; page_size?: string; requested_branch_id?: string } = {},
   ): Promise<
     { items: CompoundingRecordView[] } | EnvelopedPayload<{ items: CompoundingRecordView[] }>
   > {
     const orgId = auth.organizationId as string;
+    const requestedBranchId = query.requested_branch_id?.trim() || null;
+    if (auth.branchScopeMode === 'EXPLICIT') {
+      if (
+        (requestedBranchId && !auth.allowedBranchIds.includes(requestedBranchId)) ||
+        (auth.activeBranchId && !auth.allowedBranchIds.includes(auth.activeBranchId))
+      ) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Anda tidak memiliki akses terhadap cabang yang dipilih.',
+        });
+      }
+    }
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const conds = ['cr.organization_id = $1'];
       const vals: unknown[] = [orgId];
@@ -1407,6 +2683,9 @@ export class PharmacyService {
       if (auth.activeBranchId) {
         conds.push(`cr.branch_id = $${idx++}`);
         vals.push(auth.activeBranchId);
+      } else if (auth.branchScopeMode === 'EXPLICIT') {
+        conds.push(`cr.branch_id = ANY($${idx++}::uuid[])`);
+        vals.push(auth.allowedBranchIds);
       }
       if (formulaId) {
         conds.push(`cr.formula_id = $${idx++}`);
@@ -1499,29 +2778,56 @@ export class PharmacyService {
         }
       }
 
-      const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const batchCode = `CMP-${formula.code.slice(0, 8)}-${ymd}-${crypto
-        .randomBytes(3)
-        .toString('hex')
-        .toUpperCase()}`;
+      if (dto.verified_by_user_id) {
+        const verifierRes = await client.query<ActiveMembershipExistsRow>(
+          CHECK_ACTIVE_ORG_MEMBERSHIP_SQL,
+          [orgId, dto.verified_by_user_id],
+        );
+        if (!verifierRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Petugas verifikator tidak ditemukan pada organisasi aktif.',
+          });
+        }
+      }
 
-      const ins = await client.query<CreateCompoundingRecordQueryRow3>(
-        INSERT_COMPOUNDING_RECORD_SQL,
-        [
-          orgId,
-          branchId,
-          formula.id,
-          dto.pet_id ?? null,
-          dto.prescription_id ?? null,
-          batchCode,
-          dto.prepared_quantity,
-          dto.unit_label.trim(),
-          formula.beyond_use_days,
-          auth.userId,
-          dto.verified_by_user_id ?? null,
-          dto.notes?.trim() ?? null,
-        ],
+      const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const batchCode = formatCompoundingBatchCode(
+        formula.code,
+        ymd,
+        crypto.randomBytes(3).toString('hex'),
       );
+
+      let ins;
+      try {
+        ins = await client.query<CreateCompoundingRecordQueryRow3>(
+          INSERT_COMPOUNDING_RECORD_SQL,
+          [
+            orgId,
+            branchId,
+            formula.id,
+            dto.pet_id ?? null,
+            dto.prescription_id ?? null,
+            batchCode,
+            dto.prepared_quantity,
+            dto.unit_label.trim(),
+            formula.beyond_use_days,
+            auth.userId,
+            dto.verified_by_user_id ?? null,
+            dto.notes?.trim() ?? null,
+          ],
+        );
+      } catch (err) {
+        if (getPgErrorInfo(err).code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Formula racikan, pasien, atau resep rujukan tidak ditemukan atau telah dihapus.',
+          });
+        }
+        throw err;
+      }
 
       const row = ins.rows[0]!;
       const budStr = formatDateOnly(row.beyond_use_date);
@@ -1552,6 +2858,276 @@ export class PharmacyService {
         created_at: row.created_at.toISOString(),
       };
     });
+  }
+
+  async updateCompoundingRecord(
+    auth: AuthContext,
+    recordId: string,
+    dto: UpdateCompoundingRecordDto,
+    correlationId?: string,
+  ): Promise<CompoundingRecordView> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockCompoundingRecordRow>(LOCK_COMPOUNDING_RECORD_SQL, [
+        recordId,
+        orgId,
+      ]);
+      const rec = lockRes.rows[0];
+      if (!rec) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Catatan batch peracikan tidak ditemukan.',
+        });
+      }
+      if (rec.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Catatan batch peracikan milik cabang lain.',
+        });
+      }
+
+      const sets: string[] = [];
+      const vals: unknown[] = [recordId, orgId];
+      let idx = 3;
+
+      if (dto.prepared_quantity !== undefined) {
+        const qtyCheck = await client.query<CreateCompoundingRecordQueryRow2>(
+          CREATE_COMPOUNDING_RECORD_SELECT_RECORDS_SQL,
+          [dto.prepared_quantity],
+        );
+        if (!qtyCheck.rows[0]?.is_pos) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Jumlah racikan (prepared_quantity) harus lebih besar dari nol.',
+          });
+        }
+        sets.push(`prepared_quantity = $${idx++}::numeric(20,4)`);
+        vals.push(dto.prepared_quantity);
+      }
+
+      if (dto.unit_label !== undefined) {
+        sets.push(`unit_label = $${idx++}`);
+        vals.push(dto.unit_label.trim());
+      }
+
+      if (dto.beyond_use_date !== undefined) {
+        if (!isValidIsoDateOnly(dto.beyond_use_date)) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Tanggal Beyond-Use Date tidak valid (gunakan format YYYY-MM-DD).',
+          });
+        }
+        sets.push(`beyond_use_date = $${idx++}::date`);
+        vals.push(dto.beyond_use_date);
+      }
+
+      if (dto.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        vals.push(dto.notes?.trim() || null);
+      }
+
+      if (sets.length > 0) {
+        await client.query(buildUpdateCompoundingRecordSql(sets.join(', ')), vals);
+      }
+
+      const loadedRes = await client.query<ListCompoundingRecordsQueryRow>(
+        LOAD_COMPOUNDING_RECORD_BY_ID_SQL,
+        [recordId, orgId],
+      );
+      const updated = loadedRes.rows[0]!;
+      const budStr = formatDateOnly(updated.beyond_use_date);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'pharmacy.compounding.record_updated',
+        resourceType: 'COMPOUNDING_RECORD',
+        resourceId: recordId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          batch_code: updated.batch_code,
+          prepared_quantity: updated.prepared_quantity,
+          unit_label: updated.unit_label,
+          beyond_use_date: budStr,
+        },
+      });
+
+      return {
+        ...updated,
+        beyond_use_date: budStr,
+        created_at: updated.created_at.toISOString(),
+      };
+    });
+  }
+
+  async deleteCompoundingRecord(
+    auth: AuthContext,
+    recordId: string,
+    correlationId?: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = auth.organizationId as string;
+    const branchId = auth.activeBranchId as string;
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const lockRes = await client.query<LockCompoundingRecordRow>(LOCK_COMPOUNDING_RECORD_SQL, [
+        recordId,
+        orgId,
+      ]);
+      const rec = lockRes.rows[0];
+      if (!rec) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Catatan batch peracikan tidak ditemukan.',
+        });
+      }
+      if (rec.branch_id !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Catatan batch peracikan milik cabang lain.',
+        });
+      }
+
+      await client.query(DELETE_COMPOUNDING_RECORD_SQL, [recordId, orgId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'pharmacy.compounding.record_deleted',
+        resourceType: 'COMPOUNDING_RECORD',
+        resourceId: recordId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          batch_code: rec.batch_code,
+          formula_id: rec.formula_id,
+          prepared_quantity: rec.prepared_quantity,
+          beyond_use_date: formatDateOnly(rec.beyond_use_date),
+        },
+      });
+
+      return { deleted: true, id: recordId };
+    });
+  }
+
+  private async resolveWarehouseStockBalanceInTx(
+    client: PoolClient,
+    orgId: string,
+    warehouseId: string,
+    productVariantId: string,
+    batchId: string | null,
+  ): Promise<string> {
+    const res = await client.query<{ balance: string }>(SELECT_CONTROLLED_STOCK_BALANCE_SQL, [
+      orgId,
+      warehouseId,
+      productVariantId,
+      batchId,
+    ]);
+    return res.rows[0]?.balance ?? '0';
+  }
+
+  private async validatePrescriptionItemsInTx(
+    client: PoolClient,
+    orgId: string,
+    items: readonly PrescriptionItemInputDto[],
+  ): Promise<void> {
+    if (items.length === 0) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Resep wajib memiliki minimal satu baris obat.',
+      });
+    }
+
+    assertNoDuplicatePrescriptionItems(items);
+
+    for (const item of items) {
+      const qty = Number(item.quantity_prescribed);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message: 'Jumlah obat pada resep harus lebih besar dari nol.',
+        });
+      }
+    }
+
+    const uniqueProductIds = [...new Set(items.map((i) => i.product_id))];
+    const prodRes = await client.query<PrescriptionProductExistsRow>(
+      SELECT_EXISTING_PRODUCTS_BY_IDS_SQL,
+      [orgId, uniqueProductIds],
+    );
+    const existingProductIds = new Set(prodRes.rows.map((r) => r.id));
+    for (const pid of uniqueProductIds) {
+      if (!existingProductIds.has(pid)) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Produk obat tidak ditemukan pada katalog organisasi ini.',
+        });
+      }
+    }
+
+    const uniqueVariantIds = [
+      ...new Set(items.map((i) => i.product_variant_id).filter((v): v is string => Boolean(v))),
+    ];
+    if (uniqueVariantIds.length > 0) {
+      const varRes = await client.query<PrescriptionVariantMatchRow>(
+        SELECT_EXISTING_VARIANTS_BY_IDS_SQL,
+        [orgId, uniqueVariantIds],
+      );
+      const variantProductById = new Map(varRes.rows.map((r) => [r.id, r.product_id]));
+      for (const item of items) {
+        if (!item.product_variant_id) continue;
+        const ownerProductId = variantProductById.get(item.product_variant_id);
+        if (!ownerProductId) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Varian produk obat tidak ditemukan pada katalog organisasi ini.',
+          });
+        }
+        if (ownerProductId !== item.product_id) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Varian obat tidak sesuai dengan produk yang dipilih.',
+          });
+        }
+      }
+    }
+
+    const uniqueUomIds = [
+      ...new Set(items.map((i) => i.unit_of_measure_id).filter((u): u is string => Boolean(u))),
+    ];
+    if (uniqueUomIds.length > 0) {
+      const uomRes = await client.query<PrescriptionProductExistsRow>(
+        SELECT_EXISTING_UOMS_BY_IDS_SQL,
+        [orgId, uniqueUomIds],
+      );
+      const existingUomIds = new Set(uomRes.rows.map((r) => r.id));
+      for (const uomId of uniqueUomIds) {
+        if (!existingUomIds.has(uomId)) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Varian obat atau satuan ukur tidak ditemukan pada organisasi aktif.',
+          });
+        }
+      }
+    }
   }
 
   private async loadPrescriptionInTx(

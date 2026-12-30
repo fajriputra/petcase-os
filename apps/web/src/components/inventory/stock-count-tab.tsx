@@ -1,35 +1,58 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EyeOff, Package, Plus } from 'lucide-react';
+import { ClipboardEdit, Eye, EyeOff, Package, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Drawer } from '@/components/ui/drawer';
 import { EmptyState } from '@/components/ui/feedback';
-import { Select } from '@/components/ui/field';
+import { Field, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { extractList } from '@/lib/extract-list';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
-import type { StockCountItem, StockCountTabProps } from './inventory.types';
+import type { StockCountItem, StockCountTabProps, WarehouseItem } from './inventory.types';
+import { StockCountDetailDrawer } from './stock-count-detail-drawer';
+import { StockCountGuideBanner } from './stock-count-guide-banner';
 
 export function StockCountTab({
   orgId,
   branchId,
-  warehouses,
+  warehouses: warehousesProp,
   canExecute,
   canApprove,
 }: StockCountTabProps) {
   const queryClient = useQueryClient();
+
+  const warehousesQuery = useQuery({
+    queryKey: ['inventory', orgId, 'warehouses', 'opname-lookup'],
+    enabled: !warehousesProp,
+    queryFn: async () =>
+      extractList<WarehouseItem>(
+        (
+          await apiRequest<unknown>('/warehouses?page=1&page_size=100', {
+            organizationId: orgId,
+          })
+        ).data,
+      ),
+  });
+
+  const warehouses = warehousesProp ?? warehousesQuery.data ?? [];
+
   const branchWarehouses = useMemo(() => {
-    if (!branchId) return warehouses;
-    const matched = warehouses.filter((w) => !w.branch_id || w.branch_id === branchId);
-    return matched.length > 0 ? matched : warehouses;
+    const active = warehouses.filter((w) => w.is_active !== false);
+    if (!branchId) return active;
+    return active.filter((w) => !w.branch_id || w.branch_id === branchId);
   }, [warehouses, branchId]);
+
+  const [showForm, setShowForm] = useState(false);
   const [selectedWh, setSelectedWh] = useState(branchWarehouses[0]?.id ?? '');
-  const [blindMode, setBlindMode] = useState(true);
+  const [blindMode, setBlindMode] = useState<'DEFAULT' | 'BLIND' | 'OPEN'>('DEFAULT');
+  const [activeCountId, setActiveCountId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!branchWarehouses.some((w) => w.id === selectedWh)) {
@@ -53,20 +76,34 @@ export function StockCountTab({
     },
   });
 
-  const stockCounts = query.data?.data.items ?? [];
+  const stockCounts = extractList<StockCountItem>(query.data?.data);
   const meta = pagination.resolveMeta(query.data?.meta, stockCounts.length);
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      apiRequest('/stock-counts', {
+    mutationFn: () => {
+      const body: { warehouse_id?: string; is_blind_count?: boolean } = {
+        warehouse_id: selectedWh || branchWarehouses[0]?.id,
+      };
+      if (blindMode === 'BLIND') {
+        body.is_blind_count = true;
+      } else if (blindMode === 'OPEN') {
+        body.is_blind_count = false;
+      }
+      return apiRequest<StockCountItem>('/stock-counts', {
         method: 'POST',
         organizationId: orgId,
         branchId,
-        body: { warehouse_id: selectedWh || branchWarehouses[0]?.id, is_blind_count: blindMode },
-      }),
-    onSuccess: () => {
+        body,
+      });
+    },
+    onSuccess: (res) => {
       toast.success('Sesi stock opname baru dibuat.');
+      setShowForm(false);
+      setBlindMode('DEFAULT');
       void queryClient.invalidateQueries({ queryKey: ['inventory', orgId, 'stock-counts'] });
+      if (res.data?.id) {
+        setActiveCountId(res.data.id);
+      }
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal memulai stock opname.')),
   });
@@ -100,47 +137,33 @@ export function StockCountTab({
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyetujui opname.')),
   });
 
-  return (
-    <div className="space-y-5">
-      {canExecute && branchWarehouses.length > 0 && (
-        <Panel
-          title="Mulai stock opname baru"
-          description="Pada mode Blind Opname, stok sistem disembunyikan di sisi server sampai dokumen diajukan."
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <Select
-              placeholder="Pilih gudang opname…"
-              value={selectedWh || branchWarehouses[0]?.id || ''}
-              onChange={(e) => setSelectedWh(e.target.value)}
-              className="w-full sm:w-64"
-              aria-label="Pilih gudang opname"
-            >
-              {branchWarehouses.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name} ({w.code})
-                </option>
-              ))}
-            </Select>
-            <label className="flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                checked={blindMode}
-                onChange={(e) => setBlindMode(e.target.checked)}
-                className="h-4 w-4 rounded border-line text-forest-700"
-              />
-              Mode Blind Opname
-            </label>
-            <Button onClick={() => createMutation.mutate()} loading={createMutation.isPending}>
-              <Plus className="h-4 w-4" />
-              Buat opname
-            </Button>
-          </div>
-        </Panel>
-      )}
+  const canCreate = canExecute && branchWarehouses.length > 0;
 
-      <Panel title={`Riwayat dokumen stock opname (${meta.totalItems})`}>
+  return (
+    <>
+      <Panel
+        title={`Riwayat dokumen stock opname (${meta.totalItems})`}
+        description="Kelola sesi perhitungan stok fisik berkala dan persetujuan selisih ke buku besar."
+        actions={
+          canCreate ? (
+            <Button
+              type="button"
+              size="sm"
+              iconLeft={<Plus className="h-3.5 w-3.5" />}
+              onClick={() => {
+                setBlindMode('DEFAULT');
+                setShowForm(true);
+              }}
+            >
+              Mulai Stock Opname
+            </Button>
+          ) : undefined
+        }
+      >
+        <StockCountGuideBanner />
+
         {query.isLoading && stockCounts.length === 0 ? (
-          <p className="text-sm text-ink-soft">Memuat stock opname...</p>
+          <p className="text-sm text-ink-soft">Memuat stock opname…</p>
         ) : stockCounts.length === 0 ? (
           <EmptyState
             compact
@@ -151,52 +174,79 @@ export function StockCountTab({
         ) : (
           <div className="space-y-3">
             <ul className="divide-y divide-line">
-              {stockCounts.map((sc) => (
-                <li
-                  key={sc.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-semibold text-ink">{sc.count_number}</span>
-                      <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>
-                        {formatEnumLabel(sc.status)}
-                      </Badge>
-                      {sc.is_blind_count && (
-                        <Badge tone="neutral">
-                          <EyeOff className="mr-1 h-3 w-3" />
-                          Blind
+              {stockCounts.map((sc) => {
+                const countedLines = sc.lines.filter((l) => l.counted_quantity !== null).length;
+                const isInProgress = sc.status === 'IN_PROGRESS' || sc.status === 'DRAFT';
+                const isReviewable = sc.status === 'SUBMITTED' || sc.status === 'APPROVED';
+
+                return (
+                  <li
+                    key={sc.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-ink">{sc.count_number}</span>
+                        <Badge tone={sc.status === 'APPROVED' ? 'forest' : 'ochre'}>
+                          {formatEnumLabel(sc.status)}
                         </Badge>
+                        {sc.is_blind_count && (
+                          <Badge tone="neutral">
+                            <EyeOff className="mr-1 h-3 w-3" />
+                            Blind
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-mute">
+                        {sc.warehouse_name} · {countedLines}/{sc.lines.length} baris terisi ·{' '}
+                        {formatDateTime(sc.created_at)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {canExecute && isInProgress && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            iconLeft={<ClipboardEdit className="h-3.5 w-3.5" />}
+                            onClick={() => setActiveCountId(sc.id)}
+                          >
+                            Input Hitungan Fisik
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => submitMutation.mutate({ id: sc.id, version: sc.version })}
+                            loading={submitMutation.isPending}
+                          >
+                            Ajukan
+                          </Button>
+                        </>
+                      )}
+                      {isReviewable && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          iconLeft={<Eye className="h-3.5 w-3.5" />}
+                          onClick={() => setActiveCountId(sc.id)}
+                        >
+                          Tinjau Selisih
+                        </Button>
+                      )}
+                      {canApprove && sc.status === 'SUBMITTED' && (
+                        <Button
+                          size="sm"
+                          onClick={() => approveMutation.mutate({ id: sc.id, version: sc.version })}
+                          loading={approveMutation.isPending}
+                        >
+                          Setujui &amp; posting
+                        </Button>
                       )}
                     </div>
-                    <p className="mt-0.5 text-xs text-ink-mute">
-                      {sc.warehouse_name} · {sc.lines.length} baris ·{' '}
-                      {formatDateTime(sc.created_at)}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    {canExecute && sc.status === 'IN_PROGRESS' && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => submitMutation.mutate({ id: sc.id, version: sc.version })}
-                        loading={submitMutation.isPending}
-                      >
-                        Ajukan
-                      </Button>
-                    )}
-                    {canApprove && sc.status === 'SUBMITTED' && (
-                      <Button
-                        size="sm"
-                        onClick={() => approveMutation.mutate({ id: sc.id, version: sc.version })}
-                        loading={approveMutation.isPending}
-                      >
-                        Setujui & posting
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
             <div className="overflow-hidden rounded-xl border border-line bg-white">
               <TablePagination
@@ -209,6 +259,76 @@ export function StockCountTab({
           </div>
         )}
       </Panel>
-    </div>
+
+      <Drawer
+        open={showForm}
+        onClose={() => !createMutation.isPending && setShowForm(false)}
+        size="md"
+        title="Mulai Stock Opname Baru"
+        description="Pada mode Blind Opname, stok sistem disembunyikan di sisi server sampai dokumen diajukan."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={createMutation.isPending}
+              onClick={() => setShowForm(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              onClick={() => createMutation.mutate()}
+              loading={createMutation.isPending}
+              iconLeft={<Plus className="h-4 w-4" />}
+            >
+              Buat Opname
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Gudang Opname" htmlFor="opname-wh" required>
+            <Select
+              id="opname-wh"
+              placeholder="Pilih gudang opname…"
+              value={selectedWh || branchWarehouses[0]?.id || ''}
+              onChange={(e) => setSelectedWh(e.target.value)}
+            >
+              {branchWarehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.code})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label="Mode Blind Opname"
+            htmlFor="opname-blind-mode"
+            hint="Secara bawaan mengikuti kebijakan blind opname pada gudang terpilih atau pengaturan organisasi."
+          >
+            <Select
+              id="opname-blind-mode"
+              value={blindMode}
+              options={[
+                { value: 'DEFAULT', label: 'Ikuti Pengaturan Gudang / Organisasi (Bawaan)' },
+                { value: 'BLIND', label: 'Wajib Blind (Sembunyikan Stok Sistem)' },
+                { value: 'OPEN', label: 'Terbuka (Tampilkan Stok Sistem)' },
+              ]}
+              onChange={(e) => setBlindMode(e.target.value as 'DEFAULT' | 'BLIND' | 'OPEN')}
+            />
+          </Field>
+        </div>
+      </Drawer>
+
+      <StockCountDetailDrawer
+        open={Boolean(activeCountId)}
+        orgId={orgId}
+        countId={activeCountId}
+        canExecute={canExecute}
+        canApprove={canApprove}
+        onClose={() => setActiveCountId(null)}
+      />
+    </>
   );
 }

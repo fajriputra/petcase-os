@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   CurrentAuth,
   RequireEntitlement,
@@ -17,6 +27,10 @@ import {
   RecordCalibrationDto,
   RecordTransfusionDto,
   ReportImagingStudyDto,
+  UpdateBloodUnitDto,
+  UpdateIcuVentilatorLogDto,
+  UpdateImagingStudyDto,
+  UpdateMedicalEquipmentDto,
 } from './hospital-advanced.dto';
 import { HospitalAdvancedService } from './hospital-advanced.service';
 
@@ -47,12 +61,35 @@ export class HospitalAdvancedController {
     return this.service.createBloodUnit(auth, dto, meta.correlationId);
   }
 
+  @Patch('blood-bank/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  updateBloodUnit(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateBloodUnitDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.updateBloodUnit(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('blood-bank/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  deleteBloodUnit(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.deleteBloodUnit(auth, id, meta.correlationId);
+  }
+
   @Post('blood-bank/:id/transfuse')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.manage')
   recordTransfusion(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RecordTransfusionDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -75,7 +112,7 @@ export class HospitalAdvancedController {
   @RequirePermission('hospital.advanced.read')
   listIcuLogs(
     @CurrentAuth() auth: AuthContext,
-    @Query('admission_id') admissionId?: string,
+    @Query('admission_id', new ParseUUIDPipe({ optional: true })) admissionId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -91,6 +128,29 @@ export class HospitalAdvancedController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.service.createIcuLog(auth, dto, meta.correlationId);
+  }
+
+  @Patch('icu-logs/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  updateIcuLog(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateIcuVentilatorLogDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.updateIcuLog(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('icu-logs/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  deleteIcuLog(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.deleteIcuLog(auth, id, meta.correlationId);
   }
 
   @Get('equipments')
@@ -115,12 +175,47 @@ export class HospitalAdvancedController {
     return this.service.createEquipment(auth, dto, meta.correlationId);
   }
 
+  @Patch('equipments/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  updateEquipment(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateMedicalEquipmentDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.updateEquipment(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('equipments/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  deleteEquipment(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.deleteEquipment(auth, id, meta.correlationId);
+  }
+
+  @Get('equipments/:id/calibrations')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.read')
+  listEquipmentCalibrations(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listEquipmentCalibrations(auth, id, { page, page_size: pageSize });
+  }
+
   @Post('equipments/:id/calibrations')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.manage')
   recordCalibration(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RecordCalibrationDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -149,12 +244,35 @@ export class HospitalAdvancedController {
     return this.service.createImagingStudy(auth, dto, meta.correlationId);
   }
 
+  @Patch('imaging-studies/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  updateImagingStudy(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateImagingStudyDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.updateImagingStudy(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('imaging-studies/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('hospital.advanced.manage')
+  deleteImagingStudy(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.deleteImagingStudy(auth, id, meta.correlationId);
+  }
+
   @Patch('imaging-studies/:id/report')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('hospital.advanced.manage')
   reportImagingStudy(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReportImagingStudyDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {

@@ -7,12 +7,15 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { DataTable } from '@/components/data-table';
 import { AppointmentActionBar } from '@/components/scheduling/appointment-action-bar';
+import { AppointmentCreateForm } from '@/components/scheduling/appointment-create-form';
 import {
   APPOINTMENT_STATUS_LABELS,
   APPOINTMENT_STATUS_TONES,
 } from '@/components/scheduling/scheduling.constants';
 import type { AppointmentItem } from '@/components/scheduling/scheduling.types';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Drawer } from '@/components/ui/drawer';
 import { Input, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
@@ -38,6 +41,8 @@ export function AppointmentsPageContent({
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 350);
   const [statusFilter, setStatusFilter] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createSubmitting, setCreateSubmitting] = useState(false);
   const canManage = can('scheduling.appointment.manage');
   const filterKey = `${debouncedSearch.trim()}|${statusFilter}`;
   const pagination = useServerPagination(10, filterKey);
@@ -198,13 +203,13 @@ export function AppointmentsPageContent({
             <span>Sinkron Kalender</span>
           </Link>
           {canManage && branchId && (
-            <Link
-              href={`/org/${orgSlug}/appointments/new`}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+            <Button
+              type="button"
+              iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setCreateOpen(true)}
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Buat janji temu
-            </Link>
+              Buat Janji Temu
+            </Button>
           )}
         </div>
       </div>
@@ -220,13 +225,14 @@ export function AppointmentsPageContent({
           emptyDescription="Buat janji temu baru untuk memesan slot dokter, ruang periksa, atau stasiun grooming."
           emptyAction={
             canManage && branchId ? (
-              <Link
-                href={`/org/${orgSlug}/appointments/new`}
-                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper hover:bg-forest-800"
+              <Button
+                type="button"
+                size="sm"
+                iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setCreateOpen(true)}
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Buat janji temu
-              </Link>
+                Buat Janji Temu
+              </Button>
             ) : undefined
           }
         />
@@ -245,6 +251,48 @@ export function AppointmentsPageContent({
           />
         )}
       </Panel>
+
+      <Drawer
+        open={createOpen}
+        onClose={() => {
+          if (!createSubmitting) setCreateOpen(false);
+        }}
+        size="lg"
+        title="Buat Janji Temu Baru"
+        description="Sistem otomatis mencegah jadwal ganda pada dokter atau ruang yang sama."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={createSubmitting}
+              onClick={() => setCreateOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="appointment-create-form"
+              loading={createSubmitting}
+              disabled={!branchId}
+            >
+              Simpan jadwal
+            </Button>
+          </>
+        }
+      >
+        <AppointmentCreateForm
+          orgId={orgId}
+          orgSlug={orgSlug}
+          branchId={branchId}
+          embedded
+          formId="appointment-create-form"
+          hideFooter
+          onSubmittingChange={setCreateSubmitting}
+          onSuccess={() => setCreateOpen(false)}
+          onCancel={() => setCreateOpen(false)}
+        />
+      </Drawer>
     </div>
   );
 }

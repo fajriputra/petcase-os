@@ -85,14 +85,6 @@ export function evaluateBranchOpenStatus(params: {
   province?: string | null;
   now?: Date;
 }): BranchOpenStatus {
-  if (params.is24Hours) {
-    return {
-      is_open_now: true,
-      open_status_label: 'Buka 24 Jam',
-      today_hours_label: '00:00 – 24:00',
-    };
-  }
-
   const tz = resolveIndonesiaTimezone(params.longitude, params.province);
   const now = params.now ?? new Date();
   const localMs = now.getTime() + tz.offsetHours * 3600 * 1000;
@@ -104,6 +96,32 @@ export function evaluateBranchOpenStatus(params: {
     ? (params.operatingHoursJson as RawOperatingHour[])
     : [];
 
+  const byDay = new Map<number, RawOperatingHour>();
+  for (const row of rawList) {
+    const day = Number(row.day_of_week);
+    if (Number.isInteger(day) && day >= 0 && day <= 6) {
+      byDay.set(day, row);
+    }
+  }
+
+  const todayRow = byDay.get(todayDay);
+
+  if (params.is24Hours) {
+    // Hormati penutupan eksplisit hari ini pada Jam Operasional 7 Hari (mis. libur hari Minggu)
+    if (todayRow?.is_closed === true) {
+      return {
+        is_open_now: false,
+        open_status_label: 'Tutup hari ini',
+        today_hours_label: 'Tutup',
+      };
+    }
+    return {
+      is_open_now: true,
+      open_status_label: 'Buka 24 Jam',
+      today_hours_label: '00:00 – 24:00',
+    };
+  }
+
   if (rawList.length === 0) {
     // Fallback wajar bila profil publik belum menyimpan rincian jam: 08:00–20:00 lokal
     const fallbackOpen = currentMinutes >= 8 * 60 && currentMinutes < 20 * 60;
@@ -114,14 +132,6 @@ export function evaluateBranchOpenStatus(params: {
         : `Tutup · Buka 08:00 ${tz.code}`,
       today_hours_label: `08:00 – 20:00 ${tz.code}`,
     };
-  }
-
-  const byDay = new Map<number, RawOperatingHour>();
-  for (const row of rawList) {
-    const day = Number(row.day_of_week);
-    if (Number.isInteger(day) && day >= 0 && day <= 6) {
-      byDay.set(day, row);
-    }
   }
 
   // Periksa jadwal hari sebelumnya bila melewati tengah malam (mis. 18:00 - 02:00)
@@ -140,7 +150,6 @@ export function evaluateBranchOpenStatus(params: {
     }
   }
 
-  const todayRow = byDay.get(todayDay);
   if (!todayRow || todayRow.is_closed) {
     return {
       is_open_now: false,

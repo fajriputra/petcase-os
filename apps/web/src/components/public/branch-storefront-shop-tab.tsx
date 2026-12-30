@@ -1,16 +1,15 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Info, Minus, Plus, Search, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowRight, Search, ShoppingBag, ShoppingCart, Tag, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
-import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox';
 import { parseAvailableStock } from '@/components/shared/stock-status-badge.utils';
 import { Button } from '@/components/ui/button';
+import { CheckboxField } from '@/components/ui/checkbox-field';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+import { Input } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
@@ -20,10 +19,13 @@ import { useMobileAccumulatedRows } from '@/hooks/use-mobile-accumulated-rows';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { useStorefrontOrderPaymentRealtime } from '@/hooks/use-storefront-order-payment-realtime';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import { toast } from '@/stores/toast.store';
+import { BranchStorefrontCheckoutDrawer } from './branch-storefront-checkout-drawer';
+import { StorefrontProductCard } from './branch-storefront-product-card';
 import {
   FALLBACK_DELIVERY_OPTIONS,
   FALLBACK_PAYMENT_OPTIONS,
@@ -32,7 +34,6 @@ import {
 import { publicCheckoutSchema, type PublicCheckoutValues } from './public.schemas';
 import type {
   BranchStorefrontShopTabProps,
-  CourierProvider,
   CourierQuoteResult,
   DeliveryMethod,
   PublicProductItem,
@@ -41,9 +42,14 @@ import type {
   StorefrontOrderPaymentInstruction,
   StorefrontPaymentMethod,
 } from './public.types';
-import { StorefrontProductCard } from './branch-storefront-product-card';
-import { StorefrontOrderCreatedCard } from './storefront-order-created-card';
-import { StorefrontPromoSelector } from './storefront-promo-selector';
+import { PublicLocationPickerDialog } from './public-location-picker-dialog';
+import {
+  type ActiveOrderSummaryView,
+  StorefrontActiveOrderBanner,
+  StorefrontOrderPaymentModal,
+} from './storefront-order-created-card';
+
+const ACTIVE_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function BranchStorefrontShopTab({
   profile,
@@ -54,16 +60,29 @@ export function BranchStorefrontShopTab({
   checkoutOptions,
 }: BranchStorefrontShopTabProps) {
   const isMobile = useIsMobile();
-  const { coords } = useAutoGpsLocation();
+  const {
+    coords,
+    locationLabel,
+    locating,
+    requestLocation,
+    setManualLocation,
+    clearGps,
+  } = useAutoGpsLocation();
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
+  const [checkoutDrawerOpen, setCheckoutDrawerOpen] = useState(false);
   const branchKey = `${profile.org_slug}:${profile.branch_code}`;
   const storedCart = usePublicPreferencesStore((s) => s.storefrontCarts[branchKey]);
   const setBranchCart = usePublicPreferencesStore((s) => s.setBranchCart);
   const clearBranchCart = usePublicPreferencesStore((s) => s.clearBranchCart);
+  const persistedOrderRef = usePublicPreferencesStore((s) => s.activeStorefrontOrders[branchKey]);
+  const setActiveStorefrontOrder = usePublicPreferencesStore((s) => s.setActiveStorefrontOrder);
+  const clearActiveStorefrontOrder = usePublicPreferencesStore((s) => s.clearActiveStorefrontOrder);
   const cart = storedCart ?? [];
   const [productSearch, setProductSearch] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
   const debouncedProductSearch = useDebouncedValue(productSearch, 300);
   const [createdOrder, setCreatedOrder] = useState<StorefrontOrder | null>(null);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [destRegion, setDestRegion] = useState<IndonesiaRegionValue>({
@@ -82,7 +101,7 @@ export function BranchStorefrontShopTab({
   };
 
   const productFilterKey = `${debouncedProductSearch.trim()}|${inStockOnly ? '1' : '0'}`;
-  const productPagination = useServerPagination(6, productFilterKey);
+  const productPagination = useServerPagination(12, productFilterKey);
 
   const productsQuery = useQuery({
     queryKey: [
@@ -110,7 +129,8 @@ export function BranchStorefrontShopTab({
   });
 
   const rawProducts =
-    productsQuery.data?.data ?? (debouncedProductSearch || inStockOnly ? [] : products.slice(0, 6));
+    productsQuery.data?.data ??
+    (debouncedProductSearch || inStockOnly ? [] : products.slice(0, productPagination.pageSize));
   const pagedProducts = useMobileAccumulatedRows(rawProducts, {
     page: productPagination.page,
     filterKey: productFilterKey,
@@ -141,7 +161,13 @@ export function BranchStorefrontShopTab({
 
   const defaultDelivery = deliveryMethods[0]!;
   const defaultCourier = defaultDelivery.couriers[0]?.provider ?? 'SELF_PICKUP';
-  const defaultPayment = paymentMethods[0]?.method ?? 'PAY_ON_DELIVERY';
+  const defaultFilteredPayments = paymentMethods.filter((p) =>
+    p.allowed_delivery_methods
+      ? p.allowed_delivery_methods.includes(defaultDelivery.method)
+      : p.method !== 'PAY_ON_DELIVERY' || defaultDelivery.method === 'PICKUP',
+  );
+  const defaultPayment =
+    defaultFilteredPayments[0]?.method ?? paymentMethods[0]?.method ?? 'PAY_ON_DELIVERY';
 
   const form = useZodForm(publicCheckoutSchema, {
     ...PUBLIC_CHECKOUT_INITIAL,
@@ -150,8 +176,19 @@ export function BranchStorefrontShopTab({
     payment_method: defaultPayment,
   });
   const setFormValue = form.setValue;
+  const [podAutoSwitchedNotice, setPodAutoSwitchedNotice] = useState(false);
 
-  // Pastikan pilihan metode pengiriman, kurir, dan pembayaran selalu valid mengikuti konfigurasi cabang
+  const availablePaymentMethods = useMemo(
+    () =>
+      paymentMethods.filter((p) =>
+        p.allowed_delivery_methods
+          ? p.allowed_delivery_methods.includes(form.values.delivery_method)
+          : p.method !== 'PAY_ON_DELIVERY' || form.values.delivery_method === 'PICKUP',
+      ),
+    [paymentMethods, form.values.delivery_method],
+  );
+
+  // Pastikan pilihan metode pengiriman, kurir, dan pembayaran selalu valid mengikuti konfigurasi cabang & aturan 3×2
   useEffect(() => {
     const activeDelivery =
       deliveryMethods.find((d) => d.method === form.values.delivery_method) ?? deliveryMethods[0]!;
@@ -167,11 +204,24 @@ export function BranchStorefrontShopTab({
   }, [deliveryMethods, form.values.delivery_method, form.values.courier_provider, setFormValue]);
 
   useEffect(() => {
-    const validPayment = paymentMethods.some((p) => p.method === form.values.payment_method);
-    if (!validPayment && paymentMethods[0]) {
-      setFormValue('payment_method', paymentMethods[0].method);
+    const validPayment = availablePaymentMethods.some(
+      (p) => p.method === form.values.payment_method,
+    );
+    if (!validPayment && availablePaymentMethods[0]) {
+      if (
+        form.values.payment_method === 'PAY_ON_DELIVERY' &&
+        form.values.delivery_method !== 'PICKUP'
+      ) {
+        setPodAutoSwitchedNotice(true);
+      }
+      setFormValue('payment_method', availablePaymentMethods[0].method);
     }
-  }, [paymentMethods, form.values.payment_method, setFormValue]);
+  }, [
+    availablePaymentMethods,
+    form.values.delivery_method,
+    form.values.payment_method,
+    setFormValue,
+  ]);
 
   const activeDeliveryObj =
     deliveryMethods.find((d) => d.method === form.values.delivery_method) ?? deliveryMethods[0]!;
@@ -179,7 +229,9 @@ export function BranchStorefrontShopTab({
     activeDeliveryObj.couriers.find((c) => c.provider === form.values.courier_provider) ??
     activeDeliveryObj.couriers[0];
   const activePaymentObj =
-    paymentMethods.find((p) => p.method === form.values.payment_method) ?? paymentMethods[0]!;
+    availablePaymentMethods.find((p) => p.method === form.values.payment_method) ??
+    availablePaymentMethods[0] ??
+    null;
 
   const debouncedPostalCode = useDebouncedValue(destRegion.postalCode, 350);
   const debouncedPhone = useDebouncedValue(form.values.customer_phone, 400);
@@ -190,7 +242,7 @@ export function BranchStorefrontShopTab({
   );
   const debouncedSubtotalKey = useDebouncedValue(subtotalAmount.toFixed(2), 250);
 
-  // Validasi langsung ke BE kapan pun kode diisi (meski keranjang masih kosong) agar kode ngacak/salah huruf langsung ditolak!
+  // Validasi langsung ke BE kapan pun kode diisi (meski keranjang masih kosong) agar kode ngacak/salah huruf langsung ditolak
   const voucherValidationQuery = useQuery({
     queryKey: [
       'public',
@@ -288,7 +340,26 @@ export function BranchStorefrontShopTab({
         },
       }),
     onSuccess: (res) => {
+      setCheckoutDrawerOpen(false);
       setCreatedOrder(res.data);
+      setPaymentModalOpen(true);
+      const createdPayMethod =
+        res.data.payment_instruction?.payment_method ??
+        form.values.payment_method ??
+        'PAY_ON_DELIVERY';
+      if (createdPayMethod !== 'PAY_ON_DELIVERY') {
+        setActiveStorefrontOrder(branchKey, {
+          orderNumber: res.data.order_number,
+          totalAmount: res.data.total_amount,
+          deliveryMethod: res.data.delivery_method,
+          paymentMethod: createdPayMethod,
+          voucherCode: res.data.voucher_code ?? null,
+          discountAmount: res.data.discount_amount ?? null,
+          savedAt: Date.now(),
+        });
+      } else {
+        clearActiveStorefrontOrder(branchKey);
+      }
       clearBranchCart(branchKey);
       handlePromoCodeChange('');
       setConsentAccepted(false);
@@ -304,9 +375,43 @@ export function BranchStorefrontShopTab({
     onError: (err) => toast.error(describeApiError(err, 'Gagal memproses pesanan toko online.')),
   });
 
+  // Pulihkan pesanan aktif dari localStorage setelah F5/refresh (bila < 24 jam)
+  const freshPersistedOrder =
+    persistedOrderRef && Date.now() - persistedOrderRef.savedAt < ACTIVE_ORDER_TTL_MS
+      ? persistedOrderRef
+      : null;
+
+  const activeOrderSummary: ActiveOrderSummaryView | null = createdOrder
+    ? {
+        orderNumber: createdOrder.order_number,
+        customerPhone: createdOrder.customer_phone,
+        totalAmount: createdOrder.total_amount,
+        deliveryMethod: createdOrder.delivery_method,
+        paymentMethod: createdOrder.payment_instruction?.payment_method ?? 'PAY_ON_DELIVERY',
+        voucherCode: createdOrder.voucher_code ?? null,
+        discountAmount: createdOrder.discount_amount ?? null,
+      }
+    : freshPersistedOrder
+      ? {
+          orderNumber: freshPersistedOrder.orderNumber,
+          totalAmount: freshPersistedOrder.totalAmount,
+          deliveryMethod: freshPersistedOrder.deliveryMethod,
+          paymentMethod: freshPersistedOrder.paymentMethod,
+          voucherCode: freshPersistedOrder.voucherCode ?? null,
+          discountAmount: freshPersistedOrder.discountAmount ?? null,
+        }
+      : null;
+
+  const trackedOrderNumber = activeOrderSummary?.orderNumber;
+
   const paymentStatusQuery = useQuery({
-    queryKey: ['public', 'storefront', 'payment-status', createdOrder?.order_number],
-    enabled: Boolean(createdOrder && createdOrder.status === 'PENDING_PAYMENT'),
+    queryKey: ['public', 'storefront', 'payment-status', trackedOrderNumber],
+    enabled: Boolean(
+      trackedOrderNumber &&
+        (createdOrder
+          ? createdOrder.status === 'PENDING_PAYMENT'
+          : Boolean(freshPersistedOrder)),
+    ),
     refetchInterval: (query) => {
       const st = query.state.data?.order_status;
       return st && st !== 'PENDING_PAYMENT' ? false : 20_000;
@@ -318,16 +423,41 @@ export function BranchStorefrontShopTab({
           order_status: string;
           total_amount: string;
           payment_instruction: StorefrontOrderPaymentInstruction | null;
-        }>(`/public/storefront/orders/${createdOrder!.order_number}/payment-status`)
+        }>(`/public/storefront/orders/${trackedOrderNumber!}/payment-status`)
       ).data,
   });
 
+  // Bersihkan otomatis dari localStorage bila pesanan kedaluwarsa/dibatalkan/selesai saat modal tidak dibuka
+  useEffect(() => {
+    if (!persistedOrderRef) return;
+    if (Date.now() - persistedOrderRef.savedAt >= ACTIVE_ORDER_TTL_MS) {
+      clearActiveStorefrontOrder(branchKey);
+      return;
+    }
+    const fetchedStatus = paymentStatusQuery.data?.order_status;
+    if (
+      !paymentModalOpen &&
+      !createdOrder &&
+      (fetchedStatus === 'COMPLETED' || fetchedStatus === 'CANCELLED')
+    ) {
+      clearActiveStorefrontOrder(branchKey);
+    }
+  }, [
+    branchKey,
+    clearActiveStorefrontOrder,
+    createdOrder,
+    paymentModalOpen,
+    paymentStatusQuery.data?.order_status,
+    persistedOrderRef,
+  ]);
+
   // Tutup stream SSE segera begitu status live berubah dari PENDING_PAYMENT (mencegah kebocoran koneksi)
   const isOrderPendingPayment = Boolean(
-    createdOrder &&
-      (paymentStatusQuery.data?.order_status ?? createdOrder.status) === 'PENDING_PAYMENT',
+    trackedOrderNumber &&
+      (paymentStatusQuery.data?.order_status ?? createdOrder?.status ?? 'PENDING_PAYMENT') ===
+        'PENDING_PAYMENT',
   );
-  useStorefrontOrderPaymentRealtime(createdOrder?.order_number, isOrderPendingPayment);
+  useStorefrontOrderPaymentRealtime(trackedOrderNumber, isOrderPendingPayment);
 
   const stockMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -339,6 +469,7 @@ export function BranchStorefrontShopTab({
   if (!profile.accepts_ecommerce) {
     return (
       <EmptyState
+        framed
         icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />}
         title="Toko online cabang belum diaktifkan"
         description="Cabang ini saat ini melayani pembelian langsung di lokasi atau melalui booking layanan."
@@ -379,27 +510,115 @@ export function BranchStorefrontShopTab({
     ]);
   }
 
-  function updateQty(variantId: string, delta: number) {
-    const maxStock = stockMap.get(variantId);
+  function decrementCartItem(variantId: string) {
     setBranchCart(
       branchKey,
       cart
-        .map((i) => {
-          if (i.variant_id !== variantId) return i;
-          const next = i.quantity + delta;
-          if (delta > 0 && typeof maxStock === 'number' && next > maxStock) {
-            toast.error(`Stok cabang tersisa ${maxStock}.`);
-            return i;
-          }
-          return { ...i, quantity: next };
-        })
+        .map((i) => (i.variant_id === variantId ? { ...i, quantity: i.quantity - 1 } : i))
         .filter((i) => i.quantity > 0),
     );
   }
 
-  const liveOrderStatus = paymentStatusQuery.data?.order_status ?? createdOrder?.status ?? null;
+  function incrementCartItem(variantId: string) {
+    const maxStock = stockMap.get(variantId);
+    setBranchCart(
+      branchKey,
+      cart.map((i) => {
+        if (i.variant_id !== variantId) return i;
+        const next = i.quantity + 1;
+        if (typeof maxStock === 'number' && next > maxStock) {
+          toast.error(`Stok cabang tersisa ${maxStock}.`);
+          return i;
+        }
+        return { ...i, quantity: next };
+      }),
+    );
+  }
+
+  function setCartQuantity(product: PublicProductItem, rawQty: number) {
+    const normalized = Math.max(0, Math.floor(rawQty));
+    if (normalized <= 0) {
+      setBranchCart(
+        branchKey,
+        cart.filter((i) => i.variant_id !== product.variant_id),
+      );
+      return;
+    }
+    const maxStock = parseAvailableStock(product.available_stock);
+    if (maxStock <= 0) {
+      toast.error(`Stok "${product.product_name}" saat ini habis di cabang ini.`);
+      setBranchCart(
+        branchKey,
+        cart.filter((i) => i.variant_id !== product.variant_id),
+      );
+      return;
+    }
+    let nextQty = normalized;
+    if (normalized > maxStock) {
+      nextQty = maxStock;
+      toast.error(`Jumlah maksimal sesuai stok cabang (${maxStock} ${product.base_unit}).`);
+    }
+    const exists = cart.some((i) => i.variant_id === product.variant_id);
+    if (exists) {
+      setBranchCart(
+        branchKey,
+        cart.map((i) => (i.variant_id === product.variant_id ? { ...i, quantity: nextQty } : i)),
+      );
+    } else {
+      setBranchCart(branchKey, [
+        ...cart,
+        {
+          variant_id: product.variant_id,
+          product_name: product.product_name,
+          variant_name: product.variant_name,
+          sku: product.sku,
+          sell_price: product.sell_price,
+          quantity: nextQty,
+        },
+      ]);
+    }
+  }
+
+  function setCartRowQuantity(variantId: string, rawQty: number) {
+    const normalized = Math.max(0, Math.floor(rawQty));
+    if (normalized <= 0) {
+      setBranchCart(
+        branchKey,
+        cart.filter((i) => i.variant_id !== variantId),
+      );
+      return;
+    }
+    const maxStock = stockMap.get(variantId);
+    let nextQty = normalized;
+    if (typeof maxStock === 'number' && normalized > maxStock) {
+      nextQty = maxStock;
+      toast.error(`Stok cabang tersisa ${maxStock}.`);
+    }
+    setBranchCart(
+      branchKey,
+      cart.map((i) => (i.variant_id === variantId ? { ...i, quantity: nextQty } : i)),
+    );
+  }
+
+  function removeCartItem(variantId: string) {
+    setBranchCart(
+      branchKey,
+      cart.filter((i) => i.variant_id !== variantId),
+    );
+  }
+
+  const liveOrderStatus =
+    paymentStatusQuery.data?.order_status ??
+    createdOrder?.status ??
+    (freshPersistedOrder ? 'PENDING_PAYMENT' : null);
   const livePaymentInstruction =
     paymentStatusQuery.data?.payment_instruction ?? createdOrder?.payment_instruction ?? null;
+
+  function handleDismissActiveOrder() {
+    setPaymentModalOpen(false);
+    setCreatedOrder(null);
+    clearActiveStorefrontOrder(branchKey);
+  }
 
   const validatedDiscountAmount =
     activePromoCode && voucherValidationQuery.data?.valid
@@ -425,46 +644,166 @@ export function BranchStorefrontShopTab({
       label: `${c.label}${feeLabel}`,
     };
   });
-  const paymentSelectOptions = paymentMethods.map((p) => ({
+  const paymentSelectOptions = availablePaymentMethods.map((p) => ({
     value: p.method,
     label: p.label,
   }));
+  const courierBlockedByMissingQris =
+    form.values.delivery_method !== 'PICKUP' && availablePaymentMethods.length === 0;
+
+  function handleSelectDeliveryMethod(method: DeliveryMethod) {
+    if (method === 'PICKUP') {
+      setPodAutoSwitchedNotice(false);
+    } else if (form.values.payment_method === 'PAY_ON_DELIVERY') {
+      setPodAutoSwitchedNotice(true);
+    }
+    form.setValue('delivery_method', method);
+    const matched = deliveryMethods.find((d) => d.method === method);
+    const firstCourier = matched?.couriers[0]?.provider ?? 'SELF_PICKUP';
+    form.setValue('courier_provider', firstCourier);
+  }
+
+  function handleSelectPaymentMethod(method: StorefrontPaymentMethod) {
+    setPodAutoSwitchedNotice(false);
+    form.setValue('payment_method', method);
+  }
+
+  const handleCheckoutSubmit = form.handleSubmit((values) => {
+    if (cart.length === 0) {
+      toast.error('Tambahkan minimal satu produk ke keranjang.');
+      return;
+    }
+    if (activePromoCode) {
+      if (voucherValidationQuery.isFetching) {
+        toast.info('Sedang memverifikasi promo, tunggu sebentar lalu coba lagi.');
+        return;
+      }
+      if (!voucherValidationQuery.data?.valid) {
+        toast.error(
+          voucherValidationQuery.data?.reason ??
+            'Kode promo belum memenuhi syarat. Hapus promo atau tambahkan produk terlebih dahulu.',
+        );
+        return;
+      }
+    }
+    if (!consentAccepted) {
+      setConsentError(
+        'Centang persetujuan pemrosesan data & ketentuan layanan sebelum membuat pesanan.',
+      );
+      return;
+    }
+    setConsentError(null);
+    checkoutMutation.mutate(values);
+  });
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_390px] lg:items-start">
+    <div id="storefront-checkout-panel" className={cn('space-y-5', cart.length > 0 ? 'pb-24' : '')}>
+      {activeOrderSummary && !paymentModalOpen && (
+        <StorefrontActiveOrderBanner
+          order={activeOrderSummary}
+          liveStatus={liveOrderStatus}
+          hasUploadedProof={Boolean(livePaymentInstruction?.payment_proof_url)}
+          onOpenModal={() => setPaymentModalOpen(true)}
+          onDismiss={handleDismissActiveOrder}
+        />
+      )}
+
+      {activeOrderSummary && (
+        <StorefrontOrderPaymentModal
+          open={paymentModalOpen}
+          order={activeOrderSummary}
+          liveStatus={liveOrderStatus}
+          liveInstruction={livePaymentInstruction}
+          onCloseTemporary={() => setPaymentModalOpen(false)}
+          onFinishAndDismiss={handleDismissActiveOrder}
+          onProofUploaded={(updated) => setCreatedOrder(updated)}
+        />
+      )}
+
+      {/* Katalog Produk Ritel 1 Kolom Penuh Lega */}
       <Panel
-        title={`Katalog produk ritel (${productMeta.totalItems})`}
+        title={`Katalog Produk Ritel (${productMeta.totalItems})`}
         description="Pilih produk pakan, vitamin, atau perlengkapan hewan sesuai stok aktif cabang ini."
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink">
-              <input
-                type="checkbox"
-                checked={inStockOnly}
-                onChange={(e) => setInStockOnly(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-line-strong text-forest-700 focus:ring-forest-600"
-              />
-              <span>Hanya stok tersedia</span>
-            </label>
-            <div className="relative w-full sm:w-64">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
-                aria-hidden="true"
-              />
-              <Input
-                value={productSearch}
-                onChange={(e) => setProductSearch(e.target.value)}
-                placeholder="Cari nama produk atau SKU…"
-                className="pl-9"
-              />
-            </div>
-          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={cart.length > 0 ? 'primary' : 'secondary'}
+            iconLeft={<ShoppingCart className="h-4 w-4" />}
+            onClick={() => setCheckoutDrawerOpen(true)}
+          >
+            Keranjang &amp; Checkout ({totalCartQty})
+          </Button>
         }
       >
+        {/* Toolbar Pencarian & Filter Stok */}
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1 sm:max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+              aria-hidden="true"
+            />
+            <Input
+              value={productSearch}
+              onChange={(e) => setProductSearch(e.target.value)}
+              placeholder="Cari nama produk atau varian…"
+              className="pl-9"
+            />
+          </div>
+          <div className="w-fit rounded-lg border border-line bg-paper/50 px-3 py-1.5">
+            <CheckboxField
+              name="storefront-in-stock-only"
+              label="Hanya stok tersedia"
+              checked={inStockOnly}
+              onChange={(e) => setInStockOnly(e.target.checked)}
+            />
+          </div>
+        </div>
+
+        {/* Banner Ringkas Promo Terpilih (bila pengguna klik "Pakai" dari daftar promo cabang) */}
+        {activePromoCode && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-forest-200 bg-forest-50/70 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-forest-900">
+              <Tag className="h-3.5 w-3.5 shrink-0 text-forest-700" aria-hidden="true" />
+              <span className="truncate">
+                Promo aktif:{' '}
+                <strong className="font-mono font-semibold">{activePromoCode}</strong>
+                {voucherValidationQuery.isFetching
+                  ? ' · Memeriksa…'
+                  : voucherValidationQuery.data?.valid && validatedDiscountAmount > 0
+                    ? ` · Hemat ${formatMoney(String(validatedDiscountAmount))}`
+                    : voucherValidationQuery.data?.reason
+                      ? ` · ${voucherValidationQuery.data.reason}`
+                      : ''}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCheckoutDrawerOpen(true)}
+                  className="font-semibold text-forest-800 hover:underline"
+                >
+                  Lihat di Checkout
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Hapus kode promo aktif"
+                onClick={() => handlePromoCodeChange('')}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-mute hover:bg-white hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {productsQuery.isLoading && pagedProducts.length === 0 ? (
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <Skeleton className="h-56 w-full" />
-            <Skeleton className="h-56 w-full" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Skeleton className="h-64 w-full" />
+            <Skeleton className="h-64 w-full" />
+            <Skeleton className="h-64 w-full" />
           </div>
         ) : productsQuery.isError ? (
           <ErrorState error={productsQuery.error} onRetry={() => void productsQuery.refetch()} />
@@ -482,13 +821,13 @@ export function BranchStorefrontShopTab({
             description={
               inStockOnly
                 ? 'Tidak ada produk dengan stok tersedia yang cocok. Nonaktifkan filter stok atau ubah kata kunci.'
-                : 'Coba ubah kata kunci pencarian produk atau SKU.'
+                : 'Coba ubah kata kunci pencarian produk.'
             }
             compact
           />
         ) : (
-          <div className="space-y-4">
-            <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {pagedProducts.map((item) => {
                 const inCartQty = cart.find((c) => c.variant_id === item.variant_id)?.quantity ?? 0;
                 return (
@@ -498,6 +837,8 @@ export function BranchStorefrontShopTab({
                     cartQuantity={inCartQty}
                     branchPhone={profile.phone}
                     onAddToCart={addToCart}
+                    onDecrementCart={decrementCartItem}
+                    onSetCartQuantity={setCartQuantity}
                   />
                 );
               })}
@@ -523,317 +864,126 @@ export function BranchStorefrontShopTab({
         )}
       </Panel>
 
-      <div id="storefront-checkout-panel" className="space-y-4 lg:sticky lg:top-20 lg:self-start">
-        {createdOrder && (
-          <StorefrontOrderCreatedCard
-            order={createdOrder}
-            liveStatus={liveOrderStatus}
-            liveInstruction={livePaymentInstruction}
-          />
-        )}
-
-        <Panel
-          title={`Keranjang & Pengiriman (${totalCartQty} item)`}
-          description="Opsi pengiriman, kurir, dan pembayaran menyesuaikan fasilitas aktif cabang ini."
-        >
-          {cart.length === 0 ? (
-            <p className="mb-4 text-sm text-ink-mute">
-              Belum ada produk di keranjang. Klik tombol Tambah pada katalog di samping.
-            </p>
-          ) : (
-            <ul className="mb-4 divide-y divide-line">
-              {cart.map((item) => (
-                <li
-                  key={item.variant_id}
-                  className="flex items-center justify-between gap-2 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-ink">{item.product_name}</p>
-                    <p className="font-mono text-xs text-ink-mute">
-                      {formatMoney(item.sell_price)} × {item.quantity}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => updateQty(item.variant_id, -1)}
-                      aria-label="Kurangi jumlah"
-                      className="flex h-7 w-7 items-center justify-center rounded border border-line bg-white hover:bg-paper-deep"
-                    >
-                      <Minus className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="w-6 text-center font-mono text-xs">{item.quantity}</span>
-                    <button
-                      type="button"
-                      onClick={() => updateQty(item.variant_id, 1)}
-                      aria-label="Tambah jumlah"
-                      className="flex h-7 w-7 items-center justify-center rounded border border-line bg-white hover:bg-paper-deep"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <form
-            noValidate
-            onSubmit={form.handleSubmit((values) => {
-              if (cart.length === 0) {
-                toast.error('Tambahkan minimal satu produk ke keranjang.');
-                return;
-              }
-              if (activePromoCode) {
-                if (voucherValidationQuery.isFetching) {
-                  toast.info('Sedang memverifikasi promo, tunggu sebentar lalu coba lagi.');
-                  return;
-                }
-                if (!voucherValidationQuery.data?.valid) {
-                  toast.error(
-                    voucherValidationQuery.data?.reason ??
-                      'Kode promo belum memenuhi syarat. Hapus promo atau tambahkan produk terlebih dahulu.',
-                  );
-                  return;
-                }
-              }
-              if (!consentAccepted) {
-                setConsentError(
-                  'Centang persetujuan pemrosesan data & ketentuan layanan sebelum membuat pesanan.',
-                );
-                return;
-              }
-              setConsentError(null);
-              checkoutMutation.mutate(values);
-            })}
-            className="space-y-4"
-          >
-            <Field
-              label="Nama penerima"
-              htmlFor="sf-name"
-              required
-              error={form.errors.customer_name}
-            >
-              <Input
-                id="sf-name"
-                placeholder="Masukkan nama lengkap penerima"
-                invalid={Boolean(form.errors.customer_name)}
-                value={form.values.customer_name}
-                onChange={(e) => form.setValue('customer_name', e.target.value)}
-              />
-            </Field>
-            <Field
-              label="Nomor WhatsApp"
-              htmlFor="sf-phone"
-              required
-              error={form.errors.customer_phone}
-            >
-              <Input
-                id="sf-phone"
-                placeholder="Contoh: 081234567890"
-                invalid={Boolean(form.errors.customer_phone)}
-                value={form.values.customer_phone}
-                onChange={(e) => form.setValue('customer_phone', e.target.value)}
-              />
-            </Field>
-            <Field
-              label="Email penerima (opsional)"
-              htmlFor="sf-email"
-              hint="Untuk menerima konfirmasi & update resi otomatis via email."
-              error={form.errors.customer_email}
-            >
-              <Input
-                id="sf-email"
-                type="email"
-                placeholder="contoh@email.com"
-                invalid={Boolean(form.errors.customer_email)}
-                value={form.values.customer_email}
-                onChange={(e) => form.setValue('customer_email', e.target.value)}
-              />
-            </Field>
-
-            <Field
-              label="Metode pengiriman"
-              htmlFor="sf-method"
-              required
-              hint={activeDeliveryObj.description}
-            >
-              <Select
-                id="sf-method"
-                placeholder="Pilih metode pengiriman…"
-                value={form.values.delivery_method}
-                options={deliverySelectOptions}
-                onChange={(e) => {
-                  const method = e.target.value as DeliveryMethod;
-                  form.setValue('delivery_method', method);
-                  const matched = deliveryMethods.find((d) => d.method === method);
-                  const firstCourier = matched?.couriers[0]?.provider ?? 'SELF_PICKUP';
-                  form.setValue('courier_provider', firstCourier);
-                }}
-              />
-            </Field>
-
-            <Field
-              label="Layanan kurir"
-              htmlFor="sf-courier"
-              required
-              hint={
-                activeCourierObj
-                  ? `Estimasi tiba: ${estimatedEta}${
-                      quoteQuery.data?.mode === 'LIVE' ||
-                      activeCourierObj.source === 'BITESHIP_LIVE'
-                        ? ' · Tarif kurir otomatis'
-                        : ''
-                    }`
-                  : undefined
-              }
-            >
-              <Select
-                id="sf-courier"
-                placeholder="Pilih layanan kurir…"
-                value={form.values.courier_provider}
-                options={courierSelectOptions}
-                onChange={(e) =>
-                  form.setValue('courier_provider', e.target.value as CourierProvider)
-                }
-              />
-            </Field>
-
-            <Field
-              label="Metode pembayaran"
-              htmlFor="sf-pay"
-              required
-              hint={activePaymentObj.description}
-            >
-              <Select
-                id="sf-pay"
-                placeholder="Pilih metode pembayaran…"
-                value={form.values.payment_method}
-                options={paymentSelectOptions}
-                onChange={(e) =>
-                  form.setValue('payment_method', e.target.value as StorefrontPaymentMethod)
-                }
-              />
-            </Field>
-
-            {checkoutOptions &&
-              !checkoutOptions.has_dynamic_qris &&
-              !checkoutOptions.has_static_qris && (
-                <div className="flex items-start gap-2 rounded-xl border border-line bg-paper/55 px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
-                  <Info
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-700"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    Cabang ini saat ini menerima pembayaran langsung di lokasi atau saat barang
-                    tiba.
-                  </span>
-                </div>
-              )}
-
-            {form.values.delivery_method !== 'PICKUP' && (
-              <div className="space-y-3 rounded-xl border border-line bg-paper/40 p-3.5">
-                <IndonesiaRegionFields
-                  idPrefix="sf-dest"
-                  value={destRegion}
-                  onChange={setDestRegion}
-                />
-                <Field
-                  label="Detail jalan / nomor rumah / patokan"
-                  htmlFor="sf-addr"
-                  required
-                  error={form.errors.shipping_address}
-                >
-                  <Textarea
-                    id="sf-addr"
-                    rows={2}
-                    placeholder="Tulis nama jalan, nomor rumah, RT/RW, dan patokan…"
-                    invalid={Boolean(form.errors.shipping_address)}
-                    value={form.values.shipping_address}
-                    onChange={(e) => form.setValue('shipping_address', e.target.value)}
-                  />
-                </Field>
+      {/* Sticky Floating Bottom Checkout Bar */}
+      {cart.length > 0 && (
+        <div className="sticky bottom-4 z-30">
+          <div className="mx-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-forest-700/30 bg-forest-900 px-4 py-3.5 text-paper shadow-xl sm:px-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                <ShoppingCart className="h-5 w-5 text-paper" aria-hidden="true" />
               </div>
-            )}
-
-            <Field label="Catatan pesanan (opsional)" htmlFor="sf-notes">
-              <Input
-                id="sf-notes"
-                placeholder="Contoh: Titip di pos satpam bila tidak di rumah"
-                value={form.values.notes}
-                onChange={(e) => form.setValue('notes', e.target.value)}
-              />
-            </Field>
-
-            <StorefrontPromoSelector
-              orgSlug={profile.org_slug}
-              branchCode={profile.branch_code}
-              promos={promos}
-              appliedCode={activePromoCode}
-              subtotalAmount={subtotalAmount}
-              validation={voucherValidationQuery.data ?? null}
-              validating={voucherValidationQuery.isFetching}
-              validationError={voucherValidationQuery.isError}
-              onRetryValidation={() => void voucherValidationQuery.refetch()}
-              onApplyCode={handlePromoCodeChange}
-              onClearCode={() => handlePromoCodeChange('')}
-            />
-
-            {cart.length > 0 && (
-              <div className="space-y-1.5 rounded-xl border border-line bg-paper/45 p-3.5 text-xs">
-                <div className="flex justify-between text-ink-soft">
-                  <span>Subtotal produk</span>
-                  <span className="font-mono text-ink">{formatMoney(String(subtotalAmount))}</span>
-                </div>
-                {validatedDiscountAmount > 0 && (
-                  <div className="flex justify-between text-forest-700">
-                    <span>Diskon promo ({activePromoCode})</span>
-                    <span className="font-mono font-semibold">
-                      -{formatMoney(String(validatedDiscountAmount))}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between text-ink-soft">
-                  <span>
-                    Ongkos kirim{' '}
-                    {quoteQuery.data?.mode === 'LIVE' ? '(Tarif Otomatis)' : '(Estimasi)'}
-                  </span>
-                  <span className="font-mono text-ink">
-                    {estimatedShipping === 0 ? 'Gratis' : formatMoney(String(estimatedShipping))}
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-line pt-2 text-sm font-semibold text-ink">
-                  <span>Estimasi total</span>
-                  <span className="font-mono text-forest-800">
-                    {formatMoney(String(estimatedGrandTotal))}
-                  </span>
-                </div>
+              <div>
+                <p className="text-xs font-medium text-paper/80">
+                  {cart.length} produk · {totalCartQty} item di keranjang
+                  {activePromoCode && voucherValidationQuery.data?.valid
+                    ? ` · Promo ${activePromoCode}`
+                    : ''}
+                </p>
+                <p className="font-mono text-lg font-bold leading-tight text-white">
+                  {formatMoney(String(Math.max(0, subtotalAmount - validatedDiscountAmount)))}
+                </p>
               </div>
-            )}
-
-            <LegalConsentCheckbox
-              id="storefront-legal-consent"
-              checked={consentAccepted}
-              error={consentError}
-              contextLabel="Saya menyetujui data penerima & pengiriman diproses cabang dan kurir sesuai"
-              onChange={(next) => {
-                setConsentAccepted(next);
-                if (next) setConsentError(null);
-              }}
-            />
-
+            </div>
             <Button
-              type="submit"
-              className="w-full"
-              loading={checkoutMutation.isPending}
-              disabled={cart.length === 0}
-              iconLeft={<Truck className="h-4 w-4" />}
+              type="button"
+              variant="secondary"
+              className="border-0 bg-white font-semibold text-forest-900 hover:bg-paper"
+              iconRight={<ArrowRight className="h-4 w-4" />}
+              onClick={() => setCheckoutDrawerOpen(true)}
             >
-              Buat Pesanan
+              Lanjut Checkout
             </Button>
-          </form>
-        </Panel>
-      </div>
+          </div>
+        </div>
+      )}
+
+      {/* Slide-Over Checkout Drawer */}
+      <BranchStorefrontCheckoutDrawer
+        open={checkoutDrawerOpen}
+        onClose={() => {
+          if (!checkoutMutation.isPending && !locationPickerOpen) {
+            setCheckoutDrawerOpen(false);
+          }
+        }}
+        profile={profile}
+        promos={promos}
+        checkoutOptions={checkoutOptions}
+        cart={cart}
+        totalCartQty={totalCartQty}
+        stockMap={stockMap}
+        onClearCart={() => clearBranchCart(branchKey)}
+        onRemoveItem={removeCartItem}
+        onDecrementItem={decrementCartItem}
+        onIncrementItem={incrementCartItem}
+        onSetItemQty={setCartRowQuantity}
+        values={form.values}
+        errors={form.errors}
+        onChangeField={form.setValue}
+        onSelectDeliveryMethod={handleSelectDeliveryMethod}
+        onSelectPaymentMethod={handleSelectPaymentMethod}
+        deliverySelectOptions={deliverySelectOptions}
+        courierSelectOptions={courierSelectOptions}
+        paymentSelectOptions={paymentSelectOptions}
+        activeDeliveryObj={activeDeliveryObj}
+        activeCourierObj={activeCourierObj}
+        activePaymentObj={activePaymentObj}
+        podAutoSwitchedNotice={podAutoSwitchedNotice}
+        courierBlockedByMissingQris={courierBlockedByMissingQris}
+        coords={coords}
+        locating={locating}
+        onRequestGps={() =>
+          requestLocation({
+            successMessage: 'Lokasi aktif. Jarak pengiriman kurir cabang otomatis dihitung.',
+          })
+        }
+        onOpenLocationPicker={() => setLocationPickerOpen(true)}
+        quoteData={quoteQuery.data}
+        quoteError={quoteQuery.error}
+        isQuoteError={quoteQuery.isError}
+        estimatedEta={estimatedEta}
+        destRegion={destRegion}
+        onDestRegionChange={setDestRegion}
+        activePromoCode={activePromoCode}
+        voucherValidation={voucherValidationQuery.data ?? null}
+        voucherValidating={voucherValidationQuery.isFetching}
+        voucherValidationError={voucherValidationQuery.isError}
+        onRetryVoucherValidation={() => void voucherValidationQuery.refetch()}
+        onApplyPromoCode={handlePromoCodeChange}
+        onClearPromoCode={() => handlePromoCodeChange('')}
+        subtotalAmount={subtotalAmount}
+        validatedDiscountAmount={validatedDiscountAmount}
+        estimatedShipping={estimatedShipping}
+        estimatedGrandTotal={estimatedGrandTotal}
+        consentAccepted={consentAccepted}
+        consentError={consentError}
+        onConsentChange={(next) => {
+          setConsentAccepted(next);
+          if (next) setConsentError(null);
+        }}
+        checkoutPending={checkoutMutation.isPending}
+        onSubmitForm={handleCheckoutSubmit}
+      />
+
+      <PublicLocationPickerDialog
+        open={locationPickerOpen}
+        coords={coords}
+        locationLabel={locationLabel}
+        locating={locating}
+        onClose={() => setLocationPickerOpen(false)}
+        onRequestGps={() =>
+          requestLocation({
+            successMessage: 'Lokasi aktif. Jarak pengiriman kurir cabang otomatis dihitung.',
+          })
+        }
+        onConfirmManual={(nextCoords, label) => {
+          setManualLocation(nextCoords, label);
+          toast.success(`Pin lokasi tujuan ditetapkan ke ${label}.`);
+        }}
+        onClear={() => {
+          clearGps();
+          toast.success('Koordinat lokasi tujuan dihapus.');
+        }}
+      />
     </div>
   );
 }

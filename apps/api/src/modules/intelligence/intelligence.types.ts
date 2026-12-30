@@ -14,7 +14,9 @@ export interface AiAssistLogView {
   model_label: string;
   review_status: AiReviewStatus;
   requested_by_user_id: string;
+  requested_by_name: string | null;
   reviewed_by_user_id: string | null;
+  reviewed_by_name: string | null;
   reviewed_at: string | null;
   review_notes: string | null;
   created_at: string;
@@ -36,17 +38,42 @@ export interface DemandForecastView {
   computed_at: string;
 }
 
+export interface ForecastWarehouseOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
 export interface SupplierEdiMessageView {
   id: string;
   supplier_id: string;
   supplier_name: string | null;
   purchase_order_id: string | null;
+  po_number: string | null;
   direction: EdiMessageDirection;
   message_type: EdiMessageType;
   document_number: string;
   payload: Record<string, unknown>;
   status: string;
   created_at: string;
+}
+
+export interface EligibleEdiPurchaseOrderView {
+  id: string;
+  po_number: string;
+  supplier_id: string;
+  supplier_name: string;
+  status: string;
+  currency_code: string;
+  total: string;
+  expected_at: string | null;
+  created_at: string;
+}
+
+export interface EdiSupplierOption {
+  id: string;
+  code: string;
+  name: string;
 }
 
 export interface ComputeDemandForecastsQueryRow {

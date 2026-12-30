@@ -149,8 +149,29 @@ export interface PortalOrdersBookingsTabProps {
   enabled: boolean;
 }
 
+export interface PortalPhoneOtpRequestResponse {
+  sent: boolean;
+  phone: string;
+  expires_in_seconds: number;
+  dev_otp_code?: string;
+}
+
+export interface PortalLinkPhoneResponse {
+  phone: string;
+  phone_verified: boolean;
+  newly_linked_count: number;
+  total_linked_customers: number;
+  linked_customer_ids: string[];
+}
+
 export interface PortalDashboardPayload {
-  profile: { full_name: string; email: string; phone: string | null };
+  profile: {
+    full_name: string;
+    email: string;
+    phone: string | null;
+    email_verified_at?: string | null;
+    phone_verified_at?: string | null;
+  };
   summary: {
     linked_clinics_count: number;
     pets_count: number;

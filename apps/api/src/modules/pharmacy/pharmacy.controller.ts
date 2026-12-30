@@ -1,11 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -29,6 +32,12 @@ import {
   CreateMedicationRecallDto,
   CreatePrescriptionDto,
   PharmacyVersionDto,
+  UpdateCompoundingFormulaDto,
+  UpdateCompoundingRecordDto,
+  UpdateDrugInteractionDto,
+  UpdateDrugProfileDto,
+  UpdateMedicationAdministrationDto,
+  UpdatePrescriptionDto,
 } from './pharmacy.dto';
 import { PharmacyService } from './pharmacy.service';
 
@@ -40,8 +49,13 @@ export class PharmacyController {
   @Get('pharmacy/drug-profiles')
   @RouteScope('ORG_WIDE')
   @RequirePermission('pharmacy.catalog.manage')
-  listDrugProfiles(@CurrentAuth() auth: AuthContext) {
-    return this.pharmacy.listDrugProfiles(auth);
+  listDrugProfiles(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listDrugProfiles(auth, { q, page, page_size: pageSize });
   }
 
   @Post('pharmacy/drug-profiles')
@@ -52,11 +66,39 @@ export class PharmacyController {
     return this.pharmacy.createDrugProfile(auth, dto);
   }
 
+  @Patch('pharmacy/drug-profiles/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('pharmacy.catalog.manage')
+  updateDrugProfile(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDrugProfileDto,
+  ) {
+    return this.pharmacy.updateDrugProfile(auth, id, dto);
+  }
+
+  @Delete('pharmacy/drug-profiles/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('pharmacy.catalog.manage')
+  @HttpCode(HttpStatus.OK)
+  deleteDrugProfile(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.deleteDrugProfile(auth, id, meta.correlationId || undefined);
+  }
+
   @Get('pharmacy/drug-interactions')
   @RouteScope('ORG_WIDE')
   @RequirePermission('pharmacy.catalog.manage')
-  listDrugInteractions(@CurrentAuth() auth: AuthContext) {
-    return this.pharmacy.listDrugInteractions(auth);
+  listDrugInteractions(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listDrugInteractions(auth, { q, page, page_size: pageSize });
   }
 
   @Post('pharmacy/drug-interactions')
@@ -67,13 +109,37 @@ export class PharmacyController {
     return this.pharmacy.createDrugInteraction(auth, dto);
   }
 
+  @Patch('pharmacy/drug-interactions/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('pharmacy.catalog.manage')
+  updateDrugInteraction(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDrugInteractionDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.updateDrugInteraction(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('pharmacy/drug-interactions/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('pharmacy.catalog.manage')
+  @HttpCode(HttpStatus.OK)
+  deleteDrugInteraction(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.deleteDrugInteraction(auth, id, meta.correlationId || undefined);
+  }
+
   @Get('prescriptions')
   @RouteScope('ORG_READ_BRANCH_WRITE')
   @RequirePermission('pharmacy.prescription.read')
   listPrescriptions(
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
-    @Query('pet_id') petId?: string,
+    @Query('pet_id', new ParseUUIDPipe({ optional: true })) petId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -104,6 +170,30 @@ export class PharmacyController {
       correlationId: meta.correlationId || undefined,
       ipAddress: meta.ipAddress,
     });
+  }
+
+  @Patch('prescriptions/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('pharmacy.prescription.create')
+  updatePrescription(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePrescriptionDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.updatePrescription(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('prescriptions/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('pharmacy.prescription.create')
+  @HttpCode(HttpStatus.OK)
+  deletePrescription(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.deletePrescription(auth, id, meta.correlationId || undefined);
   }
 
   @Post('prescriptions/:id/review')
@@ -168,7 +258,7 @@ export class PharmacyController {
   @RequirePermission('clinical.medication.administer')
   listMedAdmins(
     @CurrentAuth() auth: AuthContext,
-    @Query('pet_id') petId?: string,
+    @Query('pet_id', new ParseUUIDPipe({ optional: true })) petId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -192,13 +282,46 @@ export class PharmacyController {
     );
   }
 
+  @Patch('medication-administrations/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.medication.administer')
+  updateMedAdmin(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateMedicationAdministrationDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.updateMedicationAdministration(
+      auth,
+      id,
+      dto,
+      meta.correlationId || undefined,
+    );
+  }
+
+  @Delete('medication-administrations/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.medication.administer')
+  @HttpCode(HttpStatus.OK)
+  deleteMedAdmin(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.deleteMedicationAdministration(
+      auth,
+      id,
+      meta.correlationId || undefined,
+    );
+  }
+
   @Get('drug-batches')
   @RouteScope('BRANCH_SCOPED')
-  @RequirePermission('pharmacy.dispensing.create')
+  @RequirePermission(['pharmacy.dispensing.create', 'clinical.medication.administer'])
   listFefoBatches(
     @CurrentAuth() auth: AuthContext,
-    @Query('warehouse_id') warehouseId?: string,
-    @Query('product_variant_id') productVariantId?: string,
+    @Query('warehouse_id', new ParseUUIDPipe({ optional: true })) warehouseId?: string,
+    @Query('product_variant_id', new ParseUUIDPipe({ optional: true })) productVariantId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -210,10 +333,10 @@ export class PharmacyController {
 
   @Get('pharmacy/expiry-report')
   @RouteScope('BRANCH_SCOPED')
-  @RequirePermission('pharmacy.dispensing.create')
+  @RequirePermission(['pharmacy.dispensing.create', 'pharmacy.dispensing.confirm'])
   expiryReport(
     @CurrentAuth() auth: AuthContext,
-    @Query('warehouse_id') warehouseId?: string,
+    @Query('warehouse_id', new ParseUUIDPipe({ optional: true })) warehouseId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -237,8 +360,13 @@ export class PharmacyController {
   @Get('pharmacy/recalls')
   @RouteScope('ORG_WIDE')
   @RequirePermission('pharmacy.recall.manage')
-  listRecalls(@CurrentAuth() auth: AuthContext) {
-    return this.pharmacy.listRecalls(auth);
+  listRecalls(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listRecalls(auth, { q, page, page_size: pageSize });
   }
 
   @Post('pharmacy/recalls')
@@ -256,8 +384,13 @@ export class PharmacyController {
   @Get('pharmacy/compounding/formulas')
   @RouteScope('ORG_WIDE')
   @RequirePermission('pharmacy.prescription.read')
-  listCompoundingFormulas(@CurrentAuth() auth: AuthContext) {
-    return this.pharmacy.listCompoundingFormulas(auth);
+  listCompoundingFormulas(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.pharmacy.listCompoundingFormulas(auth, { q, page, page_size: pageSize });
   }
 
   @Post('pharmacy/compounding/formulas')
@@ -272,19 +405,45 @@ export class PharmacyController {
     return this.pharmacy.createCompoundingFormula(auth, dto, meta.correlationId || undefined);
   }
 
+  @Patch('pharmacy/compounding/formulas/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('pharmacy.catalog.manage')
+  updateCompoundingFormula(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCompoundingFormulaDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.updateCompoundingFormula(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('pharmacy/compounding/formulas/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('pharmacy.catalog.manage')
+  @HttpCode(HttpStatus.OK)
+  deleteCompoundingFormula(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.deleteCompoundingFormula(auth, id, meta.correlationId || undefined);
+  }
+
   @Get('pharmacy/compounding/records')
   @RouteScope('ORG_READ_BRANCH_WRITE')
   @RequirePermission('pharmacy.prescription.read')
   listCompoundingRecords(
     @CurrentAuth() auth: AuthContext,
-    @Query('formula_id') formulaId?: string,
-    @Query('pet_id') petId?: string,
+    @Query('formula_id', new ParseUUIDPipe({ optional: true })) formulaId?: string,
+    @Query('pet_id', new ParseUUIDPipe({ optional: true })) petId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
+    @Headers('x-branch-id') headerBranchId?: string,
   ) {
     return this.pharmacy.listCompoundingRecords(auth, formulaId, petId, {
       page,
       page_size: pageSize,
+      requested_branch_id: headerBranchId,
     });
   }
 
@@ -298,5 +457,29 @@ export class PharmacyController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.pharmacy.createCompoundingRecord(auth, dto, meta.correlationId || undefined);
+  }
+
+  @Patch('pharmacy/compounding/records/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('pharmacy.dispensing.create')
+  updateCompoundingRecord(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateCompoundingRecordDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.updateCompoundingRecord(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('pharmacy/compounding/records/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('pharmacy.dispensing.create')
+  @HttpCode(HttpStatus.OK)
+  deleteCompoundingRecord(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.pharmacy.deleteCompoundingRecord(auth, id, meta.correlationId || undefined);
   }
 }

@@ -200,6 +200,13 @@ export const LINK_PHOTO_UPDATE_PET_PHOTOS_SQL = `
   WHERE organization_id = $1 AND pet_id = $2 AND is_primary = true
 `;
 
+export const SELECT_FILE_ASSET_LOCK_STATUS_SQL = `
+  SELECT is_locked_by_finalized_record
+  FROM file_assets
+  WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
+  LIMIT 1
+`;
+
 export const LINK_PHOTO_INSERT_PET_PHOTOS_SQL = `
   INSERT INTO pet_photos (
     id, organization_id, pet_id, file_asset_id, is_primary, caption, created_at

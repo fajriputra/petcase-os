@@ -1,15 +1,24 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import { PlatformCmsMidtransPanel } from './platform-cms-midtrans-panel';
 import { PlatformCmsPlanPricingPanel } from './platform-cms-plan-pricing-panel';
-import type { PlatformCmsTabProps, PlatformPlanDraft } from './platform-console.types';
+import type {
+  PlatformCmsTabProps,
+  PlatformPlanDraft,
+  PlatformPlanUpdateResponse,
+} from './platform-console.types';
 import { buildInitialPlansDraft } from './platform-console.utils';
 
-export function PlatformCmsPlansTab({ settings }: PlatformCmsTabProps) {
+const ENTERPRISE_CODE = 'HOSPITAL_ENTERPRISE';
+
+export function PlatformCmsPlansTab({
+  settings,
+  mode = 'all',
+}: PlatformCmsTabProps & { mode?: 'payments' | 'plans' | 'all' }) {
   const queryClient = useQueryClient();
   const [enabledMidtrans, setEnabledMidtrans] = useState<string[]>(() =>
     settings.midtrans_enabled_methods.map((m) => m.code),
@@ -17,6 +26,15 @@ export function PlatformCmsPlansTab({ settings }: PlatformCmsTabProps) {
   const [plansDraft, setPlansDraft] = useState<Record<string, PlatformPlanDraft>>(() =>
     buildInitialPlansDraft(settings.plans),
   );
+  const [savingPlanCode, setSavingPlanCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEnabledMidtrans(settings.midtrans_enabled_methods.map((m) => m.code));
+  }, [settings.midtrans_enabled_methods]);
+
+  useEffect(() => {
+    setPlansDraft(buildInitialPlansDraft(settings.plans));
+  }, [settings.plans]);
 
   const saveMidtransMutation = useMutation({
     mutationFn: () =>
@@ -35,26 +53,42 @@ export function PlatformCmsPlansTab({ settings }: PlatformCmsTabProps) {
   });
 
   const savePlanMutation = useMutation({
-    mutationFn: (code: string) => {
+    mutationFn: async (code: string) => {
+      setSavingPlanCode(code);
       const draft = plansDraft[code]!;
-      return apiRequest(`/platform/plans/${code}`, {
-        method: 'PATCH',
-        body: {
-          name: draft.name.trim(),
-          description: draft.description.trim(),
-          price_amount: draft.price.trim(),
-          max_branches: Math.max(1, Number(draft.maxBranches) || 1),
-          max_staff: Math.max(1, Number(draft.maxStaff) || 5),
-        },
-      });
+      const isEnterprise = code === ENTERPRISE_CODE;
+      return (
+        await apiRequest<PlatformPlanUpdateResponse>(`/platform/plans/${code}`, {
+          method: 'PATCH',
+          body: {
+            name: draft.name.trim(),
+            description: draft.description.trim(),
+            price_amount: draft.price.trim(),
+            max_branches:
+              isEnterprise && draft.unlimitedBranches
+                ? null
+                : Math.max(1, Number(draft.maxBranches) || 1),
+            max_staff:
+              isEnterprise && draft.unlimitedStaff
+                ? null
+                : Math.max(1, Number(draft.maxStaff) || 5),
+          },
+        })
+      ).data;
     },
-    onSuccess: (_res, code) => {
-      toast.success(`Paket ${code} berhasil diperbarui secara live.`);
+    onSuccess: (updated, code) => {
+      const syncedCount = updated.synced_organizations_count ?? 0;
+      toast.success(
+        syncedCount > 0
+          ? `Paket ${code} berhasil diperbarui & kuota otomatis disinkronkan ke ${syncedCount} organisasi aktif.`
+          : `Paket ${code} berhasil diperbarui secara live.`,
+      );
       void queryClient.invalidateQueries({ queryKey: ['platform', 'cms', 'settings'] });
       void queryClient.invalidateQueries({ queryKey: ['public', 'site-config'] });
       void queryClient.invalidateQueries({ queryKey: ['public', 'subscription-plans'] });
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal memperbarui paket langganan.')),
+    onSettled: () => setSavingPlanCode(null),
   });
 
   function toggleMethod(code: string) {
@@ -65,20 +99,25 @@ export function PlatformCmsPlansTab({ settings }: PlatformCmsTabProps) {
 
   return (
     <div className="space-y-6">
-      <PlatformCmsMidtransPanel
-        settings={settings}
-        enabledCodes={enabledMidtrans}
-        saving={saveMidtransMutation.isPending}
-        onToggle={toggleMethod}
-        onSave={() => saveMidtransMutation.mutate()}
-      />
-      <PlatformCmsPlanPricingPanel
-        plans={settings.plans}
-        drafts={plansDraft}
-        saving={savePlanMutation.isPending}
-        onUpdateDraft={(code, next) => setPlansDraft((prev) => ({ ...prev, [code]: next }))}
-        onSavePlan={(code) => savePlanMutation.mutate(code)}
-      />
+      {(mode === 'all' || mode === 'payments') && (
+        <PlatformCmsMidtransPanel
+          settings={settings}
+          enabledCodes={enabledMidtrans}
+          saving={saveMidtransMutation.isPending}
+          onToggle={toggleMethod}
+          onSetCodes={setEnabledMidtrans}
+          onSave={() => saveMidtransMutation.mutate()}
+        />
+      )}
+      {(mode === 'all' || mode === 'plans') && (
+        <PlatformCmsPlanPricingPanel
+          plans={settings.plans}
+          drafts={plansDraft}
+          savingPlanCode={savingPlanCode}
+          onUpdateDraft={(code, next) => setPlansDraft((prev) => ({ ...prev, [code]: next }))}
+          onSavePlan={(code) => savePlanMutation.mutate(code)}
+        />
+      )}
     </div>
   );
 }

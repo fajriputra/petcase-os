@@ -67,3 +67,24 @@ export const ADMISSION_STATUS_META: Record<
   TRANSFERRED: { label: 'Dirujuk', tone: 'neutral' },
   DECEASED: { label: 'Meninggal', tone: 'danger' },
 };
+
+export const EMERGENCY_STATUS_META: Record<
+  string,
+  { label: string; tone: 'neutral' | 'ok' | 'warn' | 'danger' | 'forest' | 'ochre' }
+> = {
+  ACTIVE: { label: 'Aktif IGD', tone: 'danger' },
+  STABILIZED: { label: 'Stabil', tone: 'ochre' },
+  ADMITTED: { label: 'Dirawat Inap', tone: 'forest' },
+  DISCHARGED: { label: 'Pulang', tone: 'ok' },
+  DECEASED: { label: 'Meninggal', tone: 'neutral' },
+};
+
+export const EMERGENCY_STATUS_OPTIONS: readonly SelectOption<
+  'ACTIVE' | 'STABILIZED' | 'ADMITTED' | 'DISCHARGED' | 'DECEASED'
+>[] = [
+  { value: 'ACTIVE', label: 'Aktif IGD' },
+  { value: 'STABILIZED', label: 'Stabil' },
+  { value: 'ADMITTED', label: 'Dirawat Inap' },
+  { value: 'DISCHARGED', label: 'Pulang' },
+  { value: 'DECEASED', label: 'Meninggal' },
+];

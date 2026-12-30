@@ -7,6 +7,7 @@ export interface PortalUserProfile {
   phone: string | null;
   principal_type: PrincipalType;
   email_verified_at: string | null;
+  phone_verified_at: string | null;
 }
 
 export interface PortalLinkedClinicView {
@@ -139,8 +140,16 @@ export interface PortalDashboardView {
   recent_orders: PortalOrderView[];
 }
 
+export interface PortalPhoneOtpRequestResult {
+  sent: boolean;
+  phone: string;
+  expires_in_seconds: number;
+  dev_otp_code?: string;
+}
+
 export interface PortalLinkPhoneResult {
   phone: string;
+  phone_verified: boolean;
   newly_linked_count: number;
   total_linked_customers: number;
   linked_customer_ids: string[];
@@ -370,4 +379,5 @@ export interface LoadUserProfileQueryRow {
   phone: string | null;
   principal_type: PrincipalType;
   email_verified_at: Date | null;
+  phone_verified_at: Date | null;
 }

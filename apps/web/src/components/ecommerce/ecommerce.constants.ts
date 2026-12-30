@@ -26,14 +26,69 @@ export const ECOMMERCE_WORKSPACE_TABS = [
 
 export type EcommerceWorkspaceTabId = (typeof ECOMMERCE_WORKSPACE_TABS)[number]['id'];
 
+export const ECOMMERCE_SECTION_META = {
+  profile: {
+    title: 'Profil Toko & Galeri',
+    description:
+      'Atur visibilitas direktori publik, layanan booking 24/7, kurir pengiriman, dan galeri foto cabang.',
+    permission: ['ecommerce.read', 'ecommerce.manage'] as const,
+  },
+  'promo-kit': {
+    title: 'Kit Promosi & QR',
+    description:
+      'Cetak poster QR A5/A4 untuk meja kasir dan pasang widget lencana terverifikasi di website cabang.',
+    permission: ['ecommerce.read', 'ecommerce.manage'] as const,
+  },
+  bookings: {
+    title: 'Booking Online Masuk',
+    description:
+      'Kelola permintaan reservasi online 24/7 dari pemilik hewan dan konfirmasi jadwal cabang.',
+    permission: ['ecommerce.read', 'ecommerce.manage'] as const,
+  },
+  orders: {
+    title: 'Pesanan & Kurir',
+    description:
+      'Pantau pesanan etalase toko online, verifikasi pembayaran, dan atur pengiriman kurir.',
+    permission: ['ecommerce.read', 'ecommerce.manage'] as const,
+  },
+  reviews: {
+    title: 'Ulasan Pelanggan',
+    description:
+      'Tanggapi ulasan pemilik hewan dan sinkronkan ulasan Google Reviews cabang Anda.',
+    permission: ['ecommerce.read', 'ecommerce.manage'] as const,
+  },
+} as const;
+
+export type EcommerceSectionId = keyof typeof ECOMMERCE_SECTION_META;
+
+export const LEGACY_COURIER_ALIAS_MAP: Readonly<Record<string, string>> = {
+  GOSEND: 'GOJEK',
+  GRABEXPRESS: 'GRAB',
+};
+
+export function normalizeClientCouriers(list: ReadonlyArray<string>): CourierProvider[] {
+  const seen = new Set<string>();
+  const normalized: CourierProvider[] = [];
+  for (const raw of list) {
+    const clean = raw.trim().toUpperCase();
+    if (!clean) continue;
+    const canonical = LEGACY_COURIER_ALIAS_MAP[clean] ?? clean;
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      normalized.push(canonical);
+    }
+  }
+  return normalized;
+}
+
 export const SUPPORTED_COURIER_CHOICES: ReadonlyArray<{ value: CourierProvider; label: string }> = [
   { value: 'SELF_PICKUP', label: 'Ambil di Toko' },
   { value: 'BRANCH_DRIVER', label: 'Kurir Internal Cabang' },
-  { value: 'GOSEND', label: 'GoSend' },
-  { value: 'GRABEXPRESS', label: 'GrabExpress' },
+  { value: 'GOJEK', label: 'Gojek' },
+  { value: 'GRAB', label: 'Grab' },
+  { value: 'SICEPAT', label: 'SiCepat' },
   { value: 'JNE', label: 'JNE' },
   { value: 'JNT', label: 'J&T Express' },
-  { value: 'SICEPAT', label: 'SiCepat' },
 ];
 
 export const BRANCH_GALLERY_CATEGORY_OPTIONS: readonly SelectOption<BranchGalleryCategory>[] = [
@@ -52,6 +107,9 @@ export const STORE_PROFILE_INITIAL = {
   description: '',
   accepts_online_booking: true,
   accepts_ecommerce: true,
+  require_booking_deposit: false,
+  booking_deposit_type: 'FIXED' as 'FIXED' | 'PERCENTAGE',
+  booking_deposit_value: '50000',
   delivery_radius_km: '15',
   base_shipping_fee: '15000',
   video_url: '',

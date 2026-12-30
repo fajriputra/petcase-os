@@ -46,6 +46,7 @@ export interface SubscriptionWithPlanRow {
   billing_interval: string;
   currency_code: string;
   price_amount: string;
+  latest_settled_billing_interval: string | null;
 }
 
 export interface OrganizationEntitlementRow {
@@ -99,6 +100,8 @@ export interface PaymentGatewayChargeInput {
   customerEmail: string;
   preferredProvider?: PaymentGatewayProvider;
   tenantCredential?: TenantGatewayCredential;
+  merchantName?: string;
+  chargeContext?: 'SUBSCRIPTION' | 'STOREFRONT';
 }
 
 export interface PaymentGatewayChargeResult {
@@ -194,6 +197,12 @@ export interface GetUsageQueryRow2 {
   limit_value: number | null;
 }
 
+export interface EffectiveQuotaEntitlementRow {
+  feature_code: string;
+  is_enabled: boolean;
+  limit_value: number | null;
+}
+
 export interface ChangePlanQueryRow {
   id: string;
   code: string;
@@ -243,8 +252,10 @@ export interface CheckoutSubscriptionQueryRow2 {
   status: string;
   current_period_start: Date;
   current_period_end: Date;
+  current_billing_interval: string;
   current_price_amount: string;
   current_plan_name: string;
+  latest_settled_billing_interval: string | null;
 }
 
 export interface SubscriptionInvoiceHistoryRow {

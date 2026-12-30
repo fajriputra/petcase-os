@@ -34,8 +34,11 @@ export const FIND_CUSTOMER_CONTACT_BY_ID_SQL = `
          c.phone AS customer_phone,
          c.email AS customer_email,
          p.name AS pet_name,
-         b.name AS branch_name
+         b.name AS branch_name,
+         o.name AS organization_name,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM customers c
+  JOIN organizations o ON o.id = c.organization_id
   LEFT JOIN pets p ON p.id = $3 AND p.organization_id = c.organization_id
   LEFT JOIN branches b ON b.id = $4 AND b.organization_id = c.organization_id
   WHERE c.id = $2 AND c.organization_id = $1
@@ -48,8 +51,11 @@ export const FIND_PET_PRIMARY_OWNER_CONTACT_SQL = `
          c.phone AS customer_phone,
          c.email AS customer_email,
          p.name AS pet_name,
-         b.name AS branch_name
+         b.name AS branch_name,
+         o.name AS organization_name,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM pets p
+  JOIN organizations o ON o.id = p.organization_id
   JOIN pet_owners po ON po.pet_id = p.id
     AND po.organization_id = p.organization_id
     AND po.valid_until IS NULL
@@ -67,6 +73,7 @@ export const FIND_BRANCH_NOTIFY_TARGET_SQL = `
          o.slug AS organization_slug,
          COALESCE(b.name, o.name) AS branch_name,
          b.phone AS branch_phone,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
          target_mem.user_id AS admin_user_id,
          target_mem.full_name AS admin_name,
          target_mem.email AS admin_email,
@@ -107,8 +114,13 @@ export const LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL = `
          COALESCE(p.name, 'Anabul') AS pet_name,
          b.name AS branch_name,
          COALESCE(a.reason, 'Janji Temu Klinik') AS label,
-         TO_CHAR(a.starts_at AT TIME ZONE 'Asia/Jakarta', 'DD Mon YYYY HH24:MI') AS target_date
+         TO_CHAR(
+           a.starts_at AT TIME ZONE COALESCE(b.timezone, o.timezone, 'Asia/Jakarta'),
+           'DD Mon YYYY HH24:MI'
+         ) AS target_date,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM appointments a
+  JOIN organizations o ON o.id = a.organization_id
   JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id
     AND p.deleted_at IS NULL AND p.deceased_at IS NULL
   JOIN pet_owners po ON po.pet_id = p.id AND po.organization_id = a.organization_id
@@ -131,7 +143,8 @@ export const LIST_UPCOMING_VACCINE_REMINDERS_SQL = `
          p.name AS pet_name,
          COALESCE(b.name, o.name) AS branch_name,
          v.vaccine_name AS label,
-         TO_CHAR(v.next_due_date, 'DD Mon YYYY') AS target_date
+         TO_CHAR(v.next_due_date, 'DD Mon YYYY') AS target_date,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM vaccination_records v
   JOIN pets p ON p.id = v.pet_id AND p.organization_id = v.organization_id
     AND p.deleted_at IS NULL AND p.deceased_at IS NULL
@@ -143,7 +156,8 @@ export const LIST_UPCOMING_VACCINE_REMINDERS_SQL = `
   LEFT JOIN branches b ON b.id = v.branch_id AND b.organization_id = v.organization_id
   WHERE v.organization_id = $1
     AND v.next_due_date IS NOT NULL
-    AND v.next_due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days'
+    AND v.next_due_date BETWEEN (NOW() AT TIME ZONE COALESCE(b.timezone, o.timezone, 'Asia/Jakarta'))::date
+                            AND ((NOW() AT TIME ZONE COALESCE(b.timezone, o.timezone, 'Asia/Jakarta'))::date + 7)
     AND c.phone IS NOT NULL AND length(trim(c.phone)) >= 8
   LIMIT 50
 `;

@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2, ExternalLink, Upload } from 'lucide-react';
-import { type ChangeEvent, useRef, useState } from 'react';
+import { CheckCircle2, Clock, ExternalLink, Upload } from 'lucide-react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -13,15 +13,41 @@ import type { StorefrontOrder, StorefrontPaymentProofUploaderProps } from './pub
 
 export function StorefrontPaymentProofUploader({
   orderNumber,
+  customerPhone,
   existingProofUrl,
   existingProofUploadedAt,
   existingProofNote,
   onUploaded,
 }: StorefrontPaymentProofUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const trimmedPropPhone = customerPhone?.trim() ?? '';
+  const hasUsablePropPhone = Boolean(trimmedPropPhone && !trimmedPropPhone.includes('*'));
+  const [manualPhone, setManualPhone] = useState(hasUsablePropPhone ? trimmedPropPhone : '');
   const [note, setNote] = useState(existingProofNote ?? '');
   const [proofUrl, setProofUrl] = useState<string | null>(existingProofUrl ?? null);
   const [uploadedAt, setUploadedAt] = useState<string | null>(existingProofUploadedAt ?? null);
+  const [showReplaceForm, setShowReplaceForm] = useState(false);
+
+  const effectiveCustomerPhone = hasUsablePropPhone ? trimmedPropPhone : manualPhone.trim();
+
+  useEffect(() => {
+    if (hasUsablePropPhone) {
+      setManualPhone(trimmedPropPhone);
+    }
+  }, [hasUsablePropPhone, trimmedPropPhone]);
+
+  // Sinkronkan bukti bayar jika dimuat ulang dari server setelah refresh halaman
+  useEffect(() => {
+    if (existingProofUrl) {
+      setProofUrl(existingProofUrl);
+    }
+    if (existingProofUploadedAt) {
+      setUploadedAt(existingProofUploadedAt);
+    }
+    if (existingProofNote && !note) {
+      setNote(existingProofNote);
+    }
+  }, [existingProofNote, existingProofUploadedAt, existingProofUrl, note]);
 
   const uploadMutation = useMutation({
     mutationFn: (payload: { filename: string; mime_type: string; data_url: string }) =>
@@ -31,6 +57,7 @@ export function StorefrontPaymentProofUploader({
           method: 'POST',
           body: {
             ...payload,
+            customer_phone: effectiveCustomerPhone || undefined,
             note: note.trim() || undefined,
           },
         },
@@ -39,6 +66,7 @@ export function StorefrontPaymentProofUploader({
       const nextInstr = res.data.payment_instruction;
       setProofUrl(nextInstr?.payment_proof_url ?? null);
       setUploadedAt(nextInstr?.payment_proof_uploaded_at ?? new Date().toISOString());
+      setShowReplaceForm(false);
       toast.success('Bukti pembayaran QRIS Statis berhasil dikirim! Menunggu verifikasi kasir.');
       onUploaded?.(res.data);
     },
@@ -74,64 +102,134 @@ export function StorefrontPaymentProofUploader({
 
   return (
     <div className="space-y-3 rounded-xl border border-line bg-white p-3.5 text-left">
-      <p className="text-xs font-semibold text-ink">Unggah Bukti Pembayaran QRIS Statis</p>
-      <p className="text-[11px] leading-relaxed text-ink-soft">
-        Setelah melakukan transfer/scan QRIS Statis, unggah tangkapan layar bukti bayar agar kasir
-        cabang dapat segera mengonfirmasi pesanan Anda.
-      </p>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={handleFileSelected}
+      />
 
-      {resolvedProof && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-forest-200 bg-forest-50/50 p-2.5">
-          <img
-            src={resolvedProof}
-            alt={`Bukti bayar ${orderNumber}`}
-            className="h-14 w-14 rounded-md border border-line bg-white object-cover"
-          />
-          <div className="min-w-0 flex-1 text-xs">
-            <p className="inline-flex items-center gap-1 font-semibold text-forest-800">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Bukti pembayaran telah diterima</span>
-            </p>
-            {uploadedAt && (
-              <p className="text-[11px] text-ink-mute">Diunggah {formatDateTime(uploadedAt)}</p>
-            )}
-            <a
-              href={resolvedProof}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-forest-700 hover:underline"
-            >
-              <span>Lihat gambar penuh</span>
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+      {resolvedProof ? (
+        <div className="space-y-3">
+          <div className="flex items-start gap-3 rounded-xl border border-forest-200 bg-forest-50/55 p-3">
+            <a href={resolvedProof} target="_blank" rel="noopener noreferrer" className="shrink-0">
+              <img
+                src={resolvedProof}
+                alt={`Bukti bayar ${orderNumber}`}
+                className="h-16 w-16 rounded-lg border border-line bg-white object-cover"
+              />
             </a>
+            <div className="min-w-0 flex-1 text-xs">
+              <p className="inline-flex items-center gap-1.5 font-semibold text-forest-800">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Bukti pembayaran terkirim</span>
+              </p>
+              <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-warn-600">
+                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>Menunggu verifikasi kasir cabang (otomatis terupdate real-time).</span>
+              </p>
+              {uploadedAt && (
+                <p className="mt-0.5 text-[11px] text-ink-mute">
+                  Diunggah {formatDateTime(uploadedAt)}
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <a
+                  href={resolvedProof}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-700 hover:underline"
+                >
+                  <span>Lihat gambar penuh</span>
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowReplaceForm((prev) => !prev)}
+                  className="text-[11px] font-medium text-ink-soft hover:text-ink hover:underline"
+                >
+                  {showReplaceForm ? 'Batal ganti' : 'Ganti foto bukti'}
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
 
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Input
-          placeholder="Nama pengirim / catatan transfer (opsional)"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="hidden"
-          onChange={handleFileSelected}
-        />
-        <Button
-          type="button"
-          size="sm"
-          variant={resolvedProof ? 'secondary' : 'primary'}
-          loading={uploadMutation.isPending}
-          iconLeft={<Upload className="h-3.5 w-3.5" />}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {resolvedProof ? 'Ganti Bukti Bayar' : 'Pilih & Kirim Bukti'}
-        </Button>
-      </div>
+          {showReplaceForm && (
+            <div className="space-y-2">
+              {!hasUsablePropPhone && (
+                <Input
+                  type="tel"
+                  placeholder={
+                    trimmedPropPhone
+                      ? `No. WhatsApp pemesan (${trimmedPropPhone})`
+                      : 'No. WhatsApp pemesan (untuk verifikasi)'
+                  }
+                  aria-label="Nomor WhatsApp pemesan"
+                  value={manualPhone}
+                  onChange={(e) => setManualPhone(e.target.value)}
+                />
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  placeholder="Nama pengirim / catatan transfer (opsional)"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={uploadMutation.isPending}
+                  iconLeft={<Upload className="h-3.5 w-3.5" />}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Pilih Foto Baru
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div>
+            <p className="text-xs font-semibold text-ink">Unggah Bukti Pembayaran QRIS Statis</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-ink-soft">
+              Setelah scan &amp; transfer, unggah tangkapan layar bukti bayar agar kasir cabang
+              segera memverifikasi pesanan Anda.
+            </p>
+          </div>
+          {!hasUsablePropPhone && (
+            <Input
+              type="tel"
+              placeholder={
+                trimmedPropPhone
+                  ? `No. WhatsApp pemesan (${trimmedPropPhone})`
+                  : 'No. WhatsApp pemesan (untuk verifikasi)'
+              }
+              aria-label="Nomor WhatsApp pemesan"
+              value={manualPhone}
+              onChange={(e) => setManualPhone(e.target.value)}
+            />
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              placeholder="Nama pengirim (opsional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              loading={uploadMutation.isPending}
+              iconLeft={<Upload className="h-3.5 w-3.5" />}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Pilih &amp; Kirim Bukti
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import {
   CurrentAuth,
@@ -48,7 +58,7 @@ export class ChatController {
   @RouteScope('AUTH_ONLY')
   getPortalThreadMessages(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -60,7 +70,7 @@ export class ChatController {
   @RouteScope('AUTH_ONLY')
   sendPortalMessage(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SendPortalChatMessageDto,
   ) {
     return this.chat.sendPortalMessage(auth, id, dto);
@@ -71,7 +81,7 @@ export class ChatController {
   @RouteScope('AUTH_ONLY')
   uploadPortalPhoto(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UploadChatPhotoDto,
   ) {
     return this.chat.uploadPortalPhoto(auth, id, dto);
@@ -111,7 +121,7 @@ export class ChatController {
   @RequirePermission('chat.read')
   getStaffThreadMessages(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -123,7 +133,7 @@ export class ChatController {
   @RequirePermission('chat.manage')
   sendStaffMessage(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SendStaffChatMessageDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -135,7 +145,7 @@ export class ChatController {
   @RequirePermission('chat.manage')
   uploadStaffPhoto(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UploadChatPhotoDto,
   ) {
     return this.chat.uploadStaffPhoto(auth, id, dto);
@@ -144,7 +154,7 @@ export class ChatController {
   @Patch('chat/threads/:id/read')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('chat.read')
-  markStaffThreadRead(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+  markStaffThreadRead(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.chat.markStaffThreadRead(auth, id);
   }
 
@@ -153,7 +163,7 @@ export class ChatController {
   @RequirePermission('chat.manage')
   updateStaffThreadStatus(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateChatThreadStatusDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {

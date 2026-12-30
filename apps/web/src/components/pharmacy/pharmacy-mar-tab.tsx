@@ -1,32 +1,30 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Syringe } from 'lucide-react';
+import { Pencil, Plus, Syringe, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import type { ProductItem, WarehouseItem } from '@/components/inventory/inventory.types';
+import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Field, Input, Select } from '@/components/ui/field';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState, ErrorState } from '@/components/ui/feedback';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
-import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { extractList } from '@/lib/extract-list';
 import { formatDateTime } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
-import { MAR_ROUTE_OPTIONS } from './pharmacy.constants';
+import { PharmacyMarCreateDrawer, PharmacyMarEditDrawer } from './pharmacy-mar-drawers';
+import { MAR_ROUTE_LABELS } from './pharmacy.constants';
 import type { MedAdminItem, PharmacyMarTabProps } from './pharmacy.types';
 
-export function PharmacyMarTab({ orgId, branchId }: PharmacyMarTabProps) {
+export function PharmacyMarTab({ orgId, orgSlug, branchId }: PharmacyMarTabProps) {
   const qc = useQueryClient();
-  const [petId, setPetId] = useState('');
-  const [variantId, setVariantId] = useState('');
-  const [warehouseId, setWarehouseId] = useState('');
-  const [doseQty, setDoseQty] = useState('1');
-  const [doseUnit, setDoseUnit] = useState('mL');
-  const [route, setRoute] = useState('ORAL');
-  const [notes, setNotes] = useState('');
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<MedAdminItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MedAdminItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const marPagination = useServerPagination(10);
 
@@ -46,148 +44,79 @@ export function PharmacyMarTab({ orgId, branchId }: PharmacyMarTabProps) {
     },
   });
 
-  const marItems = marQuery.data?.data.items ?? [];
+  const deleteMut = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest<{ deleted: true; id: string; stock_reversed: boolean }>(
+        `/medication-administrations/${id}`,
+        {
+          method: 'DELETE',
+          organizationId: orgId,
+          branchId,
+        },
+      ),
+    onSuccess: (res) => {
+      const reversed = res.data?.stock_reversed;
+      toast.success(
+        reversed
+          ? 'Catatan MAR dihapus dan stok gudang berhasil dikembalikan otomatis.'
+          : 'Catatan MAR berhasil dihapus.',
+      );
+      setDeleteTarget(null);
+      setDeleteError(null);
+      void qc.invalidateQueries({ queryKey: ['pharmacy', orgId, branchId, 'mar'] });
+      void qc.invalidateQueries({ queryKey: ['pharmacy', orgId, branchId, 'drug-batches'] });
+      void qc.invalidateQueries({ queryKey: ['pharmacy', orgId, branchId, 'fefo'] });
+      void qc.invalidateQueries({ queryKey: ['pharmacy', orgId, branchId, 'controlled'] });
+      void qc.invalidateQueries({ queryKey: ['inventory', orgId, 'balances'] });
+    },
+    onError: (e) => {
+      const msg = describeApiError(e, 'Gagal menghapus catatan MAR.');
+      setDeleteError(msg);
+      toast.error(msg);
+    },
+  });
+
+  const marItems = extractList<MedAdminItem>(marQuery.data?.data);
   const marMeta = marPagination.resolveMeta(marQuery.data?.meta, marItems.length);
 
-  const petCombo = usePetCombobox(orgId);
-
-  const productsQuery = useQuery({
-    queryKey: ['products', orgId],
-    queryFn: async () =>
-      (await apiRequest<{ items: ProductItem[] }>('/products', { organizationId: orgId })).data
-        .items,
-  });
-
-  const warehousesQuery = useQuery({
-    queryKey: ['inventory', orgId, 'warehouses'],
-    queryFn: async () =>
-      (await apiRequest<{ items: WarehouseItem[] }>('/warehouses', { organizationId: orgId })).data
-        .items,
-  });
-
-  const variants = (productsQuery.data ?? []).flatMap((p) =>
-    p.variants.map((v) => ({ value: v.id, label: `${v.sku} — ${p.name} (${v.name})` })),
-  );
-
-  const recordMut = useMutation({
-    mutationFn: () =>
-      apiRequest('/medication-administrations', {
-        method: 'POST',
-        organizationId: orgId,
-        branchId,
-        idempotencyKey: `mar-${branchId}-${petId}-${Date.now()}`,
-        body: {
-          pet_id: petId,
-          product_variant_id: variantId,
-          source_warehouse_id: warehouseId || undefined,
-          dose_quantity: doseQty,
-          dose_unit: doseUnit.trim(),
-          route,
-          notes: notes.trim() || undefined,
-        },
-      }),
-    onSuccess: () => {
-      toast.success('Pemberian obat (MAR) berhasil dicatat.');
-      setNotes('');
-      void qc.invalidateQueries({ queryKey: ['pharmacy', orgId, branchId, 'mar'] });
-    },
-    onError: (e) => toast.error(describeApiError(e, 'Gagal mencatat pemberian obat.')),
-  });
-
   return (
-    <div className="space-y-6">
+    <>
       <Panel
-        title="Catat Pemberian Obat Pasien (MAR)"
-        description="Rekam dosis obat yang diberikan oleh dokter/perawat. Pilih gudang bangsal bila ingin memotong stok otomatis."
-      >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Pasien Hewan" htmlFor="mar-pet" required>
-            <Select
-              id="mar-pet"
-              value={petId}
-              {...petCombo.selectProps}
-              placeholder="Pilih pasien…"
-              onChange={(e) => setPetId(e.target.value)}
-            />
-          </Field>
-          <Field label="Obat / Varian" htmlFor="mar-var" required>
-            <Select
-              id="mar-var"
-              value={variantId}
-              options={variants}
-              placeholder="Pilih obat…"
-              onChange={(e) => setVariantId(e.target.value)}
-            />
-          </Field>
-          <Field label="Rute Pemberian" htmlFor="mar-route">
-            <Select
-              id="mar-route"
-              value={route}
-              options={MAR_ROUTE_OPTIONS}
-              placeholder="Pilih rute…"
-              onChange={(e) => setRoute(e.target.value)}
-            />
-          </Field>
-          <Field label="Dosis & Satuan" htmlFor="mar-dose" required>
-            <div className="flex gap-2">
-              <Input
-                id="mar-dose"
-                type="number"
-                min="0.1"
-                step="0.1"
-                value={doseQty}
-                placeholder="1"
-                onChange={(e) => setDoseQty(e.target.value)}
-              />
-              <Input
-                value={doseUnit}
-                placeholder="mL / tab"
-                onChange={(e) => setDoseUnit(e.target.value)}
-              />
-            </div>
-          </Field>
-          <Field label="Potong Stok Gudang (Opsional)" htmlFor="mar-wh">
-            <Select
-              id="mar-wh"
-              value={warehouseId}
-              options={[
-                { value: '', label: 'Tanpa potong stok (obat pasien sendiri)' },
-                ...(warehousesQuery.data ?? []).map((w) => ({ value: w.id, label: w.name })),
-              ]}
-              placeholder="Pilih gudang…"
-              onChange={(e) => setWarehouseId(e.target.value)}
-            />
-          </Field>
-          <Field label="Catatan Klinis" htmlFor="mar-note">
-            <Input
-              id="mar-note"
-              value={notes}
-              placeholder="Respon pasien baik, tidak muntah"
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </Field>
-        </div>
-        <div className="mt-4">
+        title={`Riwayat Pemberian Obat MAR (${marMeta.totalItems})`}
+        description="Log pemberian obat kepada pasien (Medication Administration Record) pada cabang aktif."
+        actions={
           <Button
             type="button"
             size="sm"
-            loading={recordMut.isPending}
-            disabled={!branchId || !petId || !variantId}
-            iconLeft={<Plus className="h-3.5 w-3.5" />}
-            onClick={() => recordMut.mutate()}
+            disabled={!branchId}
+            iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={() => setCreateDrawerOpen(true)}
           >
-            Simpan Catatan MAR
+            Catat Pemberian Obat
           </Button>
-        </div>
-      </Panel>
-
-      <Panel title={`Riwayat Pemberian Obat MAR (${marMeta.totalItems})`}>
-        {marItems.length === 0 ? (
+        }
+      >
+        {marQuery.isError ? (
+          <ErrorState error={marQuery.error} onRetry={() => void marQuery.refetch()} />
+        ) : marQuery.isLoading && marItems.length === 0 ? (
+          <p className="text-sm text-ink-soft">Memuat riwayat pemberian obat (MAR)…</p>
+        ) : marItems.length === 0 ? (
           <EmptyState
             compact
             icon={<Syringe className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada catatan MAR"
             description="Rekaman pemberian obat kepada pasien di cabang ini akan muncul di sini."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                disabled={!branchId}
+                iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => setCreateDrawerOpen(true)}
+              >
+                Catat Pemberian Obat
+              </Button>
+            }
           />
         ) : (
           <div className="space-y-3">
@@ -195,13 +124,23 @@ export function PharmacyMarTab({ orgId, branchId }: PharmacyMarTabProps) {
               {marItems.map((m) => (
                 <div
                   key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3.5 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white p-3.5 text-sm"
                 >
-                  <div>
-                    <p className="font-semibold text-ink">
-                      {m.pet_name} — {m.variant_name}
-                    </p>
-                    <p className="text-xs text-ink-soft">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold text-ink">
+                        {m.pet_name} — {m.variant_name}
+                      </p>
+                      <Badge tone="forest">{MAR_ROUTE_LABELS[m.route] ?? m.route}</Badge>
+                      {m.source_warehouse_id ? (
+                        <Badge tone="ochre">
+                          Potong Stok{m.warehouse_name ? ` · ${m.warehouse_name}` : ''}
+                        </Badge>
+                      ) : (
+                        <Badge tone="neutral">Obat Pasien</Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-ink-soft">
                       Dosis:{' '}
                       <strong>
                         {Number(m.dose_quantity)} {m.dose_unit}
@@ -209,12 +148,35 @@ export function PharmacyMarTab({ orgId, branchId }: PharmacyMarTabProps) {
                       · Petugas: {m.administered_by_name}
                       {m.notes ? ` · ${m.notes}` : ''}
                     </p>
-                  </div>
-                  <div className="text-right">
-                    <Badge tone="forest">{m.route}</Badge>
-                    <p className="mt-1 text-[11px] text-ink-mute">
+                    <p className="mt-0.5 text-[11px] text-ink-mute">
                       {formatDateTime(m.administered_at)}
                     </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={!branchId}
+                      iconLeft={<Pencil className="h-3.5 w-3.5" aria-hidden="true" />}
+                      onClick={() => setEditingRecord(m)}
+                    >
+                      Ubah
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={!branchId}
+                      className="text-danger-600 hover:bg-danger-50 hover:text-danger-700"
+                      iconLeft={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteTarget(m);
+                      }}
+                    >
+                      Hapus
+                    </Button>
                   </div>
                 </div>
               ))}
@@ -230,6 +192,77 @@ export function PharmacyMarTab({ orgId, branchId }: PharmacyMarTabProps) {
           </div>
         )}
       </Panel>
-    </div>
+
+      <PharmacyMarCreateDrawer
+        open={createDrawerOpen}
+        orgId={orgId}
+        orgSlug={orgSlug}
+        branchId={branchId}
+        onClose={() => setCreateDrawerOpen(false)}
+        onCreated={() => {
+          setCreateDrawerOpen(false);
+          marPagination.setPage(1);
+        }}
+      />
+
+      <PharmacyMarEditDrawer
+        record={editingRecord}
+        orgId={orgId}
+        branchId={branchId}
+        onClose={() => setEditingRecord(null)}
+        onUpdated={() => setEditingRecord(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        tone="danger"
+        title="Hapus catatan pemberian obat (MAR)?"
+        description={
+          <div className="space-y-3">
+            <p>
+              Catatan pemberian{' '}
+              <strong className="text-ink">
+                {deleteTarget?.variant_name} ({deleteTarget ? Number(deleteTarget.dose_quantity) : ''}{' '}
+                {deleteTarget?.dose_unit})
+              </strong>{' '}
+              untuk pasien <strong className="text-ink">{deleteTarget?.pet_name}</strong> akan
+              dihapus.
+            </p>
+            {deleteTarget?.source_warehouse_id ? (
+              <Alert tone="info">
+                <strong>Pembalikan stok otomatis:</strong> Karena catatan MAR ini sebelumnya
+                memotong stok gudang
+                {deleteTarget.warehouse_name ? ` (${deleteTarget.warehouse_name})` : ''}, stok
+                sebesar{' '}
+                <strong>
+                  {Number(deleteTarget.dose_quantity)} {deleteTarget.dose_unit}
+                </strong>{' '}
+                akan <strong>otomatis dikembalikan (stock reversal)</strong> ke gudang asal dan
+                tercatat di buku besar mutasi.
+              </Alert>
+            ) : (
+              <p className="text-xs text-ink-mute">
+                Catatan MAR ini tidak memotong stok gudang (obat milik pasien sendiri).
+              </p>
+            )}
+            {deleteError && <Alert tone="danger">{deleteError}</Alert>}
+          </div>
+        }
+        confirmLabel={
+          deleteTarget?.source_warehouse_id ? 'Ya, hapus & kembalikan stok' : 'Ya, hapus catatan'
+        }
+        loading={deleteMut.isPending}
+        onCancel={() => {
+          setDeleteTarget(null);
+          setDeleteError(null);
+        }}
+        onConfirm={() => {
+          if (deleteTarget) {
+            setDeleteError(null);
+            deleteMut.mutate(deleteTarget.id);
+          }
+        }}
+      />
+    </>
   );
 }

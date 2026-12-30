@@ -23,7 +23,7 @@ export function EmergencyCreateForm({
 }) {
   const router = useRouter();
   const qc = useQueryClient();
-  const backHref = `/org/${orgSlug}/hospital`;
+  const backHref = `/org/${orgSlug}/hospital/emergency`;
 
   const petCombo = usePetCombobox(orgId);
 

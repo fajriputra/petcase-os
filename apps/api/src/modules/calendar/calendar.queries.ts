@@ -32,7 +32,8 @@ export const ROTATE_CALENDAR_FEED_TOKEN_SQL = `
 `;
 
 export const FIND_USER_BY_FEED_TOKEN_SQL = `
-  SELECT u.id AS user_id, u.email, u.full_name, u.phone, u.principal_type
+  SELECT u.id AS user_id, u.email, u.full_name, u.phone, u.principal_type,
+         u.email_verified_at, u.phone_verified_at
   FROM user_calendar_connections ucc
   JOIN users u ON u.id = ucc.user_id
   WHERE ucc.feed_token = $1
@@ -148,7 +149,7 @@ export const FIND_GOOGLE_CONNECTED_USERS_SQL = `
 // --- Feed Aggregation Queries (Portal Pemilik Anabul & Dokter/Staf) ---
 
 export const FEED_PORTAL_LINKED_CUSTOMERS_SQL = `
-  SELECT c.id AS customer_id, c.organization_id, o.name AS organization_name
+  SELECT c.id AS customer_id, c.organization_id, o.name AS organization_name, o.timezone
   FROM customers c
   JOIN organizations o ON o.id = c.organization_id
   WHERE c.deleted_at IS NULL AND o.deleted_at IS NULL
@@ -168,7 +169,7 @@ export const FEED_PORTAL_PUBLIC_BOOKINGS_SQL = `
 `;
 
 export const FEED_STAFF_ACTIVE_MEMBERSHIPS_SQL = `
-  SELECT DISTINCT m.organization_id
+  SELECT DISTINCT m.organization_id, o.timezone
   FROM memberships m
   JOIN organizations o ON o.id = m.organization_id AND o.deleted_at IS NULL
   WHERE m.user_id = $1
@@ -360,6 +361,7 @@ export const FIND_APPOINTMENT_CALENDAR_CONTEXT_SQL = `
          b.name AS branch_name, b.address AS branch_address, b.city_code AS branch_city,
          b.code AS branch_code,
          o.name AS organization_name, o.slug AS organization_slug,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
          (
            SELECT STRING_AGG(s.name, ', ' ORDER BY s.name)
            FROM appointment_services aps
@@ -405,6 +407,7 @@ export const FIND_GROOMING_CALENDAR_CONTEXT_SQL = `
          b.name AS branch_name, b.address AS branch_address, b.city_code AS branch_city,
          b.code AS branch_code,
          o.name AS organization_name, o.slug AS organization_slug,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
          c.full_name AS customer_name, c.email AS customer_email,
          c.portal_user_id AS customer_portal_user_id,
          g.id AS groomer_user_id, g.email AS groomer_email, g.full_name AS groomer_name
@@ -425,6 +428,7 @@ export const FIND_BOARDING_CALENDAR_CONTEXT_SQL = `
          b.name AS branch_name, b.address AS branch_address, b.city_code AS branch_city,
          b.code AS branch_code,
          o.name AS organization_name, o.slug AS organization_slug,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
          c.full_name AS customer_name, c.email AS customer_email,
          c.portal_user_id AS customer_portal_user_id
   FROM boarding_reservations br
@@ -442,6 +446,7 @@ export const FIND_VACCINATION_CALENDAR_CONTEXT_SQL = `
          COALESCE(b.name, o.name) AS branch_name,
          b.address AS branch_address, b.city_code AS branch_city,
          o.name AS organization_name,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
          owner_row.full_name AS customer_name,
          owner_row.email AS customer_email,
          owner_row.portal_user_id AS customer_portal_user_id
@@ -467,6 +472,7 @@ export const FIND_SURGERY_CALENDAR_CONTEXT_SQL = `
          b.name AS branch_name, b.address AS branch_address, b.city_code AS branch_city,
          b.code AS branch_code,
          o.name AS organization_name, o.slug AS organization_slug,
+         COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
          owner_row.full_name AS customer_name,
          owner_row.email AS customer_email,
          owner_row.portal_user_id AS customer_portal_user_id

@@ -51,10 +51,27 @@ export class AccountEmailService {
     const sent = await this.mail.sendActionEmail({
       to: email,
       subject: 'Verifikasi email akun Pawsnora Anda',
+      brandName: 'Pawsnora',
+      brandSubtitle: 'Sistem Operasional Klinik & Perawatan Hewan',
+      badge: { text: 'VERIFIKASI EMAIL', tone: 'forest' },
       heading: `Halo ${fullName}, verifikasi email Anda`,
       body: isPetParent
-        ? 'Klik tombol di bawah untuk memverifikasi alamat email akun Pemilik Hewan Anda agar dapat masuk ke Portal Anabul. Tautan berlaku 24 jam.'
-        : 'Klik tombol di bawah untuk memverifikasi email akun bisnis Pawsnora Anda dan langsung melanjutkan ke halaman persiapan bisnis (onboarding). Tautan berlaku 24 jam.',
+        ? 'Klik tombol di bawah untuk memverifikasi alamat email akun Pemilik Hewan Anda agar dapat masuk ke Portal Anabul.'
+        : 'Klik tombol di bawah untuk memverifikasi email akun bisnis Pawsnora Anda dan langsung melanjutkan ke halaman persiapan bisnis (onboarding).',
+      details: [
+        { label: 'Nama Akun', value: fullName },
+        { label: 'Alamat Email', value: email },
+        {
+          label: 'Tipe Akun',
+          value: isPetParent ? 'Pemilik Hewan (Portal Anabul)' : 'Akun Bisnis / Klinik',
+        },
+        { label: 'Masa Berlaku Tautan', value: '24 Jam', emphasize: true },
+      ],
+      noticeBox: {
+        tone: 'info',
+        title: 'Catatan Keamanan',
+        text: 'Tautan verifikasi ini bersifat rahasia dan berlaku 24 jam. Jangan meneruskan atau membagikan tautan ini kepada pihak lain.',
+      },
       actionLabel: isPetParent ? 'Verifikasi Email & Masuk' : 'Verifikasi Email & Siapkan Bisnis',
       actionUrl: url,
       footnote: 'Jika Anda tidak merasa mendaftar di Pawsnora, abaikan email ini.',
@@ -88,12 +105,25 @@ export class AccountEmailService {
     return this.mail.sendActionEmail({
       to: email,
       subject: 'Atur ulang kata sandi Pawsnora',
-      heading: 'Atur ulang kata sandi',
-      body: 'Kami menerima permintaan untuk mengatur ulang kata sandi akun Anda. Tautan berlaku 30 menit dan hanya dapat dipakai sekali.',
-      actionLabel: 'Atur kata sandi baru',
+      brandName: 'Pawsnora',
+      brandSubtitle: 'Keamanan & Pemulihan Akun',
+      badge: { text: 'KEAMANAN AKUN', tone: 'warning' },
+      heading: 'Permintaan atur ulang kata sandi',
+      body: 'Kami menerima permintaan untuk mengatur ulang kata sandi akun Pawsnora Anda. Klik tombol di bawah untuk menetapkan kata sandi baru.',
+      details: [
+        { label: 'Email Akun', value: email },
+        { label: 'Masa Berlaku', value: '30 Menit', emphasize: true },
+        { label: 'Penggunaan Tautan', value: 'Sekali Pakai' },
+      ],
+      noticeBox: {
+        tone: 'warning',
+        title: 'Tidak Meminta Reset Kata Sandi?',
+        text: 'Jika Anda tidak mengajukan permintaan ini, abaikan email ini. Kata sandi akun Anda tidak akan berubah dan tetap aman.',
+      },
+      actionLabel: 'Atur Kata Sandi Baru',
       actionUrl: url,
       footnote:
-        'Jika Anda tidak memintanya, abaikan email ini. Kata sandi Anda tidak akan berubah.',
+        'Jika Anda tidak memintanya, abaikan email ini. Jangan bagikan tautan ini kepada siapa pun.',
     });
   }
 
@@ -112,9 +142,23 @@ export class AccountEmailService {
       return this.mail.sendActionEmail({
         to: params.email,
         subject: `Undangan bergabung ke ${params.organizationName}`,
+        brandName: params.organizationName,
+        brandSubtitle: 'Undangan Tim · Pawsnora',
+        badge: { text: 'UNDANGAN TIM', tone: 'forest' },
         heading: `${params.inviterName} mengundang Anda ke ${params.organizationName}`,
-        body: 'Buat kata sandi untuk mengaktifkan akun staf Anda. Tautan berlaku 72 jam.',
-        actionLabel: 'Aktifkan akun',
+        body: `Halo ${params.fullName}, Anda telah diundang untuk bergabung sebagai staf di ${params.organizationName}. Buat kata sandi Anda melalui tombol di bawah untuk mengaktifkan akses.`,
+        details: [
+          { label: 'Organisasi', value: params.organizationName, emphasize: true },
+          { label: 'Diundang Oleh', value: params.inviterName },
+          { label: 'Email Staf', value: params.email },
+          { label: 'Masa Berlaku Tautan', value: '72 Jam' },
+        ],
+        noticeBox: {
+          tone: 'info',
+          title: 'Aktivasi Akun Staf',
+          text: 'Tautan undangan berlaku selama 72 jam. Jika kedaluwarsa, minta admin organisasi mengirim ulang undangan.',
+        },
+        actionLabel: 'Aktifkan Akun Staf',
         actionUrl: url,
         footnote: 'Jika Anda tidak mengenal pengundang ini, abaikan email ini.',
       });
@@ -122,8 +166,22 @@ export class AccountEmailService {
     return this.mail.sendActionEmail({
       to: params.email,
       subject: `Anda ditambahkan ke ${params.organizationName}`,
+      brandName: params.organizationName,
+      brandSubtitle: 'Undangan Tim · Pawsnora',
+      badge: { text: 'UNDANGAN TIM', tone: 'forest' },
       heading: `Anda kini bagian dari ${params.organizationName}`,
-      body: `${params.inviterName} menambahkan Anda sebagai staf. Masuk dengan akun yang sudah ada untuk mulai bekerja.`,
+      body: `Halo ${params.fullName}, ${params.inviterName} menambahkan Anda sebagai staf di ${params.organizationName}. Masuk dengan akun Pawsnora Anda yang sudah ada untuk mulai bekerja.`,
+      details: [
+        { label: 'Organisasi', value: params.organizationName, emphasize: true },
+        { label: 'Diundang Oleh', value: params.inviterName },
+        { label: 'Email Staf', value: params.email },
+        { label: 'Status Akses', value: 'Aktif — Masuk Langsung' },
+      ],
+      noticeBox: {
+        tone: 'forest',
+        title: 'Siap Digunakan',
+        text: 'Anda tidak perlu membuat kata sandi baru. Gunakan email dan kata sandi Pawsnora Anda saat ini untuk masuk.',
+      },
       actionLabel: 'Masuk ke Pawsnora',
       actionUrl: `${this.mail.webBaseUrl}/auth/login`,
       footnote: 'Jika Anda tidak mengenal pengundang ini, abaikan email ini.',

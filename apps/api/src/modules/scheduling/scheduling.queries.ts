@@ -1,5 +1,16 @@
 export const CREATE_APPOINTMENT_SELECT_PETS_SQL = `SELECT id FROM pets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
 
+export const SELECT_BRANCH_TIMEZONE_SQL = `
+  SELECT COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone
+  FROM organizations o
+  LEFT JOIN branches b
+    ON b.organization_id = o.id
+   AND b.id = $2
+   AND b.deleted_at IS NULL
+  WHERE o.id = $1
+  LIMIT 1
+`;
+
 export const CREATE_APPOINTMENT_SELECT_SERVICES_SQL = `
   SELECT id, duration_minutes, default_price::text
   FROM services
@@ -230,7 +241,8 @@ export function buildListAppointmentsSELECTAppointmentsSql(
 
 export function buildListQueuesSELECTQueueTicketsSql(whereClause: string): string {
   return `SELECT q.id, q.organization_id, q.branch_id, q.pet_id, p.name AS pet_name,
-                c.full_name AS owner_name, q.appointment_id, q.queue_date, q.ticket_number,
+                c.id AS customer_id, c.full_name AS owner_name, c.phone AS owner_phone,
+                q.appointment_id, q.queue_date, q.ticket_number,
                 q.service_type, q.priority, q.status, q.called_at, q.completed_at, q.created_at
          FROM queue_tickets q
          JOIN pets p ON p.id = q.pet_id AND p.organization_id = q.organization_id
@@ -240,6 +252,18 @@ export function buildListQueuesSELECTQueueTicketsSql(whereClause: string): strin
          LEFT JOIN customers c ON c.id = po.customer_id AND c.organization_id = p.organization_id
          WHERE ${whereClause}
          ORDER BY q.priority DESC, q.created_at ASC`;
+}
+
+export const RECALL_QUEUE_TICKET_UPDATE_SQL = `
+  UPDATE queue_tickets
+  SET status = 'CALLED'::"QueueStatus", called_at = NOW(), updated_at = NOW()
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export function buildUpdateQueueTicketSql(setClause: string): string {
+  return `UPDATE queue_tickets
+         SET ${setClause}, updated_at = NOW()
+         WHERE id = $1 AND organization_id = $2`;
 }
 
 export function buildTransitionQueueTicketUPDATEQueueTicketsSql(extraSetClause: string): string {

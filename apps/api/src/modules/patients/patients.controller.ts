@@ -28,6 +28,7 @@ import {
   CreatePetIdentificationDto,
   CreatePetWeightDto,
   LinkPetPhotoDto,
+  ListPetSubResourceQueryDto,
   ListPetsQueryDto,
   PetTimelineQueryDto,
   UpdatePetAllergyDto,
@@ -186,8 +187,12 @@ export class PatientsController {
   @Get(':id/weights')
   @RouteScope('ORG_WIDE')
   @RequirePermission('patient.read')
-  listWeights(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.patients.listWeights(auth, id);
+  listWeights(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListPetSubResourceQueryDto,
+  ) {
+    return this.patients.listWeights(auth, id, query);
   }
 
   @Post(':id/weights')
@@ -255,9 +260,10 @@ export class PatientsController {
   listVaccinations(
     @CurrentAuth() auth: AuthContext,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListPetSubResourceQueryDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
-    return this.patients.listVaccinations(auth, id, {
+    return this.patients.listVaccinations(auth, id, query, {
       correlationId: meta.correlationId || undefined,
       ipAddress: meta.ipAddress,
     });

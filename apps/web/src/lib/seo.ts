@@ -166,12 +166,17 @@ export function buildOrganizationJsonLd(profile?: {
   };
 }
 
-export function buildWebsiteJsonLd(): Record<string, unknown> {
+export function buildWebsiteJsonLd(profile?: {
+  brand_name?: string;
+  tagline?: string;
+  description?: string;
+}): Record<string, unknown> {
   const siteUrl = getSiteUrl();
   return {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
-    name: SITE_NAME,
+    name: profile?.brand_name?.trim() || SITE_NAME,
+    description: profile?.description?.trim() || SITE_DESCRIPTION,
     url: siteUrl,
     inLanguage: 'id-ID',
     potentialAction: {
@@ -429,6 +434,7 @@ export function buildGuideArticleJsonLd(
   reviewerClinic?: PublicDirectoryBranch | null,
 ): Record<string, unknown> {
   const url = toAbsoluteSiteUrl(`/guides/${guide.slug}`);
+  const authorName = guide.authorName?.trim();
   const article: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Article',
@@ -441,11 +447,17 @@ export function buildGuideArticleJsonLd(
       '@type': 'WebPage',
       '@id': url,
     },
-    author: {
-      '@type': 'Organization',
-      name: 'Tim Editorial Medis Pawsnora',
-      url: getSiteUrl(),
-    },
+    author: authorName
+      ? {
+          '@type': 'Person',
+          name: authorName,
+          ...(guide.authorRole?.trim() ? { jobTitle: guide.authorRole.trim() } : {}),
+        }
+      : {
+          '@type': 'Organization',
+          name: 'Tim Editorial Medis Pawsnora',
+          url: getSiteUrl(),
+        },
     publisher: {
       '@type': 'Organization',
       name: SITE_NAME,

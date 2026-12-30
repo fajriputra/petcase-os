@@ -1,3 +1,5 @@
+import type { GlAccountType } from './accounting.constants';
+
 export interface GlAccountView {
   id: string;
   organization_id: string;
@@ -10,6 +12,14 @@ export interface GlAccountView {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface GlAccountsMetaView {
+  standard_seeded_count: number;
+  standard_total_count: number;
+  all_standard_seeded: boolean;
+  missing_standard_codes: string[];
+  next_suggested_codes: Record<GlAccountType, string>;
 }
 
 export interface GlPeriodView {
@@ -129,6 +139,7 @@ export interface TaxEfakturExportView {
   organization_id: string;
   branch_id: string;
   invoice_id: string | null;
+  invoice_number?: string | null;
   faktur_serial_number: string;
   buyer_name: string;
   buyer_npwp: string | null;
@@ -139,6 +150,19 @@ export interface TaxEfakturExportView {
   created_by_user_id: string;
   exported_at: string | null;
   created_at: string;
+}
+
+export interface EligibleEfakturInvoiceView {
+  id: string;
+  branch_id: string;
+  invoice_number: string;
+  status: string;
+  customer_name: string;
+  tax_period: string;
+  grand_total: string;
+  computed_dpp: string;
+  computed_ppn: string;
+  issued_at: string;
 }
 
 export interface CreateAccountQueryRow {
@@ -153,6 +177,22 @@ export interface CreateAccountQueryRow {
   is_active: boolean;
   created_at: Date;
   updated_at: Date;
+}
+
+export interface AccountCodeSummaryRow {
+  code: string;
+  account_type: string;
+}
+
+export interface AccountUsageCheckRow {
+  used_in_journals: boolean;
+  used_in_expenses: boolean;
+  used_as_parent: boolean;
+}
+
+export interface ParentGlAccountCheckRow {
+  id: string;
+  is_active: boolean;
 }
 
 export interface ListPeriodsQueryRow {
@@ -186,6 +226,7 @@ export interface CreateJournalQueryRow {
   total_credit: string;
   is_balanced: boolean;
   invalid_lines: number;
+  duplicate_opposite_accounts: number;
 }
 
 export interface CreateJournalQueryRow2 {
@@ -196,7 +237,9 @@ export interface PostJournalQueryRow {
   id: string;
   branch_id: string | null;
   period_id: string | null;
+  entry_number: string;
   entry_date: Date;
+  description: string;
   status: string;
 }
 
@@ -214,6 +257,7 @@ export interface ReverseJournalQueryRow {
   entry_number: string;
   entry_date: Date;
   description: string;
+  source_type: string;
   status: string;
   total_debit: string;
   total_credit: string;
@@ -286,6 +330,7 @@ export interface ListEfakturQueryRow {
   organization_id: string;
   branch_id: string;
   invoice_id: string | null;
+  invoice_number?: string | null;
   faktur_serial_number: string;
   buyer_name: string;
   buyer_npwp: string | null;
@@ -310,6 +355,24 @@ export interface CreateEfakturQueryRow {
 
 export interface CreateEfakturQueryRow2 {
   ppn: string;
+}
+
+export interface EfakturAmountCheckRow {
+  dpp_positive: boolean;
+  ppn_valid: boolean;
+}
+
+export interface EligibleEfakturInvoiceQueryRow {
+  id: string;
+  branch_id: string;
+  invoice_number: string;
+  status: string;
+  customer_name: string;
+  tax_period: string;
+  grand_total: string;
+  computed_dpp: string;
+  computed_ppn: string;
+  issued_at: Date;
 }
 
 export interface ExportEfakturCsvQueryRow {

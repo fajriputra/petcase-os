@@ -2,12 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { Alert, Skeleton } from '@/components/ui/feedback';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { CheckboxField, Field, Input } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
-import { apiRequest } from '@/lib/api-client';
+import { apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { createWebhookSchema } from './integrations.schemas';
@@ -18,15 +18,33 @@ import type {
 } from './integrations.types';
 import { WebhookSecretCreatedCard } from './webhook-secret-created-card';
 
-export function WebhookEndpointCreateForm({ orgId, orgSlug }: WebhookEndpointCreateFormProps) {
+export function WebhookEndpointCreateForm({
+  orgId,
+  orgSlug,
+  embedded = false,
+  formId,
+  hideFooter = false,
+  onSubmittingChange,
+  onSecretCreatedChange,
+  onSuccess,
+  onCancel,
+}: WebhookEndpointCreateFormProps & {
+  embedded?: boolean;
+  formId?: string;
+  hideFooter?: boolean;
+  onSubmittingChange?: (submitting: boolean) => void;
+  onSecretCreatedChange?: (hasSecret: boolean) => void;
+  onSuccess?: () => void;
+  onCancel?: () => void;
+}) {
   const router = useRouter();
   const qc = useQueryClient();
-  const backHref = `/org/${orgSlug}/settings/integrations`;
+  const backHref = `/org/${orgSlug}/settings/integrations/webhooks`;
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
   const [selectedEvents, setSelectedEvents] = useState<string[]>([
     'invoice.issued',
-    'payment.succeeded',
+    'payment.settled',
   ]);
 
   const catalogQuery = useQuery({
@@ -38,36 +56,53 @@ export function WebhookEndpointCreateForm({ orgId, orgSlug }: WebhookEndpointCre
           organizationId: orgId,
         })
       ).data,
+    retry: false,
   });
+
+  const groupedCatalog = useMemo(() => {
+    const map = new Map<string, WebhookEventCatalogEntry[]>();
+    for (const ev of catalogQuery.data ?? []) {
+      const list = map.get(ev.category) ?? [];
+      list.push(ev);
+      map.set(ev.category, list);
+    }
+    return [...map.entries()];
+  }, [catalogQuery.data]);
 
   const form = useZodForm(createWebhookSchema, {
     url: '',
-    events_csv: 'invoice.issued,payment.succeeded',
+    events_csv: 'invoice.issued,payment.settled',
   });
 
+  function updateSelectedEvents(next: string[]) {
+    const unique = [...new Set(next)];
+    setSelectedEvents(unique);
+    form.setValue('events_csv', unique.join(','));
+  }
+
   function toggleEvent(code: string) {
-    setSelectedEvents((prev) => {
-      const next = prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code];
-      form.setValue('events_csv', next.join(','));
-      return next;
-    });
+    const next = selectedEvents.includes(code)
+      ? selectedEvents.filter((item) => item !== code)
+      : [...selectedEvents, code];
+    updateSelectedEvents(next);
+  }
+
+  function selectAllInGroup(codes: string[]) {
+    updateSelectedEvents([...selectedEvents, ...codes]);
+  }
+
+  function clearGroup(codes: string[]) {
+    const toRemove = new Set(codes);
+    updateSelectedEvents(selectedEvents.filter((c) => !toRemove.has(c)));
   }
 
   const createMut = useMutation({
     mutationFn: async (vals: typeof form.values) => {
-      const events = [
-        ...new Set([
-          ...selectedEvents,
-          ...vals.events_csv
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-        ]),
-      ];
+      const events = [...new Set(selectedEvents)];
       const res = await apiRequest<WebhookEndpointItem>('/webhook-endpoints', {
         method: 'POST',
         organizationId: orgId,
-        body: { url: vals.url, subscribed_events: events },
+        body: { url: vals.url.trim(), subscribed_events: events },
       });
       return res.data;
     },
@@ -76,14 +111,133 @@ export function WebhookEndpointCreateForm({ orgId, orgSlug }: WebhookEndpointCre
       await qc.invalidateQueries({ queryKey: ['webhook-endpoints', orgId] });
       if (data.signing_secret_once) {
         setCreatedSecret(data.signing_secret_once);
-        toast.success('Tujuan notifikasi terdaftar. Simpan kunci verifikasi yang tampil.');
+        toast.success('Endpoint webhook terdaftar. Simpan signing secret yang tampil.');
       } else {
-        toast.success('Tujuan notifikasi berhasil didaftarkan.');
-        router.push(backHref);
+        toast.success('Endpoint webhook berhasil didaftarkan.');
+        if (onSuccess) {
+          onSuccess();
+        } else {
+          router.push(backHref);
+        }
       }
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: unknown) => setErrMsg(describeApiError(e, 'Gagal mendaftarkan endpoint webhook.')),
   });
+
+  useEffect(() => {
+    onSubmittingChange?.(createMut.isPending);
+    return () => onSubmittingChange?.(false);
+  }, [createMut.isPending, onSubmittingChange]);
+
+  useEffect(() => {
+    onSecretCreatedChange?.(Boolean(createdSecret));
+    return () => onSecretCreatedChange?.(false);
+  }, [createdSecret, onSecretCreatedChange]);
+
+  const content = createdSecret ? (
+    <WebhookSecretCreatedCard
+      secret={createdSecret}
+      backHref={backHref}
+      onDone={onSuccess}
+      hideAction={hideFooter}
+    />
+  ) : (
+    <form
+      id={formId}
+      noValidate
+      className="space-y-5"
+      onSubmit={form.handleSubmit((v) => createMut.mutate(v))}
+    >
+      {errMsg && <Alert tone="danger">{errMsg}</Alert>}
+      <Field
+        label="Alamat tujuan aman (HTTPS)"
+        hint="Wajib HTTPS publik. Alamat localhost, IP privat, dan metadata internal diblokir otomatis (anti-SSRF)."
+        error={form.errors.url}
+        required
+      >
+        <Input
+          value={form.values.url}
+          hasError={Boolean(form.errors.url)}
+          onChange={(e) => form.setValue('url', e.target.value)}
+          placeholder="https://erp.klinikanda.id/notifikasi"
+        />
+      </Field>
+
+      <fieldset className="space-y-3">
+        <legend className="text-[13px] font-semibold text-ink">
+          Pilih event sistem yang dipantau ({selectedEvents.length} dipilih)
+        </legend>
+
+        {catalogQuery.isError ? (
+          <ErrorState error={catalogQuery.error} onRetry={() => void catalogQuery.refetch()} />
+        ) : catalogQuery.isLoading ? (
+          <Skeleton className="h-36 w-full" />
+        ) : (
+          <div className="space-y-3">
+            {groupedCatalog.map(([category, events]) => {
+              const codes = events.map((e) => e.code);
+              const selectedCount = codes.filter((c) => selectedEvents.includes(c)).length;
+              return (
+                <div
+                  key={category}
+                  className="rounded-xl border border-line bg-paper/40 p-3.5"
+                >
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-forest-800">
+                      {category} ({selectedCount}/{events.length})
+                    </span>
+                    <div className="flex items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => selectAllInGroup(codes)}
+                        className="font-medium text-forest-700 hover:underline"
+                      >
+                        Pilih Semua
+                      </button>
+                      <span className="text-line-strong">·</span>
+                      <button
+                        type="button"
+                        onClick={() => clearGroup(codes)}
+                        className="font-medium text-ink-mute hover:text-ink hover:underline"
+                      >
+                        Bersihkan
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {events.map((ev) => (
+                      <CheckboxField
+                        key={ev.code}
+                        name={`wh-ev-${ev.code}`}
+                        label={ev.label}
+                        description={`${ev.code} — ${ev.description}`}
+                        checked={selectedEvents.includes(ev.code)}
+                        onChange={() => toggleEvent(ev.code)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {form.errors.events_csv && (
+          <p className="text-xs text-danger-600">{form.errors.events_csv}</p>
+        )}
+      </fieldset>
+
+      {!hideFooter && (
+        <FormPageActions
+          cancelHref={backHref}
+          onCancel={onCancel}
+          submitLabel="Daftarkan tujuan"
+          loading={createMut.isPending}
+        />
+      )}
+    </form>
+  );
+
+  if (embedded) return content;
 
   return (
     <FormPageLayout
@@ -92,56 +246,7 @@ export function WebhookEndpointCreateForm({ orgId, orgSlug }: WebhookEndpointCre
       title="Tambah tujuan notifikasi sistem"
       description="Hubungkan alamat sistem eksternal aman untuk menerima pembaruan transaksi otomatis."
     >
-      {createdSecret ? (
-        <WebhookSecretCreatedCard secret={createdSecret} backHref={backHref} />
-      ) : (
-        <form
-          noValidate
-          className="space-y-5"
-          onSubmit={form.handleSubmit((v) => createMut.mutate(v))}
-        >
-          {errMsg && <Alert tone="danger">{errMsg}</Alert>}
-          <Field label="Alamat tujuan aman (HTTPS)" error={form.errors.url} required>
-            <Input
-              value={form.values.url}
-              hasError={Boolean(form.errors.url)}
-              onChange={(e) => form.setValue('url', e.target.value)}
-              placeholder="https://erp.klinikanda.id/notifikasi"
-            />
-          </Field>
-
-          <fieldset className="space-y-2.5">
-            <legend className="text-[13px] font-medium text-ink">
-              Pilih kejadian sistem yang ingin dipantau ({selectedEvents.length} dipilih)
-            </legend>
-            {catalogQuery.isLoading ? (
-              <Skeleton className="h-32 w-full" />
-            ) : (
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {(catalogQuery.data ?? []).map((ev) => (
-                  <CheckboxField
-                    key={ev.code}
-                    name={`wh-ev-${ev.code}`}
-                    label={`${ev.label} (${ev.category})`}
-                    description={ev.description}
-                    checked={selectedEvents.includes(ev.code)}
-                    onChange={() => toggleEvent(ev.code)}
-                  />
-                ))}
-              </div>
-            )}
-            {form.errors.events_csv && (
-              <p className="text-xs text-danger-600">{form.errors.events_csv}</p>
-            )}
-          </fieldset>
-
-          <FormPageActions
-            cancelHref={backHref}
-            submitLabel="Daftarkan tujuan"
-            loading={createMut.isPending}
-          />
-        </form>
-      )}
+      {content}
     </FormPageLayout>
   );
 }

@@ -3,9 +3,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { CustomerDetailDrawer } from '@/components/customers/customer-detail-drawer';
+import { CustomerForm } from '@/components/customers/customer-form';
 import {
   CUSTOMER_SORT_OPTIONS,
   CUSTOMER_STATUS_OPTIONS,
@@ -15,6 +15,8 @@ import { DataTable } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Drawer } from '@/components/ui/drawer';
+import { Skeleton } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
@@ -41,7 +43,19 @@ export function CustomersPageContent({
   const [isActive, setIsActive] = useState<string>('all');
   const [sort, setSort] = useState<string>('created_at');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [editSubmitting, setEditSubmitting] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<CustomerItem | null>(null);
+
+  const editDetailQuery = useQuery({
+    queryKey: ['customers', orgId, 'detail', editingCustomerId],
+    enabled: Boolean(editingCustomerId),
+    queryFn: async () =>
+      (await apiRequest<CustomerItem>(`/customers/${editingCustomerId}`, { organizationId: orgId }))
+        .data,
+  });
 
   const isMobile = useIsMobile();
   const canManage = can('customer.manage');
@@ -151,13 +165,15 @@ export function CustomersPageContent({
               cell: ({ row }) => (
                 <div className="flex justify-end gap-1.5">
                   {!row.original.is_pseudonymized && (
-                    <Link
-                      href={`/org/${orgSlug}/customers/${row.original.id}/edit`}
-                      className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-line-strong bg-white px-2.5 text-xs font-medium text-ink transition-colors hover:bg-paper-deep"
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      iconLeft={<Pencil className="h-3.5 w-3.5" aria-hidden="true" />}
+                      onClick={() => setEditingCustomerId(row.original.id)}
                     >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                       Ubah
-                    </Link>
+                    </Button>
                   )}
                   <Button
                     type="button"
@@ -219,13 +235,13 @@ export function CustomersPageContent({
         </div>
 
         {canManage && (
-          <Link
-            href={`/org/${orgSlug}/customers/new`}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+          <Button
+            type="button"
+            iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setCreateOpen(true)}
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Tambah pelanggan
-          </Link>
+            Tambah Pelanggan
+          </Button>
         )}
       </div>
 
@@ -240,13 +256,14 @@ export function CustomersPageContent({
           emptyDescription="Tambahkan pemilik hewan pertama untuk mulai menjadwalkan layanan atau transaksi."
           emptyAction={
             canManage ? (
-              <Link
-                href={`/org/${orgSlug}/customers/new`}
-                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper hover:bg-forest-800"
+              <Button
+                type="button"
+                size="sm"
+                iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setCreateOpen(true)}
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Tambah pelanggan
-              </Link>
+                Tambah Pelanggan
+              </Button>
             ) : undefined
           }
         />
@@ -274,7 +291,94 @@ export function CustomersPageContent({
         customerId={selectedId}
         canManage={canManage}
         canPseudonymize={canPseudonymize}
+        onEdit={(customer) => setEditingCustomerId(customer.id)}
       />
+
+      <Drawer
+        open={createOpen}
+        onClose={() => {
+          if (!createSubmitting) setCreateOpen(false);
+        }}
+        size="lg"
+        title="Tambah Pelanggan Baru"
+        description="Kode pelanggan dibuat otomatis dan dapat digunakan lintas cabang."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={createSubmitting}
+              onClick={() => setCreateOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" form="customer-create-form" loading={createSubmitting}>
+              Simpan pelanggan
+            </Button>
+          </>
+        }
+      >
+        <CustomerForm
+          orgId={orgId}
+          orgSlug={orgSlug}
+          embedded
+          formId="customer-create-form"
+          hideFooter
+          onSubmittingChange={setCreateSubmitting}
+          onSuccess={() => setCreateOpen(false)}
+          onCancel={() => setCreateOpen(false)}
+        />
+      </Drawer>
+
+      <Drawer
+        open={Boolean(editingCustomerId)}
+        onClose={() => {
+          if (!editSubmitting) setEditingCustomerId(null);
+        }}
+        size="lg"
+        title="Ubah Data Pelanggan"
+        description="Perbarui identitas, kontak, dan wilayah alamat pelanggan."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={editSubmitting}
+              onClick={() => setEditingCustomerId(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="submit"
+              form="customer-edit-form"
+              loading={editSubmitting}
+              disabled={editDetailQuery.isLoading}
+            >
+              Simpan perubahan
+            </Button>
+          </>
+        }
+      >
+        {editDetailQuery.isLoading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : (
+          <CustomerForm
+            orgId={orgId}
+            orgSlug={orgSlug}
+            editingCustomer={editDetailQuery.data ?? null}
+            embedded
+            formId="customer-edit-form"
+            hideFooter
+            onSubmittingChange={setEditSubmitting}
+            onSuccess={() => setEditingCustomerId(null)}
+            onCancel={() => setEditingCustomerId(null)}
+          />
+        )}
+      </Drawer>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

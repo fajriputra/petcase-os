@@ -1,7 +1,14 @@
 import ExcelJS from 'exceljs';
 
+const SPREADSHEET_FORMULA_PREFIX_REGEX = /^[\t\r\n]|^\s*[=+\-@]/;
+
+export function sanitizeSpreadsheetText(value: string): string {
+  return SPREADSHEET_FORMULA_PREFIX_REGEX.test(value) ? `'${value}` : value;
+}
+
 export function escapeCsvCell(value: unknown): string {
-  const str = value === null || value === undefined ? '' : String(value);
+  const raw = value === null || value === undefined ? '' : String(value);
+  const str = typeof value === 'number' ? raw : sanitizeSpreadsheetText(raw);
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -28,21 +35,30 @@ export interface ExcelSheetDefinition {
   rows: ReadonlyArray<ReadonlyArray<unknown>>;
 }
 
+export interface ExcelWorkbookOptions {
+  creator?: string;
+}
+
+function sanitizeExcelCell(cell: unknown): unknown {
+  return typeof cell === 'string' ? sanitizeSpreadsheetText(cell) : cell;
+}
+
 /**
  * Menghasilkan berkas Excel biner (.xlsx) multi-sheet berformat rapi menggunakan ExcelJS.
  */
 export async function buildMultiSheetExcelWorkbook(
   sheets: readonly ExcelSheetDefinition[],
+  options?: ExcelWorkbookOptions,
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Pawsnora';
+  workbook.creator = options?.creator?.trim() || 'Report Export';
   workbook.created = new Date();
 
   for (const sheetDef of sheets) {
     const ws = workbook.addWorksheet(sheetDef.name.slice(0, 31), {
       views: [{ state: 'frozen', ySplit: 1 }],
     });
-    const headerRow = ws.addRow([...sheetDef.headers]);
+    const headerRow = ws.addRow(sheetDef.headers.map((h) => sanitizeSpreadsheetText(h)));
     headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     headerRow.fill = {
       type: 'pattern',
@@ -51,7 +67,7 @@ export async function buildMultiSheetExcelWorkbook(
     };
 
     for (const row of sheetDef.rows) {
-      ws.addRow([...row]);
+      ws.addRow(row.map(sanitizeExcelCell));
     }
 
     ws.columns.forEach((col, index) => {

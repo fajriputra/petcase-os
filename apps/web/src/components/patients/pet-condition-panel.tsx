@@ -5,6 +5,7 @@ import { PawPrint, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CheckboxField } from '@/components/ui/checkbox-field';
 import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
@@ -122,15 +123,14 @@ export function PetConditionPanel({ orgId, petId, conditions, canManage }: PetCo
                 onChange={(e) => form.setValue('onset_date', e.target.value)}
               />
             </Field>
-            <label className="mt-6 flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
+            <div className="pt-6">
+              <CheckboxField
+                name="cond-chronic"
+                label="Kondisi kronis (jangka panjang)"
                 checked={form.values.is_chronic}
                 onChange={(e) => form.setValue('is_chronic', e.target.checked)}
-                className="h-4 w-4 rounded border-line text-forest-700"
               />
-              Kondisi kronis (jangka panjang)
-            </label>
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>

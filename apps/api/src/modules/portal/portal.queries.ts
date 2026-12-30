@@ -1,5 +1,5 @@
 export const PORTAL_SELECT_USER_PROFILE_SQL = `
-  SELECT id, email, full_name, phone, principal_type, email_verified_at
+  SELECT id, email, full_name, phone, principal_type, email_verified_at, phone_verified_at
   FROM users
   WHERE id = $1
   LIMIT 1
@@ -14,9 +14,16 @@ export const PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL = `
 
 export const PORTAL_UPDATE_USER_PHONE_SQL = `
   UPDATE users
-  SET phone = $2, updated_at = NOW()
+  SET phone = $2, phone_verified_at = NULL, updated_at = NOW()
   WHERE id = $1
-  RETURNING id, phone
+  RETURNING id, phone, phone_verified_at
+`;
+
+export const PORTAL_UPDATE_USER_PHONE_VERIFIED_SQL = `
+  UPDATE users
+  SET phone = $2, phone_verified_at = NOW(), updated_at = NOW()
+  WHERE id = $1
+  RETURNING id, phone, phone_verified_at
 `;
 
 export const PORTAL_SELECT_LINKED_CUSTOMERS_SQL = `
@@ -37,6 +44,17 @@ export const PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL = `
     AND phone = $2
     AND deleted_at IS NULL
     AND (email IS NULL OR LOWER(email) = LOWER($3))
+  RETURNING id, organization_id, full_name
+`;
+
+export const PORTAL_LINK_CUSTOMERS_BY_PHONE_AND_EMAIL_SQL = `
+  UPDATE customers
+  SET portal_user_id = $1, updated_at = NOW()
+  WHERE portal_user_id IS NULL
+    AND phone = $2
+    AND deleted_at IS NULL
+    AND email IS NOT NULL
+    AND LOWER(email) = LOWER($3)
   RETURNING id, organization_id, full_name
 `;
 
@@ -211,6 +229,7 @@ export const PORTAL_SELECT_PET_FINALIZED_ENCOUNTERS_SQL = `
   WHERE e.organization_id = $1
     AND e.pet_id = $2
     AND e.status IN ('FINALIZED'::"EncounterStatus", 'AMENDED'::"EncounterStatus")
+    AND e.is_shared_with_customer = true
   ORDER BY e.occurred_at DESC
   LIMIT 30
 `;

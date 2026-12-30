@@ -10,9 +10,11 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -22,8 +24,9 @@ import {
   QRIS_MODES,
 } from './finance.constants';
 
-const DEC_MONEY = /^\d+(\.\d{1,4})?$/;
-const DEC_QTY = /^\d+(\.\d{1,6})?$/;
+const DEC_MONEY = /^\d{1,15}(\.\d{1,4})?$/;
+const DEC_MONEY_POSITIVE = /^(?=.*[1-9])\d{1,15}(\.\d{1,4})?$/;
+const DEC_QTY_POSITIVE = /^(?=.*[1-9])\d{1,13}(\.\d{1,6})?$/;
 
 export class OpenCashSessionDto {
   @IsString()
@@ -45,7 +48,7 @@ export class AddCashMovementDto {
   movement_type!: 'CASH_IN' | 'CASH_OUT';
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   amount!: string;
 
   @IsString()
@@ -76,7 +79,7 @@ export class InvoiceLineInputDto {
   description!: string;
 
   @IsString()
-  @Matches(DEC_QTY)
+  @Matches(DEC_QTY_POSITIVE)
   quantity!: string;
 
   @IsString()
@@ -137,7 +140,7 @@ export class PaymentAllocationInputDto {
   invoice_id!: string;
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   amount!: string;
 }
 
@@ -164,7 +167,7 @@ export class CreatePaymentDto {
   proof_file_asset_id?: string;
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   amount!: string;
 
   @IsOptional()
@@ -189,13 +192,13 @@ export class CreateCreditNoteDto {
   reason!: string;
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   amount!: string;
 }
 
 export class CreateRefundDto {
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   amount!: string;
 
   @IsString()
@@ -219,12 +222,12 @@ export class CreateExpenseDto {
   coa_account_id?: string;
 
   @IsString()
-  @MinLength(2)
+  @MinLength(3)
   @MaxLength(500)
   description!: string;
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   amount!: string;
 
   @IsOptional()
@@ -237,6 +240,40 @@ export class CreateExpenseDto {
   vendor_name?: string;
 }
 
+export class UpdateExpenseDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  category?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID()
+  coa_account_id?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(DEC_MONEY_POSITIVE)
+  amount?: string;
+
+  @IsOptional()
+  @IsDateString()
+  incurred_date?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(160)
+  vendor_name?: string | null;
+}
+
 export class PosSaleLineInputDto {
   @IsUUID()
   product_variant_id!: string;
@@ -246,7 +283,7 @@ export class PosSaleLineInputDto {
   batch_id?: string;
 
   @IsString()
-  @Matches(DEC_QTY)
+  @Matches(DEC_QTY_POSITIVE)
   quantity!: string;
 }
 
@@ -269,6 +306,11 @@ export class CompletePosSaleDto {
   @IsString()
   @MaxLength(64)
   voucher_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(DEC_MONEY)
+  cash_received?: string;
 
   @IsArray()
   @ArrayMinSize(1)
@@ -296,12 +338,12 @@ export class CreateVoucherDto {
   discount_type!: 'PERCENTAGE' | 'FIXED_AMOUNT';
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   discount_value!: string;
 
   @IsOptional()
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   max_discount_amount?: string;
 
   @IsOptional()
@@ -326,6 +368,70 @@ export class CreateVoucherDto {
   ends_at!: string;
 }
 
+export class UpdateVoucherDto {
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsUUID()
+  branch_id?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(40)
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(DISCOUNT_TYPES)
+  discount_type?: 'PERCENTAGE' | 'FIXED_AMOUNT';
+
+  @IsOptional()
+  @IsString()
+  @Matches(DEC_MONEY_POSITIVE)
+  discount_value?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @Matches(DEC_MONEY_POSITIVE)
+  max_discount_amount?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @Matches(DEC_MONEY)
+  min_order_amount?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  usage_limit_total?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsInt()
+  @Min(1)
+  usage_limit_per_customer?: number | null;
+
+  @IsOptional()
+  @IsDateString()
+  starts_at?: string;
+
+  @IsOptional()
+  @IsDateString()
+  ends_at?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+}
+
 export class LoyaltyTierConfigDto {
   @IsString()
   @MinLength(2)
@@ -343,6 +449,7 @@ export class LoyaltyTierConfigDto {
 
   @IsInt()
   @Min(0)
+  @Max(50)
   discount_percent!: number;
 
   @IsOptional()
@@ -360,6 +467,14 @@ export class ValidateVoucherDto {
   @IsString()
   @Matches(DEC_MONEY)
   order_subtotal!: string;
+
+  @IsOptional()
+  @IsUUID()
+  customer_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  branch_id?: string;
 }
 
 export class UpsertLoyaltyProgramDto {
@@ -369,15 +484,15 @@ export class UpsertLoyaltyProgramDto {
   name!: string;
 
   @IsString()
-  @Matches(DEC_QTY)
+  @Matches(DEC_QTY_POSITIVE)
   points_per_currency_unit!: string;
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   currency_unit_amount!: string;
 
   @IsString()
-  @Matches(DEC_MONEY)
+  @Matches(DEC_MONEY_POSITIVE)
   point_redemption_value!: string;
 
   @IsOptional()

@@ -47,7 +47,8 @@ export const UPSERT_ORG_ENTITLEMENT_FROM_PLAN_SQL = `
     is_enabled = EXCLUDED.is_enabled,
     limit_value = EXCLUDED.limit_value,
     source = 'PLAN',
-    updated_at = NOW()`;
+    updated_at = NOW()
+  WHERE organization_entitlements.source = 'PLAN'`;
 
 export const LIST_AVAILABLE_PLANS_SQL = `
   SELECT p.id, p.code, p.name, p.description, p.billing_interval, p.currency_code,
@@ -68,7 +69,17 @@ export const FIND_CURRENT_SUBSCRIPTION_SQL = `
   SELECT s.id, s.status, s.current_period_start, s.current_period_end,
          s.trial_ends_at, s.grace_ends_at,
          p.id AS plan_id, p.code AS plan_code, p.name AS plan_name,
-         p.billing_interval, p.currency_code, p.price_amount::text
+         p.billing_interval, p.currency_code, p.price_amount::text,
+         (
+           SELECT er.metadata->>'billing_interval'
+           FROM external_references er
+           WHERE er.organization_id = s.organization_id
+             AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
+             AND er.entity_id = s.id
+             AND er.metadata->>'settlement_status' IN ('SETTLEMENT', 'PAID')
+           ORDER BY er.updated_at DESC
+           LIMIT 1
+         ) AS latest_settled_billing_interval
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
   WHERE s.organization_id = $1
@@ -92,6 +103,12 @@ export const COUNT_ACTIVE_STAFF_SQL = `
 export const LIST_USAGE_LIMITS_SQL = `
   SELECT feature_code, limit_value FROM organization_entitlements
   WHERE organization_id = $1 AND feature_code IN ('limit.max_branches', 'limit.max_staff')`;
+
+export const LIST_EFFECTIVE_QUOTA_ENTITLEMENTS_SQL = `
+  SELECT feature_code, is_enabled, limit_value
+  FROM organization_entitlements
+  WHERE organization_id = $1
+    AND feature_code IN ('limit.max_branches', 'limit.max_staff')`;
 
 export const LOCK_LATEST_SUBSCRIPTION_SQL = `
   SELECT s.id,
@@ -129,8 +146,19 @@ export const LOCK_LATEST_SUBSCRIPTION_WITH_STATUS_SQL = `
          s.status::text AS status,
          s.current_period_start,
          s.current_period_end,
+         p.billing_interval::text AS current_billing_interval,
          p.price_amount::text AS current_price_amount,
-         p.name AS current_plan_name
+         p.name AS current_plan_name,
+         (
+           SELECT er.metadata->>'billing_interval'
+           FROM external_references er
+           WHERE er.organization_id = s.organization_id
+             AND er.entity_type = 'SUBSCRIPTION_CHECKOUT'
+             AND er.entity_id = s.id
+             AND er.metadata->>'settlement_status' IN ('SETTLEMENT', 'PAID')
+           ORDER BY er.updated_at DESC
+           LIMIT 1
+         ) AS latest_settled_billing_interval
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
   WHERE s.organization_id = $1
@@ -171,8 +199,16 @@ export const ACTIVATE_SUBSCRIPTION_FROM_CHECKOUT_SQL = `
   UPDATE subscriptions
   SET plan_id = $2,
       status = 'ACTIVE',
-      current_period_start = NOW(),
-      current_period_end = NOW() + ($4 || ' days')::interval,
+      current_period_start = CASE
+        WHEN $6::boolean AND status = 'ACTIVE' AND plan_id = $2 AND current_period_end > NOW()
+          THEN current_period_start
+        ELSE NOW()
+      END,
+      current_period_end = CASE
+        WHEN $6::boolean AND status = 'ACTIVE' AND plan_id = $2
+          THEN GREATEST(COALESCE(current_period_end, NOW()), NOW()) + ($4 || ' days')::interval
+        ELSE NOW() + ($4 || ' days')::interval
+      END,
       grace_ends_at = NULL,
       external_billing_ref = $5,
       updated_at = NOW()
@@ -341,5 +377,5 @@ export const FIND_ORG_OWNER_CONTACT_SQL = `
   LEFT JOIN membership_roles mr ON mr.membership_id = m.id AND mr.organization_id = m.organization_id
   LEFT JOIN roles r ON r.id = mr.role_id AND r.organization_id = m.organization_id
   WHERE m.organization_id = $1 AND m.status = 'ACTIVE'::"MembershipStatus"
-  ORDER BY CASE WHEN r.code = 'OWNER' THEN 0 ELSE 1 END ASC, m.created_at ASC
+  ORDER BY CASE WHEN r.code = 'ORG_OWNER' THEN 0 ELSE 1 END ASC, m.created_at ASC
   LIMIT 1`;

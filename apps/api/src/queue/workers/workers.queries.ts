@@ -2,6 +2,14 @@ export const LIST_ACTIVE_ORGANIZATION_IDS_SQL = `
   SELECT id FROM organizations WHERE deleted_at IS NULL ORDER BY created_at ASC
 `;
 
+export const SELECT_ORG_TIMEZONE_SQL = `
+  SELECT COALESCE(ol.timezone, o.timezone, 'Asia/Jakarta') AS timezone
+  FROM organizations o
+  LEFT JOIN organization_localizations ol ON ol.organization_id = o.id
+  WHERE o.id = $1 AND o.deleted_at IS NULL
+  LIMIT 1
+`;
+
 export const ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL = `
   INSERT INTO webhook_deliveries (
     id, organization_id, webhook_endpoint_id, outbox_event_id,
@@ -110,6 +118,15 @@ export const COUNT_ALL_PENDING_WHATSAPP_SQL = `
     AND status = 'PENDING'::"DeliveryStatus"
 `;
 
+export const COUNT_SENT_TODAY_WHATSAPP_SQL = `
+  SELECT count(*)::int AS count
+  FROM notification_deliveries
+  WHERE organization_id = $1
+    AND channel = 'WHATSAPP'::"NotificationChannel"
+    AND status IN ('SENT'::"DeliveryStatus", 'DELIVERED'::"DeliveryStatus")
+    AND (sent_at AT TIME ZONE $3)::date = ($2::timestamptz AT TIME ZONE $3)::date
+`;
+
 /**
  * Antrean non-transaksional (pengingat jadwal, vaksin, re-engagement, pengingat langganan, kampanye)
  * yang ditunda pada jam tenang 21:00–08:00 WIB.
@@ -138,6 +155,13 @@ export const LIST_PENDING_URGENT_WHATSAPP_DELIVERIES_SQL = `
       AND channel = 'WHATSAPP'::"NotificationChannel"
       AND status = 'PENDING'::"DeliveryStatus"
       AND updated_at <= NOW()
+      AND EXISTS (
+        SELECT 1
+        FROM tenant_whatsapp_channels c
+        WHERE c.organization_id = $1
+          AND c.is_active = true
+          AND c.connection_status = 'CONNECTED'::"ChannelConnectionStatus"
+      )
       AND (
         idempotency_key IS NULL
         OR (
@@ -154,7 +178,7 @@ export const LIST_PENDING_URGENT_WHATSAPP_DELIVERIES_SQL = `
     FOR UPDATE SKIP LOCKED
   )
   UPDATE notification_deliveries nd
-  SET updated_at = NOW() + INTERVAL '2 minutes'
+  SET updated_at = NOW() + INTERVAL '6 minutes'
   FROM claimed
   WHERE nd.id = claimed.id AND nd.organization_id = $1
   RETURNING nd.id, nd.organization_id, nd.destination, nd.subject, nd.rendered_body
@@ -166,8 +190,15 @@ export const FIND_ACTIVE_WHATSAPP_CHANNEL_SQL = `
     c.adapter_type::text AS adapter_type,
     c.sender_identifier,
     c.connection_status::text AS connection_status,
-    ic.encrypted_config
+    ic.encrypted_config,
+    COALESCE(b.timezone, ol.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM tenant_whatsapp_channels c
+  JOIN organizations o ON o.id = c.organization_id
+  LEFT JOIN organization_localizations ol ON ol.organization_id = o.id
+  LEFT JOIN branches b
+    ON b.id = c.branch_id
+   AND b.organization_id = c.organization_id
+   AND b.deleted_at IS NULL
   LEFT JOIN integration_credentials ic
     ON ic.id = c.credential_id
    AND ic.organization_id = c.organization_id
@@ -188,12 +219,19 @@ export const LIST_PENDING_WHATSAPP_DELIVERIES_SQL = `
       AND channel = 'WHATSAPP'::"NotificationChannel"
       AND status = 'PENDING'::"DeliveryStatus"
       AND updated_at <= NOW()
+      AND EXISTS (
+        SELECT 1
+        FROM tenant_whatsapp_channels c
+        WHERE c.organization_id = $1
+          AND c.is_active = true
+          AND c.connection_status = 'CONNECTED'::"ChannelConnectionStatus"
+      )
     ORDER BY created_at ASC
     LIMIT $2
     FOR UPDATE SKIP LOCKED
   )
   UPDATE notification_deliveries nd
-  SET updated_at = NOW() + INTERVAL '2 minutes'
+  SET updated_at = NOW() + INTERVAL '6 minutes'
   FROM claimed
   WHERE nd.id = claimed.id AND nd.organization_id = $1
   RETURNING nd.id, nd.organization_id, nd.destination, nd.subject, nd.rendered_body
@@ -249,23 +287,32 @@ export const EXPIRE_ORPHAN_PENDING_FILES_SQL = `
 `;
 
 export const LIST_QUARANTINED_FILES_SQL = `
-  SELECT id, object_key, declared_mime_type, verified_mime_type
-  FROM file_assets
-  WHERE organization_id = $1
-    AND deleted_at IS NULL
-    AND (
-      upload_status = 'QUARANTINED'::"FileUploadStatus"
-      OR (upload_status = 'READY'::"FileUploadStatus" AND verified_mime_type IS NULL)
-    )
-  ORDER BY created_at ASC
-  LIMIT $2
-  FOR UPDATE SKIP LOCKED
+  WITH claimed AS (
+    SELECT id
+    FROM file_assets
+    WHERE organization_id = $1
+      AND deleted_at IS NULL
+      AND updated_at <= NOW()
+      AND (
+        upload_status = 'QUARANTINED'::"FileUploadStatus"
+        OR (upload_status = 'READY'::"FileUploadStatus" AND verified_mime_type IS NULL)
+      )
+    ORDER BY created_at ASC
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
+  )
+  UPDATE file_assets fa
+  SET updated_at = NOW() + INTERVAL '5 minutes'
+  FROM claimed
+  WHERE fa.id = claimed.id AND fa.organization_id = $1
+  RETURNING fa.id, fa.object_key, fa.declared_mime_type, fa.verified_mime_type
 `;
 
 export const MARK_FILE_SCAN_CLEAN_SQL = `
   UPDATE file_assets
   SET upload_status = 'READY'::"FileUploadStatus",
       verified_mime_type = COALESCE(verified_mime_type, $3),
+      size_bytes = COALESCE($4::bigint, size_bytes),
       confirmed_at = COALESCE(confirmed_at, NOW()),
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2
@@ -295,10 +342,12 @@ export const FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL = `
          u.phone AS owner_phone,
          u.full_name AS owner_name,
          o.name AS organization_name,
-         o.slug AS organization_slug
+         o.slug AS organization_slug,
+         COALESCE(ol.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
   JOIN organizations o ON o.id = s.organization_id
+  LEFT JOIN organization_localizations ol ON ol.organization_id = o.id
   JOIN LATERAL (
     SELECT m.user_id
     FROM memberships m
@@ -355,6 +404,39 @@ export const SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL = `
   RETURNING id
 `;
 
+export const CHECK_ORG_WHATSAPP_ENTITLEMENT_ACTIVE_SQL = `
+  SELECT (
+    EXISTS (
+      SELECT 1
+      FROM organization_entitlements oe
+      WHERE oe.organization_id = $1
+        AND oe.feature_code = 'module.whatsapp'
+        AND oe.is_enabled = true
+        AND (oe.effective_until IS NULL OR oe.effective_until > NOW())
+    )
+    AND COALESCE(
+      (
+        SELECT s.status::text
+        FROM subscriptions s
+        WHERE s.organization_id = $1
+        ORDER BY s.created_at DESC
+        LIMIT 1
+      ),
+      'ACTIVE'
+    ) NOT IN ('SUSPENDED', 'CANCELLED')
+  ) AS allowed
+`;
+
+export const CHECK_ACTIVE_WHATSAPP_CHANNEL_FOR_SCOPE_SQL = `
+  SELECT id
+  FROM tenant_whatsapp_channels
+  WHERE organization_id = $1
+    AND is_active = true
+    AND ($2::uuid IS NULL OR branch_id IS NULL OR branch_id = $2::uuid)
+  ORDER BY CASE WHEN connection_status = 'CONNECTED' THEN 0 ELSE 1 END ASC
+  LIMIT 1
+`;
+
 export const LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL = `
   SELECT external_id AS scope_key, metadata
   FROM external_references
@@ -372,19 +454,147 @@ export const LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL = `
     AND c.is_pseudonymized = false
     AND c.deleted_at IS NULL
     AND c.phone IS NOT NULL
+    AND LENGTH(REGEXP_REPLACE(c.phone, '[^0-9]', '', 'g')) >= 9
+    AND (
+      $3::uuid IS NULL
+      OR EXISTS (
+        SELECT 1 FROM pet_owners po2
+        JOIN appointments a2 ON a2.pet_id = po2.pet_id AND a2.organization_id = po2.organization_id
+        WHERE po2.organization_id = c.organization_id AND po2.customer_id = c.id AND po2.valid_until IS NULL AND a2.branch_id = $3::uuid
+      )
+      OR EXISTS (
+        SELECT 1 FROM sales s2
+        WHERE s2.organization_id = c.organization_id AND s2.customer_id = c.id AND s2.branch_id = $3::uuid
+      )
+      OR (
+        NOT EXISTS (
+          SELECT 1 FROM pet_owners po3
+          JOIN appointments a3 ON a3.pet_id = po3.pet_id AND a3.organization_id = po3.organization_id
+          WHERE po3.organization_id = c.organization_id AND po3.customer_id = c.id AND po3.valid_until IS NULL
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM sales s3
+          WHERE s3.organization_id = c.organization_id AND s3.customer_id = c.id
+        )
+      )
+    )
     AND COALESCE(
       GREATEST(
-        (SELECT MAX(a.starts_at) FROM pet_owners po JOIN appointments a ON a.pet_id = po.pet_id AND a.organization_id = po.organization_id WHERE po.organization_id = c.organization_id AND po.customer_id = c.id AND po.valid_until IS NULL),
-        (SELECT MAX(s.created_at) FROM sales s WHERE s.organization_id = c.organization_id AND s.customer_id = c.id)
+        (
+          SELECT MAX(a.starts_at)
+          FROM pet_owners po
+          JOIN appointments a ON a.pet_id = po.pet_id AND a.organization_id = po.organization_id
+          WHERE po.organization_id = c.organization_id
+            AND po.customer_id = c.id
+            AND po.valid_until IS NULL
+            AND a.status <> 'CANCELLED'
+            AND ($3::uuid IS NULL OR a.branch_id = $3::uuid)
+        ),
+        (
+          SELECT MAX(s.created_at)
+          FROM sales s
+          WHERE s.organization_id = c.organization_id
+            AND s.customer_id = c.id
+            AND s.status = 'COMPLETED'
+            AND ($3::uuid IS NULL OR s.branch_id = $3::uuid)
+        )
       ),
       c.created_at
     ) < NOW() - ($2::int * INTERVAL '1 day')
   LIMIT 50
 `;
 
+export const LIST_UPCOMING_APPOINTMENT_REMINDERS_TZ_SQL = `
+  SELECT a.id AS ref_id,
+         c.id AS customer_id,
+         c.full_name AS customer_name,
+         c.phone AS customer_phone,
+         COALESCE(p.name, 'Anabul') AS pet_name,
+         b.name AS branch_name,
+         COALESCE(a.reason, 'Janji Temu Klinik') AS label,
+         COALESCE(b.timezone, ol.timezone, o.timezone, 'Asia/Jakarta') AS timezone,
+         a.starts_at AS starts_at,
+         TO_CHAR(
+           a.starts_at AT TIME ZONE COALESCE(b.timezone, ol.timezone, o.timezone, 'Asia/Jakarta'),
+           'DD Mon YYYY HH24:MI'
+         ) AS target_date
+  FROM appointments a
+  JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id
+    AND p.deleted_at IS NULL AND p.deceased_at IS NULL
+  JOIN pet_owners po ON po.pet_id = p.id AND po.organization_id = a.organization_id
+    AND po.is_primary = true AND po.valid_until IS NULL
+  JOIN customers c ON c.id = po.customer_id AND c.organization_id = a.organization_id
+    AND c.deleted_at IS NULL
+  JOIN organizations o ON o.id = a.organization_id
+  LEFT JOIN organization_localizations ol ON ol.organization_id = o.id
+  JOIN branches b ON b.id = a.branch_id AND b.organization_id = a.organization_id
+  WHERE a.organization_id = $1
+    AND a.status IN ('PENDING'::"AppointmentStatus", 'CONFIRMED'::"AppointmentStatus")
+    AND c.phone IS NOT NULL AND length(trim(c.phone)) >= 8
+    AND a.starts_at BETWEEN NOW() + INTERVAL '1 hour' AND NOW() + INTERVAL '26 hours'
+  LIMIT 50
+`;
+
+export const RESOLVE_REENGAGEMENT_SCHEDULE_CONTEXT_SQL = `
+  SELECT
+    (
+      SELECT b.id
+      FROM branches b
+      WHERE b.organization_id = $1
+        AND b.deleted_at IS NULL
+        AND b.is_active = true
+        AND b.id::text = $2
+      LIMIT 1
+    ) AS matched_branch_id,
+    (
+      SELECT COALESCE(b.timezone, ol.timezone, o.timezone, 'Asia/Jakarta')
+      FROM organizations o
+      LEFT JOIN organization_localizations ol ON ol.organization_id = o.id
+      LEFT JOIN branches b
+        ON b.organization_id = o.id
+       AND b.deleted_at IS NULL
+       AND b.is_active = true
+       AND b.id::text = $2
+      WHERE o.id = $1
+      LIMIT 1
+    ) AS timezone,
+    (
+      SELECT b.id
+      FROM branches b
+      WHERE b.organization_id = $1
+        AND b.deleted_at IS NULL
+        AND b.is_active = true
+      ORDER BY b.created_at ASC
+      LIMIT 1
+    ) AS fallback_branch_id,
+    (
+      SELECT m.user_id
+      FROM memberships m
+      LEFT JOIN membership_roles mr
+        ON mr.membership_id = m.id AND mr.organization_id = m.organization_id
+      LEFT JOIN roles r
+        ON r.id = mr.role_id AND r.organization_id = m.organization_id
+      WHERE m.organization_id = $1
+        AND m.status = 'ACTIVE'::"MembershipStatus"
+      ORDER BY CASE WHEN r.code IN ('ORG_OWNER', 'OWNER') THEN 0 ELSE 1 END ASC, m.created_at ASC
+      LIMIT 1
+    ) AS actor_user_id
+`;
+
+export const INSERT_AUTO_REENGAGEMENT_CAMPAIGN_SQL = `
+  INSERT INTO reengagement_campaigns (
+    id, organization_id, branch_id, segment_type, inactive_days_threshold,
+    message_template, target_count, sent_count, created_by_user_id, executed_at
+  )
+  VALUES (gen_random_uuid(), $1, $2, 'INACTIVE', $3, $4, $5, $6, $7, NOW())
+`;
+
 export const LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL = `
-  SELECT so.id, so.order_number, so.customer_name, so.customer_phone, so.customer_email, so.voucher_id
+  SELECT so.id, so.order_number, so.customer_name, so.customer_phone, so.customer_email,
+         so.voucher_id, COALESCE(b.name, o.name) AS branch_name
   FROM storefront_orders so
+  JOIN organizations o ON o.id = so.organization_id
+  LEFT JOIN branches b ON b.id = so.branch_id AND b.organization_id = so.organization_id
   LEFT JOIN LATERAL (
     SELECT metadata
     FROM external_references er

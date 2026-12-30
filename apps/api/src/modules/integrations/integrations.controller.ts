@@ -44,8 +44,13 @@ export class IntegrationsController {
   @Get('integrations/credentials')
   @RouteScope('ORG_WIDE')
   @RequirePermission('integration.credential.manage')
-  listCredentials(@CurrentAuth() auth: AuthContext) {
-    return this.integrations.listCredentials(auth);
+  listCredentials(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listCredentials(auth, { q, page, page_size: pageSize });
   }
 
   @Post('integrations/credentials')
@@ -82,12 +87,36 @@ export class IntegrationsController {
     return this.integrations.deleteCredential(auth, id, meta.correlationId);
   }
 
+  @Get('integrations/whatsapp/deliveries')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp', { allowReadOnlyOnLapse: true })
+  @RequirePermission('integration.whatsapp.manage')
+  listWhatsappDeliveries(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listWhatsappDeliveries(auth, {
+      status,
+      q,
+      page,
+      page_size: pageSize,
+    });
+  }
+
   @Get('integrations/whatsapp')
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.whatsapp', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.whatsapp.manage')
-  listWhatsapp(@CurrentAuth() auth: AuthContext) {
-    return this.integrations.listWhatsappChannels(auth);
+  listWhatsapp(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listWhatsappChannels(auth, { q, page, page_size: pageSize });
   }
 
   @Post('integrations/whatsapp')
@@ -113,6 +142,18 @@ export class IntegrationsController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.integrations.updateWhatsappChannel(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('integrations/whatsapp/:id')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.whatsapp')
+  @RequirePermission('integration.whatsapp.manage')
+  deleteWhatsapp(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.integrations.deleteWhatsappChannel(auth, id, meta.correlationId);
   }
 
   @Post('integrations/whatsapp/:id/test')
@@ -144,8 +185,9 @@ export class IntegrationsController {
   confirmWhatsappQrConnected(
     @CurrentAuth() auth: AuthContext,
     @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
   ) {
-    return this.integrations.confirmWhatsappQrConnected(auth, id);
+    return this.integrations.confirmWhatsappQrConnected(auth, id, meta.correlationId);
   }
 
   @Get('integrations/whatsapp/:id/anti-block')
@@ -171,14 +213,25 @@ export class IntegrationsController {
 
   @Get('notification-templates')
   @RouteScope('ORG_WIDE')
-  @RequirePermission('org.settings.read')
-  listTemplates(@CurrentAuth() auth: AuthContext) {
-    return this.integrations.listNotificationTemplates(auth);
+  @RequirePermission(['org.settings.read', 'integration.whatsapp.manage'])
+  listTemplates(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('channel') channel?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listNotificationTemplates(auth, {
+      q,
+      channel,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('notification-templates')
   @RouteScope('ORG_WIDE')
-  @RequirePermission('org.settings.update')
+  @RequirePermission(['org.settings.update', 'integration.whatsapp.manage'])
   createTemplate(
     @CurrentAuth() auth: AuthContext,
     @Body() dto: CreateNotificationTemplateDto,
@@ -189,7 +242,7 @@ export class IntegrationsController {
 
   @Patch('notification-templates/:id')
   @RouteScope('ORG_WIDE')
-  @RequirePermission('org.settings.update')
+  @RequirePermission(['org.settings.update', 'integration.whatsapp.manage'])
   updateTemplate(
     @CurrentAuth() auth: AuthContext,
     @Param('id', ParseUUIDPipe) id: string,
@@ -197,6 +250,17 @@ export class IntegrationsController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.integrations.updateNotificationTemplate(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('notification-templates/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission(['org.settings.update', 'integration.whatsapp.manage'])
+  deleteTemplate(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.integrations.deleteNotificationTemplate(auth, id, meta.correlationId);
   }
 
   @Get('webhook-endpoints/event-catalog')
@@ -211,8 +275,13 @@ export class IntegrationsController {
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.webhooks', { allowReadOnlyOnLapse: true })
   @RequirePermission('integration.webhook.manage')
-  listWebhooks(@CurrentAuth() auth: AuthContext) {
-    return this.integrations.listWebhookEndpoints(auth);
+  listWebhooks(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.integrations.listWebhookEndpoints(auth, { q, page, page_size: pageSize });
   }
 
   @Post('webhook-endpoints')
@@ -240,6 +309,44 @@ export class IntegrationsController {
     return this.integrations.updateWebhookEndpoint(auth, id, dto, meta.correlationId);
   }
 
+  @Delete('webhook-endpoints/:id')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.webhooks')
+  @RequirePermission('integration.webhook.manage')
+  deleteWebhook(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.integrations.deleteWebhookEndpoint(auth, id, meta.correlationId);
+  }
+
+  @Post('webhook-endpoints/:id/rotate-secret')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.webhooks')
+  @RequirePermission('integration.webhook.manage')
+  @HttpCode(HttpStatus.OK)
+  rotateWebhookSecret(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.integrations.rotateWebhookEndpointSecret(auth, id, meta.correlationId);
+  }
+
+  @Post('webhook-endpoints/:id/test')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.webhooks')
+  @RequirePermission('integration.webhook.manage')
+  @HttpCode(HttpStatus.OK)
+  testWebhook(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.integrations.testWebhookEndpoint(auth, id, meta.correlationId);
+  }
+
   @Get('webhook-endpoints/:id/deliveries')
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.webhooks', { allowReadOnlyOnLapse: true })
@@ -261,8 +368,15 @@ export class IntegrationsController {
     @CurrentAuth() auth: AuthContext,
     @Query('inactive_days') inactiveDays?: string,
     @Query('segment_type') segmentType?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.integrations.listReengagementCandidates(auth, inactiveDays, segmentType);
+    return this.integrations.listReengagementCandidates(auth, inactiveDays, segmentType, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Get('integrations/reengagement/campaigns')

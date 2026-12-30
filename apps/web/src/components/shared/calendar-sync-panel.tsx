@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert, Skeleton } from '@/components/ui/feedback';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
@@ -31,6 +32,7 @@ import type {
 export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelProps) {
   const qc = useQueryClient();
   const [copied, setCopied] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   const connQuery = useQuery({
     queryKey: ['calendar', 'connection'],
@@ -83,6 +85,7 @@ export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelPro
   const disconnectGoogleMutation = useMutation({
     mutationFn: () => apiRequest('/calendar/google', { method: 'DELETE' }),
     onSuccess: () => {
+      setConfirmDisconnect(false);
       toast.success('Koneksi Google Calendar berhasil diputus.');
       void qc.invalidateQueries({ queryKey: ['calendar', 'connection'] });
     },
@@ -241,7 +244,7 @@ export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelPro
                       variant="ghost"
                       loading={disconnectGoogleMutation.isPending}
                       iconLeft={<Unlink className="h-3.5 w-3.5 text-danger-600" />}
-                      onClick={() => disconnectGoogleMutation.mutate()}
+                      onClick={() => setConfirmDisconnect(true)}
                     >
                       Putuskan Google Calendar
                     </Button>
@@ -276,6 +279,17 @@ export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelPro
           </div>
         )}
       </Panel>
+
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onCancel={() => setConfirmDisconnect(false)}
+        onConfirm={() => disconnectGoogleMutation.mutate()}
+        loading={disconnectGoogleMutation.isPending}
+        tone="danger"
+        title="Putuskan koneksi Google Calendar?"
+        description="Sinkronisasi real-time ke Google Calendar akan dihentikan. Anda tetap bisa menghubungkannya kembali kapan saja atau memakai langganan feed .ics."
+        confirmLabel="Ya, putuskan koneksi"
+      />
     </div>
   );
 }

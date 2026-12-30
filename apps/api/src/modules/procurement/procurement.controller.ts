@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -24,6 +26,9 @@ import {
   CreateSupplierReturnDto,
   PoVersionDto,
   ReceivePurchaseOrderDto,
+  UpdatePurchaseOrderDto,
+  UpdateSupplierDto,
+  UpdateSupplierReturnDto,
 } from './procurement.dto';
 import { ProcurementService } from './procurement.service';
 
@@ -34,9 +39,19 @@ export class ProcurementController {
 
   @Get('suppliers')
   @RouteScope('ORG_WIDE')
-  @RequirePermission('procurement.supplier.manage')
-  listSuppliers(@CurrentAuth() auth: AuthContext) {
-    return this.procurement.listSuppliers(auth);
+  @RequirePermission([
+    'procurement.supplier.manage',
+    'procurement.po.manage',
+    'procurement.po.approve',
+    'procurement.receive',
+  ])
+  listSuppliers(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.procurement.listSuppliers(auth, { q, page, page_size: pageSize });
   }
 
   @Post('suppliers')
@@ -47,9 +62,27 @@ export class ProcurementController {
     return this.procurement.createSupplier(auth, dto);
   }
 
+  @Patch('suppliers/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('procurement.supplier.manage')
+  updateSupplier(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSupplierDto,
+  ) {
+    return this.procurement.updateSupplier(auth, id, dto);
+  }
+
+  @Delete('suppliers/:id')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('procurement.supplier.manage')
+  deleteSupplier(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.procurement.deleteSupplier(auth, id);
+  }
+
   @Get('purchase-orders')
   @RouteScope('BRANCH_SCOPED')
-  @RequirePermission('procurement.po.manage')
+  @RequirePermission(['procurement.po.manage', 'procurement.po.approve', 'procurement.receive'])
   listPurchaseOrders(
     @CurrentAuth() auth: AuthContext,
     @Query('page') page?: string,
@@ -64,6 +97,24 @@ export class ProcurementController {
   @HttpCode(HttpStatus.CREATED)
   createPurchaseOrder(@CurrentAuth() auth: AuthContext, @Body() dto: CreatePurchaseOrderDto) {
     return this.procurement.createPurchaseOrder(auth, dto);
+  }
+
+  @Patch('purchase-orders/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('procurement.po.manage')
+  updatePurchaseOrder(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePurchaseOrderDto,
+  ) {
+    return this.procurement.updatePurchaseOrder(auth, id, dto);
+  }
+
+  @Delete('purchase-orders/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('procurement.po.manage')
+  deletePurchaseOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.procurement.deletePurchaseOrder(auth, id);
   }
 
   @Post('purchase-orders/:id/approve')
@@ -114,6 +165,24 @@ export class ProcurementController {
   @HttpCode(HttpStatus.CREATED)
   createSupplierReturn(@CurrentAuth() auth: AuthContext, @Body() dto: CreateSupplierReturnDto) {
     return this.procurement.createSupplierReturn(auth, dto);
+  }
+
+  @Patch('supplier-returns/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('procurement.receive')
+  updateSupplierReturn(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSupplierReturnDto,
+  ) {
+    return this.procurement.updateSupplierReturn(auth, id, dto);
+  }
+
+  @Delete('supplier-returns/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('procurement.receive')
+  deleteSupplierReturn(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.procurement.deleteSupplierReturn(auth, id);
   }
 
   @Post('supplier-returns/:id/ship')

@@ -127,24 +127,17 @@ async function runSeed(): Promise<void> {
     }
 
     // 5. Plans & Plan Entitlements (3 paket x 14 feature_code)
+    // Gunakan ON CONFLICT DO NOTHING agar perubahan harga & kuota dari CMS Platform tidak tertimpa saat re-seed.
     let entitlementCount = 0;
     for (const plan of SEED_PLANS) {
-      const planRes = await client.query<{ id: string }>(
+      await client.query(
         `
         INSERT INTO "plans" (
           "id", "code", "name", "description", "billing_interval",
           "currency_code", "price_amount", "is_active", "created_at", "updated_at"
         )
         VALUES (gen_random_uuid(), $1, $2, $3, $4::"BillingInterval", $5, $6::numeric, true, NOW(), NOW())
-        ON CONFLICT ("code") DO UPDATE SET
-          "name" = EXCLUDED."name",
-          "description" = EXCLUDED."description",
-          "billing_interval" = EXCLUDED."billing_interval",
-          "currency_code" = EXCLUDED."currency_code",
-          "price_amount" = EXCLUDED."price_amount",
-          "is_active" = true,
-          "updated_at" = NOW()
-        RETURNING "id"
+        ON CONFLICT ("code") DO NOTHING
         `,
         [
           plan.code,
@@ -154,6 +147,10 @@ async function runSeed(): Promise<void> {
           plan.currencyCode,
           plan.priceAmount,
         ],
+      );
+      const planRes = await client.query<{ id: string }>(
+        `SELECT "id" FROM "plans" WHERE "code" = $1 LIMIT 1`,
+        [plan.code],
       );
       const planId = planRes.rows[0]?.id;
       if (!planId) {
@@ -168,11 +165,7 @@ async function runSeed(): Promise<void> {
             "is_enabled", "limit_value", "created_at", "updated_at"
           )
           VALUES (gen_random_uuid(), $1, $2, $3::"EntitlementType", $4, $5, NOW(), NOW())
-          ON CONFLICT ("plan_id", "feature_code") DO UPDATE SET
-            "entitlement_type" = EXCLUDED."entitlement_type",
-            "is_enabled" = EXCLUDED."is_enabled",
-            "limit_value" = EXCLUDED."limit_value",
-            "updated_at" = NOW()
+          ON CONFLICT ("plan_id", "feature_code") DO NOTHING
           `,
           [planId, ent.featureCode, ent.entitlementType, ent.isEnabled, ent.limitValue],
         );

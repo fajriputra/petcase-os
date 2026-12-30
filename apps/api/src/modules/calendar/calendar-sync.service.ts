@@ -2,6 +2,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { BULLMQ_QUEUES } from '@petcare/shared';
 import type { Queue } from 'bullmq';
+import type { PoolClient } from 'pg';
 import { MailService } from '../../common/mail/mail.service';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -23,6 +24,7 @@ import type {
   AppointmentCalendarContextRow,
   BoardingCalendarContextRow,
   CalendarDispatchPayload,
+  CalendarEntityType,
   CalendarEventLinkRow,
   CalendarRecipientTarget,
   CalendarSyncAction,
@@ -37,24 +39,60 @@ import {
   buildGoogleCalendarTemplateUrl,
   buildIcsInvite,
   formatIcsDateOnly,
+  normalizeCalendarTimeZone,
+  resolveIcsUidDomain,
+  resolveTimeZoneLabel,
 } from './ics-builder.util';
 
-const CALENDAR_TIMEZONE = 'Asia/Jakarta';
 const GOOGLE_API_TIMEOUT_MS = 8_000;
+
+const CALENDAR_ENTITY_LABELS: Record<CalendarEntityType, string> = {
+  APPOINTMENT: 'Janji Temu Klinik',
+  GROOMING: 'Layanan Grooming',
+  BOARDING: 'Pet Hotel / Penitipan',
+  VACCINATION: 'Pengingat Booster Vaksin',
+  SURGERY: 'Tindakan Operasi / Bedah',
+  PUBLIC_BOOKING: 'Booking Layanan Online',
+};
 
 function formatLocation(branchName: string, address?: string | null, city?: string | null): string {
   return [branchName, address, city].filter((v): v is string => Boolean(v && v.trim())).join(', ');
 }
 
-function formatWibDateTime(date: Date): string {
+function formatLocalDateTime(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'full',
     timeStyle: 'short',
-    timeZone: CALENDAR_TIMEZONE,
+    timeZone: normalizeCalendarTimeZone(timeZone),
   }).format(date);
 }
 
-function formatWibDateOnly(date: Date): string {
+function formatLocalTimeRange(startsAt: Date, endsAt: Date, timeZone: string, tzLabel: string): string {
+  const safeTz = normalizeCalendarTimeZone(timeZone);
+  const startDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(startsAt);
+  const endDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(endsAt);
+
+  if (startDay === endDay) {
+    const endTime = new Intl.DateTimeFormat('id-ID', {
+      timeStyle: 'short',
+      timeZone: safeTz,
+    }).format(endsAt);
+    return `${formatLocalDateTime(startsAt, safeTz)} – ${endTime} ${tzLabel}`;
+  }
+  return `${formatLocalDateTime(startsAt, safeTz)} – ${formatLocalDateTime(endsAt, safeTz)} ${tzLabel}`;
+}
+
+function formatDateOnly(date: Date): string {
   return new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'full',
     timeZone: 'UTC',
@@ -145,6 +183,40 @@ export class CalendarSyncService {
     });
   }
 
+  dispatchPrebuiltEventBestEffort(payload: CalendarDispatchPayload): void {
+    if (this.config.get('NODE_ENV') === 'test') return;
+    void this.dispatchScheduleEvent(payload).catch((err: unknown) => {
+      this.logger.warn(
+        {
+          err: err instanceof Error ? err.message : String(err),
+          entityType: payload.entityType,
+          entityId: payload.entityId,
+          action: payload.action,
+        },
+        'Gagal mengirim sinkronisasi kalender (best-effort)',
+      );
+    });
+  }
+
+  async prepareSurgeryCancelPayloadInTx(
+    client: PoolClient,
+    organizationId: string,
+    surgeryId: string,
+  ): Promise<CalendarDispatchPayload | null> {
+    if (this.config.get('NODE_ENV') === 'test') return null;
+    const suRes = await client.query<SurgeryCalendarContextRow>(
+      FIND_SURGERY_CALENDAR_CONTEXT_SQL,
+      [organizationId, surgeryId],
+    );
+    const su = suRes.rows[0];
+    if (!su || !su.scheduled_at) return null;
+    const teamRes = await client.query<StaffRecipientRow>(FIND_SURGERY_TEAM_STAFF_SQL, [
+      organizationId,
+      surgeryId,
+    ]);
+    return this.buildSurgeryDispatchPayload(organizationId, su, teamRes.rows, 'CANCEL');
+  }
+
   private async syncAppointment(
     organizationId: string,
     appointmentId: string,
@@ -201,8 +273,10 @@ export class CalendarSyncService {
       startsAt: new Date(app.starts_at),
       endsAt: new Date(app.ends_at),
       sequence: Math.max(0, (app.version ?? 1) - 1),
+      timezone: app.timezone,
+      brandName: app.organization_name,
       actionUrl: `${this.mail.webBaseUrl}/org/${app.organization_slug}/appointments?branch=${encodeURIComponent(app.branch_code)}`,
-      actionLabel: 'Lihat Jadwal di Pawsnora',
+      actionLabel: 'Lihat Jadwal Kunjungan',
     };
 
     await this.dispatchScheduleEvent({
@@ -264,6 +338,8 @@ export class CalendarSyncService {
       startsAt: new Date(gb.scheduled_starts_at),
       endsAt: new Date(gb.scheduled_ends_at),
       sequence: Math.max(0, (gb.version ?? 1) - 1),
+      timezone: gb.timezone,
+      brandName: gb.organization_name,
       actionUrl: `${this.mail.webBaseUrl}/org/${gb.organization_slug}/pet-services?branch=${encodeURIComponent(gb.branch_code)}`,
       actionLabel: 'Lihat Jadwal Grooming',
       recipients,
@@ -305,6 +381,8 @@ export class CalendarSyncService {
       startsAt: new Date(br.planned_check_in),
       endsAt: new Date(br.planned_check_out),
       sequence: Math.max(0, (br.version ?? 1) - 1),
+      timezone: br.timezone,
+      brandName: br.organization_name,
       actionUrl: `${this.mail.webBaseUrl}/portal`,
       actionLabel: 'Pantau di Portal Anabul',
       recipients,
@@ -346,10 +424,57 @@ export class CalendarSyncService {
       endsAt: nextDay,
       allDay: true,
       sequence: 0,
+      timezone: vr.timezone,
+      brandName: vr.organization_name,
       actionUrl: `${this.mail.webBaseUrl}/portal`,
       actionLabel: 'Buka Buku Vaksin Digital',
       recipients,
     });
+  }
+
+  private buildSurgeryDispatchPayload(
+    organizationId: string,
+    su: SurgeryCalendarContextRow,
+    team: StaffRecipientRow[],
+    action: CalendarSyncAction,
+  ): CalendarDispatchPayload {
+    const startsAt = new Date(su.scheduled_at!);
+    const endsAt = new Date(startsAt.getTime() + 90 * 60 * 1000);
+    const recipients: CalendarRecipientTarget[] = [];
+    if (su.customer_email || su.customer_portal_user_id) {
+      recipients.push({
+        userId: su.customer_portal_user_id,
+        email: su.customer_email,
+        name: su.customer_name,
+        audience: 'CUSTOMER',
+      });
+    }
+    for (const member of team) {
+      recipients.push({
+        userId: member.user_id,
+        email: member.email,
+        name: member.full_name,
+        audience: 'STAFF',
+      });
+    }
+
+    return {
+      organizationId,
+      entityType: 'SURGERY',
+      entityId: su.id,
+      action,
+      title: `Jadwal Operasi (${su.procedure_name}): ${su.pet_name} — ${su.branch_name}`,
+      description: `Jadwal tindakan bedah ${su.procedure_name} untuk anabul ${su.pet_name} di ${su.organization_name} (${su.branch_name}). Pastikan mengikuti instruksi persiapan dokter.`,
+      location: formatLocation(su.branch_name, su.branch_address, su.branch_city),
+      startsAt,
+      endsAt,
+      sequence: Math.max(0, (su.version ?? 1) - 1),
+      timezone: su.timezone,
+      brandName: su.organization_name,
+      actionUrl: `${this.mail.webBaseUrl}/org/${su.organization_slug}/surgery?branch=${encodeURIComponent(su.branch_code)}`,
+      actionLabel: 'Lihat Jadwal Operasi',
+      recipients,
+    };
   }
 
   private async syncSurgery(
@@ -372,42 +497,9 @@ export class CalendarSyncService {
     });
     if (!ctx) return;
 
-    const { su, team } = ctx;
-    const startsAt = new Date(su.scheduled_at!);
-    const endsAt = new Date(startsAt.getTime() + 90 * 60 * 1000);
-    const recipients: CalendarRecipientTarget[] = [];
-    if (su.customer_email || su.customer_portal_user_id) {
-      recipients.push({
-        userId: su.customer_portal_user_id,
-        email: su.customer_email,
-        name: su.customer_name,
-        audience: 'CUSTOMER',
-      });
-    }
-    for (const member of team) {
-      recipients.push({
-        userId: member.user_id,
-        email: member.email,
-        name: member.full_name,
-        audience: 'STAFF',
-      });
-    }
-
-    await this.dispatchScheduleEvent({
-      organizationId,
-      entityType: 'SURGERY',
-      entityId: su.id,
-      action,
-      title: `Jadwal Operasi (${su.procedure_name}): ${su.pet_name} — ${su.branch_name}`,
-      description: `Jadwal tindakan bedah ${su.procedure_name} untuk anabul ${su.pet_name} di ${su.organization_name} (${su.branch_name}). Pastikan mengikuti instruksi persiapan dokter.`,
-      location: formatLocation(su.branch_name, su.branch_address, su.branch_city),
-      startsAt,
-      endsAt,
-      sequence: Math.max(0, (su.version ?? 1) - 1),
-      actionUrl: `${this.mail.webBaseUrl}/org/${su.organization_slug}/surgery?branch=${encodeURIComponent(su.branch_code)}`,
-      actionLabel: 'Lihat Jadwal Operasi',
-      recipients,
-    });
+    await this.dispatchScheduleEvent(
+      this.buildSurgeryDispatchPayload(organizationId, ctx.su, ctx.team, action),
+    );
   }
 
   /**
@@ -416,7 +508,10 @@ export class CalendarSyncService {
   async dispatchScheduleEvent(payload: CalendarDispatchPayload): Promise<void> {
     if (payload.recipients.length === 0) return;
 
-    const uid = `${payload.entityType.toLowerCase()}-${payload.entityId}@pawsnora.com`;
+    const tz = normalizeCalendarTimeZone(payload.timezone);
+    const tzLabel = resolveTimeZoneLabel(tz);
+    const uidDomain = resolveIcsUidDomain(this.config.get('WEB_BASE_URL'));
+    const uid = `${payload.entityType.toLowerCase()}-${payload.entityId}@${uidDomain}`;
     const isCancel = payload.action === 'CANCEL';
     const method = isCancel ? 'CANCEL' : 'REQUEST';
     const googleTemplateUrl = isCancel
@@ -431,8 +526,9 @@ export class CalendarSyncService {
         });
 
     const whenLabel = payload.allDay
-      ? formatWibDateOnly(payload.startsAt)
-      : `${formatWibDateTime(payload.startsAt)} WIB`;
+      ? `${formatDateOnly(payload.startsAt)} (Sepanjang Hari)`
+      : formatLocalTimeRange(payload.startsAt, payload.endsAt, tz, tzLabel);
+    const entityLabel = CALENDAR_ENTITY_LABELS[payload.entityType] ?? 'Jadwal Layanan';
 
     const emailedSet = new Set<string>();
     const targetUserIds = new Set<string>();
@@ -474,16 +570,44 @@ export class CalendarSyncService {
         ? `Halo ${recipient.name || 'Pengguna'}, jadwal "${payload.title}" pada ${whenLabel} telah dibatalkan. Lampiran kalender (.ics) terlampir agar event otomatis dicoret dari kalender Anda.`
         : `Halo ${recipient.name || 'Pengguna'}, jadwal "${payload.title}" tercatat pada ${whenLabel}${payload.location ? ` di ${payload.location}` : ''}. Lampiran kalender (.ics) sudah disertakan dengan pengingat otomatis — atau klik tombol di bawah untuk langsung menambahkan ke Google Calendar.`;
 
+      const scheduleDetails = [
+        { label: 'Jenis Jadwal', value: entityLabel },
+        { label: 'Pasien / Agenda', value: payload.title, emphasize: true },
+        ...(payload.location ? [{ label: 'Cabang / Lokasi', value: payload.location }] : []),
+        { label: 'Waktu & Zona Waktu', value: whenLabel },
+        { label: 'Status Jadwal', value: isCancel ? 'Dibatalkan' : 'Terjadwal' },
+        ...(payload.description?.trim()
+          ? [{ label: 'Catatan', value: payload.description.trim() }]
+          : []),
+      ];
+
       void this.mail
         .sendActionEmail({
           to: email,
           subject,
           heading,
           body,
+          brandName: payload.brandName?.trim() || undefined,
+          brandSubtitle: payload.location?.trim() || 'Sinkronisasi Jadwal & Kalender',
+          badge: isCancel
+            ? { text: 'JADWAL DIBATALKAN', tone: 'danger' }
+            : { text: 'UNDANGAN JADWAL', tone: 'forest' },
+          details: scheduleDetails,
+          noticeBox: isCancel
+            ? {
+                tone: 'warning',
+                title: 'Pembaruan Kalender Otomatis',
+                text: 'Buka lampiran .ics (CANCEL) pada email ini agar jadwal lama otomatis dihapus dari kalender Anda.',
+              }
+            : {
+                tone: 'forest',
+                title: 'Pengingat Otomatis Terpasang',
+                text: 'Klik "Tambahkan ke Google Calendar" atau buka lampiran .ics agar ponsel Anda mengingatkan sebelum jadwal dimulai.',
+              },
           actionLabel:
             recipient.audience === 'CUSTOMER'
               ? 'Buka Portal Anabul'
-              : (payload.actionLabel ?? 'Buka Ruang Kerja Pawsnora'),
+              : (payload.actionLabel ?? 'Buka Ruang Kerja'),
           actionUrl:
             recipient.audience === 'CUSTOMER'
               ? `${this.mail.webBaseUrl}/portal`
@@ -491,11 +615,10 @@ export class CalendarSyncService {
           secondaryActionLabel: googleTemplateUrl ? 'Tambahkan ke Google Calendar' : undefined,
           secondaryActionUrl: googleTemplateUrl,
           footnote:
-            'Lampiran pawsnora-jadwal.ics kompatibel dengan Google Calendar, Apple Calendar (iPhone), dan Outlook.',
+            'Lampiran kalender (.ics) kompatibel dengan Google Calendar, Apple Calendar (iPhone), dan Outlook.',
           icalEvent: {
             method,
             content: icsContent,
-            filename: 'pawsnora-jadwal.ics',
           },
         })
         .catch(() => undefined);
@@ -526,6 +649,7 @@ export class CalendarSyncService {
         endsAtIso: payload.endsAt.toISOString(),
         allDay: Boolean(payload.allDay),
         sequence: payload.sequence ?? 0,
+        timeZone: tz,
       };
       try {
         await this.defaultQueue.add('calendar.google.sync', jobData, {
@@ -585,16 +709,17 @@ export class CalendarSyncService {
 
       const startsAt = new Date(job.startsAtIso);
       const endsAt = new Date(job.endsAtIso);
+      const jobTimeZone = normalizeCalendarTimeZone(job.timeZone);
       const bodyPayload = {
         summary: job.title,
         description: job.description ?? undefined,
         location: job.location ?? undefined,
         start: job.allDay
           ? { date: formatIcsDateOnly(startsAt).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') }
-          : { dateTime: startsAt.toISOString(), timeZone: CALENDAR_TIMEZONE },
+          : { dateTime: startsAt.toISOString(), timeZone: jobTimeZone },
         end: job.allDay
           ? { date: formatIcsDateOnly(endsAt).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') }
-          : { dateTime: endsAt.toISOString(), timeZone: CALENDAR_TIMEZONE },
+          : { dateTime: endsAt.toISOString(), timeZone: jobTimeZone },
         reminders: {
           useDefault: false,
           overrides: job.allDay

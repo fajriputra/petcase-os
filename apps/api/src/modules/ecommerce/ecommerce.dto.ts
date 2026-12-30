@@ -17,9 +17,16 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
-import type { CourierProvider, DeliveryMethod, StorefrontOrderStatus } from './ecommerce.types';
+import type {
+  BookingDepositType,
+  CourierProvider,
+  DeliveryMethod,
+  StorefrontOrderStatus,
+  StorefrontSettlementPaymentMethod,
+} from './ecommerce.types';
 
 const DELIVERY_METHODS: readonly DeliveryMethod[] = [
   'PICKUP',
@@ -38,6 +45,26 @@ const ORDER_STATUSES: readonly StorefrontOrderStatus[] = [
   'COMPLETED',
   'CANCELLED',
 ];
+
+const SETTLEMENT_PAYMENT_METHODS: readonly StorefrontSettlementPaymentMethod[] = [
+  'CASH',
+  'QRIS',
+  'CARD',
+  'BANK_TRANSFER',
+  'EWALLET',
+];
+
+const BOOKING_DEPOSIT_TYPES: readonly BookingDepositType[] = ['FIXED', 'PERCENTAGE'];
+
+const GALLERY_CATEGORIES = [
+  'EXTERIOR',
+  'INTERIOR',
+  'GROOMING',
+  'HOTEL',
+  'CLINIC',
+  'PRODUCTS',
+  'TEAM',
+] as const;
 
 export class UpsertBranchPublicProfileDto {
   @IsBoolean()
@@ -58,6 +85,18 @@ export class UpsertBranchPublicProfileDto {
 
   @IsBoolean()
   accepts_ecommerce!: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  require_booking_deposit?: boolean;
+
+  @IsOptional()
+  @IsIn(BOOKING_DEPOSIT_TYPES)
+  booking_deposit_type?: BookingDepositType;
+
+  @IsOptional()
+  @Matches(/^\d+(\.\d{1,4})?$/)
+  booking_deposit_value?: string;
 
   @IsOptional()
   @Matches(/^\d+(\.\d{1,2})?$/)
@@ -138,12 +177,52 @@ export class UploadBranchGalleryPhotoDto {
   caption?: string;
 
   @IsOptional()
-  @IsIn(['EXTERIOR', 'INTERIOR', 'GROOMING', 'HOTEL', 'CLINIC', 'PRODUCTS', 'TEAM'])
+  @IsIn(GALLERY_CATEGORIES)
   category?: 'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'HOTEL' | 'CLINIC' | 'PRODUCTS' | 'TEAM';
 
   @IsOptional()
   @IsBoolean()
   is_cover?: boolean;
+}
+
+export class UpdateBranchGalleryPhotoDto {
+  @IsOptional()
+  @IsIn(GALLERY_CATEGORIES)
+  category?: 'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'HOTEL' | 'CLINIC' | 'PRODUCTS' | 'TEAM';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  caption?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_cover?: boolean;
+}
+
+export class UploadBookingDepositProofDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  customer_phone!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  filename!: string;
+
+  @IsString()
+  @IsIn(['image/jpeg', 'image/png', 'image/webp'])
+  mime_type!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  data_url!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
 }
 
 export class PublicBookingCreateDto {
@@ -354,6 +433,15 @@ export class AdvanceStorefrontOrderDto {
   @IsString()
   @MaxLength(400)
   description?: string;
+
+  @IsOptional()
+  @IsIn(SETTLEMENT_PAYMENT_METHODS)
+  settlement_payment_method?: StorefrontSettlementPaymentMethod;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  settlement_note?: string;
 }
 
 export class CreatePublicReviewDto {
@@ -453,6 +541,10 @@ export class CourierQuoteDto {
   @Min(-180)
   @Max(180)
   destination_longitude?: number;
+
+  @IsOptional()
+  @Matches(/^\d+(?:\.\d{1,4})?$/)
+  subtotal_amount?: string;
 }
 
 export class DispatchCourierDto {
@@ -480,6 +572,11 @@ export class UpsertGoogleReviewsConfigDto {
 }
 
 export class UploadStorefrontPaymentProofDto {
+  @IsString()
+  @MinLength(6)
+  @MaxLength(32)
+  customer_phone!: string;
+
   @IsString()
   @IsNotEmpty()
   @MaxLength(160)

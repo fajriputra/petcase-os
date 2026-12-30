@@ -34,8 +34,17 @@ export interface InvoiceView {
   id: string;
   organization_id: string;
   branch_id: string;
+  org_name: string | null;
+  org_logo_url?: string | null;
+  branch_name: string | null;
+  branch_code: string | null;
+  branch_address: string | null;
+  branch_phone: string | null;
   customer_id: string | null;
   customer_name: string | null;
+  cashier_name: string | null;
+  payment_method: string | null;
+  voucher_code: string | null;
   invoice_number: string;
   currency_code: string;
   subtotal: string;
@@ -85,6 +94,18 @@ export interface SaleView {
   discount_total: string;
   tax_total: string;
   grand_total: string;
+  org_name: string | null;
+  org_logo_url?: string | null;
+  branch_name: string | null;
+  branch_code: string | null;
+  branch_address: string | null;
+  branch_phone: string | null;
+  cashier_name: string | null;
+  customer_name: string | null;
+  payment_method: string | null;
+  voucher_code: string | null;
+  cash_received: string | null;
+  change_amount: string | null;
   completed_at: string | null;
   version: number;
   lines: {
@@ -110,6 +131,8 @@ export interface ExpenseView {
   amount: string;
   incurred_date: string;
   vendor_name: string | null;
+  journal_entry_number: string | null;
+  is_posted_to_gl: boolean;
   created_at: string;
 }
 
@@ -242,7 +265,26 @@ export interface CloseCashSessionQueryRow3 {
 }
 
 export interface CreateInvoiceQueryRow {
+  id: string;
   rate_percent: string;
+  is_inclusive: boolean;
+  is_active: boolean;
+  is_effective: boolean;
+}
+
+export interface VerifyActiveCustomerRow {
+  id: string;
+  is_active: boolean;
+}
+
+export interface VerifyCreditNoteForRefundRow {
+  id: string;
+  branch_id: string;
+  status: string;
+}
+
+export interface BranchCurrencyCodeRow {
+  currency_code: string;
 }
 
 export interface IssueInvoiceQueryRow {
@@ -300,7 +342,9 @@ export interface CreateRefundQueryRow2 {
 export interface CompletePosSaleQueryRow {
   name: string;
   sell_price: string;
-  line_sub: string;
+  tax_rate_id: string | null;
+  tax_rate_percent: string | null;
+  tax_is_inclusive: boolean | null;
 }
 
 export interface CompletePosSaleQueryRow2 {
@@ -337,7 +381,79 @@ export interface ListExpensesQueryRow {
   amount: string;
   incurred_date: Date;
   vendor_name: string | null;
+  journal_entry_number?: string | null;
+  is_posted_to_gl?: boolean;
   created_at: Date;
+}
+
+export interface LoadSaleQueryRow {
+  id: string;
+  branch_id: string;
+  customer_id: string | null;
+  cash_session_id: string | null;
+  invoice_id: string | null;
+  sale_number: string;
+  status: string;
+  currency_code: string;
+  subtotal: string;
+  discount_total: string;
+  tax_total: string;
+  grand_total: string;
+  org_name: string | null;
+  org_logo_object_key: string | null;
+  org_logo_mime_type: string | null;
+  branch_name: string | null;
+  branch_code: string | null;
+  branch_address: string | null;
+  branch_phone: string | null;
+  cashier_name: string | null;
+  customer_name: string | null;
+  payment_method: string | null;
+  voucher_code: string | null;
+  completed_at: Date | null;
+  version: number;
+  created_at: Date;
+}
+
+export interface LoadSaleLineQueryRow {
+  id: string;
+  product_variant_id: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface ExpenseLockQueryRow {
+  id: string;
+  branch_id: string;
+  coa_account_id: string | null;
+  category: string;
+  description: string;
+  amount: string;
+  incurred_date: Date;
+  vendor_name: string | null;
+}
+
+export interface ExpenseGlJournalCheckRow {
+  id: string;
+  entry_number: string;
+  status: string;
+}
+
+export interface ExpenseGlPeriodCheckRow {
+  period_code: string;
+  status: string;
+}
+
+export interface ExpenseCoaVerifyRow {
+  id: string;
+  account_type: string;
+  is_active: boolean;
+}
+
+export interface BranchTimezoneRow {
+  tz: string;
 }
 
 export interface ApplyAllocationsToInvoicesInTxQueryRow {
@@ -356,8 +472,18 @@ export interface LoadInvoiceInTxQueryRow {
   id: string;
   organization_id: string;
   branch_id: string;
+  org_name: string | null;
+  org_logo_object_key: string | null;
+  org_logo_mime_type: string | null;
+  branch_name: string | null;
+  branch_code: string | null;
+  branch_address: string | null;
+  branch_phone: string | null;
   customer_id: string | null;
   customer_name: string | null;
+  cashier_name: string | null;
+  payment_method: string | null;
+  voucher_code: string | null;
   invoice_number: string;
   currency_code: string;
   subtotal: string;
@@ -414,6 +540,7 @@ export interface EvaluateVoucherInTxQueryRow {
   id: string;
   branch_id: string | null;
   code: string;
+  name: string;
   discount_type: string;
   discount_value: string;
   max_discount_amount: string | null;
@@ -423,6 +550,34 @@ export interface EvaluateVoucherInTxQueryRow {
   usage_count: number;
   is_active: boolean;
   within_window: boolean;
+}
+
+export interface VoucherLockQueryRow {
+  id: string;
+  branch_id: string | null;
+  code: string;
+  name: string;
+  discount_type: string;
+  discount_value: string;
+  max_discount_amount: string | null;
+  min_order_amount: string | null;
+  usage_limit_total: number | null;
+  usage_limit_per_customer: number | null;
+  usage_count: number;
+  starts_at: Date;
+  ends_at: Date;
+  is_active: boolean;
+}
+
+export interface VoucherUsageCheckRow {
+  has_redemptions: boolean;
+  has_storefront_orders: boolean;
+}
+
+export interface VoucherDeleteResultView {
+  id: string;
+  action: 'DELETED' | 'DEACTIVATED';
+  message?: string;
 }
 
 export interface EvaluateVoucherInTxQueryRow2 {
@@ -456,8 +611,12 @@ export interface HandleInboundPaymentWebhookQueryRow2 {
 export interface StorefrontOrderWebhookMatchRow {
   id: string;
   order_id: string;
+  branch_id: string;
   order_number: string;
   order_status: string;
+  voucher_id: string | null;
+  invoice_id: string | null;
+  total_amount: string;
 }
 
 export interface InboundPaymentWebhookPayload {
@@ -478,6 +637,8 @@ export interface InboundPaymentWebhookPayload {
   external_id?: string;
   payment_id?: string;
   reference_id?: string;
+  amount?: string | number;
+  paid_amount?: string | number;
 }
 
 export interface PosBranchStaticQrisRow {
@@ -493,6 +654,17 @@ export interface ExpenseCoaAccountRow {
   id: string;
   code: string;
   name: string;
+}
+
+export interface HasExpenseCoaAccountsRow {
+  has_coa: boolean;
+}
+
+export interface PosFefoStockBalanceRow {
+  batch_id: string | null;
+  quantity_on_hand: string;
+  expires_date: string | null;
+  batch_created_at: Date | null;
 }
 
 export interface PosCheckoutPaymentOptionView {

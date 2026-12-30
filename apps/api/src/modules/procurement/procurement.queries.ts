@@ -1,7 +1,11 @@
-export const LIST_SUPPLIERS_SELECT_SUPPLIERS_SQL = `
+export function buildListSuppliersSql(whereClause: string): string {
+  return `
   SELECT id, organization_id, code, name, email, phone, address, tax_id, is_active, created_at
-  FROM suppliers WHERE organization_id = $1 AND deleted_at IS NULL ORDER BY name ASC
+  FROM suppliers
+  WHERE ${whereClause}
+  ORDER BY name ASC
 `;
+}
 
 export const CREATE_SUPPLIER_INSERT_SUPPLIERS_SQL = `
   INSERT INTO suppliers (
@@ -71,7 +75,7 @@ export const RECEIVE_PURCHASE_ORDER_SELECT_PURCHASE_ORDERS_SQL = `
 `;
 
 export const RECEIVE_PURCHASE_ORDER_SELECT_WAREHOUSES_SQL = `
-  SELECT id, branch_id FROM warehouses
+  SELECT id, branch_id, warehouse_type FROM warehouses
   WHERE id = $1 AND organization_id = $2 AND is_active = true AND deleted_at IS NULL LIMIT 1
 `;
 
@@ -87,12 +91,28 @@ export const RECEIVE_PURCHASE_ORDER_INSERT_GOODS_RECEIPTS_SQL = `
   RETURNING id, received_at
 `;
 
+export const SELECT_BRANCH_OR_ORG_CURRENCY_CODE_SQL = `
+  SELECT COALESCE(b.currency_code, o.currency_code, 'IDR') AS currency_code
+  FROM organizations o
+  LEFT JOIN branches b
+    ON b.id = $2 AND b.organization_id = o.id AND b.deleted_at IS NULL
+  WHERE o.id = $1 AND o.deleted_at IS NULL
+  LIMIT 1
+`;
+
 export const RECEIVE_PURCHASE_ORDER_SELECT_PURCHASE_ORDER_LINES_SQL = `
-  SELECT id, product_variant_id, unit_cost::text,
-         ((quantity_received + $4::numeric(20,6)) > quantity_ordered) AS exceeds
-  FROM purchase_order_lines
-  WHERE id = $1 AND purchase_order_id = $2 AND organization_id = $3
-  FOR UPDATE
+  SELECT pol.id, pol.product_variant_id, pol.unit_cost::text,
+         ((pol.quantity_received + $4::numeric(20,6)) > pol.quantity_ordered) AS exceeds,
+         p.name AS product_name,
+         p.track_batch,
+         p.track_expiry
+  FROM purchase_order_lines pol
+  JOIN product_variants pv
+    ON pv.id = pol.product_variant_id AND pv.organization_id = pol.organization_id
+  JOIN products p
+    ON p.id = pv.product_id AND p.organization_id = pv.organization_id
+  WHERE pol.id = $1 AND pol.purchase_order_id = $2 AND pol.organization_id = $3
+  FOR UPDATE OF pol
 `;
 
 export const RECEIVE_PURCHASE_ORDER_INSERT_PRODUCT_BATCHES_SQL = `

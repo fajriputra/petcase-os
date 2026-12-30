@@ -20,14 +20,28 @@ describe('ecommerce-geo.helpers', () => {
     });
   });
 
-  it('menandai cabang 24 jam selalu buka kapan pun', () => {
-    const status = evaluateBranchOpenStatus({
+  it('menandai cabang 24 jam selalu buka kecuali hari ini secara eksplisit ditandai tutup', () => {
+    const openStatus = evaluateBranchOpenStatus({
       is24Hours: true,
       operatingHoursJson: [],
       now: new Date('2026-12-25T20:30:00Z'), // 03:30 WIB
     });
-    expect(status.is_open_now).toBe(true);
-    expect(status.open_status_label).toBe('Buka 24 Jam');
+    expect(openStatus.is_open_now).toBe(true);
+    expect(openStatus.open_status_label).toBe('Buka 24 Jam');
+
+    // 2026-12-27 adalah hari Minggu (day_of_week = 0)
+    const closedSunday = evaluateBranchOpenStatus({
+      is24Hours: true,
+      province: 'DKI Jakarta',
+      operatingHoursJson: [
+        { day_of_week: 0, is_closed: true, open_time: null, close_time: null },
+        { day_of_week: 1, is_closed: false, open_time: '00:00', close_time: '23:59' },
+      ],
+      now: new Date('2026-12-27T11:00:00Z'), // 18:00 WIB Minggu
+    });
+    expect(closedSunday.is_open_now).toBe(false);
+    expect(closedSunday.open_status_label).toBe('Tutup hari ini');
+    expect(closedSunday.today_hours_label).toBe('Tutup');
   });
 
   it('menghitung status buka/tutup berdasarkan jadwal hari lokal WIB', () => {

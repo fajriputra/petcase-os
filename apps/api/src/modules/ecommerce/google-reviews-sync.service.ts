@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { UpsertGoogleReviewsConfigDto } from './ecommerce.dto';
@@ -27,11 +28,12 @@ export class GoogleReviewsSyncService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly config: AppConfigService,
   ) {}
 
   async getStatus(auth: AuthContext): Promise<GoogleReviewsStatusView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
-    const apiKeyConfigured = Boolean(process.env['GOOGLE_PLACES_API_KEY']?.trim());
+    const apiKeyConfigured = Boolean(this.config.get('GOOGLE_PLACES_API_KEY')?.trim());
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const res = await client.query<BranchGooglePlaceConfigRow>(
@@ -123,7 +125,7 @@ export class GoogleReviewsSyncService {
       });
     }
 
-    const apiKey = process.env['GOOGLE_PLACES_API_KEY']?.trim();
+    const apiKey = this.config.get('GOOGLE_PLACES_API_KEY')?.trim();
     if (!apiKey) {
       return { ...status, imported_count: 0 };
     }

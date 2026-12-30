@@ -2,6 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
@@ -11,10 +12,28 @@ import { toast } from '@/stores/toast.store';
 import { PROTOCOL_CATEGORY_OPTIONS } from './governance.constants';
 import { createProtocolSchema } from './governance.schemas';
 
-export function ProtocolCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
+export function ProtocolCreateForm({
+  orgId,
+  orgSlug,
+  embedded = false,
+  formId,
+  hideFooter = false,
+  onSubmittingChange,
+  onSuccess,
+  onCancel,
+}: {
+  orgId: string;
+  orgSlug: string;
+  embedded?: boolean;
+  formId?: string;
+  hideFooter?: boolean;
+  onSubmittingChange?: (submitting: boolean) => void;
+  onSuccess?: () => void;
+  onCancel?: () => void;
+}) {
   const router = useRouter();
   const qc = useQueryClient();
-  const backHref = `/org/${orgSlug}/governance`;
+  const backHref = `/org/${orgSlug}/governance/protocols`;
 
   const form = useZodForm(createProtocolSchema, {
     code: '',
@@ -33,23 +52,27 @@ export function ProtocolCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug:
     onSuccess: async () => {
       toast.success('Protokol klinik berhasil ditambahkan.');
       await qc.invalidateQueries({ queryKey: ['clinical-protocols', orgId] });
-      router.push(backHref);
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(backHref);
+      }
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyimpan protokol.')),
   });
 
-  return (
-    <FormPageLayout
-      backHref={backHref}
-      backLabel="Kembali ke tata kelola"
-      title="Tambah protokol & SOP klinik"
-      description="Catat standar operasional yang berlaku di seluruh cabang."
+  useEffect(() => {
+    onSubmittingChange?.(createMut.isPending);
+    return () => onSubmittingChange?.(false);
+  }, [createMut.isPending, onSubmittingChange]);
+
+  const formBody = (
+    <form
+      id={formId}
+      noValidate
+      className="space-y-4"
+      onSubmit={form.handleSubmit((v) => createMut.mutate(v))}
     >
-      <form
-        noValidate
-        className="space-y-4"
-        onSubmit={form.handleSubmit((v) => createMut.mutate(v))}
-      >
         <Field label="Kode protokol" error={form.errors.code} required>
           <Input
             value={form.values.code}
@@ -79,12 +102,27 @@ export function ProtocolCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug:
             }
           />
         </Field>
-        <FormPageActions
-          cancelHref={backHref}
-          submitLabel="Simpan protokol"
-          loading={createMut.isPending}
-        />
+        {!hideFooter && (
+          <FormPageActions
+            cancelHref={backHref}
+            onCancel={onCancel}
+            submitLabel="Simpan protokol"
+            loading={createMut.isPending}
+          />
+        )}
       </form>
+  );
+
+  if (embedded) return formBody;
+
+  return (
+    <FormPageLayout
+      backHref={backHref}
+      backLabel="Kembali ke tata kelola"
+      title="Tambah protokol & SOP klinik"
+      description="Catat standar operasional yang berlaku di seluruh cabang."
+    >
+      {formBody}
     </FormPageLayout>
   );
 }

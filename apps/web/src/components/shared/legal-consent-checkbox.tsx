@@ -31,7 +31,7 @@ export function LegalConsentCheckbox({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
           aria-invalid={Boolean(error) || undefined}
-          className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-strong text-forest-700 focus:ring-forest-600"
+          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-line-strong accent-forest-700"
         />
         <span>
           {contextLabel ? `${contextLabel} ` : 'Saya telah membaca dan menyetujui '}

@@ -78,8 +78,7 @@ export class GoogleCalendarOAuthService {
     if (explicit) return explicit;
     const base =
       this.config.get('APP_PUBLIC_URL')?.trim() ||
-      this.config.get('WEB_BASE_URL') ||
-      'http://localhost:3000';
+      this.config.get('WEB_BASE_URL').trim();
     return `${base.replace(/\/$/, '')}/me/calendar/google/callback`;
   }
 

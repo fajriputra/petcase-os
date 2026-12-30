@@ -18,9 +18,13 @@ import { AuditService } from '../audit/audit.service';
 import { ClamavScannerService } from '../files/clamav-scanner.service';
 import { detectMimeFromMagicBytes } from '../files/files.constants';
 import { stripImageMetadata } from '../files/image-sanitizer.util';
-import type { UploadBranchGalleryPhotoDto } from './ecommerce.dto';
+import type {
+  UpdateBranchGalleryPhotoDto,
+  UploadBranchGalleryPhotoDto,
+} from './ecommerce.dto';
 import { mapDirectoryRow } from './ecommerce.helpers';
 import {
+  FIND_BRANCH_SHOWCASE_FOR_UPDATE_SQL,
   FIND_BRANCH_SHOWCASE_SQL,
   FIND_ORG_BRANCH_SHOWCASES_SQL,
   SELECT_PUBLIC_ACTIVE_VOUCHERS_SQL,
@@ -108,6 +112,18 @@ export class BranchShowcaseService {
     return this.parseShowcaseMeta(res.rows[0]?.metadata ?? null);
   }
 
+  async getShowcaseForUpdateInTx(
+    client: PoolClient,
+    orgId: string,
+    branchId: string,
+  ): Promise<BranchShowcaseMeta> {
+    const res = await client.query<BranchShowcaseRow>(FIND_BRANCH_SHOWCASE_FOR_UPDATE_SQL, [
+      orgId,
+      branchId,
+    ]);
+    return this.parseShowcaseMeta(res.rows[0]?.metadata ?? null);
+  }
+
   async getShowcaseMapForBranches(
     branches: Array<{ organization_id: string; branch_id: string }>,
   ): Promise<Map<string, BranchShowcaseMeta>> {
@@ -131,7 +147,7 @@ export class BranchShowcaseService {
     branchId: string,
     patch: Partial<BranchShowcaseMeta>,
   ): Promise<BranchShowcaseMeta> {
-    const current = await this.getShowcaseInTx(client, orgId, branchId);
+    const current = await this.getShowcaseForUpdateInTx(client, orgId, branchId);
     const merged: BranchShowcaseMeta = {
       photos: patch.photos ?? current.photos,
       video_url:
@@ -273,10 +289,11 @@ export class BranchShowcaseService {
       created_at: new Date().toISOString(),
     };
 
+    let savedPhoto: BranchGalleryPhotoView = newPhoto;
     let updated: BranchShowcaseMeta;
     try {
       updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
-        const current = await this.getShowcaseInTx(client, orgId, branchId);
+        const current = await this.getShowcaseForUpdateInTx(client, orgId, branchId);
         if (current.photos.length >= MAX_GALLERY_PHOTOS) {
           throw new DomainException({
             status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -285,9 +302,10 @@ export class BranchShowcaseService {
           });
         }
         const makeCover = newPhoto.is_cover || current.photos.length === 0;
+        savedPhoto = { ...newPhoto, is_cover: makeCover };
         const nextPhotos = [
           ...current.photos.map((p) => (makeCover ? { ...p, is_cover: false } : p)),
-          { ...newPhoto, is_cover: makeCover },
+          savedPhoto,
         ];
         const saved = await this.upsertShowcaseMetaInTx(client, orgId, branchId, {
           photos: nextPhotos,
@@ -304,7 +322,8 @@ export class BranchShowcaseService {
           correlationId,
           metadata: {
             photo_id: photoId,
-            category: newPhoto.category,
+            category: savedPhoto.category,
+            is_cover: savedPhoto.is_cover,
             exif_stripped: sanitized.stripped,
           },
         });
@@ -315,7 +334,82 @@ export class BranchShowcaseService {
       throw error;
     }
 
-    return { photo: newPhoto, gallery_photos: updated.photos };
+    return { photo: savedPhoto, gallery_photos: updated.photos };
+  }
+
+  async updateGalleryPhoto(
+    auth: AuthContext,
+    photoId: string,
+    dto: UpdateBranchGalleryPhotoDto,
+    correlationId: string,
+  ): Promise<{ photo: BranchGalleryPhotoView; gallery_photos: BranchGalleryPhotoView[] }> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    let updatedPhoto: BranchGalleryPhotoView | null = null;
+
+    const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const current = await this.getShowcaseForUpdateInTx(client, orgId, branchId);
+      const target = current.photos.find((p) => p.id === photoId);
+      if (!target) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Foto galeri tidak ditemukan.',
+        });
+      }
+
+      const nextCategory = dto.category ? this.normalizeCategory(dto.category) : target.category;
+      const nextCaption =
+        dto.caption !== undefined ? dto.caption.trim() || null : target.caption;
+      const setAsCover = dto.is_cover === true;
+      const unsetCover = dto.is_cover === false;
+
+      const nextPhotos = current.photos.map((p) => {
+        if (p.id === photoId) {
+          const next: BranchGalleryPhotoView = {
+            ...p,
+            category: nextCategory,
+            caption: nextCaption,
+            is_cover: setAsCover ? true : unsetCover ? false : p.is_cover,
+          };
+          updatedPhoto = next;
+          return next;
+        }
+        return setAsCover ? { ...p, is_cover: false } : p;
+      });
+
+      if (nextPhotos.length > 0 && !nextPhotos.some((p) => p.is_cover)) {
+        const fallbackIdx = nextPhotos.findIndex((p) => p.id !== photoId);
+        const promoteIdx = fallbackIdx >= 0 ? fallbackIdx : 0;
+        nextPhotos[promoteIdx] = { ...nextPhotos[promoteIdx]!, is_cover: true };
+        if (nextPhotos[promoteIdx]!.id === photoId) {
+          updatedPhoto = nextPhotos[promoteIdx]!;
+        }
+      }
+
+      const saved = await this.upsertShowcaseMetaInTx(client, orgId, branchId, {
+        photos: nextPhotos,
+      });
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorType: 'USER',
+        actorUserId: auth.userId,
+        action: 'BRANCH_GALLERY_PHOTO_UPDATED',
+        resourceType: 'BranchPublicProfile',
+        resourceId: branchId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          photo_id: photoId,
+          category: nextCategory,
+          is_cover: updatedPhoto?.is_cover ?? target.is_cover,
+        },
+      });
+      return saved;
+    });
+
+    return { photo: updatedPhoto!, gallery_photos: updated.photos };
   }
 
   async deleteGalleryPhoto(
@@ -326,9 +420,16 @@ export class BranchShowcaseService {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     let removedUrl: string | null = null;
     const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
-      const current = await this.getShowcaseInTx(client, orgId, branchId);
+      const current = await this.getShowcaseForUpdateInTx(client, orgId, branchId);
       const removed = current.photos.find((p) => p.id === photoId) ?? null;
-      removedUrl = removed?.url ?? null;
+      if (!removed) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Foto galeri tidak ditemukan.',
+        });
+      }
+      removedUrl = removed.url;
       const filtered = current.photos.filter((p) => p.id !== photoId);
       if (filtered.length > 0 && !filtered.some((p) => p.is_cover)) {
         filtered[0] = { ...filtered[0]!, is_cover: true };
@@ -659,7 +760,7 @@ export class BranchShowcaseService {
     return `${payloadB64}.${sig}`;
   }
 
-  private tryExtractObjectKeyFromSignedMediaUrl(url: string): string | null {
+  tryExtractObjectKeyFromSignedMediaUrl(url: string): string | null {
     const prefix = '/api/v1/public/media/';
     if (!url.startsWith(prefix)) return null;
     const token = url.slice(prefix.length);

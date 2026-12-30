@@ -1,6 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  envelopedPaginated,
+  queryPaginatedRows,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -9,11 +14,11 @@ import {
   ADVISORY_LOCK_STOCK_RESERVATION_SQL,
   CREATE_SELECT_STOCK_BALANCES_SQL,
   INSERT_MANUAL_STOCK_RESERVATION_SQL,
-  LIST_STOCK_RESERVATIONS_SQL,
   LOCK_STOCK_BALANCES_FOR_RESERVATION_SQL,
   RELEASE_UPDATE_STOCK_RESERVATIONS_SQL,
   SELECT_STOCK_RESERVATION_VIEW_SQL,
   SELECT_WAREHOUSE_FOR_RESERVATION_SQL,
+  buildListStockReservationsSql,
 } from './stock-reservations.queries';
 import type {
   CreateQueryRow,
@@ -32,15 +37,42 @@ export class StockReservationsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(auth: AuthContext, status?: string): Promise<StockReservationView[]> {
+  async list(
+    auth: AuthContext,
+    status?: string,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<StockReservationView[] | EnvelopedPayload<{ items: StockReservationView[] }>> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(LIST_STOCK_RESERVATIONS_SQL, [
-        orgId,
-        branchId,
-        status?.trim() || null,
-      ]);
-      return res.rows.map((r) => this.mapRow(r));
+      const conds = ['sr.organization_id = $1', 'sr.branch_id = $2'];
+      const vals: unknown[] = [orgId, branchId];
+      let idx = 3;
+      if (status?.trim()) {
+        conds.push(`sr.status::text = $${idx++}`);
+        vals.push(status.trim());
+      }
+      if (query.q?.trim()) {
+        conds.push(
+          `(p.name ILIKE $${idx} OR pv.name ILIKE $${idx} OR pv.sku ILIKE $${idx} OR w.name ILIKE $${idx} OR sr.source_id ILIKE $${idx} OR COALESCE(sr.notes, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
+        buildListStockReservationsSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
+      );
+
+      const items = rows.map((r) => this.mapRow(r));
+      if (meta) {
+        return envelopedPaginated({ items }, meta.page, meta.page_size, meta.total);
+      }
+      return items;
     });
   }
 

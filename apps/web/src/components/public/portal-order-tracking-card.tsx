@@ -3,7 +3,10 @@
 import { Truck } from 'lucide-react';
 import { Badge } from '@/components/ui/panel';
 import { formatDateTime, formatMoney } from '@/lib/format';
-import { COURIER_LABELS, STOREFRONT_ORDER_STATUS_LABELS } from './public.constants';
+import {
+  formatCourierProviderLabel,
+  STOREFRONT_ORDER_STATUS_LABELS,
+} from './public.constants';
 import type { PortalOrderTrackingCardProps } from './public.types';
 import { StorefrontPaymentProofUploader } from './storefront-payment-proof-uploader';
 
@@ -18,11 +21,22 @@ export function PortalOrderTrackingCard({ order, onOrderUpdated }: PortalOrderTr
         <div>
           <p className="font-mono text-sm font-semibold text-ink">{order.order_number}</p>
           <p className="text-xs text-ink-soft">
-            {order.customer_name} ·{' '}
-            {COURIER_LABELS[order.courier_provider] ?? order.courier_provider}
+            {order.customer_name} · {formatCourierProviderLabel(order.courier_provider)}
           </p>
         </div>
-        <Badge tone="forest">{STOREFRONT_ORDER_STATUS_LABELS[order.status]}</Badge>
+        <Badge
+          tone={
+            order.status === 'CANCELLED'
+              ? 'danger'
+              : order.status === 'PENDING_PAYMENT'
+                ? 'warn'
+                : order.status === 'COMPLETED' || order.status === 'PAID'
+                  ? 'forest'
+                  : 'neutral'
+          }
+        >
+          {STOREFRONT_ORDER_STATUS_LABELS[order.status]}
+        </Badge>
       </div>
 
       <div className="flex flex-wrap justify-between gap-2 border-y border-line py-2.5 text-xs">
@@ -40,6 +54,7 @@ export function PortalOrderTrackingCard({ order, onOrderUpdated }: PortalOrderTr
       {showProofUploader && (
         <StorefrontPaymentProofUploader
           orderNumber={order.order_number}
+          customerPhone={order.customer_phone}
           existingProofUrl={order.payment_instruction?.payment_proof_url}
           existingProofUploadedAt={order.payment_instruction?.payment_proof_uploaded_at}
           existingProofNote={order.payment_instruction?.payment_proof_note}

@@ -22,6 +22,17 @@ export const VERIFY_ACTIVE_ORG_BRANCH_SQL = `SELECT id FROM branches
          WHERE id = $1 AND organization_id = $2 AND is_active = true AND deleted_at IS NULL
          LIMIT 1`;
 
+export const VERIFY_EXISTING_ORG_BRANCH_SQL = `SELECT id FROM branches
+         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
+         LIMIT 1`;
+
+export const VERIFY_EXPLICIT_MEMBER_BRANCH_ASSIGNMENT_SQL = `SELECT mb.branch_id
+         FROM membership_branches mb
+         JOIN branches b ON b.id = mb.branch_id AND b.organization_id = mb.organization_id
+         WHERE mb.organization_id = $1 AND mb.membership_id = $2 AND mb.branch_id = $3
+           AND b.deleted_at IS NULL
+         LIMIT 1`;
+
 export const RESOLVE_MEMBER_AUTHZ_SELECT_MEMBERSHIP_ROLES_SQL = `SELECT mr.branch_id, p.code
          FROM membership_roles mr
          JOIN role_permissions rp

@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import crypto from 'node:crypto';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import {
@@ -12,10 +13,18 @@ import {
   generateOpaqueToken,
 } from '../../common/security/crypto.util';
 import { formatDateOnly, toIso, toIsoOrNull } from '../../common/utils/format.util';
+import { getPgErrorInfo, isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { assertPrivacySafeTemplate } from './integrations.helpers';
+import {
+  assertNonEmptyCredentialConfig,
+  assertPrivacySafeTemplate,
+  assertTrimmedMinLength,
+  isReachableWhatsappPhone,
+  normalizeAndValidateWhatsappPhone,
+  normalizeReengagementSegment,
+} from './integrations.helpers';
 import type {
   CreateIntegrationCredentialDto,
   CreateNotificationTemplateDto,
@@ -31,6 +40,7 @@ import type {
   UpsertWhatsappAntiBlockDto,
 } from './integrations.dto';
 import type {
+  ActiveStatusRow,
   DeleteCredentialQueryRow,
   ExternalRefMetadataRow,
   IntegrationCredentialView,
@@ -40,41 +50,62 @@ import type {
   ListWebhookDeliveriesQueryRow,
   ListWebhookEndpointsQueryRow,
   ListWhatsappChannelsQueryRow,
+  ListWhatsappDeliveriesQueryRow,
   NotificationTemplateView,
   QueryReengagementCandidatesInTxQueryRow,
   ReengagementAutoScheduleView,
   ReengagementCampaignView,
   ReengagementCandidateView,
   ReengagementSendResultView,
+  TemplateOwnerRow,
   TenantWhatsappChannelView,
   TestWhatsappChannelQueryRow,
   UpdateNotificationTemplateQueryRow,
+  UsageCheckRow,
   WebhookDeliveryView,
+  WebhookEndpointForTestRow,
   WebhookEndpointView,
+  WebhookTestPingResultView,
   WhatsappAntiBlockConfigView,
   WhatsappChannelLookupRow,
+  WhatsappDeliveryLogView,
   WhatsappQrPairingView,
 } from './integrations.types';
-import { assertSafeWebhookUrlWithDns } from './ssrf-guard.util';
 import {
+  assertSafeWebhookUrl,
+  assertSafeWebhookUrlWithDns,
+  safeFetchWithPinnedDns,
+} from './ssrf-guard.util';
+import {
+  CHECK_ACTIVE_WHATSAPP_CHANNEL_FOR_REENGAGEMENT_SQL,
+  CHECK_CREDENTIAL_WHATSAPP_USAGE_SQL,
+  CHECK_DUP_ACTIVE_WEBHOOK_URL_SQL,
+  CHECK_DUP_NOTIFICATION_TEMPLATE_SQL,
+  CHECK_DUP_WHATSAPP_SENDER_SQL,
+  CHECK_NOTIFICATION_TEMPLATE_USAGE_SQL,
+  CHECK_WEBHOOK_DELIVERY_USAGE_SQL,
   CREATE_CREDENTIAL_INSERT_INTEGRATION_CREDENTIALS_SQL,
   CREATE_NOTIFICATION_TEMPLATE_INSERT_NOTIFICATION_TEMPLATES_SQL,
   CREATE_WEBHOOK_ENDPOINT_INSERT_WEBHOOK_ENDPOINTS_SQL,
   CREATE_WHATSAPP_CHANNEL_INSERT_TENANT_WHATSAPP_CHANNELS_SQL,
   DELETE_CREDENTIAL_DELETE_INTEGRATION_CREDENTIALS_SQL,
+  DELETE_NOTIFICATION_TEMPLATE_SQL,
+  DELETE_WEBHOOK_ENDPOINT_SQL,
+  DELETE_WHATSAPP_ANTI_BLOCK_REF_SQL,
+  DELETE_WHATSAPP_CHANNEL_SQL,
   FIND_INTEGRATION_EXT_REF_SQL,
   FIND_WHATSAPP_CHANNEL_BY_ID_SQL,
+  GET_NOTIFICATION_TEMPLATE_BY_ID_SQL,
+  GET_WEBHOOK_ENDPOINT_BY_ID_SQL,
+  GET_WEBHOOK_ENDPOINT_FOR_TEST_SQL,
   INSERT_REENGAGEMENT_CAMPAIGN_SQL,
   INSERT_REENGAGEMENT_WA_DELIVERY_SQL,
-  LIST_CREDENTIALS_SELECT_INTEGRATION_CREDENTIALS_SQL,
-  LIST_NOTIFICATION_TEMPLATES_SELECT_NOTIFICATION_TEMPLATES_SQL,
+  INSERT_WEBHOOK_TEST_DELIVERY_SQL,
   LIST_REENGAGEMENT_CAMPAIGNS_SQL,
   LIST_WEBHOOK_DELIVERIES_SELECT_WEBHOOK_DELIVERIES_SQL,
   LIST_WEBHOOK_DELIVERIES_SELECT_WEBHOOK_ENDPOINTS_SQL,
-  LIST_WEBHOOK_ENDPOINTS_SELECT_WEBHOOK_ENDPOINTS_SQL,
-  LIST_WHATSAPP_CHANNELS_SELECT_TENANT_WHATSAPP_CHANNELS_SQL,
   MARK_WHATSAPP_CHANNEL_CONNECTED_SQL,
-  SELECT_REENGAGEMENT_CANDIDATES_SQL,
+  ROTATE_WEBHOOK_ENDPOINT_SECRET_SQL,
   SEND_REENGAGEMENT_CAMPAIGN_SELECT_BRANCHES_SQL,
   TEST_WHATSAPP_CHANNEL_INSERT_NOTIFICATION_DELIVERIES_SQL,
   TEST_WHATSAPP_CHANNEL_SELECT_TENANT_WHATSAPP_CHANNELS_SQL,
@@ -85,7 +116,22 @@ import {
   UPDATE_WHATSAPP_CHANNEL_UPDATE_TENANT_WHATSAPP_CHANNELS_SQL,
   UPSERT_INTEGRATION_EXT_REF_SQL,
   VERIFY_INTEGRATION_BRANCH_SQL,
+  VERIFY_INTEGRATION_CREDENTIAL_SQL,
+  buildExplicitWhatsappDeliveryBranchClause,
+  buildListCredentialsSql,
+  buildListNotificationTemplatesSql,
+  buildListWebhookEndpointsSql,
+  buildListWhatsappChannelsSql,
+  buildListWhatsappDeliveriesSql,
+  buildSelectReengagementCandidatesSql,
 } from './integrations.queries';
+
+const CREDENTIAL_IN_USE_MESSAGE =
+  'Kredensial ini masih terhubung dengan kanal WhatsApp. Lepaskan atau hapus kanal WhatsApp terkait terlebih dahulu.';
+
+function isPgForeignKeyViolation(err: unknown): boolean {
+  return getPgErrorInfo(err).code === '23503';
+}
 
 @Injectable()
 export class IntegrationsService {
@@ -106,24 +152,131 @@ export class IntegrationsService {
     return auth.organizationId;
   }
 
+  private resolveRequiredExplicitBranchId(
+    auth: AuthContext,
+    requestedBranchId?: string | null,
+  ): string | null {
+    const resolvedBranchId = requestedBranchId ?? auth.activeBranchId ?? null;
+    if (auth.branchScopeMode === 'EXPLICIT') {
+      if (!resolvedBranchId || !auth.allowedBranchIds.includes(resolvedBranchId)) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'BRANCH_SCOPE_MISMATCH',
+          message: 'Pilih cabang aktif yang termasuk dalam hak akses cabang Anda.',
+        });
+      }
+      return resolvedBranchId;
+    }
+    return resolvedBranchId;
+  }
+
+  private assertExplicitBranchAccess(auth: AuthContext, channelBranchId: string | null): void {
+    if (auth.branchScopeMode !== 'EXPLICIT') {
+      return;
+    }
+    if (!channelBranchId || !auth.allowedBranchIds.includes(channelBranchId)) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'BRANCH_SCOPE_MISMATCH',
+        message: 'Anda tidak memiliki akses terhadap kanal WhatsApp di luar cakupan cabang Anda.',
+      });
+    }
+  }
+
+  private validateAndNormalizeWebhookEvents(rawEvents: string[]): string[] {
+    const allowed = new Set([...this.listWebhookEventCatalog().map((e) => e.code), '*']);
+    const normalized: string[] = [];
+    const invalid: string[] = [];
+    const seen = new Set<string>();
+
+    for (const raw of rawEvents) {
+      const code = typeof raw === 'string' ? raw.trim() : '';
+      if (!code) {
+        invalid.push('(kosong)');
+        continue;
+      }
+      if (!allowed.has(code)) {
+        invalid.push(code);
+        continue;
+      }
+      if (!seen.has(code)) {
+        seen.add(code);
+        normalized.push(code);
+      }
+    }
+
+    if (invalid.length > 0 || normalized.length === 0) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message:
+          invalid.length > 0
+            ? `Event webhook tidak valid: ${invalid.join(', ')}. Pilih event dari katalog resmi atau '*'.`
+            : 'Minimal 1 event webhook yang valid harus dipilih.',
+      });
+    }
+
+    return normalized;
+  }
+
+  private shouldSimulateWebhookTarget(rawUrl: string, isTestEnv: boolean): boolean {
+    try {
+      const host = new URL(rawUrl).hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.endsWith('.example') ||
+        host.endsWith('.test') ||
+        host.endsWith('.invalid') ||
+        host === 'example.com' ||
+        host.endsWith('.example.com') ||
+        host === 'example.org' ||
+        host.endsWith('.example.org')
+      ) {
+        return true;
+      }
+      return isTestEnv;
+    } catch {
+      return isTestEnv;
+    }
+  }
+
   // ===========================================================================
   // ENCRYPTED INTEGRATION CREDENTIALS (AES-256-GCM — NEVER RETURNS PLAINTEXT)
   // ===========================================================================
 
-  async listCredentials(auth: AuthContext): Promise<IntegrationCredentialView[]> {
+  async listCredentials(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<IntegrationCredentialView[] | EnvelopedPayload<IntegrationCredentialView[]>> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListCredentialsQueryRow>(
-        LIST_CREDENTIALS_SELECT_INTEGRATION_CREDENTIALS_SQL,
-        [orgId],
+      const clauses = ['organization_id = $1'];
+      const params: unknown[] = [orgId];
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(`(provider ILIKE $${idx} OR label ILIKE $${idx})`);
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListCredentialsQueryRow>(
+        client,
+        buildListCredentialsSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         has_encrypted_secret: true,
         rotated_at: toIsoOrNull(r.rotated_at),
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -133,6 +286,9 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<IntegrationCredentialView> {
     const orgId = this.requireOrg(auth);
+    const label = assertTrimmedMinLength(dto.label, 'Label kredensial', 2);
+    assertNonEmptyCredentialConfig(dto.config);
+
     const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
     const encrypted = encryptAesGcm(JSON.stringify(dto.config), masterKey);
 
@@ -140,7 +296,7 @@ export class IntegrationsService {
       try {
         const ins = await client.query<ListCredentialsQueryRow>(
           CREATE_CREDENTIAL_INSERT_INTEGRATION_CREDENTIALS_SQL,
-          [orgId, dto.provider, dto.label.trim(), encrypted],
+          [orgId, dto.provider, label, encrypted],
         );
         const row = ins.rows[0]!;
         await this.audit.recordInTx(client, {
@@ -160,11 +316,11 @@ export class IntegrationsService {
           updated_at: toIso(row.updated_at),
         };
       } catch (err) {
-        if (err && typeof err === 'object' && 'code' in err && err.code === '23505') {
+        if (isPgUniqueViolation(err)) {
           throw new DomainException({
             status: HttpStatus.CONFLICT,
             code: 'CONFLICT',
-            message: `Kredensial ${dto.provider} dengan label "${dto.label}" sudah terdaftar.`,
+            message: `Kredensial ${dto.provider} dengan label "${label}" sudah terdaftar.`,
           });
         }
         throw err;
@@ -179,6 +335,12 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<IntegrationCredentialView> {
     const orgId = this.requireOrg(auth);
+    const trimmedLabel =
+      dto.label !== undefined ? assertTrimmedMinLength(dto.label, 'Label kredensial', 2) : null;
+    if (dto.config !== undefined) {
+      assertNonEmptyCredentialConfig(dto.config);
+    }
+
     const encrypted = dto.config
       ? encryptAesGcm(
           JSON.stringify(dto.config),
@@ -187,33 +349,45 @@ export class IntegrationsService {
       : null;
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const upd = await client.query<ListCredentialsQueryRow>(
-        UPDATE_CREDENTIAL_UPDATE_INTEGRATION_CREDENTIALS_SQL,
-        [dto.label?.trim() ?? null, encrypted, dto.is_active ?? null, credentialId, orgId],
-      );
-      const row = upd.rows[0];
-      if (!row) {
-        throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Kredensial integrasi tidak ditemukan.',
+      try {
+        const upd = await client.query<ListCredentialsQueryRow>(
+          UPDATE_CREDENTIAL_UPDATE_INTEGRATION_CREDENTIALS_SQL,
+          [trimmedLabel, encrypted, dto.is_active ?? null, credentialId, orgId],
+        );
+        const row = upd.rows[0];
+        if (!row) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Kredensial integrasi tidak ditemukan.',
+          });
+        }
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          actorUserId: auth.userId,
+          action: encrypted ? 'integration.credential.rotated' : 'integration.credential.updated',
+          resourceType: 'IntegrationCredential',
+          resourceId: row.id,
+          correlationId,
+          metadata: { key_version: row.key_version },
         });
+        return {
+          ...row,
+          has_encrypted_secret: true,
+          rotated_at: toIsoOrNull(row.rotated_at),
+          created_at: toIso(row.created_at),
+          updated_at: toIso(row.updated_at),
+        };
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Label kredensial "${trimmedLabel ?? ''}" sudah digunakan oleh penyedia yang sama.`,
+          });
+        }
+        throw err;
       }
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        actorUserId: auth.userId,
-        action: encrypted ? 'integration.credential.rotated' : 'integration.credential.updated',
-        resourceType: 'IntegrationCredential',
-        resourceId: row.id,
-        correlationId,
-      });
-      return {
-        ...row,
-        has_encrypted_secret: true,
-        rotated_at: toIsoOrNull(row.rotated_at),
-        created_at: toIso(row.created_at),
-        updated_at: toIso(row.updated_at),
-      };
     });
   }
 
@@ -224,26 +398,49 @@ export class IntegrationsService {
   ): Promise<{ deleted: true; id: string }> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const del = await client.query<DeleteCredentialQueryRow>(
-        DELETE_CREDENTIAL_DELETE_INTEGRATION_CREDENTIALS_SQL,
-        [credentialId, orgId],
-      );
-      if (del.rows.length === 0) {
+      const used = await client.query<UsageCheckRow>(CHECK_CREDENTIAL_WHATSAPP_USAGE_SQL, [
+        orgId,
+        credentialId,
+      ]);
+      if (used.rows[0]) {
         throw new DomainException({
-          status: HttpStatus.NOT_FOUND,
-          code: 'RESOURCE_NOT_FOUND',
-          message: 'Kredensial integrasi tidak ditemukan.',
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: CREDENTIAL_IN_USE_MESSAGE,
         });
       }
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        actorUserId: auth.userId,
-        action: 'integration.credential.deleted',
-        resourceType: 'IntegrationCredential',
-        resourceId: credentialId,
-        correlationId,
-      });
-      return { deleted: true, id: credentialId };
+
+      try {
+        const del = await client.query<DeleteCredentialQueryRow>(
+          DELETE_CREDENTIAL_DELETE_INTEGRATION_CREDENTIALS_SQL,
+          [credentialId, orgId],
+        );
+        if (del.rows.length === 0) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Kredensial integrasi tidak ditemukan.',
+          });
+        }
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          actorUserId: auth.userId,
+          action: 'integration.credential.deleted',
+          resourceType: 'IntegrationCredential',
+          resourceId: credentialId,
+          correlationId,
+        });
+        return { deleted: true, id: credentialId };
+      } catch (err) {
+        if (isPgForeignKeyViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: CREDENTIAL_IN_USE_MESSAGE,
+          });
+        }
+        throw err;
+      }
     });
   }
 
@@ -251,20 +448,85 @@ export class IntegrationsService {
   // PER-TENANT WHATSAPP GATEWAY (module.whatsapp)
   // ===========================================================================
 
-  async listWhatsappChannels(auth: AuthContext): Promise<TenantWhatsappChannelView[]> {
+  async listWhatsappChannels(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<TenantWhatsappChannelView[] | EnvelopedPayload<TenantWhatsappChannelView[]>> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListWhatsappChannelsQueryRow>(
-        LIST_WHATSAPP_CHANNELS_SELECT_TENANT_WHATSAPP_CHANNELS_SQL,
-        [orgId],
+      const clauses = ['c.organization_id = $1'];
+      const params: unknown[] = [orgId];
+      if (auth.branchScopeMode === 'EXPLICIT') {
+        params.push(auth.allowedBranchIds);
+        clauses.push(`c.branch_id = ANY($${params.length}::uuid[])`);
+      }
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(
+          `(c.phone_number_display ILIKE $${idx} OR c.sender_identifier ILIKE $${idx} OR c.adapter_type::text ILIKE $${idx} OR COALESCE(b.name, '') ILIKE $${idx})`,
+        );
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListWhatsappChannelsQueryRow>(
+        client,
+        buildListWhatsappChannelsSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         last_connected_at: toIsoOrNull(r.last_connected_at),
         opt_in_policy_accepted_at: toIsoOrNull(r.opt_in_policy_accepted_at),
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
+    });
+  }
+
+  async listWhatsappDeliveries(
+    auth: AuthContext,
+    query: { status?: string; q?: string; page?: string; page_size?: string } = {},
+  ): Promise<WhatsappDeliveryLogView[] | EnvelopedPayload<WhatsappDeliveryLogView[]>> {
+    const orgId = this.requireOrg(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const clauses = ['nd.organization_id = $1', `nd.channel = 'WHATSAPP'::"NotificationChannel"`];
+      const params: unknown[] = [orgId];
+      if (auth.branchScopeMode === 'EXPLICIT') {
+        params.push(auth.allowedBranchIds);
+        clauses.push(buildExplicitWhatsappDeliveryBranchClause(params.length));
+      }
+      const statusFilter = query.status?.trim().toUpperCase();
+      if (statusFilter && ['PENDING', 'SENT', 'DELIVERED', 'FAILED'].includes(statusFilter)) {
+        params.push(statusFilter);
+        clauses.push(`nd.status::text = $${params.length}`);
+      }
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(
+          `(COALESCE(nd.destination, '') ILIKE $${idx} OR nd.rendered_body ILIKE $${idx} OR COALESCE(c.full_name, '') ILIKE $${idx} OR COALESCE(nd.error_detail, '') ILIKE $${idx})`,
+        );
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListWhatsappDeliveriesQueryRow>(
+        client,
+        buildListWhatsappDeliveriesSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 15, maxPageSize: 100, legacyLimit: 200 },
+      );
+      const items = rows.map((r) => ({
+        ...r,
+        sent_at: toIsoOrNull(r.sent_at),
+        created_at: toIso(r.created_at),
+        updated_at: toIso(r.updated_at),
+      }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -274,6 +536,21 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<TenantWhatsappChannelView> {
     const orgId = this.requireOrg(auth);
+    const phoneDisplay = normalizeAndValidateWhatsappPhone(
+      dto.phone_number_display,
+      'Nomor WhatsApp',
+    );
+    const senderIdentifier = assertTrimmedMinLength(dto.sender_identifier, 'ID pengirim', 3);
+
+    if (dto.accept_opt_in_policy !== true) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        message:
+          'Anda wajib menyetujui kebijakan opt-in pelanggan & privasi rekam medis (ADR-0013) sebelum mendaftarkan kanal WhatsApp.',
+      });
+    }
+
     if (
       dto.branch_id &&
       auth.branchScopeMode === 'EXPLICIT' &&
@@ -285,6 +562,9 @@ export class IntegrationsService {
         message: 'Anda tidak memiliki akses terhadap cabang yang dipilih.',
       });
     }
+
+    const adapterType = dto.adapter_type ?? 'WHATSAPP_CLOUD_OFFICIAL';
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       if (dto.branch_id) {
         const brCheck = await client.query<DeleteCredentialQueryRow>(
@@ -299,37 +579,84 @@ export class IntegrationsService {
           });
         }
       }
-      const status = dto.connection_status ?? 'DISCONNECTED';
-      const ins = await client.query<ListWhatsappChannelsQueryRow>(
-        CREATE_WHATSAPP_CHANNEL_INSERT_TENANT_WHATSAPP_CHANNELS_SQL,
-        [
+
+      let hasVerifiedCredential = false;
+      if (dto.credential_id) {
+        const credCheck = await client.query<ActiveStatusRow>(VERIFY_INTEGRATION_CREDENTIAL_SQL, [
+          dto.credential_id,
           orgId,
-          dto.branch_id ?? null,
-          dto.adapter_type ?? 'WHATSAPP_CLOUD_OFFICIAL',
-          dto.phone_number_display.trim(),
-          dto.sender_identifier.trim(),
-          dto.credential_id ?? null,
-          status,
-          dto.accept_opt_in_policy ?? false,
-        ],
-      );
-      const row = ins.rows[0]!;
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        branchId: dto.branch_id ?? null,
-        actorUserId: auth.userId,
-        action: 'integration.whatsapp.channel_created',
-        resourceType: 'TenantWhatsappChannel',
-        resourceId: row.id,
-        correlationId,
-      });
-      return {
-        ...row,
-        last_connected_at: toIsoOrNull(row.last_connected_at),
-        opt_in_policy_accepted_at: toIsoOrNull(row.opt_in_policy_accepted_at),
-        created_at: toIso(row.created_at),
-        updated_at: toIso(row.updated_at),
-      };
+        ]);
+        const cred = credCheck.rows[0];
+        if (!cred || !cred.is_active) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Kredensial integrasi tidak ditemukan atau nonaktif pada organisasi ini.',
+          });
+        }
+        hasVerifiedCredential = true;
+      }
+
+      const dup = await client.query<DeleteCredentialQueryRow>(CHECK_DUP_WHATSAPP_SENDER_SQL, [
+        orgId,
+        senderIdentifier,
+      ]);
+      if (dup.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: `ID pengirim WhatsApp '${senderIdentifier}' sudah terdaftar pada organisasi ini.`,
+        });
+      }
+
+      const initialStatus =
+        dto.connection_status === 'CONNECTED' &&
+        adapterType === 'WHATSAPP_CLOUD_OFFICIAL' &&
+        hasVerifiedCredential
+          ? 'CONNECTED'
+          : 'DISCONNECTED';
+
+      try {
+        const ins = await client.query<ListWhatsappChannelsQueryRow>(
+          CREATE_WHATSAPP_CHANNEL_INSERT_TENANT_WHATSAPP_CHANNELS_SQL,
+          [
+            orgId,
+            dto.branch_id ?? null,
+            adapterType,
+            phoneDisplay,
+            senderIdentifier,
+            dto.credential_id ?? null,
+            initialStatus,
+            true,
+          ],
+        );
+        const row = ins.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId: dto.branch_id ?? null,
+          actorUserId: auth.userId,
+          action: 'integration.whatsapp.channel_created',
+          resourceType: 'TenantWhatsappChannel',
+          resourceId: row.id,
+          correlationId,
+        });
+        return {
+          ...row,
+          last_connected_at: toIsoOrNull(row.last_connected_at),
+          opt_in_policy_accepted_at: toIsoOrNull(row.opt_in_policy_accepted_at),
+          created_at: toIso(row.created_at),
+          updated_at: toIso(row.updated_at),
+        };
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `ID pengirim WhatsApp '${senderIdentifier}' sudah terdaftar pada organisasi ini.`,
+          });
+        }
+        throw err;
+      }
     });
   }
 
@@ -340,14 +667,74 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<TenantWhatsappChannelView> {
     const orgId = this.requireOrg(auth);
+    const phoneDisplay =
+      dto.phone_number_display !== undefined
+        ? normalizeAndValidateWhatsappPhone(dto.phone_number_display, 'Nomor WhatsApp')
+        : null;
+
+    if (dto.branch_id !== undefined) {
+      this.assertExplicitBranchAccess(auth, dto.branch_id);
+    }
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<WhatsappChannelLookupRow>(
+        FIND_WHATSAPP_CHANNEL_BY_ID_SQL,
+        [orgId, channelId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Kanal WhatsApp tidak ditemukan.',
+        });
+      }
+      this.assertExplicitBranchAccess(auth, existing.branch_id);
+
+      if (dto.branch_id) {
+        const brCheck = await client.query<DeleteCredentialQueryRow>(
+          VERIFY_INTEGRATION_BRANCH_SQL,
+          [orgId, dto.branch_id],
+        );
+        if (!brCheck.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Cabang tujuan kanal WhatsApp tidak ditemukan atau tidak aktif.',
+          });
+        }
+      }
+
+      if (dto.credential_id) {
+        const credCheck = await client.query<ActiveStatusRow>(VERIFY_INTEGRATION_CREDENTIAL_SQL, [
+          dto.credential_id,
+          orgId,
+        ]);
+        const cred = credCheck.rows[0];
+        const isKeepingExistingCredential = existing.credential_id === dto.credential_id;
+        if (!cred || (!cred.is_active && !isKeepingExistingCredential)) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Kredensial integrasi tidak ditemukan atau nonaktif pada organisasi ini.',
+          });
+        }
+      }
+
+      const clearBranch = dto.branch_id === null;
+      const clearCredential = dto.credential_id === null;
+
       const upd = await client.query<ListWhatsappChannelsQueryRow>(
         UPDATE_WHATSAPP_CHANNEL_UPDATE_TENANT_WHATSAPP_CHANNELS_SQL,
         [
-          dto.phone_number_display?.trim() ?? null,
+          phoneDisplay,
           dto.connection_status ?? null,
           dto.is_active ?? null,
           dto.accept_opt_in_policy ?? null,
+          clearBranch,
+          dto.branch_id ?? null,
+          clearCredential,
+          dto.credential_id ?? null,
           channelId,
           orgId,
         ],
@@ -367,7 +754,7 @@ export class IntegrationsService {
         resourceType: 'TenantWhatsappChannel',
         resourceId: row.id,
         correlationId,
-        metadata: { connection_status: row.connection_status },
+        metadata: { connection_status: row.connection_status, is_active: row.is_active },
       });
       return {
         ...row,
@@ -379,6 +766,51 @@ export class IntegrationsService {
     });
   }
 
+  async deleteWhatsappChannel(
+    auth: AuthContext,
+    channelId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = this.requireOrg(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<WhatsappChannelLookupRow>(
+        FIND_WHATSAPP_CHANNEL_BY_ID_SQL,
+        [orgId, channelId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Kanal WhatsApp tidak ditemukan.',
+        });
+      }
+      this.assertExplicitBranchAccess(auth, existing.branch_id);
+
+      const del = await client.query<DeleteCredentialQueryRow>(DELETE_WHATSAPP_CHANNEL_SQL, [
+        channelId,
+        orgId,
+      ]);
+      if (!del.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Kanal WhatsApp tidak ditemukan.',
+        });
+      }
+      await client.query(DELETE_WHATSAPP_ANTI_BLOCK_REF_SQL, [orgId, channelId]);
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        actorUserId: auth.userId,
+        action: 'integration.whatsapp.channel_deleted',
+        resourceType: 'TenantWhatsappChannel',
+        resourceId: channelId,
+        correlationId,
+      });
+      return { deleted: true, id: channelId };
+    });
+  }
+
   async testWhatsappChannel(
     auth: AuthContext,
     channelId: string,
@@ -386,6 +818,13 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<{ delivery_id: string; status: string; provider_message_id: string }> {
     const orgId = this.requireOrg(auth);
+    const recipientDisplay = normalizeAndValidateWhatsappPhone(
+      dto.recipient_phone,
+      'Nomor tujuan uji kirim',
+    );
+    const messageBody = assertTrimmedMinLength(dto.message, 'Isi pesan uji', 2);
+    assertPrivacySafeTemplate('WHATSAPP', messageBody);
+
     const isTestEnv = this.config.get('NODE_ENV') === 'test';
     const isProd = this.config.get('NODE_ENV') === 'production';
     const gatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
@@ -410,6 +849,7 @@ export class IntegrationsService {
         message: 'Kanal WhatsApp tidak ditemukan.',
       });
     }
+    this.assertExplicitBranchAccess(auth, channel.branch_id);
     if (!channel.is_active || channel.connection_status !== 'CONNECTED') {
       throw new DomainException({
         status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -419,7 +859,7 @@ export class IntegrationsService {
       });
     }
 
-    const rawDigits = dto.recipient_phone.replace(/[^\d]/g, '');
+    const rawDigits = recipientDisplay.replace(/[^\d]/g, '');
     const normalizedNumber = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
 
     if (!isTestEnv) {
@@ -432,6 +872,7 @@ export class IntegrationsService {
           const credToken =
             (typeof parsedCfg.access_token === 'string' && parsedCfg.access_token.trim()) ||
             (typeof parsedCfg.token === 'string' && parsedCfg.token.trim()) ||
+            (typeof parsedCfg.api_key === 'string' && parsedCfg.api_key.trim()) ||
             null;
           if (credToken) metaToken = credToken;
         } catch {
@@ -452,7 +893,7 @@ export class IntegrationsService {
             recipient_type: 'individual',
             to: normalizedNumber,
             type: 'text',
-            text: { preview_url: false, body: dto.message.trim() },
+            text: { preview_url: false, body: messageBody },
           }),
           signal: AbortSignal.timeout(10_000),
         });
@@ -472,7 +913,7 @@ export class IntegrationsService {
         } catch {
           // fallback
         }
-      } else if (gatewayUrl) {
+      } else if (channel.adapter_type === 'CUSTOM_WEBHOOK_GATEWAY' && gatewayUrl) {
         const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channelId.slice(0, 8)}`;
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (gatewayApiKey) headers['apikey'] = gatewayApiKey;
@@ -484,7 +925,7 @@ export class IntegrationsService {
             headers,
             body: JSON.stringify({
               number: normalizedNumber,
-              text: dto.message.trim(),
+              text: messageBody,
             }),
             signal: AbortSignal.timeout(10_000),
           },
@@ -510,7 +951,9 @@ export class IntegrationsService {
           status: HttpStatus.UNPROCESSABLE_ENTITY,
           code: 'BUSINESS_RULE_VIOLATION',
           message:
-            'Gateway WhatsApp (Evolution API atau token Meta Cloud API) belum dikonfigurasi pada server produksi.',
+            channel.adapter_type === 'WHATSAPP_CLOUD_OFFICIAL'
+              ? 'Token akses Meta WhatsApp Cloud API belum dikonfigurasi pada kanal atau server produksi.'
+              : 'Gateway WhatsApp (Evolution API) belum dikonfigurasi pada server produksi.',
         });
       }
     }
@@ -518,11 +961,12 @@ export class IntegrationsService {
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const ins = await client.query<DeleteCredentialQueryRow>(
         TEST_WHATSAPP_CHANNEL_INSERT_NOTIFICATION_DELIVERIES_SQL,
-        [orgId, dto.recipient_phone.trim(), dto.message.trim(), providerMsgId],
+        [orgId, recipientDisplay, messageBody, providerMsgId],
       );
 
       await this.audit.recordInTx(client, {
         organizationId: orgId,
+        branchId: channel.branch_id,
         actorUserId: auth.userId,
         action: 'integration.whatsapp.test_sent',
         resourceType: 'TenantWhatsappChannel',
@@ -543,18 +987,40 @@ export class IntegrationsService {
   // NOTIFICATION TEMPLATES (Privacy-Safe)
   // ===========================================================================
 
-  async listNotificationTemplates(auth: AuthContext): Promise<NotificationTemplateView[]> {
+  async listNotificationTemplates(
+    auth: AuthContext,
+    query: { q?: string; channel?: string; page?: string; page_size?: string } = {},
+  ): Promise<NotificationTemplateView[] | EnvelopedPayload<NotificationTemplateView[]>> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListNotificationTemplatesQueryRow>(
-        LIST_NOTIFICATION_TEMPLATES_SELECT_NOTIFICATION_TEMPLATES_SQL,
-        [orgId],
+      const clauses = ['(organization_id = $1 OR organization_id IS NULL)'];
+      const params: unknown[] = [orgId];
+      if (query.channel?.trim() && query.channel.trim().toUpperCase() !== 'ALL') {
+        params.push(query.channel.trim().toUpperCase());
+        clauses.push(`channel::text = $${params.length}`);
+      }
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(
+          `(code ILIKE $${idx} OR channel::text ILIKE $${idx} OR COALESCE(subject, '') ILIKE $${idx} OR body_template ILIKE $${idx})`,
+        );
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListNotificationTemplatesQueryRow>(
+        client,
+        buildListNotificationTemplatesSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -564,30 +1030,49 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<NotificationTemplateView> {
     const orgId = this.requireOrg(auth);
-    assertPrivacySafeTemplate(dto.channel, dto.body_template);
+    const code = assertTrimmedMinLength(dto.code, 'Kode templat', 2).toUpperCase();
+    const locale = dto.locale?.trim() || 'id-ID';
+    const bodyTemplate = assertTrimmedMinLength(dto.body_template, 'Isi templat pesan', 3);
+    assertPrivacySafeTemplate(dto.channel, bodyTemplate);
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const ins = await client.query<ListNotificationTemplatesQueryRow>(
-        CREATE_NOTIFICATION_TEMPLATE_INSERT_NOTIFICATION_TEMPLATES_SQL,
-        [
-          orgId,
-          dto.code.trim().toUpperCase(),
-          dto.channel,
-          dto.locale ?? 'id-ID',
-          dto.subject ?? null,
-          dto.body_template,
-        ],
+      const dup = await client.query<DeleteCredentialQueryRow>(
+        CHECK_DUP_NOTIFICATION_TEMPLATE_SQL,
+        [orgId, code, dto.channel, locale],
       );
-      const row = ins.rows[0]!;
-      await this.audit.recordInTx(client, {
-        organizationId: orgId,
-        actorUserId: auth.userId,
-        action: 'notification.template.created',
-        resourceType: 'NotificationTemplate',
-        resourceId: row.id,
-        correlationId,
-      });
-      return { ...row, created_at: toIso(row.created_at), updated_at: toIso(row.updated_at) };
+      if (dup.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: `Templat '${code}' untuk kanal ${dto.channel} (${locale}) sudah terdaftar.`,
+        });
+      }
+
+      try {
+        const ins = await client.query<ListNotificationTemplatesQueryRow>(
+          CREATE_NOTIFICATION_TEMPLATE_INSERT_NOTIFICATION_TEMPLATES_SQL,
+          [orgId, code, dto.channel, locale, dto.subject?.trim() || null, bodyTemplate],
+        );
+        const row = ins.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          actorUserId: auth.userId,
+          action: 'notification.template.created',
+          resourceType: 'NotificationTemplate',
+          resourceId: row.id,
+          correlationId,
+        });
+        return { ...row, created_at: toIso(row.created_at), updated_at: toIso(row.updated_at) };
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Templat '${code}' untuk kanal ${dto.channel} (${locale}) sudah terdaftar.`,
+          });
+        }
+        throw err;
+      }
     });
   }
 
@@ -598,6 +1083,11 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<NotificationTemplateView> {
     const orgId = this.requireOrg(auth);
+    const trimmedBody =
+      dto.body_template !== undefined
+        ? assertTrimmedMinLength(dto.body_template, 'Isi templat pesan', 3)
+        : null;
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const existing = await client.query<UpdateNotificationTemplateQueryRow>(
         UPDATE_NOTIFICATION_TEMPLATE_SELECT_NOTIFICATION_TEMPLATES_SQL,
@@ -611,13 +1101,21 @@ export class IntegrationsService {
           message: 'Templat notifikasi organisasi tidak ditemukan.',
         });
       }
-      if (dto.body_template) {
-        assertPrivacySafeTemplate(cur.channel, dto.body_template);
+      if (trimmedBody) {
+        assertPrivacySafeTemplate(cur.channel, trimmedBody);
       }
 
+      const clearSubject = dto.subject === null;
       const upd = await client.query<ListNotificationTemplatesQueryRow>(
         UPDATE_NOTIFICATION_TEMPLATE_UPDATE_NOTIFICATION_TEMPLATES_SQL,
-        [dto.subject ?? null, dto.body_template ?? null, dto.is_active ?? null, templateId, orgId],
+        [
+          clearSubject,
+          dto.subject ? dto.subject.trim() : null,
+          trimmedBody,
+          dto.is_active ?? null,
+          templateId,
+          orgId,
+        ],
       );
       const row = upd.rows[0]!;
       await this.audit.recordInTx(client, {
@@ -632,23 +1130,121 @@ export class IntegrationsService {
     });
   }
 
+  async deleteNotificationTemplate(
+    auth: AuthContext,
+    templateId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = this.requireOrg(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<TemplateOwnerRow>(
+        GET_NOTIFICATION_TEMPLATE_BY_ID_SQL,
+        [templateId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Templat notifikasi tidak ditemukan.',
+        });
+      }
+      if (existing.organization_id === null) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: 'Templat standar global tidak dapat dihapus.',
+        });
+      }
+      if (existing.organization_id !== orgId) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Templat notifikasi tidak ditemukan.',
+        });
+      }
+
+      const used = await client.query<UsageCheckRow>(CHECK_NOTIFICATION_TEMPLATE_USAGE_SQL, [
+        templateId,
+        orgId,
+      ]);
+      if (used.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Templat notifikasi ini sudah tercatat pada riwayat pengiriman pesan dan tidak dapat dihapus. Nonaktifkan saja agar log historis tetap terjaga.',
+        });
+      }
+
+      try {
+        const del = await client.query<DeleteCredentialQueryRow>(DELETE_NOTIFICATION_TEMPLATE_SQL, [
+          templateId,
+          orgId,
+        ]);
+        if (!del.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Templat notifikasi tidak ditemukan.',
+          });
+        }
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          actorUserId: auth.userId,
+          action: 'notification.template.deleted',
+          resourceType: 'NotificationTemplate',
+          resourceId: templateId,
+          correlationId,
+        });
+        return { deleted: true, id: templateId };
+      } catch (err) {
+        if (isPgForeignKeyViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message:
+              'Templat notifikasi ini masih dirujuk oleh log pengiriman pesan dan tidak dapat dihapus.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
   // ===========================================================================
   // OUTBOUND WEBHOOKS + STRICT SSRF GUARD (module.webhooks — ADR-0013)
   // ===========================================================================
 
-  async listWebhookEndpoints(auth: AuthContext): Promise<WebhookEndpointView[]> {
+  async listWebhookEndpoints(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<WebhookEndpointView[] | EnvelopedPayload<WebhookEndpointView[]>> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListWebhookEndpointsQueryRow>(
-        LIST_WEBHOOK_ENDPOINTS_SELECT_WEBHOOK_ENDPOINTS_SQL,
-        [orgId],
+      const clauses = ['organization_id = $1'];
+      const params: unknown[] = [orgId];
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(`url ILIKE $${idx}`);
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListWebhookEndpointsQueryRow>(
+        client,
+        buildListWebhookEndpointsSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
-      return res.rows.map((r) => ({
+      const items = rows.map((r) => ({
         ...r,
         disabled_at: toIsoOrNull(r.disabled_at),
         created_at: toIso(r.created_at),
         updated_at: toIso(r.updated_at),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -658,6 +1254,7 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<WebhookEndpointView> {
     const orgId = this.requireOrg(auth);
+    const validEvents = this.validateAndNormalizeWebhookEvents(dto.subscribed_events);
     const safeUrl = await assertSafeWebhookUrlWithDns(dto.url);
     const rawSigningSecret = `whsec_${generateOpaqueToken(24)}`;
     const encryptedKey = encryptAesGcm(
@@ -666,9 +1263,22 @@ export class IntegrationsService {
     );
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const dup = await client.query<DeleteCredentialQueryRow>(CHECK_DUP_ACTIVE_WEBHOOK_URL_SQL, [
+        orgId,
+        safeUrl,
+        null,
+      ]);
+      if (dup.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: `Endpoint webhook aktif dengan URL '${safeUrl}' sudah terdaftar.`,
+        });
+      }
+
       const ins = await client.query<ListWebhookEndpointsQueryRow>(
         CREATE_WEBHOOK_ENDPOINT_INSERT_WEBHOOK_ENDPOINTS_SQL,
-        [orgId, safeUrl, dto.subscribed_events, encryptedKey],
+        [orgId, safeUrl, validEvents, encryptedKey],
       );
       const row = ins.rows[0]!;
       await this.audit.recordInTx(client, {
@@ -678,7 +1288,7 @@ export class IntegrationsService {
         resourceType: 'WebhookEndpoint',
         resourceId: row.id,
         correlationId,
-        metadata: { url: safeUrl, event_count: dto.subscribed_events.length },
+        metadata: { url: safeUrl, event_count: validEvents.length },
       });
 
       return {
@@ -698,12 +1308,46 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<WebhookEndpointView> {
     const orgId = this.requireOrg(auth);
+    const validEvents =
+      dto.subscribed_events !== undefined
+        ? this.validateAndNormalizeWebhookEvents(dto.subscribed_events)
+        : null;
     const safeUrl = dto.url ? await assertSafeWebhookUrlWithDns(dto.url) : null;
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const curRes = await client.query<ListWebhookEndpointsQueryRow>(
+        GET_WEBHOOK_ENDPOINT_BY_ID_SQL,
+        [endpointId, orgId],
+      );
+      const cur = curRes.rows[0];
+      if (!cur) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Webhook endpoint tidak ditemukan.',
+        });
+      }
+
+      const targetUrl = safeUrl ?? cur.url;
+      const targetActive = dto.is_active ?? cur.is_active;
+      if (targetActive) {
+        const dup = await client.query<DeleteCredentialQueryRow>(CHECK_DUP_ACTIVE_WEBHOOK_URL_SQL, [
+          orgId,
+          targetUrl,
+          endpointId,
+        ]);
+        if (dup.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Endpoint webhook aktif dengan URL '${targetUrl}' sudah terdaftar.`,
+          });
+        }
+      }
+
       const upd = await client.query<ListWebhookEndpointsQueryRow>(
         UPDATE_WEBHOOK_ENDPOINT_UPDATE_WEBHOOK_ENDPOINTS_SQL,
-        [safeUrl, dto.subscribed_events ?? null, dto.is_active ?? null, endpointId, orgId],
+        [safeUrl, validEvents, dto.is_active ?? null, endpointId, orgId],
       );
       const row = upd.rows[0];
       if (!row) {
@@ -720,6 +1364,10 @@ export class IntegrationsService {
         resourceType: 'WebhookEndpoint',
         resourceId: row.id,
         correlationId,
+        metadata: {
+          is_active: row.is_active,
+          consecutive_failures: row.consecutive_failures,
+        },
       });
       return {
         ...row,
@@ -728,6 +1376,247 @@ export class IntegrationsService {
         updated_at: toIso(row.updated_at),
       };
     });
+  }
+
+  async deleteWebhookEndpoint(
+    auth: AuthContext,
+    endpointId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const orgId = this.requireOrg(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existing = await client.query<DeleteCredentialQueryRow>(
+        LIST_WEBHOOK_DELIVERIES_SELECT_WEBHOOK_ENDPOINTS_SQL,
+        [endpointId, orgId],
+      );
+      if (!existing.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Webhook endpoint tidak ditemukan.',
+        });
+      }
+
+      const used = await client.query<UsageCheckRow>(CHECK_WEBHOOK_DELIVERY_USAGE_SQL, [
+        orgId,
+        endpointId,
+      ]);
+      if (used.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Endpoint webhook ini sudah memiliki riwayat pengiriman dan tidak dapat dihapus. Jeda/nonaktifkan endpoint saja agar log audit tetap terjaga.',
+        });
+      }
+
+      try {
+        const del = await client.query<DeleteCredentialQueryRow>(DELETE_WEBHOOK_ENDPOINT_SQL, [
+          endpointId,
+          orgId,
+        ]);
+        if (!del.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Webhook endpoint tidak ditemukan.',
+          });
+        }
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          actorUserId: auth.userId,
+          action: 'integration.webhook.deleted',
+          resourceType: 'WebhookEndpoint',
+          resourceId: endpointId,
+          correlationId,
+        });
+        return { deleted: true, id: endpointId };
+      } catch (err) {
+        if (isPgForeignKeyViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message:
+              'Endpoint webhook ini masih memiliki riwayat pengiriman. Nonaktifkan endpoint saja.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async rotateWebhookEndpointSecret(
+    auth: AuthContext,
+    endpointId: string,
+    correlationId: string,
+  ): Promise<WebhookEndpointView> {
+    const orgId = this.requireOrg(auth);
+    const rawSigningSecret = `whsec_${generateOpaqueToken(24)}`;
+    const encryptedKey = encryptAesGcm(
+      rawSigningSecret,
+      this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64'),
+    );
+
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const upd = await client.query<ListWebhookEndpointsQueryRow>(
+        ROTATE_WEBHOOK_ENDPOINT_SECRET_SQL,
+        [endpointId, orgId, encryptedKey],
+      );
+      const row = upd.rows[0];
+      if (!row) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Webhook endpoint tidak ditemukan.',
+        });
+      }
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        actorUserId: auth.userId,
+        action: 'integration.webhook.secret_rotated',
+        resourceType: 'WebhookEndpoint',
+        resourceId: endpointId,
+        correlationId,
+      });
+      return {
+        ...row,
+        signing_secret_once: rawSigningSecret,
+        disabled_at: toIsoOrNull(row.disabled_at),
+        created_at: toIso(row.created_at),
+        updated_at: toIso(row.updated_at),
+      };
+    });
+  }
+
+  async testWebhookEndpoint(
+    auth: AuthContext,
+    endpointId: string,
+    correlationId: string,
+  ): Promise<WebhookTestPingResultView> {
+    const orgId = this.requireOrg(auth);
+    const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
+    const isTestEnv = this.config.get('NODE_ENV') === 'test';
+
+    const endpoint = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const res = await client.query<WebhookEndpointForTestRow>(GET_WEBHOOK_ENDPOINT_FOR_TEST_SQL, [
+        endpointId,
+        orgId,
+      ]);
+      return res.rows[0] ?? null;
+    });
+
+    if (!endpoint) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Webhook endpoint tidak ditemukan.',
+      });
+    }
+
+    const safeUrl = assertSafeWebhookUrl(endpoint.url);
+    let signingSecret = endpoint.encrypted_signing_key;
+    try {
+      signingSecret = decryptAesGcm(endpoint.encrypted_signing_key, masterKey);
+    } catch {
+      // fallback
+    }
+
+    const deliveryId = crypto.randomUUID();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const bodyStr = JSON.stringify({
+      delivery_id: deliveryId,
+      event_id: null,
+      event_type: 'webhook.test',
+      organization_id: orgId,
+      occurred_at: new Date().toISOString(),
+      data: {
+        ping: true,
+        source: 'pawsnora_settings_test',
+      },
+    });
+    const signature = crypto
+      .createHmac('sha256', signingSecret)
+      .update(`${timestamp}.${bodyStr}`)
+      .digest('hex');
+
+    let ok = false;
+    let httpStatusCode: number | null = null;
+    let responseExcerpt = '';
+    let durationMs = 1;
+
+    if (this.shouldSimulateWebhookTarget(safeUrl, isTestEnv)) {
+      await assertSafeWebhookUrlWithDns(safeUrl);
+      ok = true;
+      httpStatusCode = 200;
+      responseExcerpt = 'SIMULATED_SANDBOX_PING_OK';
+      durationMs = 1;
+    } else {
+      const startedAt = Date.now();
+      try {
+        const resp = await safeFetchWithPinnedDns(safeUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'PetCare-OS-Webhook/1.0',
+            'X-PetCare-Event': 'webhook.test',
+            'X-PetCare-Delivery-Id': deliveryId,
+            'X-PetCare-Signature': `t=${timestamp},v1=${signature}`,
+          },
+          body: bodyStr,
+          timeoutMs: 5_000,
+        });
+        httpStatusCode = resp.status;
+        responseExcerpt =
+          `HTTP ${resp.status} ${(resp.statusText || (resp.ok ? 'OK' : 'ERROR')).slice(0, 60)}`.trim();
+        ok = resp.ok;
+      } catch (err) {
+        if (err instanceof DomainException) {
+          throw err;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        responseExcerpt = `PING_ERROR: ${msg.slice(0, 160)}`;
+        ok = false;
+      }
+      durationMs = Math.max(1, Date.now() - startedAt);
+    }
+
+    const deliveryStatus: 'DELIVERED' | 'FAILED' = ok ? 'DELIVERED' : 'FAILED';
+
+    await this.prisma.withTenantTransaction(orgId, async (client) => {
+      await client.query(INSERT_WEBHOOK_TEST_DELIVERY_SQL, [
+        deliveryId,
+        orgId,
+        endpointId,
+        deliveryStatus,
+        httpStatusCode,
+        responseExcerpt,
+        durationMs,
+      ]);
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        actorUserId: auth.userId,
+        action: 'integration.webhook.tested',
+        resourceType: 'WebhookEndpoint',
+        resourceId: endpointId,
+        correlationId,
+        metadata: {
+          delivery_id: deliveryId,
+          ok,
+          http_status_code: httpStatusCode,
+          duration_ms: durationMs,
+        },
+      });
+    });
+
+    return {
+      delivery_id: deliveryId,
+      event_type: 'webhook.test',
+      ok,
+      status: deliveryStatus,
+      http_status_code: httpStatusCode,
+      duration_ms: durationMs,
+      response_excerpt: responseExcerpt,
+    };
   }
 
   async listWebhookDeliveries(
@@ -772,20 +1661,57 @@ export class IntegrationsService {
     auth: AuthContext,
     inactiveDaysRaw?: string,
     segmentType?: string,
-  ): Promise<{ inactive_days: number; items: ReengagementCandidateView[] }> {
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<
+    | { inactive_days: number; segment_type: string; items: ReengagementCandidateView[] }
+    | EnvelopedPayload<{
+        inactive_days: number;
+        segment_type: string;
+        items: ReengagementCandidateView[];
+      }>
+  > {
     const orgId = this.requireOrg(auth);
     const parsedDays = inactiveDaysRaw !== undefined ? Number(inactiveDaysRaw) : 30;
     const inactiveDays =
-      Number.isFinite(parsedDays) && parsedDays >= 0 ? Math.min(Math.trunc(parsedDays), 3650) : 30;
+      Number.isFinite(parsedDays) && parsedDays >= 7
+        ? Math.min(Math.trunc(parsedDays), 3650)
+        : 30;
+    const canonicalSegment = normalizeReengagementSegment(segmentType, 'ALL');
+    const branchId = this.resolveRequiredExplicitBranchId(auth);
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const candidates = await this.queryReengagementCandidatesInTx(
+      const outerClauses: string[] = [];
+      if (canonicalSegment === 'INACTIVE') {
+        outerClauses.push('is_inactive = true');
+      } else if (canonicalSegment === 'VACCINE_DUE') {
+        outerClauses.push('has_vaccine_due = true');
+      } else {
+        outerClauses.push('(is_inactive = true OR has_vaccine_due = true)');
+      }
+
+      const params: unknown[] = [orgId, inactiveDays, branchId];
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        outerClauses.push(
+          `(full_name ILIKE $${idx} OR customer_code ILIKE $${idx} OR COALESCE(phone, '') ILIKE $${idx} OR COALESCE(email, '') ILIKE $${idx} OR COALESCE(upcoming_vaccine_pet_name, '') ILIKE $${idx})`,
+        );
+      }
+
+      const { rows, meta } = await queryPaginatedRows<QueryReengagementCandidatesInTxQueryRow>(
         client,
-        orgId,
-        inactiveDays,
-        segmentType,
+        buildSelectReengagementCandidatesSql(outerClauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 250 },
       );
-      return { inactive_days: inactiveDays, items: candidates };
+
+      const items = rows.map((r) => this.mapReengagementCandidate(r));
+      return wrapOptionalPagination(
+        { inactive_days: inactiveDays, segment_type: canonicalSegment, items },
+        meta,
+      );
     });
   }
 
@@ -796,11 +1722,12 @@ export class IntegrationsService {
     { items: ReengagementCampaignView[] } | EnvelopedPayload<{ items: ReengagementCampaignView[] }>
   > {
     const orgId = this.requireOrg(auth);
+    const branchId = this.resolveRequiredExplicitBranchId(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const { rows, meta } = await queryPaginatedRows<ListReengagementCampaignsQueryRow>(
         client,
         LIST_REENGAGEMENT_CAMPAIGNS_SQL,
-        [orgId],
+        [orgId, branchId],
         query.page,
         query.page_size,
         { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
@@ -820,23 +1747,21 @@ export class IntegrationsService {
     correlationId: string,
   ): Promise<ReengagementSendResultView> {
     const orgId = this.requireOrg(auth);
-    assertPrivacySafeTemplate('WHATSAPP', dto.message_template);
+    const templateBody = assertTrimmedMinLength(dto.message_template, 'Templat pesan kampanye', 5);
+    assertPrivacySafeTemplate('WHATSAPP', templateBody);
+
     const inactiveDays = dto.inactive_days_threshold ?? 30;
-    const segment = dto.segment_type.trim().toUpperCase();
+    if (inactiveDays < 7) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Ambang hari tidak aktif (inactive_days_threshold) minimal 7 hari.',
+      });
+    }
+    const segment = normalizeReengagementSegment(dto.segment_type, 'INACTIVE');
+    let branchId = this.resolveRequiredExplicitBranchId(auth, dto.branch_id);
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      if (
-        dto.branch_id &&
-        auth.branchScopeMode === 'EXPLICIT' &&
-        !auth.allowedBranchIds.includes(dto.branch_id)
-      ) {
-        throw new DomainException({
-          status: HttpStatus.FORBIDDEN,
-          code: 'FORBIDDEN',
-          message: 'Anda tidak memiliki akses terhadap cabang yang dipilih untuk kampanye.',
-        });
-      }
-      let branchId = dto.branch_id ?? auth.activeBranchId ?? null;
       if (branchId) {
         const brCheck = await client.query<DeleteCredentialQueryRow>(
           VERIFY_INTEGRATION_BRANCH_SQL,
@@ -850,7 +1775,7 @@ export class IntegrationsService {
           });
         }
       }
-      if (!branchId) {
+      if (!branchId && auth.branchScopeMode !== 'EXPLICIT') {
         const bRes = await client.query<DeleteCredentialQueryRow>(
           SEND_REENGAGEMENT_CAMPAIGN_SELECT_BRANCHES_SQL,
           [orgId],
@@ -865,13 +1790,37 @@ export class IntegrationsService {
         });
       }
 
+      const activeChannel = await client.query<{ id: string; connection_status: string }>(
+        CHECK_ACTIVE_WHATSAPP_CHANNEL_FOR_REENGAGEMENT_SQL,
+        [orgId, branchId],
+      );
+      if (!activeChannel.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'WHATSAPP_CHANNEL_DISCONNECTED',
+          message:
+            'Belum ada kanal WhatsApp aktif untuk organisasi atau cabang ini. Hubungkan nomor WhatsApp terlebih dahulu di menu WhatsApp Bisnis.',
+        });
+      }
+
       const candidates = await this.queryReengagementCandidatesInTx(
         client,
         orgId,
         inactiveDays,
         segment,
+        branchId,
       );
-      const reachable = candidates.filter((c) => Boolean(c.phone && c.phone.trim().length > 0));
+      const reachable = candidates.filter((c) => c.has_valid_phone);
+
+      if (reachable.length === 0) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Tidak ada pelanggan sasaran dengan nomor WhatsApp valid pada segmen dan ambang hari ini.',
+        });
+      }
 
       const campRes = await client.query<ListReengagementCampaignsQueryRow>(
         INSERT_REENGAGEMENT_CAMPAIGN_SQL,
@@ -880,7 +1829,7 @@ export class IntegrationsService {
           branchId,
           segment,
           inactiveDays,
-          dto.message_template.trim(),
+          templateBody,
           candidates.length,
           reachable.length,
           auth.userId,
@@ -890,8 +1839,7 @@ export class IntegrationsService {
 
       const queuedIds: string[] = [];
       for (const candidate of reachable) {
-        const rendered = dto.message_template
-          .trim()
+        const rendered = templateBody
           .replace(/\{\{\s*customer_name\s*\}\}/gi, candidate.full_name)
           .replace(
             /\{\{\s*pet_name\s*\}\}/gi,
@@ -944,45 +1892,49 @@ export class IntegrationsService {
     });
   }
 
+  private mapReengagementCandidate(
+    r: QueryReengagementCandidatesInTxQueryRow,
+  ): ReengagementCandidateView {
+    const reasons: string[] = [];
+    if (r.is_inactive) reasons.push('INACTIVE');
+    if (r.has_vaccine_due) reasons.push('VACCINE_DUE');
+    return {
+      customer_id: r.customer_id,
+      customer_code: r.customer_code,
+      full_name: r.full_name,
+      phone: r.phone,
+      email: r.email,
+      last_appointment_at: toIsoOrNull(r.last_appointment_at),
+      last_sale_at: toIsoOrNull(r.last_sale_at),
+      last_activity_at: toIsoOrNull(r.last_activity_at),
+      is_inactive: r.is_inactive,
+      has_vaccine_due: r.has_vaccine_due,
+      upcoming_vaccine_pet_name: r.upcoming_vaccine_pet_name,
+      upcoming_vaccine_name: r.upcoming_vaccine_name,
+      upcoming_vaccine_due_date: formatDateOnly(r.upcoming_vaccine_due_date),
+      reasons,
+      has_valid_phone: isReachableWhatsappPhone(r.phone),
+    };
+  }
+
   private async queryReengagementCandidatesInTx(
     client: import('pg').PoolClient,
     orgId: string,
     inactiveDays: number,
-    segmentType?: string,
+    segmentType: 'INACTIVE' | 'VACCINE_DUE' | 'ALL',
+    branchId: string | null,
   ): Promise<ReengagementCandidateView[]> {
+    const outerWhere =
+      segmentType === 'INACTIVE'
+        ? 'is_inactive = true'
+        : segmentType === 'VACCINE_DUE'
+          ? 'has_vaccine_due = true'
+          : '(is_inactive = true OR has_vaccine_due = true)';
     const res = await client.query<QueryReengagementCandidatesInTxQueryRow>(
-      SELECT_REENGAGEMENT_CANDIDATES_SQL,
-      [orgId, inactiveDays],
+      buildSelectReengagementCandidatesSql(outerWhere),
+      [orgId, inactiveDays, branchId],
     );
-
-    const seg = segmentType?.trim().toUpperCase();
-    return res.rows
-      .filter((r) => {
-        if (seg === 'INACTIVE') return r.is_inactive;
-        if (seg === 'VACCINE_DUE' || seg === 'VACCINATION_DUE') return r.has_vaccine_due;
-        return true;
-      })
-      .map((r) => {
-        const reasons: string[] = [];
-        if (r.is_inactive) reasons.push('INACTIVE');
-        if (r.has_vaccine_due) reasons.push('VACCINE_DUE');
-        return {
-          customer_id: r.customer_id,
-          customer_code: r.customer_code,
-          full_name: r.full_name,
-          phone: r.phone,
-          email: r.email,
-          last_appointment_at: toIsoOrNull(r.last_appointment_at),
-          last_sale_at: toIsoOrNull(r.last_sale_at),
-          last_activity_at: toIsoOrNull(r.last_activity_at),
-          is_inactive: r.is_inactive,
-          has_vaccine_due: r.has_vaccine_due,
-          upcoming_vaccine_pet_name: r.upcoming_vaccine_pet_name,
-          upcoming_vaccine_name: r.upcoming_vaccine_name,
-          upcoming_vaccine_due_date: formatDateOnly(r.upcoming_vaccine_due_date),
-          reasons,
-        };
-      });
+    return res.rows.map((r) => this.mapReengagementCandidate(r));
   }
 
   // ===========================================================================
@@ -991,7 +1943,8 @@ export class IntegrationsService {
 
   async getReengagementAutoSchedule(auth: AuthContext): Promise<ReengagementAutoScheduleView> {
     const orgId = this.requireOrg(auth);
-    const scopeKey = auth.activeBranchId ?? orgId;
+    const scopedBranchId = this.resolveRequiredExplicitBranchId(auth);
+    const scopeKey = scopedBranchId ?? orgId;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const res = await client.query<ExternalRefMetadataRow>(FIND_INTEGRATION_EXT_REF_SQL, [
         orgId,
@@ -1018,18 +1971,29 @@ export class IntegrationsService {
     correlationId?: string,
   ): Promise<ReengagementAutoScheduleView> {
     const orgId = this.requireOrg(auth);
-    const scopeKey = auth.activeBranchId ?? orgId;
-    assertPrivacySafeTemplate('WHATSAPP', dto.message_template);
-
-    const payload: ReengagementAutoScheduleView = {
-      enabled: dto.enabled,
-      inactive_days_threshold: dto.inactive_days_threshold ?? 30,
-      run_hour_wib: dto.run_hour_wib ?? 10,
-      message_template: dto.message_template.trim(),
-      last_run_at: null,
-    };
+    const scopedBranchId = this.resolveRequiredExplicitBranchId(auth);
+    const scopeKey = scopedBranchId ?? orgId;
+    const templateBody = assertTrimmedMinLength(dto.message_template, 'Templat pesan otomatis', 5);
+    assertPrivacySafeTemplate('WHATSAPP', templateBody);
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<ExternalRefMetadataRow>(FIND_INTEGRATION_EXT_REF_SQL, [
+        orgId,
+        'REENGAGEMENT_AUTO_SCHEDULE',
+        scopeKey,
+      ]);
+      const existingLastRunAt = existingRes.rows[0]?.metadata?.last_run_at
+        ? String(existingRes.rows[0].metadata.last_run_at)
+        : null;
+
+      const payload: ReengagementAutoScheduleView = {
+        enabled: dto.enabled,
+        inactive_days_threshold: dto.inactive_days_threshold ?? 30,
+        run_hour_wib: dto.run_hour_wib ?? 10,
+        message_template: templateBody,
+        last_run_at: existingLastRunAt,
+      };
+
       await client.query(UPSERT_INTEGRATION_EXT_REF_SQL, [
         orgId,
         'REENGAGEMENT_AUTO_SCHEDULE',
@@ -1039,7 +2003,7 @@ export class IntegrationsService {
       ]);
       await this.audit.recordInTx(client, {
         organizationId: orgId,
-        branchId: auth.activeBranchId,
+        branchId: scopedBranchId,
         actorUserId: auth.userId,
         action: 'integrations.reengagement.auto_schedule_updated',
         resourceType: 'ReengagementAutoSchedule',
@@ -1061,13 +2025,15 @@ export class IntegrationsService {
         orgId,
         channelId,
       ]);
-      if (!chRes.rows[0]) {
+      const existingChannel = chRes.rows[0];
+      if (!existingChannel) {
         throw new DomainException({
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Kanal WhatsApp tidak ditemukan.',
         });
       }
+      this.assertExplicitBranchAccess(auth, existingChannel.branch_id);
       const res = await client.query<ExternalRefMetadataRow>(FIND_INTEGRATION_EXT_REF_SQL, [
         orgId,
         'WHATSAPP_ANTI_BLOCK_CONFIG',
@@ -1116,13 +2082,15 @@ export class IntegrationsService {
         orgId,
         channelId,
       ]);
-      if (!chRes.rows[0]) {
+      const existingChannel = chRes.rows[0];
+      if (!existingChannel) {
         throw new DomainException({
           status: HttpStatus.NOT_FOUND,
           code: 'RESOURCE_NOT_FOUND',
           message: 'Kanal WhatsApp tidak ditemukan.',
         });
       }
+      this.assertExplicitBranchAccess(auth, existingChannel.branch_id);
       await client.query(UPSERT_INTEGRATION_EXT_REF_SQL, [
         orgId,
         'WHATSAPP_ANTI_BLOCK_CONFIG',
@@ -1137,7 +2105,10 @@ export class IntegrationsService {
         resourceType: 'TenantWhatsappChannel',
         resourceId: channelId,
         correlationId,
-        metadata: { max_per_min: dto.max_messages_per_minute, daily_cap: dto.daily_cap_per_number },
+        metadata: {
+          max_per_min: dto.max_messages_per_minute,
+          daily_cap: dto.daily_cap_per_number,
+        },
       });
       return payload;
     });
@@ -1162,6 +2133,7 @@ export class IntegrationsService {
         message: 'Kanal WhatsApp tidak ditemukan.',
       });
     }
+    this.assertExplicitBranchAccess(auth, channel.branch_id);
 
     const sessionName = `pawsnora_${orgId.slice(0, 8)}_${channel.id.slice(0, 8)}`;
     const gatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '');
@@ -1290,10 +2262,46 @@ export class IntegrationsService {
     };
   }
 
-  async confirmWhatsappQrConnected(auth: AuthContext, channelId: string) {
+  async confirmWhatsappQrConnected(
+    auth: AuthContext,
+    channelId: string,
+    correlationId?: string,
+  ): Promise<{ channel_id: string; connection_status: 'CONNECTED' }> {
     const orgId = this.requireOrg(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      await client.query(MARK_WHATSAPP_CHANNEL_CONNECTED_SQL, [orgId, channelId]);
+      const existingRes = await client.query<WhatsappChannelLookupRow>(
+        FIND_WHATSAPP_CHANNEL_BY_ID_SQL,
+        [orgId, channelId],
+      );
+      const existingChannel = existingRes.rows[0];
+      if (!existingChannel) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Kanal WhatsApp tidak ditemukan.',
+        });
+      }
+      this.assertExplicitBranchAccess(auth, existingChannel.branch_id);
+
+      const upd = await client.query<DeleteCredentialQueryRow>(MARK_WHATSAPP_CHANNEL_CONNECTED_SQL, [
+        orgId,
+        channelId,
+      ]);
+      if ((upd.rowCount ?? upd.rows.length) === 0) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Kanal WhatsApp tidak ditemukan.',
+        });
+      }
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        actorUserId: auth.userId,
+        action: 'integration.whatsapp.qr_connected',
+        resourceType: 'TenantWhatsappChannel',
+        resourceId: channelId,
+        correlationId,
+      });
       return { channel_id: channelId, connection_status: 'CONNECTED' };
     });
   }

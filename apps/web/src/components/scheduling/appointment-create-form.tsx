@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
@@ -30,10 +30,22 @@ export function AppointmentCreateForm({
   orgId,
   orgSlug,
   branchId,
+  embedded = false,
+  formId,
+  hideFooter = false,
+  onSubmittingChange,
+  onSuccess,
+  onCancel,
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
+  embedded?: boolean;
+  formId?: string;
+  hideFooter?: boolean;
+  onSubmittingChange?: (submitting: boolean) => void;
+  onSuccess?: () => void;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -95,7 +107,11 @@ export function AppointmentCreateForm({
     onSuccess: () => {
       toast.success('Janji temu baru berhasil dijadwalkan.');
       void queryClient.invalidateQueries({ queryKey: ['appointments', orgId, branchId] });
-      router.push(backHref);
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(backHref);
+      }
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.subCode === 'BOOKING_CONFLICT') {
@@ -108,21 +124,21 @@ export function AppointmentCreateForm({
     },
   });
 
-  return (
-    <FormPageLayout
-      backHref={backHref}
-      backLabel="Kembali ke daftar janji temu"
-      title="Buat janji temu baru"
-      description="Sistem otomatis mencegah jadwal ganda pada dokter atau ruang yang sama."
+  useEffect(() => {
+    onSubmittingChange?.(mutation.isPending);
+    return () => onSubmittingChange?.(false);
+  }, [mutation.isPending, onSubmittingChange]);
+
+  const formBody = (
+    <form
+      id={formId}
+      noValidate
+      onSubmit={form.handleSubmit((v) => {
+        setConflictMsg(null);
+        mutation.mutate(v);
+      })}
+      className="space-y-4"
     >
-      <form
-        noValidate
-        onSubmit={form.handleSubmit((v) => {
-          setConflictMsg(null);
-          mutation.mutate(v);
-        })}
-        className="space-y-4"
-      >
         {conflictMsg && (
           <div className="flex items-start gap-2.5 rounded-lg border border-clay-300 bg-clay-50 p-3.5 text-xs text-clay-900">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-clay-700" />
@@ -220,13 +236,28 @@ export function AppointmentCreateForm({
           />
         </Field>
 
-        <FormPageActions
-          cancelHref={backHref}
-          submitLabel="Simpan jadwal"
-          loading={mutation.isPending}
-          disabled={!branchId}
-        />
+        {!hideFooter && (
+          <FormPageActions
+            cancelHref={backHref}
+            onCancel={onCancel}
+            submitLabel="Simpan jadwal"
+            loading={mutation.isPending}
+            disabled={!branchId}
+          />
+        )}
       </form>
+  );
+
+  if (embedded) return formBody;
+
+  return (
+    <FormPageLayout
+      backHref={backHref}
+      backLabel="Kembali ke daftar janji temu"
+      title="Buat janji temu baru"
+      description="Sistem otomatis mencegah jadwal ganda pada dokter atau ruang yang sama."
+    >
+      {formBody}
     </FormPageLayout>
   );
 }

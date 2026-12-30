@@ -4,6 +4,47 @@
  * METHOD:REQUEST / CANCEL / PUBLISH, dan dual VALARM pengingat otomatis.
  */
 
+export const DEFAULT_CALENDAR_TIMEZONE = 'Asia/Jakarta';
+
+export function normalizeCalendarTimeZone(tz?: string | null): string {
+  const trimmed = tz?.trim();
+  if (!trimmed) return DEFAULT_CALENDAR_TIMEZONE;
+  try {
+    new Intl.DateTimeFormat('id-ID', { timeZone: trimmed }).format(new Date(0));
+    return trimmed;
+  } catch {
+    return DEFAULT_CALENDAR_TIMEZONE;
+  }
+}
+
+export function resolveTimeZoneLabel(tz?: string | null): string {
+  const normalized = normalizeCalendarTimeZone(tz);
+  if (normalized === 'Asia/Jakarta' || normalized === 'Asia/Pontianak') return 'WIB';
+  if (normalized === 'Asia/Makassar') return 'WITA';
+  if (normalized === 'Asia/Jayapura') return 'WIT';
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: normalized,
+      timeZoneName: 'short',
+    }).formatToParts(new Date());
+    return parts.find((p) => p.type === 'timeZoneName')?.value ?? normalized;
+  } catch {
+    return 'WIB';
+  }
+}
+
+export function resolveIcsUidDomain(webBaseUrl?: string | null): string {
+  if (webBaseUrl?.trim()) {
+    try {
+      const host = new URL(webBaseUrl.trim()).hostname.trim().toLowerCase();
+      if (host) return host;
+    } catch {
+      // fallback domain bila URL tidak valid
+    }
+  }
+  return 'calendar.local';
+}
+
 export interface IcsAlarmSpec {
   /** Durasi mundur sebelum jadwal, mis. '-PT24H', '-PT1H', '-P7D', '-P1D'. */
   trigger: string;
@@ -148,10 +189,12 @@ function buildVEventLines(ev: IcsEventInput, dtStamp: string): string[] {
 export function buildIcsFeedCalendar(params: {
   calendarName: string;
   calendarDescription?: string;
+  timezone?: string | null;
   events: readonly IcsEventInput[];
   now?: Date;
 }): string {
   const dtStamp = formatIcsUtc(params.now ?? new Date());
+  const resolvedTz = normalizeCalendarTimeZone(params.timezone);
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -159,7 +202,7 @@ export function buildIcsFeedCalendar(params: {
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(params.calendarName)}`,
-    'X-WR-TIMEZONE:Asia/Jakarta',
+    `X-WR-TIMEZONE:${resolvedTz}`,
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
     'X-PUBLISHED-TTL:PT1H',
   ];

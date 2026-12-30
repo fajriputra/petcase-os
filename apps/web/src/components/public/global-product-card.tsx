@@ -17,6 +17,20 @@ import type { GlobalProductCardProps } from './global-product-card.types';
 export function GlobalProductCard({ item }: GlobalProductCardProps) {
   const stockQty = parseAvailableStock(item.available_stock);
   const isOutOfStock = stockQty <= 0;
+  const cleanVariant = item.variant_name?.trim() ?? '';
+  const showVariantSubtitle =
+    Boolean(cleanVariant) &&
+    cleanVariant.toLowerCase() !== item.product_name.trim().toLowerCase() &&
+    !['standar', 'standard', 'default'].includes(cleanVariant.toLowerCase());
+  const showQrisBadge = item.has_qris !== false;
+  const isPickupOnly =
+    Array.isArray(item.supported_couriers) &&
+    (item.supported_couriers.length === 0 ||
+      item.supported_couriers.every((courier) => {
+        const code = courier.trim().toUpperCase();
+        return code === 'SELF_PICKUP' || code === 'PICKUP';
+      }));
+  const showCourierBadge = !isPickupOnly;
 
   return (
     <div
@@ -49,9 +63,9 @@ export function GlobalProductCard({ item }: GlobalProductCardProps) {
             <StockStatusBadge stock={stockQty} unit={item.base_unit} />
           </div>
           <h2 className="mt-3 text-base font-semibold text-ink">{item.product_name}</h2>
-          <p className="text-xs text-ink-soft">
-            {item.variant_name} · SKU {item.sku}
-          </p>
+          {showVariantSubtitle && (
+            <p className="mt-0.5 text-xs text-ink-soft">{cleanVariant}</p>
+          )}
           <p className="mt-3 font-mono text-lg font-bold tabular-nums text-forest-800">
             {formatIdr(item.sell_price)}
           </p>
@@ -69,16 +83,22 @@ export function GlobalProductCard({ item }: GlobalProductCardProps) {
                   : ''}
               </span>
             </p>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5 text-[11px] text-ink">
-                <QrCode className="h-3 w-3 text-forest-700" aria-hidden="true" />
-                QRIS
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5 text-[11px] text-ink">
-                <Truck className="h-3 w-3 text-forest-700" aria-hidden="true" />
-                Kurir mulai {formatIdr(item.base_shipping_fee)}
-              </span>
-            </div>
+            {(showQrisBadge || showCourierBadge) && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {showQrisBadge && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5 text-[11px] text-ink">
+                    <QrCode className="h-3 w-3 text-forest-700" aria-hidden="true" />
+                    QRIS
+                  </span>
+                )}
+                {showCourierBadge && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-paper px-2 py-0.5 text-[11px] text-ink">
+                    <Truck className="h-3 w-3 text-forest-700" aria-hidden="true" />
+                    Kurir mulai {formatIdr(item.base_shipping_fee)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

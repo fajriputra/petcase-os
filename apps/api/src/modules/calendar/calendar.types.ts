@@ -34,6 +34,8 @@ export interface FeedUserRow {
   full_name: string;
   phone: string | null;
   principal_type: PrincipalType;
+  email_verified_at: Date | null;
+  phone_verified_at: Date | null;
 }
 
 export interface CalendarEventLinkRow {
@@ -90,6 +92,8 @@ export interface CalendarDispatchPayload {
   endsAt: Date;
   allDay?: boolean;
   sequence?: number;
+  timezone?: string | null;
+  brandName?: string | null;
   actionUrl?: string;
   actionLabel?: string;
   recipients: CalendarRecipientTarget[];
@@ -108,16 +112,19 @@ export interface GoogleCalendarSyncJobPayload {
   endsAtIso: string;
   allDay: boolean;
   sequence: number;
+  timeZone?: string | null;
 }
 
 export interface CalendarFeedLinkedCustomerRow {
   customer_id: string;
   organization_id: string;
   organization_name: string;
+  timezone?: string | null;
 }
 
 export interface CalendarFeedMembershipRow {
   organization_id: string;
+  timezone?: string | null;
 }
 
 export interface CalendarFeedAppointmentRow {
@@ -209,6 +216,7 @@ export interface AppointmentCalendarContextRow {
   organization_name: string;
   organization_slug: string;
   branch_code: string;
+  timezone: string | null;
   service_names: string | null;
   customer_name: string | null;
   customer_email: string | null;
@@ -235,6 +243,7 @@ export interface GroomingCalendarContextRow {
   organization_name: string;
   organization_slug: string;
   branch_code: string;
+  timezone: string | null;
   customer_name: string | null;
   customer_email: string | null;
   customer_portal_user_id: string | null;
@@ -255,6 +264,7 @@ export interface BoardingCalendarContextRow {
   organization_name: string;
   organization_slug: string;
   branch_code: string;
+  timezone: string | null;
   customer_name: string | null;
   customer_email: string | null;
   customer_portal_user_id: string | null;
@@ -270,6 +280,7 @@ export interface VaccinationCalendarContextRow {
   branch_address: string | null;
   branch_city: string | null;
   organization_name: string;
+  timezone: string | null;
   customer_name: string | null;
   customer_email: string | null;
   customer_portal_user_id: string | null;
@@ -287,6 +298,7 @@ export interface SurgeryCalendarContextRow {
   organization_name: string;
   organization_slug: string;
   branch_code: string;
+  timezone: string | null;
   customer_name: string | null;
   customer_email: string | null;
   customer_portal_user_id: string | null;

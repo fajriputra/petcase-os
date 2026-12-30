@@ -33,3 +33,10 @@ export const AMENDMENT_TARGET_SECTIONS = [
 export const SIGNER_ROLES = ['OWNER', 'CAREGIVER', 'WITNESS', 'CLINICIAN'] as const;
 export const SIGNATURE_METHODS = ['DIGITAL_DRAW', 'OTP_ATTESTATION', 'WET_SCAN'] as const;
 export const CLINICAL_PROVENANCES = ['CLINICIAN_VERIFIED', 'OWNER_REPORTED', 'IMPORTED'] as const;
+export const REFERRAL_STATUSES = [
+  'DRAFT',
+  'ISSUED',
+  'ACCEPTED',
+  'COMPLETED',
+  'CANCELLED',
+] as const;

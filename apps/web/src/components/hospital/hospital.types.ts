@@ -14,6 +14,7 @@ export interface HospitalRoomItem {
   ward_id: string;
   code: string;
   name: string;
+  max_beds: number | null;
   is_active: boolean;
   beds: HospitalBedItem[];
 }
@@ -23,6 +24,7 @@ export interface HospitalWardItem {
   code: string;
   name: string;
   is_isolation: boolean;
+  max_rooms: number | null;
   is_active: boolean;
   rooms: HospitalRoomItem[];
 }
@@ -40,9 +42,20 @@ export interface AdmissionListItem {
   active_bed_id?: string | null;
   active_bed_code?: string | null;
   active_ward_name?: string | null;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+  invoice_status?: string | null;
 }
 
 export interface AdmissionDetailItem extends AdmissionListItem {
+  branch_id?: string;
+  org_name?: string | null;
+  org_logo_url?: string | null;
+  branch_name?: string | null;
+  branch_address?: string | null;
+  branch_phone?: string | null;
+  attending_doctor_name?: string | null;
+  nurse_name?: string | null;
   bed_assignments: Array<{
     id: string;
     bed_id: string;
@@ -60,11 +73,17 @@ export interface AdmissionDetailItem extends AdmissionListItem {
     unit: string | null;
     observed_at: string;
   }>;
-  nursing_notes: Array<{ id: string; content: string; recorded_at: string }>;
+  nursing_notes: Array<{
+    id: string;
+    content: string;
+    author_name?: string | null;
+    recorded_at: string;
+  }>;
   doctor_rounds: Array<{
     id: string;
     assessment: string;
     plan_update: string | null;
+    author_name?: string | null;
     rounded_at: string;
   }>;
   handovers: Array<{
@@ -96,6 +115,9 @@ export interface EmergencyCaseItem {
   chief_complaint: string;
   acuity_level: string;
   status: string;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+  invoice_status?: string | null;
   triages?: Array<{
     id: string;
     acuity_level: string;
@@ -106,8 +128,12 @@ export interface EmergencyCaseItem {
 
 export interface AdmissionDetailPanelProps {
   orgId: string;
+  orgSlug?: string;
   branchId: string | undefined;
   admissionId: string;
   canRecordCare: boolean;
   canManageAdmission: boolean;
+  canIssueInvoice?: boolean;
+  canRecordPayment?: boolean;
+  canReadInvoice?: boolean;
 }

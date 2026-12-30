@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -11,11 +12,14 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { CurrentAuth, PrincipalSurface, RouteScope } from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { AuditService } from '../audit/audit.service';
 import {
   UpdateBranchFeaturedAdDto,
   UpdateCmsArticleDto,
@@ -34,11 +38,17 @@ export class PlatformController {
   constructor(
     private readonly platformService: PlatformService,
     private readonly platformCms: PlatformCmsService,
+    private readonly audit: AuditService,
   ) {}
 
   @Get('overview')
   getGlobalOverview() {
     return this.platformCms.getGlobalOverview();
+  }
+
+  @Get('organizations/options')
+  listOrganizationOptions(@Query('q') q?: string) {
+    return this.platformCms.listOrganizationOptions(q);
   }
 
   @Get('audit-logs')
@@ -47,6 +57,8 @@ export class PlatformController {
     @Query('action') action?: string,
     @Query('outcome') outcome?: string,
     @Query('q') q?: string,
+    @Query('date_from') dateFrom?: string,
+    @Query('date_to') dateTo?: string,
     @Query('limit') limitRaw?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
@@ -56,19 +68,75 @@ export class PlatformController {
       action,
       outcome,
       q,
+      date_from: dateFrom,
+      date_to: dateTo,
       limit: limitRaw ? Number(limitRaw) : undefined,
       page,
       page_size: pageSize,
     });
   }
 
+  @Get('audit-logs/export.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportGlobalAuditLogsCsv(
+    @CurrentAuth() auth: AuthContext,
+    @RequestMeta() meta: RequestMetaContext,
+    @Query('organization_id') organizationId: string | undefined,
+    @Query('action') action: string | undefined,
+    @Query('outcome') outcome: string | undefined,
+    @Query('q') q: string | undefined,
+    @Query('date_from') dateFrom: string | undefined,
+    @Query('date_to') dateTo: string | undefined,
+    @Res() res: Response,
+  ) {
+    const file = await this.platformCms.exportGlobalAuditLogsCsv({
+      organization_id: organizationId,
+      action,
+      outcome,
+      q,
+      date_from: dateFrom,
+      date_to: dateTo,
+    });
+    await this.audit.recordBestEffort({
+      actorUserId: auth.userId,
+      actorType: 'PLATFORM_ADMIN',
+      action: 'PLATFORM_AUDIT_LOGS_EXPORTED',
+      resourceType: 'AuditLog',
+      resourceId: organizationId?.trim() || 'GLOBAL',
+      correlationId: meta.correlationId || undefined,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      metadata: {
+        filename: file.filename,
+        organization_id: organizationId?.trim() || null,
+        action_filter: action?.trim() || null,
+        outcome_filter: outcome?.trim() || null,
+        date_from: dateFrom?.trim() || null,
+        date_to: dateTo?.trim() || null,
+        has_search_query: Boolean(q?.trim()),
+      },
+    });
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.send(file.content);
+  }
+
   @Get('tenants')
   listPlatformTenants(
     @Query('q') q?: string,
+    @Query('business_type') businessType?: string,
+    @Query('subscription_status') subscriptionStatus?: string,
+    @Query('featured_only') featuredOnly?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
-    return this.platformCms.listPlatformTenants({ q, page, page_size: pageSize });
+    return this.platformCms.listPlatformTenants({
+      q,
+      business_type: businessType,
+      subscription_status: subscriptionStatus,
+      featured_only: featuredOnly,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Patch('tenants/:orgId/branches/:branchId/featured')
@@ -91,11 +159,18 @@ export class PlatformController {
   @Get('cms/articles')
   listCmsArticles(
     @Query('category') category?: string,
+    @Query('status') status?: string,
     @Query('q') q?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
-    return this.platformCms.listAllArticlesAdmin({ category, q, page, page_size: pageSize });
+    return this.platformCms.listAllArticlesAdmin({
+      category,
+      status,
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('cms/articles')
@@ -152,8 +227,13 @@ export class PlatformController {
   }
 
   @Get('access-grants')
-  listAccessGrants(@CurrentAuth() auth: AuthContext) {
-    return this.platformService.listAccessGrants(auth);
+  listAccessGrants(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.platformService.listAccessGrants(auth, { q, page, page_size: pageSize });
   }
 
   @Post('access-grants')

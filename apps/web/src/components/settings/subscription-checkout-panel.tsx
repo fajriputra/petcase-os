@@ -1,25 +1,56 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, Info } from 'lucide-react';
+import { Building2, CheckCircle2, CreditCard, Info, QrCode, Store } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AvailablePlan,
+  MidtransPaymentMethodOption,
   SubscriptionCheckoutOptions,
   SubscriptionCheckoutResult,
 } from '@/components/settings/settings.types';
 import { SubscriptionCheckoutInstructionCard } from '@/components/settings/subscription-checkout-instruction-card';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/feedback';
 import { Field, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { cn } from '@/lib/cn';
 import { formatIdr } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
-import {
-  SUBSCRIPTION_INTERVAL_OPTIONS,
-  SUBSCRIPTION_PAYMENT_METHOD_OPTIONS,
-} from './subscription-checkout.constants';
+import { SUBSCRIPTION_INTERVAL_OPTIONS } from './subscription-checkout.constants';
+
+const FALLBACK_PAYMENT_METHODS: readonly MidtransPaymentMethodOption[] = [
+  {
+    code: 'QRIS',
+    label: 'QRIS Dinamis',
+    group: 'QRIS & Dompet Digital',
+    description: 'Semua Bank & E-Wallet',
+  },
+  {
+    code: 'VA_BCA',
+    label: 'Virtual Account BCA',
+    group: 'Virtual Account Bank',
+    description: 'myBCA, BCA Mobile & ATM BCA',
+  },
+  {
+    code: 'VA_MANDIRI',
+    label: 'Virtual Account Mandiri',
+    group: 'Virtual Account Bank',
+    description: "Livin' by Mandiri & ATM Mandiri",
+  },
+];
+
+function groupIcon(groupName: string) {
+  if (groupName.toLowerCase().includes('qris') || groupName.toLowerCase().includes('dompet')) {
+    return <QrCode className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />;
+  }
+  if (groupName.toLowerCase().includes('gerai') || groupName.toLowerCase().includes('retail')) {
+    return <Store className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />;
+  }
+  return <Building2 className="h-3.5 w-3.5 text-forest-700" aria-hidden="true" />;
+}
 
 export function SubscriptionCheckoutPanel({
   orgId,
@@ -30,6 +61,8 @@ export function SubscriptionCheckoutPanel({
   currentSubscriptionStatus,
   currentPlanPrice,
   currentPlanName,
+  currentPeriodStart,
+  currentPeriodEnd,
   prorationCreditAvailable,
   remainingDays,
 }: {
@@ -41,15 +74,41 @@ export function SubscriptionCheckoutPanel({
   currentSubscriptionStatus?: string;
   currentPlanPrice?: string;
   currentPlanName?: string;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
   prorationCreditAvailable?: string;
   remainingDays?: number;
 }) {
   const queryClient = useQueryClient();
-  const [planCode, setPlanCode] = useState(selectedPlanCode || defaultPlanCode);
+
+  const isActiveSubscription = currentSubscriptionStatus === 'ACTIVE';
+  const currentPriceNum = Number(currentPlanPrice ?? 0);
+
+  // Ketika ACTIVE, sembunyikan paket lebih murah dari selector Checkout (arahkan ke tombol Downgrade)
+  const checkoutEligiblePlans = useMemo(() => {
+    if (!isActiveSubscription) return plans;
+    const eligible = plans.filter((p) => Number(p.price_amount) >= currentPriceNum);
+    return eligible.length > 0 ? eligible : plans;
+  }, [plans, isActiveSubscription, currentPriceNum]);
+
+  const hasHiddenLowerPlans = isActiveSubscription && checkoutEligiblePlans.length < plans.length;
+
+  const resolvedDefaultPlan = useMemo(() => {
+    if (selectedPlanCode && checkoutEligiblePlans.some((p) => p.code === selectedPlanCode)) {
+      return selectedPlanCode;
+    }
+    if (checkoutEligiblePlans.some((p) => p.code === defaultPlanCode)) {
+      return defaultPlanCode;
+    }
+    return checkoutEligiblePlans[0]?.code ?? defaultPlanCode;
+  }, [selectedPlanCode, checkoutEligiblePlans, defaultPlanCode]);
+
+  const [planCode, setPlanCode] = useState(resolvedDefaultPlan);
   const [interval, setInterval] = useState<'MONTHLY' | 'YEARLY'>(
     defaultBillingInterval ?? 'MONTHLY',
   );
-  const [method, setMethod] = useState('QRIS');
+  const [method, setMethod] = useState('');
+  const [attemptNonce, setAttemptNonce] = useState<number>(() => Date.now());
   const hydratedFormRef = useRef(false);
   const lastReconciledStampRef = useRef<number>(0);
 
@@ -59,12 +118,22 @@ export function SubscriptionCheckoutPanel({
   );
 
   useEffect(() => {
-    if (selectedPlanCode) {
+    if (selectedPlanCode && checkoutEligiblePlans.some((p) => p.code === selectedPlanCode)) {
       setPlanCode(selectedPlanCode);
     }
-  }, [selectedPlanCode]);
+  }, [selectedPlanCode, checkoutEligiblePlans]);
 
-  // Tanpa polling 5 detik: disinkronkan real-time via SSE (`subscription.updated`) & saat kembali fokus ke tab
+  useEffect(() => {
+    if (defaultBillingInterval) {
+      setInterval(defaultBillingInterval);
+    }
+  }, [defaultBillingInterval]);
+
+  // Reset attempt nonce saat pilihan berubah agar setiap kombinasi checkout baru memakai idempotencyKey baru
+  useEffect(() => {
+    setAttemptNonce(Date.now());
+  }, [planCode, interval, method]);
+
   const optionsQuery = useQuery({
     queryKey: optionsQueryKey,
     refetchOnWindowFocus: true,
@@ -79,8 +148,6 @@ export function SubscriptionCheckoutPanel({
 
   const activeCheckout = optionsQuery.data?.active_pending_checkout ?? null;
 
-  // Saat pengguna kembali dari tab _blank (GoPay / ShopeePay / Sandbox Midtrans),
-  // lakukan 1x rekonsiliasi status ke Midtrans tanpa polling berkala.
   useEffect(() => {
     if (!activeCheckout) return;
     const syncOnReturn = () => {
@@ -96,8 +163,6 @@ export function SubscriptionCheckoutPanel({
     };
   }, [activeCheckout, optionsQueryKey, queryClient]);
 
-  // Jika rekonsiliasi Midtrans saat load/refresh/focus mendeteksi Settlement/Expired/Cancelled/Deny,
-  // langsung perbarui seluruh paket, modul sidebar, cabang, & tampilkan notifikasi.
   useEffect(() => {
     const evt = optionsQuery.data?.last_reconciled_event;
     if (!evt || optionsQuery.dataUpdatedAt === lastReconciledStampRef.current) return;
@@ -139,49 +204,79 @@ export function SubscriptionCheckoutPanel({
     }
   }, [optionsQuery.data?.last_reconciled_event, optionsQuery.dataUpdatedAt, orgId, queryClient]);
 
-  // Sinkronkan pilihan form dengan tagihan PENDING aktif saat pertama kali halaman dibuka
-  useEffect(() => {
-    if (hydratedFormRef.current || !optionsQuery.data) return;
-    hydratedFormRef.current = true;
-    const pending = optionsQuery.data.active_pending_checkout;
-    if (pending) {
-      if (!selectedPlanCode && pending.plan_code) {
-        setPlanCode(pending.plan_code);
-      }
-      if (pending.billing_interval) {
-        setInterval(pending.billing_interval);
-      }
-      if (pending.payment_method) {
-        setMethod(pending.payment_method);
-      }
-    }
-  }, [optionsQuery.data, selectedPlanCode]);
-
-  const methodOptions = useMemo(() => {
+  const availableMethods = useMemo<readonly MidtransPaymentMethodOption[]>(() => {
     const dynamic = optionsQuery.data?.payment_methods;
-    if (dynamic && dynamic.length > 0) {
-      return dynamic.map((item) => ({ value: item.code, label: item.label }));
-    }
-    return SUBSCRIPTION_PAYMENT_METHOD_OPTIONS;
+    if (dynamic && dynamic.length > 0) return dynamic;
+    return FALLBACK_PAYMENT_METHODS;
   }, [optionsQuery.data?.payment_methods]);
 
-  const selectedMethodMeta = useMemo(
-    () => optionsQuery.data?.payment_methods.find((item) => item.code === method),
-    [optionsQuery.data?.payment_methods, method],
-  );
+  // Auto-select metode pembayaran pertama yang diaktifkan (tidak hardcode QRIS)
+  useEffect(() => {
+    if (!optionsQuery.data) return;
+    const enabledList = optionsQuery.data.payment_methods;
+    const pending = optionsQuery.data.active_pending_checkout;
+
+    if (!hydratedFormRef.current) {
+      hydratedFormRef.current = true;
+      if (pending) {
+        if (
+          !selectedPlanCode &&
+          pending.plan_code &&
+          checkoutEligiblePlans.some((p) => p.code === pending.plan_code)
+        ) {
+          setPlanCode(pending.plan_code);
+        }
+        if (!defaultBillingInterval && pending.billing_interval) {
+          setInterval(pending.billing_interval);
+        }
+        if (pending.payment_method && enabledList.some((m) => m.code === pending.payment_method)) {
+          setMethod(pending.payment_method);
+          return;
+        }
+      }
+    }
+
+    if (enabledList.length > 0 && !enabledList.some((m) => m.code === method)) {
+      setMethod(enabledList[0]!.code);
+    }
+  }, [optionsQuery.data, selectedPlanCode, defaultBillingInterval, checkoutEligiblePlans, method]);
+
+  const groupedPaymentMethods = useMemo(() => {
+    const order = ['QRIS & Dompet Digital', 'Virtual Account Bank', 'Gerai Retail'];
+    const map = new Map<string, MidtransPaymentMethodOption[]>();
+    for (const item of availableMethods) {
+      const list = map.get(item.group) ?? [];
+      list.push(item);
+      map.set(item.group, list);
+    }
+    const orderedKeys = [
+      ...order.filter((k) => map.has(k)),
+      ...[...map.keys()].filter((k) => !order.includes(k)),
+    ];
+    return orderedKeys.map((group) => ({ group, items: map.get(group)! }));
+  }, [availableMethods]);
+
+  const effectiveMethod =
+    method && availableMethods.some((m) => m.code === method)
+      ? method
+      : (availableMethods[0]?.code ?? 'QRIS');
 
   const checkoutMutation = useMutation({
-    mutationFn: () =>
-      apiRequest<SubscriptionCheckoutResult>('/subscription/checkout', {
+    mutationFn: () => {
+      const chosenPlan = planCode || resolvedDefaultPlan;
+      return apiRequest<SubscriptionCheckoutResult>('/subscription/checkout', {
         method: 'POST',
         organizationId: orgId,
+        idempotencyKey: `sub-checkout-${orgId}-${chosenPlan}-${interval}-${effectiveMethod}-${attemptNonce}`,
         body: {
-          plan_code: planCode || defaultPlanCode,
+          plan_code: chosenPlan,
           billing_interval: interval,
-          payment_method: method,
+          payment_method: effectiveMethod,
         },
-      }),
+      });
+    },
     onSuccess: (res) => {
+      setAttemptNonce(Date.now());
       queryClient.setQueryData<SubscriptionCheckoutOptions>(optionsQueryKey, (prev) => ({
         provider: prev?.provider ?? 'MIDTRANS',
         mode: prev?.mode ?? res.data.mode,
@@ -214,6 +309,7 @@ export function SubscriptionCheckoutPanel({
         },
       ),
     onSuccess: (_res, vars) => {
+      setAttemptNonce(Date.now());
       queryClient.setQueryData<SubscriptionCheckoutOptions | undefined>(optionsQueryKey, (prev) =>
         prev ? { ...prev, active_pending_checkout: null } : prev,
       );
@@ -234,16 +330,18 @@ export function SubscriptionCheckoutPanel({
   });
 
   const isPendingBill = Boolean(activeCheckout);
-  const effectivePlanCode = planCode || defaultPlanCode;
+  const effectivePlanCode = checkoutEligiblePlans.some((p) => p.code === planCode)
+    ? planCode
+    : resolvedDefaultPlan;
   const hasSelectionChanged = Boolean(
     activeCheckout &&
-    ((activeCheckout.plan_code && effectivePlanCode !== activeCheckout.plan_code) ||
-      (activeCheckout.billing_interval && interval !== activeCheckout.billing_interval) ||
-      method !== activeCheckout.payment_method),
+      ((activeCheckout.plan_code && effectivePlanCode !== activeCheckout.plan_code) ||
+        (activeCheckout.billing_interval && interval !== activeCheckout.billing_interval) ||
+        effectiveMethod !== activeCheckout.payment_method),
   );
 
-  const planOptions = plans.map((p) => ({ value: p.code, label: p.name }));
-  const activePlan = plans.find((p) => p.code === effectivePlanCode);
+  const planOptions = checkoutEligiblePlans.map((p) => ({ value: p.code, label: p.name }));
+  const activePlan = checkoutEligiblePlans.find((p) => p.code === effectivePlanCode);
   const monthlyNumeric = Number(activePlan?.price_amount ?? 0);
   const baseEstimatedTotal =
     interval === 'YEARLY'
@@ -251,9 +349,28 @@ export function SubscriptionCheckoutPanel({
       : monthlyNumeric;
   const estimatedSavings = interval === 'YEARLY' ? monthlyNumeric * 2 : 0;
 
-  const isMidCycleUpgrade =
-    currentSubscriptionStatus === 'ACTIVE' && monthlyNumeric > Number(currentPlanPrice ?? 0);
-  const rawProration = isMidCycleUpgrade ? Math.round(Number(prorationCreditAvailable ?? 0)) : 0;
+  const currentCycleDays = useMemo(() => {
+    if (!currentPeriodStart || !currentPeriodEnd) return 0;
+    const diff = Date.parse(currentPeriodEnd) - Date.parse(currentPeriodStart);
+    return Number.isFinite(diff) ? Math.round(diff / 86_400_000) : 0;
+  }, [currentPeriodStart, currentPeriodEnd]);
+
+  const isMidCycleUpgrade = isActiveSubscription && monthlyNumeric > currentPriceNum;
+  const isSamePlanMonthlyToYearly =
+    isActiveSubscription &&
+    effectivePlanCode === defaultPlanCode &&
+    interval === 'YEARLY' &&
+    currentCycleDays > 0 &&
+    currentCycleDays < 300;
+  const isSamePlanRenewalStack =
+    isActiveSubscription &&
+    effectivePlanCode === defaultPlanCode &&
+    !isSamePlanMonthlyToYearly;
+
+  const rawProration =
+    isMidCycleUpgrade || isSamePlanMonthlyToYearly
+      ? Math.round(Number(prorationCreditAvailable ?? 0))
+      : 0;
   const appliedProrationCredit =
     rawProration > 0 ? Math.min(rawProration, Math.max(0, baseEstimatedTotal - 10_000)) : 0;
   const estimatedTotal = Math.max(0, baseEstimatedTotal - appliedProrationCredit);
@@ -261,10 +378,10 @@ export function SubscriptionCheckoutPanel({
   const resultMethodLabel = useMemo(() => {
     if (!activeCheckout) return '';
     return (
-      methodOptions.find((opt) => opt.value === activeCheckout.payment_method)?.label ??
+      availableMethods.find((opt) => opt.code === activeCheckout.payment_method)?.label ??
       activeCheckout.payment_method
     );
-  }, [methodOptions, activeCheckout]);
+  }, [availableMethods, activeCheckout]);
 
   const submitLabel = hasSelectionChanged
     ? 'Batalkan Tagihan Lama & Terbitkan Baru'
@@ -282,106 +399,167 @@ export function SubscriptionCheckoutPanel({
       title="Checkout Langganan Pawsnora"
       description="Pembayaran langganan diproses otomatis secara real-time. Pilih paket, siklus tagihan, dan metode pembayaran yang Anda inginkan."
     >
-      <div className="grid gap-4 md:grid-cols-3">
-        <Field label="Paket Pilihan" htmlFor="chk-plan">
-          <Select
-            id="chk-plan"
-            value={effectivePlanCode}
-            options={planOptions}
-            placeholder="Pilih paket…"
-            onChange={(e) => setPlanCode(e.target.value)}
-          />
-        </Field>
-        <Field label="Siklus Tagihan" htmlFor="chk-interval">
-          <Select
-            id="chk-interval"
-            value={interval}
-            options={SUBSCRIPTION_INTERVAL_OPTIONS}
-            placeholder="Pilih siklus…"
-            onChange={(e) => setInterval(e.target.value as 'MONTHLY' | 'YEARLY')}
-          />
-        </Field>
-        <Field
-          label="Metode Pembayaran"
-          htmlFor="chk-method"
-          hint={selectedMethodMeta?.description}
-        >
-          <Select
-            id="chk-method"
-            value={method}
-            options={methodOptions}
-            loading={optionsQuery.isLoading}
-            placeholder="Pilih metode pembayaran…"
-            searchPlaceholder="Cari QRIS, VA bank, e-wallet…"
-            onChange={(e) => setMethod(e.target.value)}
-          />
-        </Field>
-      </div>
-
-      {isPendingBill && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-forest-200 bg-forest-50/50 px-3.5 py-2.5 text-xs text-forest-900">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" />
-          <p className="leading-relaxed">
-            {hasSelectionChanged
-              ? 'Pilihan paket, siklus, atau metode pembayaran berubah. Klik tombol di bawah untuk membatalkan tagihan sebelumnya secara otomatis dan menerbitkan instruksi pembayaran yang baru.'
-              : 'Anda dapat mengganti paket, siklus, atau metode pembayaran kapan saja sebelum melunasi. Tagihan sebelumnya akan otomatis dibatalkan saat tagihan baru diterbitkan.'}
-          </p>
+      <div className="space-y-5">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field
+            label="Paket Pilihan"
+            htmlFor="chk-plan"
+            hint={
+              hasHiddenLowerPlans
+                ? 'Untuk turun paket (downgrade), gunakan tombol "Downgrade Paket" pada kartu paket di atas tanpa pembayaran baru.'
+                : undefined
+            }
+          >
+            <Select
+              id="chk-plan"
+              value={effectivePlanCode}
+              options={planOptions}
+              placeholder="Pilih paket…"
+              onChange={(e) => setPlanCode(e.target.value)}
+            />
+          </Field>
+          <Field label="Siklus Tagihan" htmlFor="chk-interval">
+            <Select
+              id="chk-interval"
+              value={interval}
+              options={SUBSCRIPTION_INTERVAL_OPTIONS}
+              placeholder="Pilih siklus…"
+              onChange={(e) => setInterval(e.target.value as 'MONTHLY' | 'YEARLY')}
+            />
+          </Field>
         </div>
-      )}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper/45 px-4 py-3 text-sm">
-        <div className="space-y-0.5">
-          <p className="text-xs text-ink-soft">Estimasi tagihan bersih yang diterbitkan</p>
-          <p className="font-mono text-base font-bold tabular-nums text-ink">
-            {formatIdr(estimatedTotal)}
-            <span className="ml-1.5 text-xs font-normal text-ink-mute">
-              / {interval === 'YEARLY' ? 'tahun (12 bulan)' : 'bulan'}
-            </span>
+        {/* Kartu Kategori Metode Pembayaran */}
+        <div className="space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-mute">
+            Metode Pembayaran
           </p>
-          {appliedProrationCredit > 0 && (
-            <p className="text-xs font-medium text-forest-700">
-              Harga paket {formatIdr(baseEstimatedTotal)} · Potongan kredit prorata sisa{' '}
-              {remainingDays ?? 1} hari ({currentPlanName ?? 'paket saat ini'}): -
-              {formatIdr(appliedProrationCredit)}
-            </p>
-          )}
-          {estimatedSavings > 0 && (
-            <p className="text-xs font-medium text-forest-700">
-              Hemat {formatIdr(estimatedSavings)} (bayar 10 bulan untuk 12 bulan)
-            </p>
+          {optionsQuery.isLoading ? (
+            <div className="grid gap-3 md:grid-cols-3">
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
+            </div>
+          ) : (
+            <div className="grid gap-3 lg:grid-cols-3">
+              {groupedPaymentMethods.map(({ group, items }) => (
+                <div
+                  key={group}
+                  className="space-y-2 rounded-xl border border-line bg-paper/35 p-3.5"
+                >
+                  <div className="flex items-center gap-1.5 border-b border-line/70 pb-2 text-xs font-semibold text-ink">
+                    {groupIcon(group)}
+                    <span>{group}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {items.map((opt) => {
+                      const selected = effectiveMethod === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setMethod(opt.code)}
+                          className={cn(
+                            'flex w-full items-start justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors',
+                            selected
+                              ? 'border-forest-700 bg-forest-50/70 text-forest-900 shadow-2xs'
+                              : 'border-line/80 bg-white text-ink hover:border-line-strong hover:bg-paper/40',
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold leading-snug">{opt.label}</p>
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-mute">
+                              {opt.description}
+                            </p>
+                          </div>
+                          {selected && (
+                            <CheckCircle2
+                              className="mt-0.5 h-4 w-4 shrink-0 text-forest-700"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
-        <Button
-          type="button"
-          loading={checkoutMutation.isPending}
-          iconLeft={<CreditCard className="h-4 w-4" />}
-          onClick={() => checkoutMutation.mutate()}
-        >
-          {submitLabel}
-        </Button>
-      </div>
 
-      {activeCheckout && (
-        <SubscriptionCheckoutInstructionCard
-          result={activeCheckout}
-          methodLabel={resultMethodLabel}
-          isProduction={Boolean(optionsQuery.data?.is_production)}
-          cancelling={isCancelling}
-          expiring={isExpiring}
-          onCancel={() =>
-            terminateMutation.mutate({
-              paymentReference: activeCheckout.payment_reference,
-              reason: 'USER_CANCELLED',
-            })
-          }
-          onExpired={() =>
-            terminateMutation.mutate({
-              paymentReference: activeCheckout.payment_reference,
-              reason: 'TTL_EXPIRED',
-            })
-          }
-        />
-      )}
+        {isPendingBill && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-forest-200 bg-forest-50/50 px-3.5 py-2.5 text-xs text-forest-900">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" />
+            <p className="leading-relaxed">
+              {hasSelectionChanged
+                ? 'Pilihan paket, siklus, atau metode pembayaran berubah. Klik tombol di bawah untuk membatalkan tagihan sebelumnya secara otomatis dan menerbitkan instruksi pembayaran yang baru.'
+                : 'Anda dapat mengganti paket, siklus, atau metode pembayaran kapan saja sebelum melunasi. Tagihan sebelumnya akan otomatis dibatalkan saat tagihan baru diterbitkan.'}
+            </p>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper/45 px-4 py-3 text-sm">
+          <div className="space-y-0.5">
+            <p className="text-xs text-ink-soft">Estimasi tagihan bersih yang diterbitkan</p>
+            <p className="font-mono text-base font-bold tabular-nums text-ink">
+              {formatIdr(estimatedTotal)}
+              <span className="ml-1.5 text-xs font-normal text-ink-mute">
+                / {interval === 'YEARLY' ? 'tahun (12 bulan)' : 'bulan'}
+              </span>
+            </p>
+            {appliedProrationCredit > 0 && (
+              <p className="text-xs font-medium text-forest-700">
+                Harga paket {formatIdr(baseEstimatedTotal)} · Potongan kredit prorata sisa{' '}
+                {remainingDays ?? 1} hari ({currentPlanName ?? 'paket saat ini'}): -
+                {formatIdr(appliedProrationCredit)}
+              </p>
+            )}
+            {isSamePlanRenewalStack && (
+              <p className="text-xs font-medium text-forest-700">
+                Perpanjangan dini menambahkan +{interval === 'YEARLY' ? '365' : '30'} hari di atas
+                sisa masa aktif Anda (hari berbayar tidak hangus).
+              </p>
+            )}
+            {estimatedSavings > 0 && (
+              <p className="text-xs font-medium text-forest-700">
+                Hemat {formatIdr(estimatedSavings)} (bayar 10 bulan untuk 12 bulan)
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            loading={checkoutMutation.isPending}
+            disabled={optionsQuery.isLoading}
+            iconLeft={<CreditCard className="h-4 w-4" />}
+            onClick={() => checkoutMutation.mutate()}
+          >
+            {submitLabel}
+          </Button>
+        </div>
+
+        {activeCheckout && (
+          <SubscriptionCheckoutInstructionCard
+            result={activeCheckout}
+            methodLabel={resultMethodLabel}
+            isProduction={Boolean(optionsQuery.data?.is_production)}
+            cancelling={isCancelling}
+            expiring={isExpiring}
+            onCancel={() =>
+              terminateMutation.mutate({
+                paymentReference: activeCheckout.payment_reference,
+                reason: 'USER_CANCELLED',
+              })
+            }
+            onExpired={() =>
+              terminateMutation.mutate({
+                paymentReference: activeCheckout.payment_reference,
+                reason: 'TTL_EXPIRED',
+              })
+            }
+          />
+        )}
+      </div>
     </Panel>
   );
 }

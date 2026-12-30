@@ -7,11 +7,12 @@ export const VERIFY_EMAIL_OTP_SELECT_EMAIL_OTP_CHALLENGES_SQL = `SELECT id, user
        FROM email_otp_challenges
        WHERE email = $1 AND consumed_at IS NULL
        ORDER BY created_at DESC
-       LIMIT 1`;
+       LIMIT 1
+       FOR UPDATE`;
 
 export const VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_SQL = `UPDATE email_otp_challenges SET attempts = attempts + 1 WHERE id = $1`;
 
-export const VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_2_SQL = `UPDATE email_otp_challenges SET consumed_at = NOW() WHERE id = $1`;
+export const VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_2_SQL = `UPDATE email_otp_challenges SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL RETURNING id`;
 
 export const VERIFY_EMAIL_OTP_SELECT_USERS_SQL = `SELECT id, email, full_name, phone, principal_type::text AS principal_type, is_active
        FROM users WHERE id = $1 LIMIT 1`;

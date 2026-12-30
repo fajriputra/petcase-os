@@ -1,5 +1,43 @@
 import type { ReactNode } from 'react';
 
+export interface MaintenanceCycleSummary {
+  executed_at: string;
+  outbox: {
+    published: number;
+    failed: number;
+  };
+  webhooks: {
+    enqueued: number;
+    delivered: number;
+    simulated: number;
+    failed: number;
+    circuit_broken: number;
+  };
+  whatsapp: {
+    skipped_quiet_hours: boolean;
+    sent: number;
+    simulated: number;
+    failed: number;
+    deferred: number;
+  };
+  files: {
+    orphans_deleted: number;
+    scanned_clean: number;
+    scanned_rejected: number;
+    clamav_enabled: boolean;
+    expired_sessions_removed: number;
+  };
+  subscriptions: {
+    reminders_sent: number;
+    marked_past_due: number;
+    suspended: number;
+  };
+  storefront_orders: {
+    expired_orders: number;
+    released_reservations: number;
+  };
+}
+
 export interface PlatformGlobalOverview {
   total_organizations: number;
   active_organizations: number;
@@ -13,6 +51,14 @@ export interface PlatformGlobalOverview {
   draft_articles: number;
   pending_outbox_events: number;
   failed_outbox_events: number;
+  truncated_notice?: string | null;
+}
+
+export interface PlatformOrganizationOption {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
 }
 
 export interface PlatformGlobalAuditEntry {
@@ -68,6 +114,7 @@ export interface CmsArticleSectionItem {
   heading: string;
   paragraphs: string[];
   checklist?: string[];
+  bullets?: string[];
 }
 
 export interface CmsArticleFaqItem {
@@ -121,6 +168,15 @@ export interface PlatformAboutContent {
   b2c_description: string;
 }
 
+export interface PlatformHomeHeroContent {
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  primary_cta_label: string;
+  secondary_cta_label: string;
+  trust_note: string;
+}
+
 export interface PlatformHelpGuidesContent {
   headline: string;
   business_guides: Array<{ title: string; detail: string }>;
@@ -154,9 +210,19 @@ export interface PlatformPlanEntry {
   enabled_modules: string[];
 }
 
+export interface PlatformPlanUpdateResponse {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  price_amount: string;
+  synced_organizations_count: number;
+}
+
 export interface PublicSiteConfigResponse {
   site_profile: PlatformSiteProfile;
   about_content: PlatformAboutContent;
+  home_hero?: PlatformHomeHeroContent;
   help_guides: PlatformHelpGuidesContent;
   home_faqs: PlatformHomeFaqEntry[];
   midtrans_enabled_methods: MidtransMethodCatalogEntry[];
@@ -164,12 +230,15 @@ export interface PublicSiteConfigResponse {
 }
 
 export interface AdminCmsSettingsResponse extends PublicSiteConfigResponse {
+  home_hero: PlatformHomeHeroContent;
   midtrans_catalog: MidtransMethodCatalogEntry[];
   midtrans_runtime: {
     configured: boolean;
     isProduction: boolean;
     mode: 'LIVE' | 'SANDBOX';
   };
+  whatsapp_env_override_active?: boolean;
+  xendit_configured?: boolean;
 }
 
 export type PlatformCmsTabId = 'articles' | 'site' | 'plans';
@@ -186,6 +255,7 @@ export interface FeaturedAdDraft {
   orgId: string;
   branchId: string;
   branchLabel: string;
+  cityLabel: string;
   isFeatured: boolean;
   tagline: string;
   until: string;
@@ -194,9 +264,21 @@ export interface FeaturedAdDraft {
 export interface PlatformFeaturedAdEditorProps {
   draft: FeaturedAdDraft;
   saving: boolean;
+  error?: string | null;
   onChange: (next: FeaturedAdDraft) => void;
-  onCancel: () => void;
-  onSave: () => void;
+}
+
+export interface CmsArticleSectionDraft {
+  id: string;
+  heading: string;
+  paragraphs: string[];
+  checklist: string[];
+}
+
+export interface CmsArticleFaqDraft {
+  id: string;
+  question: string;
+  answer: string;
 }
 
 export interface CmsArticleFormState {
@@ -206,12 +288,13 @@ export interface CmsArticleFormState {
   summary: string;
   category: string;
   readingMinutes: string;
+  coverImageUrl: string;
   targetDiscoverHref: string;
   targetDiscoverLabel: string;
   recommendedBusinessType: string;
   keywordsCsv: string;
-  bodyMarkdown: string;
-  faqText: string;
+  sections: CmsArticleSectionDraft[];
+  faqs: CmsArticleFaqDraft[];
   authorName: string;
   authorRole: string;
   authorOrgSlug: string;
@@ -221,10 +304,8 @@ export interface CmsArticleFormState {
 
 export interface PlatformCmsArticleEditorProps {
   form: CmsArticleFormState;
-  saving: boolean;
+  errors: Record<string, string>;
   onChange: (next: CmsArticleFormState) => void;
-  onCancel: () => void;
-  onSave: () => void;
 }
 
 export interface PlatformCmsSettingsSectionProps {
@@ -243,6 +324,8 @@ export interface PlatformPlanDraft {
   price: string;
   maxBranches: string;
   maxStaff: string;
+  unlimitedBranches: boolean;
+  unlimitedStaff: boolean;
 }
 
 export interface PlatformCmsMidtransPanelProps {
@@ -250,13 +333,14 @@ export interface PlatformCmsMidtransPanelProps {
   enabledCodes: string[];
   saving: boolean;
   onToggle: (code: string) => void;
+  onSetCodes: (codes: string[]) => void;
   onSave: () => void;
 }
 
 export interface PlatformCmsPlanPricingPanelProps {
   plans: PlatformPlanEntry[];
   drafts: Record<string, PlatformPlanDraft>;
-  saving: boolean;
+  savingPlanCode: string | null;
   onUpdateDraft: (code: string, next: PlatformPlanDraft) => void;
   onSavePlan: (code: string) => void;
 }

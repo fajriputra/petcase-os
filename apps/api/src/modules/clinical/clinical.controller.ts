@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -31,11 +32,21 @@ import {
   CreateTreatmentPlanDto,
   CreateVaccinationDto,
   FinalizeEncounterDto,
+  ListDischargeSummariesQueryDto,
+  ListEncounterSubItemsQueryDto,
   ListEncountersQueryDto,
+  ListReferralsQueryDto,
+  ListVaccinationsQueryDto,
   SignConsentDto,
   SubmitReviewDto,
+  UpdateDischargeSummaryDto,
+  UpdateEncounterDiagnosisDto,
   UpdateEncounterDraftDto,
+  UpdateObservationDto,
+  UpdateProcedureExecutionDto,
+  UpdateReferralDto,
   UpdateTreatmentPlanDto,
+  UpdateVaccinationDto,
   VoidEncounterDto,
 } from './clinical.dto';
 import { ClinicalService } from './clinical.service';
@@ -101,6 +112,21 @@ export class ClinicalController {
     return this.clinical.updateDraft(auth, id, dto, meta.correlationId || undefined);
   }
 
+  @Get('encounters/:id/observations')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
+  @RequirePermission('clinical.encounter.read')
+  listObservations(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListEncounterSubItemsQueryDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.listEncounterObservations(auth, id, query, {
+      correlationId: meta.correlationId || undefined,
+      ipAddress: meta.ipAddress,
+    });
+  }
+
   @Post('encounters/:id/observations')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('clinical.encounter.draft')
@@ -114,6 +140,46 @@ export class ClinicalController {
     return this.clinical.addObservation(auth, id, dto, meta.correlationId || undefined);
   }
 
+  @Patch('encounters/:id/observations/:obsId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.encounter.draft')
+  updateObservation(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('obsId', ParseUUIDPipe) obsId: string,
+    @Body() dto: UpdateObservationDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.updateObservation(auth, id, obsId, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('encounters/:id/observations/:obsId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.encounter.draft')
+  deleteObservation(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('obsId', ParseUUIDPipe) obsId: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.deleteObservation(auth, id, obsId, meta.correlationId || undefined);
+  }
+
+  @Get('encounters/:id/diagnoses')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
+  @RequirePermission('clinical.encounter.read')
+  listDiagnoses(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListEncounterSubItemsQueryDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.listEncounterDiagnoses(auth, id, query, {
+      correlationId: meta.correlationId || undefined,
+      ipAddress: meta.ipAddress,
+    });
+  }
+
   @Post('encounters/:id/diagnoses')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('clinical.encounter.draft')
@@ -125,6 +191,31 @@ export class ClinicalController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.clinical.addDiagnosis(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Patch('encounters/:id/diagnoses/:diagId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.encounter.draft')
+  updateDiagnosis(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('diagId', ParseUUIDPipe) diagId: string,
+    @Body() dto: UpdateEncounterDiagnosisDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.updateDiagnosis(auth, id, diagId, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('encounters/:id/diagnoses/:diagId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.encounter.draft')
+  deleteDiagnosis(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('diagId', ParseUUIDPipe) diagId: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.deleteDiagnosis(auth, id, diagId, meta.correlationId || undefined);
   }
 
   @Post('encounters/:id/treatment-plans')
@@ -159,6 +250,21 @@ export class ClinicalController {
     );
   }
 
+  @Get('encounters/:id/procedures')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
+  @RequirePermission('clinical.encounter.read')
+  listProcedures(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListEncounterSubItemsQueryDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.listEncounterProcedures(auth, id, query, {
+      correlationId: meta.correlationId || undefined,
+      ipAddress: meta.ipAddress,
+    });
+  }
+
   @Post('encounters/:id/procedures')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('clinical.encounter.draft')
@@ -170,6 +276,42 @@ export class ClinicalController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.clinical.addProcedureExecution(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Patch('encounters/:id/procedures/:procId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.encounter.draft')
+  updateProcedure(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('procId', ParseUUIDPipe) procId: string,
+    @Body() dto: UpdateProcedureExecutionDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.updateProcedureExecution(
+      auth,
+      id,
+      procId,
+      dto,
+      meta.correlationId || undefined,
+    );
+  }
+
+  @Delete('encounters/:id/procedures/:procId')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.encounter.draft')
+  deleteProcedure(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('procId', ParseUUIDPipe) procId: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.deleteProcedureExecution(
+      auth,
+      id,
+      procId,
+      meta.correlationId || undefined,
+    );
   }
 
   @Post('encounters/:id/submit-review')
@@ -236,6 +378,16 @@ export class ClinicalController {
     );
   }
 
+  @Get('vaccinations')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
+  @RequirePermission(['clinical.encounter.read', 'clinical.vaccination.manage'])
+  listVaccinations(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: ListVaccinationsQueryDto,
+  ) {
+    return this.clinical.listVaccinations(auth, query);
+  }
+
   @Post('vaccinations')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('clinical.vaccination.manage')
@@ -246,6 +398,29 @@ export class ClinicalController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.clinical.createVaccination(auth, dto, meta.correlationId || undefined);
+  }
+
+  @Patch('vaccinations/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.vaccination.manage')
+  updateVaccination(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateVaccinationDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.updateVaccination(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('vaccinations/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.vaccination.manage')
+  deleteVaccination(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.deleteVaccination(auth, id, meta.correlationId || undefined);
   }
 
   @Post('consents')
@@ -283,6 +458,13 @@ export class ClinicalController {
     });
   }
 
+  @Get('referrals')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
+  @RequirePermission(['clinical.encounter.read', 'clinical.document.manage'])
+  listReferrals(@CurrentAuth() auth: AuthContext, @Query() query: ListReferralsQueryDto) {
+    return this.clinical.listReferrals(auth, query);
+  }
+
   @Post('referrals')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('clinical.document.manage')
@@ -293,9 +475,42 @@ export class ClinicalController {
 
   @Get('referrals/:id')
   @RouteScope('ORG_READ_BRANCH_WRITE')
-  @RequirePermission('clinical.encounter.read')
+  @RequirePermission(['clinical.encounter.read', 'clinical.document.manage'])
   getReferralById(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.clinical.getReferralById(auth, id);
+  }
+
+  @Patch('referrals/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.document.manage')
+  updateReferral(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateReferralDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.updateReferral(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('referrals/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.document.manage')
+  deleteReferral(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.deleteReferral(auth, id, meta.correlationId || undefined);
+  }
+
+  @Get('discharge-summaries')
+  @RouteScope('ORG_READ_BRANCH_WRITE')
+  @RequirePermission(['clinical.encounter.read', 'clinical.document.manage'])
+  listDischargeSummaries(
+    @CurrentAuth() auth: AuthContext,
+    @Query() query: ListDischargeSummariesQueryDto,
+  ) {
+    return this.clinical.listDischargeSummaries(auth, query);
   }
 
   @Post('discharge-summaries')
@@ -308,11 +523,34 @@ export class ClinicalController {
 
   @Get('discharge-summaries/:id')
   @RouteScope('ORG_READ_BRANCH_WRITE')
-  @RequirePermission('clinical.encounter.read')
+  @RequirePermission(['clinical.encounter.read', 'clinical.document.manage'])
   getDischargeSummaryById(
     @CurrentAuth() auth: AuthContext,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.clinical.getDischargeSummaryById(auth, id);
+  }
+
+  @Patch('discharge-summaries/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.document.manage')
+  updateDischargeSummary(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDischargeSummaryDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.updateDischargeSummary(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('discharge-summaries/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('clinical.document.manage')
+  deleteDischargeSummary(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.clinical.deleteDischargeSummary(auth, id, meta.correlationId || undefined);
   }
 }

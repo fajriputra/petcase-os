@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PageTransition } from '@/components/motion/page-transition';
 import { useBranchRealtime } from '@/hooks/use-branch-realtime';
 import {
@@ -44,6 +44,7 @@ export function WorkspaceShellInner({
   actions,
   permission,
   entitlement,
+  wide = false,
   children,
 }: WorkspaceShellProps) {
   const router = useRouter();
@@ -51,6 +52,7 @@ export function WorkspaceShellInner({
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
 
   const orgsQuery = useQuery({
     queryKey: ['me', 'organizations'],
@@ -103,6 +105,10 @@ export function WorkspaceShellInner({
 
   useEffect(() => {
     setMenuOpen(false);
+    contentScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, [pathname]);
 
   useEffect(() => {
@@ -182,10 +188,10 @@ export function WorkspaceShellInner({
   const canSwitchOrg = (orgsQuery.data?.length ?? 0) > 1 || Boolean(user?.can_create_organization);
 
   return (
-    <div className="min-h-screen bg-paper lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+    <div className="min-h-screen bg-paper lg:grid lg:h-dvh lg:grid-cols-[272px_minmax(0,1fr)] lg:overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
       {menuOpen && (
         <div
-          className="fixed inset-0 z-[55] animate-fade-in bg-ink/45 backdrop-blur-[2px] lg:hidden"
+          className="fixed inset-0 z-[55] animate-fade-in bg-ink/45 backdrop-blur-[2px] lg:hidden print:hidden"
           onClick={() => setMenuOpen(false)}
           aria-hidden="true"
         />
@@ -193,7 +199,7 @@ export function WorkspaceShellInner({
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-[60] h-full w-[280px] max-w-[86vw] border-r border-line shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-auto lg:max-w-none lg:translate-x-0 lg:shadow-none',
+          'fixed inset-y-0 left-0 z-[60] h-full w-[280px] max-w-[86vw] border-r border-line shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:static lg:z-auto lg:h-dvh lg:w-auto lg:max-w-none lg:translate-x-0 lg:shadow-none print:hidden',
           menuOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
@@ -214,7 +220,10 @@ export function WorkspaceShellInner({
         />
       </aside>
 
-      <div className="flex min-w-0 flex-col">
+      <div
+        ref={contentScrollRef}
+        className="flex min-w-0 flex-col lg:h-dvh lg:overflow-y-auto print:h-auto print:overflow-visible"
+      >
         <WorkspaceTopbar
           orgName={activeOrg.name}
           branches={activeOrg.branches}
@@ -224,7 +233,12 @@ export function WorkspaceShellInner({
           onChangeBranch={changeBranch}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-3.5 py-4 sm:px-7 sm:py-7">
+        <main
+          className={cn(
+            'mx-auto w-full flex-1 px-3.5 py-4 sm:px-7 sm:py-7 print:max-w-none print:p-0',
+            wide ? 'max-w-[1440px]' : 'max-w-6xl',
+          )}
+        >
           {user && !user.email_verified_at && (
             <EmailVerificationBanner
               email={user.email}
@@ -244,7 +258,7 @@ export function WorkspaceShellInner({
           {hasPageAccess ? (
             <PageTransition>
               <PageHeader title={title} description={resolvedDescription} actions={actions} />
-              <div>
+              <div key={activeBranch?.id ?? 'org'}>
                 {children({
                   org: activeOrg,
                   user,
@@ -268,14 +282,16 @@ export function WorkspaceShellInner({
         </main>
       </div>
 
-      <WorkspaceMobileBottomNav
-        orgSlug={orgSlug}
-        branchSuffix={branchSuffix}
-        activeNavPath={activeNavPath}
-        visibleGroups={visibleGroups}
-        menuOpen={menuOpen}
-        onOpenMenu={() => setMenuOpen(true)}
-      />
+      <div className="print:hidden">
+        <WorkspaceMobileBottomNav
+          orgSlug={orgSlug}
+          branchSuffix={branchSuffix}
+          activeNavPath={activeNavPath}
+          visibleGroups={visibleGroups}
+          menuOpen={menuOpen}
+          onOpenMenu={() => setMenuOpen(true)}
+        />
+      </div>
     </div>
   );
 }

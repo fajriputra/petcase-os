@@ -50,6 +50,7 @@ export function EmergencyDirectoryView() {
       },
     ],
     placeholderData: keepPreviousData,
+    staleTime: 10_000,
     queryFn: async () => {
       const qs = new URLSearchParams({
         page: String(pagination.page),
@@ -145,6 +146,7 @@ export function EmergencyDirectoryView() {
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : displayedBranches.length === 0 ? (
           <EmptyState
+            framed
             icon={<Siren className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada klinik IGD terdaftar di wilayah ini"
             description="Kosongkan filter kota atau matikan filter sedang buka untuk melihat seluruh klinik IGD."

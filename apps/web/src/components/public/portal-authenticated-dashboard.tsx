@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, FileCheck2, HeartHandshake, Link2 } from 'lucide-react';
+import { CalendarPlus, FileCheck2, HeartHandshake, KeyRound, Link2, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CalendarSyncPanel } from '@/components/shared/calendar-sync-panel';
@@ -25,8 +25,10 @@ import { PORTAL_TABS, type PortalTabId } from './portal.constants';
 import type {
   PortalDashboardPayload,
   PortalHealthPassportResponse,
+  PortalLinkPhoneResponse,
   PortalMembershipCardItem,
   PortalPetSummaryItem,
+  PortalPhoneOtpRequestResponse,
 } from './portal.types';
 
 export function PortalAuthenticatedDashboard() {
@@ -34,6 +36,8 @@ export function PortalAuthenticatedDashboard() {
   const [hasSession, setHasSession] = useState(false);
   const [tab, setTab] = useState<PortalTabId>('overview');
   const [phoneInput, setPhoneInput] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSentForPhone, setOtpSentForPhone] = useState<string | null>(null);
   const [selectedPetId, setSelectedPetId] = useState<string>('');
 
   useEffect(() => {
@@ -76,15 +80,42 @@ export function PortalAuthenticatedDashboard() {
       ).data,
   });
 
-  const linkPhoneMutation = useMutation({
+  const requestPhoneOtpMutation = useMutation({
     mutationFn: () =>
-      apiRequest<{ newly_linked_count: number }>('/portal/me/link-phone', {
+      apiRequest<PortalPhoneOtpRequestResponse>('/portal/me/link-phone/request-otp', {
         method: 'POST',
         body: { phone: phoneInput.trim() },
       }),
     onSuccess: (res) => {
-      toast.success(`Nomor ditautkan! ${res.data.newly_linked_count} data klinik baru terhubung.`);
+      setOtpSentForPhone(res.data.phone);
+      const mins = Math.max(1, Math.round(res.data.expires_in_seconds / 60));
+      toast.success(
+        `Kode OTP 6 digit telah dikirim untuk verifikasi ${res.data.phone} (berlaku ${mins} menit).`,
+      );
+    },
+    onError: (e) => toast.error(describeApiError(e, 'Gagal meminta kode OTP verifikasi telepon.')),
+  });
+
+  const linkPhoneMutation = useMutation({
+    mutationFn: () => {
+      const cleanOtp = otpCode.trim();
+      return apiRequest<PortalLinkPhoneResponse>('/portal/me/link-phone', {
+        method: 'POST',
+        body: {
+          phone: phoneInput.trim(),
+          ...(cleanOtp ? { otp_code: cleanOtp } : {}),
+        },
+      });
+    },
+    onSuccess: (res) => {
+      toast.success(
+        res.data.phone_verified
+          ? `Nomor HP terverifikasi & ditautkan! ${res.data.newly_linked_count} data klinik baru terhubung.`
+          : `Nomor ditautkan! ${res.data.newly_linked_count} data klinik baru terhubung.`,
+      );
       setPhoneInput('');
+      setOtpCode('');
+      setOtpSentForPhone(null);
       void qc.invalidateQueries({ queryKey: ['portal', 'me'] });
     },
     onError: (e) => toast.error(describeApiError(e, 'Gagal menautkan nomor telepon.')),
@@ -128,6 +159,13 @@ export function PortalAuthenticatedDashboard() {
   }
 
   const dash = dashQuery.data!;
+  const isPhoneVerified = Boolean(dash.profile.phone_verified_at);
+  const trimmedPhone = phoneInput.trim();
+  const trimmedOtp = otpCode.trim();
+  const isOtpInvalidLength = trimmedOtp.length > 0 && trimmedOtp.length < 6;
+  const canRequestOtp = trimmedPhone.length >= 6 && !requestPhoneOtpMutation.isPending;
+  const canSubmitPhoneLink =
+    trimmedPhone.length >= 6 && !isOtpInvalidLength && !linkPhoneMutation.isPending;
 
   return (
     <section className="space-y-5 overflow-hidden rounded-2xl border border-forest-700/20 bg-white p-4 shadow-sm sm:p-6">
@@ -139,9 +177,17 @@ export function PortalAuthenticatedDashboard() {
           <h2 className="mt-1 break-words font-display text-xl text-ink sm:text-2xl">
             Halo, {dash.profile.full_name}
           </h2>
-          <p className="break-all text-xs text-ink-soft">
-            {dash.profile.email} {dash.profile.phone ? `· ${dash.profile.phone}` : ''}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+            <span className="break-all">
+              {dash.profile.email} {dash.profile.phone ? `· ${dash.profile.phone}` : ''}
+            </span>
+            {isPhoneVerified && (
+              <Badge tone="ok">
+                <ShieldCheck className="mr-1 h-3 w-3" aria-hidden="true" />
+                Nomor Terverifikasi
+              </Badge>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge tone="forest">{dash.summary.pets_count} Anabul</Badge>
@@ -175,23 +221,97 @@ export function PortalAuthenticatedDashboard() {
           <div className="grid gap-4 md:grid-cols-2">
             <Panel
               title="Tautkan Nomor HP ke Klinik / Petshop"
-              description="Masukkan nomor WhatsApp yang terdaftar di klinik untuk menarik data anabul & buku vaksin."
+              description="Menautkan langsung akan menghubungkan data klinik dengan email terverifikasi & nomor HP yang cocok. Jika catatan klinik hanya menyimpan nomor HP tanpa email, verifikasi dengan kode OTP 6 digit."
+              actions={
+                isPhoneVerified ? (
+                  <Badge tone="ok">
+                    <ShieldCheck className="mr-1 h-3 w-3" aria-hidden="true" />
+                    Nomor Terverifikasi
+                  </Badge>
+                ) : undefined
+              }
             >
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="Contoh: 081234567890"
-                />
-                <Button
-                  type="button"
-                  loading={linkPhoneMutation.isPending}
-                  disabled={!phoneInput.trim()}
-                  iconLeft={<Link2 className="h-4 w-4" />}
-                  onClick={() => linkPhoneMutation.mutate()}
-                >
-                  Tautkan
-                </Button>
+              <div className="space-y-3">
+                {dash.profile.phone && !isPhoneVerified && !phoneInput && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-paper/55 px-3 py-2 text-xs text-ink-soft">
+                    <span>
+                      Nomor tersimpan:{' '}
+                      <strong className="font-mono text-ink">{dash.profile.phone}</strong> (belum
+                      terverifikasi OTP)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPhoneInput(dash.profile.phone ?? '')}
+                      className="font-semibold text-forest-700 hover:underline"
+                    >
+                      Verifikasi nomor ini
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    value={phoneInput}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setPhoneInput(next);
+                      if (otpSentForPhone && next.trim() !== otpSentForPhone) {
+                        setOtpSentForPhone(null);
+                      }
+                    }}
+                    placeholder={dash.profile.phone || 'Contoh: 081234567890'}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={requestPhoneOtpMutation.isPending}
+                    disabled={!canRequestOtp}
+                    iconLeft={<KeyRound className="h-4 w-4" />}
+                    onClick={() => requestPhoneOtpMutation.mutate()}
+                    className="shrink-0"
+                  >
+                    Minta Kode OTP
+                  </Button>
+                </div>
+
+                {otpSentForPhone && (
+                  <p className="rounded-lg border border-forest-200 bg-forest-50/70 px-3 py-2 text-xs text-forest-900">
+                    Kode OTP telah dikirim untuk{' '}
+                    <strong className="font-mono">{otpSentForPhone}</strong>. Masukkan 6 digit kode
+                    di bawah untuk memverifikasi kepemilikan nomor.
+                  </p>
+                )}
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    value={otpCode}
+                    invalid={isOtpInvalidLength}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                    placeholder="Kode OTP 6 digit (opsional, untuk data klinik tanpa email)"
+                    className="font-mono"
+                  />
+                  <Button
+                    type="button"
+                    loading={linkPhoneMutation.isPending}
+                    disabled={!canSubmitPhoneLink}
+                    iconLeft={<Link2 className="h-4 w-4" />}
+                    onClick={() => linkPhoneMutation.mutate()}
+                    className="shrink-0"
+                  >
+                    {trimmedOtp.length === 6 ? 'Verifikasi & Tautkan' : 'Tautkan'}
+                  </Button>
+                </div>
+
+                {isOtpInvalidLength && (
+                  <p className="text-xs font-medium text-danger-600">
+                    Kode OTP harus terdiri dari tepat 6 digit angka, atau kosongkan untuk penautan
+                    berbasis email terverifikasi.
+                  </p>
+                )}
               </div>
             </Panel>
             <Panel title="Anabul Terdaftar">

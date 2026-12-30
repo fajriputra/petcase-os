@@ -1,10 +1,16 @@
 import type { SelectOption } from '@/components/ui/select.types';
 import type { LabOrderPriority, LabOrderStatus, LabResultFlag } from './laboratory.types';
 
+export const LAB_PRIORITY_LABELS: Readonly<Record<LabOrderPriority, string>> = {
+  ROUTINE: 'Rutin',
+  URGENT: 'Mendesak',
+  STAT: 'Darurat (STAT)',
+};
+
 export const LAB_PRIORITY_OPTIONS: readonly SelectOption<LabOrderPriority>[] = [
-  { value: 'ROUTINE', label: 'Rutin (Normal)' },
-  { value: 'URGENT', label: 'Mendesak (Urgent)' },
-  { value: 'STAT', label: 'Segera (STAT / Darurat)' },
+  { value: 'ROUTINE', label: 'Rutin' },
+  { value: 'URGENT', label: 'Mendesak' },
+  { value: 'STAT', label: 'Darurat (STAT)' },
 ];
 
 export const LAB_STATUS_FILTER_OPTIONS: readonly SelectOption[] = [
@@ -34,6 +40,12 @@ export const LAB_RESULT_FLAG_OPTIONS: readonly SelectOption<LabResultFlag>[] = [
 
 export const LAB_ORDER_CREATE_INITIAL = {
   pet_id: '',
+  panel_name: '',
+  priority: 'ROUTINE' as LabOrderPriority,
+  clinical_notes: '',
+};
+
+export const LAB_ORDER_EDIT_INITIAL = {
   panel_name: '',
   priority: 'ROUTINE' as LabOrderPriority,
   clinical_notes: '',

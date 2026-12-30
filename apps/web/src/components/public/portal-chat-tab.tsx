@@ -11,7 +11,7 @@ import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatEnumLabel } from '@/lib/format';
-import { readFileAsDataUrl, resolveApiMediaUrl } from '@/lib/media-url';
+import { readFileAsDataUrl, resolveSafeChatAttachmentUrl } from '@/lib/media-url';
 import { toast } from '@/stores/toast.store';
 import { PORTAL_CHAT_TYPE_OPTIONS } from './portal.constants';
 import type {
@@ -256,7 +256,7 @@ export function PortalChatTab({ enabled }: PortalChatTabProps) {
                 </div>
               )}
               {chronologicalMessages.map((m) => {
-                const imgSrc = resolveApiMediaUrl(m.attachment_url);
+                const imgSrc = resolveSafeChatAttachmentUrl(m.attachment_url);
                 return (
                   <div
                     key={m.id}
@@ -269,7 +269,12 @@ export function PortalChatTab({ enabled }: PortalChatTabProps) {
                   >
                     <p className="font-semibold opacity-80">{m.sender_name}</p>
                     {imgSrc && (
-                      <a href={imgSrc} target="_blank" rel="noreferrer" className="mt-1.5 block">
+                      <a
+                        href={imgSrc}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1.5 block"
+                      >
                         <img
                           src={imgSrc}
                           alt="Lampiran foto chat"

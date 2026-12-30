@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEmail,
   IsInt,
@@ -12,6 +13,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -19,10 +21,10 @@ const DEC_POS = /^\d+(\.\d{1,6})?$/;
 const DEC_MONEY = /^\d+(\.\d{1,4})?$/;
 
 export class CreateSupplierDto {
+  @IsOptional()
   @IsString()
-  @MinLength(2)
   @MaxLength(64)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(2)
@@ -30,6 +32,7 @@ export class CreateSupplierDto {
   name!: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== '')
   @IsEmail()
   email?: string;
 
@@ -47,6 +50,47 @@ export class CreateSupplierDto {
   @IsString()
   @MaxLength(64)
   tax_id?: string;
+}
+
+export class UpdateSupplierDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(64)
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  name?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== '')
+  @IsEmail()
+  email?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(40)
+  phone?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(500)
+  address?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(64)
+  tax_id?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
 }
 
 export class CreatePoLineInputDto {
@@ -77,6 +121,7 @@ export class CreatePurchaseOrderDto {
   currency_code?: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== '')
   @IsDateString()
   expected_at?: string;
 
@@ -92,13 +137,42 @@ export class CreatePurchaseOrderDto {
   lines!: CreatePoLineInputDto[];
 }
 
+export class UpdatePurchaseOrderDto {
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @IsOptional()
+  @IsUUID()
+  supplier_id?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== '')
+  @IsDateString()
+  expected_at?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(1000)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => CreatePoLineInputDto)
+  lines?: CreatePoLineInputDto[];
+}
+
 export class CreateSupplierReturnLineDto {
   @IsUUID()
   product_variant_id!: string;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== '')
   @IsUUID()
-  product_batch_id?: string;
+  product_batch_id?: string | null;
 
   @IsString()
   @Matches(DEC_POS)
@@ -135,6 +209,34 @@ export class CreateSupplierReturnDto {
   @ValidateNested({ each: true })
   @Type(() => CreateSupplierReturnLineDto)
   lines!: CreateSupplierReturnLineDto[];
+}
+
+export class UpdateSupplierReturnDto {
+  @IsOptional()
+  @IsUUID()
+  warehouse_id?: string;
+
+  @IsOptional()
+  @IsUUID()
+  supplier_id?: string;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== '')
+  @IsUUID()
+  purchase_order_id?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => CreateSupplierReturnLineDto)
+  lines?: CreateSupplierReturnLineDto[];
 }
 
 export class PoVersionDto {

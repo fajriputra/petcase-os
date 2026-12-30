@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { formatEmailDateTime } from '../../common/mail/mail-template.builder';
 import { MailService } from '../../common/mail/mail.service';
 import { sha256Hex } from '../../common/security/crypto.util';
 import { AppConfigService } from '../../config/app-config.service';
@@ -54,8 +55,15 @@ export class PrivacyAccountService {
   async requestEmailOtp(dto: RequestEmailOtpDto): Promise<{
     sent: boolean;
     expires_in_seconds: number;
+    message: string;
     dev_otp_code?: string;
   }> {
+    const genericResponse = {
+      sent: true,
+      expires_in_seconds: OTP_TTL_MINUTES * 60,
+      message:
+        'Jika email terdaftar dan memenuhi syarat masuk tanpa kata sandi, kode OTP 6 digit telah dikirim ke email Anda.',
+    };
     const email = dto.email.trim().toLowerCase();
     const userRes = await this.prisma.queryGlobal<RequestEmailOtpQueryRow>(
       REQUEST_EMAIL_OTP_SELECT_USERS_SQL,
@@ -63,45 +71,21 @@ export class PrivacyAccountService {
     );
     const user = userRes.rows[0];
 
-    if (!user) {
-      throw new DomainException({
-        status: HttpStatus.NOT_FOUND,
-        code: 'RESOURCE_NOT_FOUND',
-        message:
-          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
-      });
-    }
-
-    if (!user.is_active) {
-      throw new DomainException({
-        status: HttpStatus.FORBIDDEN,
-        code: 'FORBIDDEN',
-        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
-      });
-    }
-
-    if (!user.email_verified_at) {
-      throw new DomainException({
-        status: HttpStatus.FORBIDDEN,
-        code: 'FORBIDDEN',
-        subCode: 'EMAIL_VERIFICATION_REQUIRED',
-        message:
-          'Email Anda belum diverifikasi. Silakan klik tautan verifikasi yang telah kami kirim ke email Anda terlebih dahulu.',
-      });
+    if (
+      !user ||
+      !user.is_active ||
+      !user.email_verified_at ||
+      user.principal_type === 'PLATFORM_ADMIN'
+    ) {
+      return genericResponse;
     }
 
     const mfaCheck = await this.prisma.queryGlobal<{ id: string }>(
       `SELECT id FROM mfa_factors WHERE user_id = $1 AND is_verified = true LIMIT 1`,
       [user.id],
     );
-    if (mfaCheck.rows[0] || user.principal_type === 'PLATFORM_ADMIN') {
-      throw new DomainException({
-        status: HttpStatus.FORBIDDEN,
-        code: 'FORBIDDEN',
-        subCode: 'MFA_REQUIRED',
-        message:
-          'Akun ini dilindungi MFA TOTP. Silakan masuk menggunakan kata sandi dan kode autentikator.',
-      });
+    if (mfaCheck.rows[0]) {
+      return genericResponse;
     }
 
     const code = String(crypto.randomInt(100_000, 1_000_000));
@@ -114,61 +98,99 @@ export class PrivacyAccountService {
       String(OTP_TTL_MINUTES),
     ]);
 
-    await this.mail.send({
+    const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
+    await this.mail.sendActionEmail({
       to: user.email,
       subject: `Kode Masuk Pawsnora: ${code}`,
-      text: `Halo ${user.full_name},\n\nGunakan kode OTP berikut untuk masuk ke Pawsnora: ${code}\nKode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.`,
-      html: `<p>Halo <strong>${user.full_name}</strong>,</p><p>Gunakan kode OTP berikut untuk masuk ke Pawsnora:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px;">${code}</p><p>Kode berlaku selama ${OTP_TTL_MINUTES} menit. Jangan bagikan kode ini kepada siapa pun.</p>`,
+      brandName: 'Pawsnora',
+      brandSubtitle: 'Autentikasi Masuk Tanpa Kata Sandi',
+      badge: { text: 'KODE MASUK SEKALI PAKAI', tone: 'forest' },
+      heading: 'Kode verifikasi masuk akun Anda',
+      body: `Halo ${user.full_name}, gunakan kode OTP 6 digit di bawah ini pada halaman masuk Pawsnora untuk melanjutkan akses akun Anda.`,
+      highlightBox: {
+        label: 'Kode Verifikasi (OTP)',
+        value: code,
+        hint: `Berlaku selama ${OTP_TTL_MINUTES} menit · Jangan bagikan ke siapa pun`,
+      },
+      details: [
+        { label: 'Nama Akun', value: user.full_name },
+        { label: 'Email Terdaftar', value: user.email },
+        {
+          label: 'Berlaku Hingga',
+          value: formatEmailDateTime(expiresAt, 'Asia/Jakarta'),
+          emphasize: true,
+        },
+      ],
+      noticeBox: {
+        tone: 'warning',
+        title: 'Peringatan Keamanan',
+        text: 'Pawsnora tidak pernah meminta kode OTP Anda melalui telepon, WhatsApp, atau email. Jika Anda tidak meminta kode ini, segera abaikan pesan ini.',
+      },
+      footnote: 'Email keamanan otomatis dari Pawsnora. Kode OTP hanya berlaku untuk satu kali pakai.',
     });
 
     const isTestOnly = this.config.get('NODE_ENV') === 'test';
     return {
-      sent: true,
-      expires_in_seconds: OTP_TTL_MINUTES * 60,
+      ...genericResponse,
       ...(isTestOnly ? { dev_otp_code: code } : {}),
     };
   }
 
   async verifyEmailOtp(dto: VerifyEmailOtpDto, meta: RequestMetaContext, res: Response) {
     const email = dto.email.trim().toLowerCase();
-    const challengeRes = await this.prisma.queryGlobal<VerifyEmailOtpQueryRow>(
-      VERIFY_EMAIL_OTP_SELECT_EMAIL_OTP_CHALLENGES_SQL,
-      [email],
-    );
-    const challenge = challengeRes.rows[0];
-    if (
-      !challenge ||
-      challenge.attempts >= OTP_MAX_ATTEMPTS ||
-      new Date(challenge.expires_at).getTime() < Date.now()
-    ) {
+    const candidateHashHex = sha256Hex(`${email}:${dto.code.trim()}`);
+
+    const otpOutcome = await this.prisma.withGlobalTransaction(async (client) => {
+      const challengeRes = await client.query<VerifyEmailOtpQueryRow>(
+        VERIFY_EMAIL_OTP_SELECT_EMAIL_OTP_CHALLENGES_SQL,
+        [email],
+      );
+      const challenge = challengeRes.rows[0];
+      if (
+        !challenge ||
+        challenge.attempts >= OTP_MAX_ATTEMPTS ||
+        new Date(challenge.expires_at).getTime() < Date.now()
+      ) {
+        return { ok: false as const, reason: 'EXPIRED_OR_INVALID' as const };
+      }
+
+      const expectedBuf = Buffer.from(candidateHashHex, 'hex');
+      const storedBuf = Buffer.from(challenge.code_hash, 'hex');
+      const isMatch =
+        expectedBuf.length === storedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, storedBuf);
+
+      if (!isMatch) {
+        await client.query(VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_SQL, [challenge.id]);
+        return { ok: false as const, reason: 'MISMATCH' as const };
+      }
+
+      const consumed = await client.query<{ id: string }>(
+        VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_2_SQL,
+        [challenge.id],
+      );
+      if (!consumed.rows[0]) {
+        return { ok: false as const, reason: 'EXPIRED_OR_INVALID' as const };
+      }
+
+      return { ok: true as const, userId: challenge.user_id };
+    });
+
+    if (!otpOutcome.ok) {
       throw new DomainException({
         status: HttpStatus.UNAUTHORIZED,
         code: 'UNAUTHENTICATED',
         subCode: 'INVALID_CREDENTIALS',
-        message: 'Kode OTP tidak valid atau sudah kedaluwarsa. Minta kode baru.',
+        message:
+          otpOutcome.reason === 'MISMATCH'
+            ? 'Kode OTP tidak cocok. Periksa kembali kode 6 digit Anda.'
+            : 'Kode OTP tidak valid atau sudah kedaluwarsa. Minta kode baru.',
       });
     }
-
-    const expectedHash = sha256Hex(`${email}:${dto.code.trim()}`);
-    if (expectedHash !== challenge.code_hash) {
-      await this.prisma.queryGlobal(VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_SQL, [
-        challenge.id,
-      ]);
-      throw new DomainException({
-        status: HttpStatus.UNAUTHORIZED,
-        code: 'UNAUTHENTICATED',
-        subCode: 'INVALID_CREDENTIALS',
-        message: 'Kode OTP tidak cocok. Periksa kembali kode 6 digit Anda.',
-      });
-    }
-
-    await this.prisma.queryGlobal(VERIFY_EMAIL_OTP_UPDATE_EMAIL_OTP_CHALLENGES_2_SQL, [
-      challenge.id,
-    ]);
 
     const userRes = await this.prisma.queryGlobal<VerifyEmailOtpQueryRow2>(
       VERIFY_EMAIL_OTP_SELECT_USERS_SQL,
-      [challenge.user_id],
+      [otpOutcome.userId],
     );
     const user = userRes.rows[0];
     if (!user || !user.is_active) {

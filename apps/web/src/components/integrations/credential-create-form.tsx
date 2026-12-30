@@ -1,97 +1,226 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
-import { apiRequest } from '@/lib/api-client';
-import { useZodForm } from '@/lib/forms/use-zod-form';
+import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
-import { type PROVIDER_OPTIONS, PROVIDER_SELECT_OPTIONS } from './integrations.constants';
-import { createCredentialSchema } from './integrations.schemas';
+import {
+  type IntegrationProviderCode,
+  PROVIDER_CONFIG_SPECS,
+  PROVIDER_SELECT_OPTIONS,
+} from './integrations.constants';
 
-export function CredentialCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
+function buildDefaultConfig(provider: IntegrationProviderCode): Record<string, string> {
+  const specs = PROVIDER_CONFIG_SPECS[provider];
+  const initial: Record<string, string> = {};
+  for (const field of specs) {
+    initial[field.key] = field.type === 'select' ? (field.options?.[0]?.value ?? '') : '';
+  }
+  return initial;
+}
+
+export function CredentialCreateForm({
+  orgId,
+  orgSlug,
+  embedded = false,
+  formId,
+  hideFooter = false,
+  onSubmittingChange,
+  onSuccess,
+  onCancel,
+}: {
+  orgId: string;
+  orgSlug: string;
+  embedded?: boolean;
+  formId?: string;
+  hideFooter?: boolean;
+  onSubmittingChange?: (submitting: boolean) => void;
+  onSuccess?: () => void;
+  onCancel?: () => void;
+}) {
   const router = useRouter();
   const qc = useQueryClient();
-  const backHref = `/org/${orgSlug}/settings/integrations`;
+  const backHref = `/org/${orgSlug}/settings/integrations/credentials`;
+  const [provider, setProvider] = useState<IntegrationProviderCode>('MIDTRANS');
+  const [label, setLabel] = useState('');
+  const [configValues, setConfigValues] = useState<Record<string, string>>(() =>
+    buildDefaultConfig('MIDTRANS'),
+  );
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
-  const form = useZodForm(createCredentialSchema, {
-    provider: 'MIDTRANS',
-    label: '',
-    api_key: '',
-  });
+  const specs = PROVIDER_CONFIG_SPECS[provider];
 
   const createMut = useMutation({
-    mutationFn: async (vals: typeof form.values) => {
+    mutationFn: async (payload: {
+      provider: IntegrationProviderCode;
+      label: string;
+      config: Record<string, unknown>;
+    }) => {
       await apiRequest('/integrations/credentials', {
         method: 'POST',
         organizationId: orgId,
-        body: {
-          provider: vals.provider,
-          label: vals.label,
-          config: { api_key: vals.api_key },
-        },
+        body: payload,
       });
     },
     onSuccess: async () => {
       setErrMsg(null);
-      toast.success('Kunci integrasi berhasil disimpan secara aman.');
+      toast.success('Kunci integrasi berhasil disimpan terenkripsi (AES-256-GCM).');
       await qc.invalidateQueries({ queryKey: ['integration-credentials', orgId] });
-      router.push(backHref);
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(backHref);
+      }
     },
-    onError: (e: Error) => setErrMsg(e.message),
+    onError: (e: unknown) => setErrMsg(describeApiError(e, 'Gagal menyimpan kunci integrasi.')),
   });
+
+  useEffect(() => {
+    onSubmittingChange?.(createMut.isPending);
+    return () => onSubmittingChange?.(false);
+  }, [createMut.isPending, onSubmittingChange]);
+
+  function handleProviderChange(next: IntegrationProviderCode) {
+    setProvider(next);
+    setConfigValues(buildDefaultConfig(next));
+    setFieldErrors({});
+    setErrMsg(null);
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const errors: Record<string, string> = {};
+    const trimmedLabel = label.trim();
+    if (trimmedLabel.length < 2) {
+      errors.label = 'Nama label minimal 2 karakter.';
+    }
+
+    const cleanedConfig: Record<string, unknown> = {};
+    for (const spec of specs) {
+      const rawVal = (configValues[spec.key] ?? '').trim();
+      if (spec.required && rawVal.length === 0) {
+        errors[spec.key] = `${spec.label} wajib diisi.`;
+      } else if (rawVal.length > 0) {
+        if (spec.key === 'port') {
+          const portNum = Number(rawVal);
+          if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+            errors[spec.key] = 'Port SMTP harus angka antara 1–65535.';
+          } else {
+            cleanedConfig[spec.key] = portNum;
+          }
+        } else {
+          cleanedConfig[spec.key] = rawVal;
+        }
+      }
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
+    createMut.mutate({
+      provider,
+      label: trimmedLabel,
+      config: cleanedConfig,
+    });
+  }
+
+  const formBody = (
+    <form id={formId} noValidate className="space-y-4" onSubmit={handleSubmit}>
+      {errMsg && <Alert tone="danger">{errMsg}</Alert>}
+
+      <Field label="Penyedia layanan" required>
+        <Select
+          placeholder="Pilih layanan…"
+          value={provider}
+          options={PROVIDER_SELECT_OPTIONS}
+          onChange={(e) => handleProviderChange(e.target.value as IntegrationProviderCode)}
+        />
+      </Field>
+
+      <Field label="Nama label" error={fieldErrors.label} required>
+        <Input
+          value={label}
+          hasError={Boolean(fieldErrors.label)}
+          onChange={(e) => {
+            setLabel(e.target.value);
+            if (fieldErrors.label) setFieldErrors((p) => ({ ...p, label: '' }));
+          }}
+          placeholder={
+            provider === 'WHATSAPP_CLOUD'
+              ? 'WhatsApp Resmi Cabang Pusat'
+              : provider === 'BITESHIP'
+                ? 'Biteship Pengiriman Toko'
+                : `${PROVIDER_SELECT_OPTIONS.find((o) => o.value === provider)?.label.split(' ')[0] ?? 'Kunci'} Utama`
+          }
+        />
+      </Field>
+
+      <div className="space-y-3 rounded-xl border border-line bg-paper/45 p-3.5">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-forest-800">
+          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Parameter Rahasia (Terenkripsi AES-256-GCM)</span>
+        </div>
+
+        {specs.map((spec) => (
+          <Field
+            key={`${provider}-${spec.key}`}
+            label={spec.label}
+            required={spec.required}
+            hint={spec.hint}
+            error={fieldErrors[spec.key]}
+          >
+            {spec.type === 'select' && spec.options ? (
+              <Select
+                value={configValues[spec.key] ?? ''}
+                options={spec.options}
+                onChange={(e) =>
+                  setConfigValues((prev) => ({ ...prev, [spec.key]: e.target.value }))
+                }
+              />
+            ) : (
+              <Input
+                type={spec.type}
+                placeholder={spec.placeholder}
+                value={configValues[spec.key] ?? ''}
+                hasError={Boolean(fieldErrors[spec.key])}
+                onChange={(e) => {
+                  setConfigValues((prev) => ({ ...prev, [spec.key]: e.target.value }));
+                  if (fieldErrors[spec.key]) setFieldErrors((p) => ({ ...p, [spec.key]: '' }));
+                }}
+              />
+            )}
+          </Field>
+        ))}
+      </div>
+
+      {!hideFooter && (
+        <FormPageActions
+          cancelHref={backHref}
+          onCancel={onCancel}
+          submitLabel="Simpan kunci"
+          loading={createMut.isPending}
+        />
+      )}
+    </form>
+  );
+
+  if (embedded) return formBody;
 
   return (
     <FormPageLayout
       backHref={backHref}
       backLabel="Kembali ke integrasi"
       title="Simpan kunci integrasi"
-      description="Kunci akses layanan pihak ketiga disimpan secara aman dan tidak ditampilkan ulang."
+      description="Kunci akses layanan pihak ketiga disimpan terenkripsi dan tidak pernah ditampilkan ulang."
     >
-      <form
-        noValidate
-        className="space-y-4"
-        onSubmit={form.handleSubmit((v) => createMut.mutate(v))}
-      >
-        {errMsg && <Alert tone="danger">{errMsg}</Alert>}
-        <Field label="Layanan">
-          <Select
-            placeholder="Pilih layanan…"
-            value={form.values.provider}
-            options={PROVIDER_SELECT_OPTIONS}
-            onChange={(e) =>
-              form.setValue('provider', e.target.value as (typeof PROVIDER_OPTIONS)[number])
-            }
-          />
-        </Field>
-        <Field label="Nama label" error={form.errors.label} required>
-          <Input
-            value={form.values.label}
-            hasError={Boolean(form.errors.label)}
-            onChange={(e) => form.setValue('label', e.target.value)}
-            placeholder="Midtrans Cabang Pusat"
-          />
-        </Field>
-        <Field label="Kunci akses / token" error={form.errors.api_key} required>
-          <Input
-            placeholder="Masukkan kunci akses / token"
-            type="password"
-            value={form.values.api_key}
-            hasError={Boolean(form.errors.api_key)}
-            onChange={(e) => form.setValue('api_key', e.target.value)}
-          />
-        </Field>
-        <FormPageActions
-          cancelHref={backHref}
-          submitLabel="Simpan kunci"
-          loading={createMut.isPending}
-        />
-      </form>
+      {formBody}
     </FormPageLayout>
   );
 }

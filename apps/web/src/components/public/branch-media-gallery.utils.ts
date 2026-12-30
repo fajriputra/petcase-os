@@ -8,6 +8,9 @@ export function parseVideoEmbed(url: string | null | undefined): ParsedBranchVid
   const trimmed = url.trim();
   try {
     const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
     const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
     if (host === 'youtube.com' || host === 'm.youtube.com') {
       const watchId = parsed.searchParams.get('v');

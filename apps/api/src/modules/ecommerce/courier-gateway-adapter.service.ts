@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import crypto from 'node:crypto';
+import { AppConfigService } from '../../config/app-config.service';
 import type { CourierProvider } from './ecommerce.types';
 import {
   INDONESIA_PROVINCES_AND_CITIES,
@@ -7,7 +8,7 @@ import {
   type IndonesiaRegionAreaEntry,
 } from './indonesia-regions.data';
 
-const BITESHIP_TIMEOUT_MS = 8_000;
+const BITESHIP_TIMEOUT_MS = 15_000;
 const BITESHIP_COURIERS_CACHE_TTL_MS = 15 * 60 * 1000;
 const BITESHIP_AREAS_CACHE_TTL_MS = 30 * 60 * 1000;
 
@@ -20,6 +21,26 @@ const LEGACY_TO_BITESHIP_CODE: Readonly<Record<string, string>> = {
   GRABEXPRESS: 'grab',
 };
 
+export interface ParsedCourierProvider {
+  baseProvider: string;
+  courierCode: string | null;
+  serviceCode: string | null;
+}
+
+export interface BiteshipCourierServiceEntry {
+  /** Kode layanan unik untuk checkout/order, mis. `GOJEK__INSTANT`, `GRAB__INSTANT_CAR`, `SICEPAT__BEST` */
+  provider: CourierProvider;
+  /** Kode perusahaan kurir induk, mis. `GOJEK`, `GRAB`, `SICEPAT` */
+  base_provider: string;
+  courier_code: string;
+  courier_name: string;
+  service_code: string;
+  service_name: string;
+  service_label: string;
+  eta_label: string;
+  live_from_biteship: boolean;
+}
+
 export interface BiteshipCourierCatalogEntry {
   provider: CourierProvider;
   courier_code: string;
@@ -27,71 +48,75 @@ export interface BiteshipCourierCatalogEntry {
   service_label: string;
   eta_label: string;
   live_from_biteship: boolean;
+  services: BiteshipCourierServiceEntry[];
+}
+
+function buildFallbackCatalogEntry(
+  courierCode: string,
+  courierName: string,
+  services: ReadonlyArray<{ serviceCode: string; serviceName: string; etaLabel: string }>,
+): BiteshipCourierCatalogEntry {
+  const baseProvider = courierCode.toUpperCase();
+  const mappedServices: BiteshipCourierServiceEntry[] = services.map((s) => ({
+    provider: `${baseProvider}__${s.serviceCode.toUpperCase()}`,
+    base_provider: baseProvider,
+    courier_code: courierCode,
+    courier_name: courierName,
+    service_code: s.serviceCode,
+    service_name: s.serviceName,
+    service_label: `${courierName} — ${s.serviceName}`,
+    eta_label: s.etaLabel,
+    live_from_biteship: false,
+  }));
+
+  const serviceSummary = services.map((s) => s.serviceName).join(', ');
+  return {
+    provider: baseProvider,
+    courier_code: courierCode,
+    courier_name: courierName,
+    service_label: courierName,
+    eta_label: `${services.length} layanan: ${serviceSummary}`,
+    live_from_biteship: false,
+    services: mappedServices,
+  };
 }
 
 const FALLBACK_THIRD_PARTY_CATALOG: readonly BiteshipCourierCatalogEntry[] = [
-  {
-    provider: 'GOJEK',
-    courier_code: 'gojek',
-    courier_name: 'GoSend',
-    service_label: 'GoSend Instant / Same Day',
-    eta_label: '30–90 menit',
-    live_from_biteship: false,
-  },
-  {
-    provider: 'GRAB',
-    courier_code: 'grab',
-    courier_name: 'GrabExpress',
-    service_label: 'GrabExpress Instant',
-    eta_label: '30–90 menit',
-    live_from_biteship: false,
-  },
-  {
-    provider: 'JNE',
-    courier_code: 'jne',
-    courier_name: 'JNE',
-    service_label: 'JNE Reguler',
-    eta_label: '1–3 hari kerja',
-    live_from_biteship: false,
-  },
-  {
-    provider: 'JNT',
-    courier_code: 'jnt',
-    courier_name: 'J&T Express',
-    service_label: 'J&T Express EZ',
-    eta_label: '1–3 hari kerja',
-    live_from_biteship: false,
-  },
-  {
-    provider: 'SICEPAT',
-    courier_code: 'sicepat',
-    courier_name: 'SiCepat',
-    service_label: 'SiCepat Reguler',
-    eta_label: '1–2 hari kerja',
-    live_from_biteship: false,
-  },
-  {
-    provider: 'PAXEL',
-    courier_code: 'paxel',
-    courier_name: 'Paxel',
-    service_label: 'Paxel Same Day',
-    eta_label: '6–12 jam',
-    live_from_biteship: false,
-  },
-  {
-    provider: 'ANTERAJA',
-    courier_code: 'anteraja',
-    courier_name: 'AnterAja',
-    service_label: 'AnterAja Reguler',
-    eta_label: '1–3 hari kerja',
-    live_from_biteship: false,
-  },
+  buildFallbackCatalogEntry('gojek', 'Gojek', [
+    { serviceCode: 'instant', serviceName: 'Instant', etaLabel: '1–3 jam' },
+    { serviceCode: 'same_day', serviceName: 'Same Day', etaLabel: '6–8 jam' },
+  ]),
+  buildFallbackCatalogEntry('grab', 'Grab', [
+    { serviceCode: 'instant', serviceName: 'Instant', etaLabel: '1–3 jam' },
+    { serviceCode: 'same_day', serviceName: 'Same Day', etaLabel: '6–8 jam' },
+    { serviceCode: 'instant_car', serviceName: 'Instant Car', etaLabel: '1–3 jam' },
+  ]),
+  buildFallbackCatalogEntry('sicepat', 'SiCepat', [
+    { serviceCode: 'reg', serviceName: 'Reguler', etaLabel: '2–3 hari' },
+    { serviceCode: 'best', serviceName: 'Best', etaLabel: '1 hari' },
+    { serviceCode: 'gokil', serviceName: 'GOKIL', etaLabel: '3–4 hari' },
+    { serviceCode: 'halu', serviceName: 'HALU', etaLabel: '2–3 hari' },
+  ]),
+  buildFallbackCatalogEntry('jne', 'JNE', [
+    { serviceCode: 'reg', serviceName: 'Reguler', etaLabel: '1–3 hari' },
+    { serviceCode: 'yes', serviceName: 'YES', etaLabel: '1 hari' },
+  ]),
+  buildFallbackCatalogEntry('jnt', 'J&T Express', [
+    { serviceCode: 'ez', serviceName: 'EZ', etaLabel: '1–3 hari' },
+  ]),
+  buildFallbackCatalogEntry('paxel', 'Paxel', [
+    { serviceCode: 'same_day', serviceName: 'Same Day', etaLabel: '6–12 jam' },
+  ]),
+  buildFallbackCatalogEntry('anteraja', 'AnterAja', [
+    { serviceCode: 'reg', serviceName: 'Reguler', etaLabel: '1–3 hari' },
+  ]),
 ];
 
 @Injectable()
 export class CourierGatewayAdapterService {
   private readonly logger = new Logger(CourierGatewayAdapterService.name);
   private cachedCatalog: {
+    cacheKey: string;
     expiresAt: number;
     live: boolean;
     entries: BiteshipCourierCatalogEntry[];
@@ -101,38 +126,127 @@ export class CourierGatewayAdapterService {
     { expiresAt: number; items: IndonesiaRegionAreaEntry[] }
   >();
 
-  isBiteshipConfigured(): boolean {
-    return Boolean(process.env['BITESHIP_API_KEY']?.trim());
+  constructor(@Optional() private readonly config?: AppConfigService) {}
+
+  private describeFetchError(err: unknown): Record<string, unknown> {
+    if (!(err instanceof Error)) {
+      return { err: String(err) };
+    }
+    const cause = (err as Error & { cause?: unknown }).cause;
+    if (cause instanceof Error) {
+      const code = (cause as Error & { code?: string }).code;
+      return {
+        err: err.message,
+        name: err.name,
+        cause_name: cause.name,
+        cause_code: code ?? null,
+        cause_message: cause.message,
+      };
+    }
+    return { err: err.message, name: err.name, cause: cause ? String(cause) : null };
   }
 
-  resolveBiteshipCourierCode(provider: CourierProvider): string | null {
-    const clean = provider.trim().toUpperCase();
-    if (!clean || clean === 'SELF_PICKUP' || clean === 'BRANCH_DRIVER') {
-      return null;
+  private getApiKey(): string | undefined {
+    if (this.config) {
+      return this.config.get('BITESHIP_API_KEY')?.trim() || undefined;
     }
-    return LEGACY_TO_BITESHIP_CODE[clean] ?? clean.toLowerCase();
+    return process.env['BITESHIP_API_KEY']?.trim() || undefined;
+  }
+
+  private getWebhookSecret(): string | undefined {
+    if (this.config) {
+      return this.config.get('BITESHIP_WEBHOOK_SECRET')?.trim() || undefined;
+    }
+    return process.env['BITESHIP_WEBHOOK_SECRET']?.trim() || undefined;
   }
 
   /**
-   * Mengambil seluruh daftar kurir pihak ketiga yang aktif langsung dari Biteship (`GET /v1/couriers`)
-   * tanpa filter whitelist statis. Cache 15 menit; fallback aman bila API key kosong/offline.
+   * Daftar kurir yang terpasang di akun Biteship (dari `BITESHIP_ENABLED_COURIERS`, pisahkan koma).
+   * Mengembalikan `null` jika tidak dibatasi (semua kurir Biteship diizinkan).
+   */
+  getEnabledBiteshipCourierCodes(): Set<string> | null {
+    const raw = this.config
+      ? (this.config.get('BITESHIP_ENABLED_COURIERS')?.trim() ?? '')
+      : (process.env['BITESHIP_ENABLED_COURIERS']?.trim() ?? '');
+    if (!raw) return null;
+
+    const codes = new Set<string>();
+    for (const part of raw.split(',')) {
+      const clean = part.trim().toUpperCase();
+      if (!clean) continue;
+      const mapped = LEGACY_TO_BITESHIP_CODE[clean] ?? clean.toLowerCase();
+      if (mapped) codes.add(mapped);
+    }
+    return codes.size > 0 ? codes : null;
+  }
+
+  isBiteshipConfigured(): boolean {
+    return Boolean(this.getApiKey());
+  }
+
+  /**
+   * Memecah kode kurir/layanan seperti `GRAB__INSTANT_CAR`, `GOJEK__SAME_DAY`, `SICEPAT__BEST`,
+   * maupun kode lama `GOSEND` / `GRABEXPRESS` menjadi `{ baseProvider, courierCode, serviceCode }`.
+   */
+  parseCourierProvider(provider: CourierProvider): ParsedCourierProvider {
+    const clean = provider.trim().toUpperCase();
+    if (!clean || clean === 'SELF_PICKUP' || clean === 'BRANCH_DRIVER') {
+      return { baseProvider: clean, courierCode: null, serviceCode: null };
+    }
+
+    const [rawCompany, rawService] = clean.split('__');
+    const companyKey = (rawCompany ?? clean).trim();
+    const courierCode = LEGACY_TO_BITESHIP_CODE[companyKey] ?? companyKey.toLowerCase();
+    const baseProvider = courierCode.toUpperCase();
+    const serviceCode = rawService?.trim() ? rawService.trim().toLowerCase() : null;
+    return { baseProvider, courierCode, serviceCode };
+  }
+
+  resolveBiteshipCourierCode(provider: CourierProvider): string | null {
+    return this.parseCourierProvider(provider).courierCode;
+  }
+
+  isCourierEnabledInBiteshipAccount(provider: CourierProvider): boolean {
+    const { courierCode } = this.parseCourierProvider(provider);
+    if (!courierCode) return true; // Kurir lokal (SELF_PICKUP / BRANCH_DRIVER)
+    const enabled = this.getEnabledBiteshipCourierCodes();
+    if (!enabled) return true;
+    return enabled.has(courierCode);
+  }
+
+  private filterFallbackCatalog(enabledCodes: Set<string> | null): BiteshipCourierCatalogEntry[] {
+    if (!enabledCodes) return [...FALLBACK_THIRD_PARTY_CATALOG];
+    return FALLBACK_THIRD_PARTY_CATALOG.filter((entry) => enabledCodes.has(entry.courier_code));
+  }
+
+  /**
+   * Mengambil seluruh daftar kurir pihak ketiga & semua sub-layanannya dari Biteship (`GET /v1/couriers`),
+   * disaring sesuai `BITESHIP_ENABLED_COURIERS` bila dikonfigurasi (karena endpoint `/v1/couriers`
+   * Biteship adalah direktori global, bukan khusus paket/akun merchant).
    */
   async listThirdPartyCourierCatalog(): Promise<{
     biteship_live: boolean;
     couriers: BiteshipCourierCatalogEntry[];
   }> {
-    if (this.cachedCatalog && Date.now() < this.cachedCatalog.expiresAt) {
+    const apiKey = this.getApiKey();
+    const enabledCodes = this.getEnabledBiteshipCourierCodes();
+    const cacheKey = `${apiKey ? 'live' : 'fallback'}:${enabledCodes ? [...enabledCodes].sort().join(',') : '*'}`;
+
+    if (
+      this.cachedCatalog &&
+      this.cachedCatalog.cacheKey === cacheKey &&
+      Date.now() < this.cachedCatalog.expiresAt
+    ) {
       return {
         biteship_live: this.cachedCatalog.live,
         couriers: this.cachedCatalog.entries,
       };
     }
 
-    const apiKey = process.env['BITESHIP_API_KEY']?.trim();
     if (!apiKey) {
       return {
         biteship_live: false,
-        couriers: [...FALLBACK_THIRD_PARTY_CATALOG],
+        couriers: this.filterFallbackCatalog(enabledCodes),
       };
     }
 
@@ -147,8 +261,12 @@ export class CourierGatewayAdapterService {
       });
 
       if (!resp.ok) {
-        this.logger.warn({ status: resp.status }, 'Biteship GET /v1/couriers tidak merespons 2xx.');
-        return { biteship_live: false, couriers: [...FALLBACK_THIRD_PARTY_CATALOG] };
+        const errBody = await resp.text().catch(() => '');
+        this.logger.warn(
+          { status: resp.status, body: errBody.slice(0, 300) },
+          'Biteship GET /v1/couriers tidak merespons 2xx.',
+        );
+        return { biteship_live: false, couriers: this.filterFallbackCatalog(enabledCodes) };
       }
 
       const data = (await resp.json()) as {
@@ -163,53 +281,95 @@ export class CourierGatewayAdapterService {
         }>;
       };
 
-      const grouped = new Map<string, BiteshipCourierCatalogEntry>();
+      const grouped = new Map<
+        string,
+        {
+          provider: string;
+          courier_code: string;
+          courier_name: string;
+          servicesMap: Map<string, BiteshipCourierServiceEntry>;
+        }
+      >();
+
       for (const item of data.couriers ?? []) {
         const code = (item.courier_code ?? '').trim().toLowerCase();
         if (!code) continue;
-        const provider = code.toUpperCase();
+        if (enabledCodes && !enabledCodes.has(code)) continue;
 
+        const baseProvider = code.toUpperCase();
         const svcCode = (item.courier_service_code ?? '').trim().toLowerCase();
-        const isPreferredTier =
-          svcCode === 'instant' ||
-          svcCode === 'same_day' ||
-          svcCode === 'reg' ||
-          svcCode === 'ez' ||
-          !grouped.has(provider);
-        if (!isPreferredTier) continue;
+        if (!svcCode) continue;
 
-        const name = item.courier_name?.trim() || provider;
-        const svcName = item.courier_service_name?.trim() || '';
+        const name = item.courier_name?.trim() || baseProvider;
+        const svcName = item.courier_service_name?.trim() || svcCode.toUpperCase();
         const unitRaw = (item.shipment_duration_unit ?? '').trim().toLowerCase();
         const unitLabel = unitRaw === 'hours' ? 'jam' : unitRaw === 'days' ? 'hari' : unitRaw || '';
         const eta = item.shipment_duration_range?.trim()
           ? `${item.shipment_duration_range.trim()}${unitLabel ? ` ${unitLabel}` : ''}`
-          : 'Sesuai estimasi Biteship';
+          : 'Sesuai estimasi kurir';
 
-        grouped.set(provider, {
-          provider,
-          courier_code: code,
-          courier_name: name,
-          service_label: svcName ? `${name} — ${svcName}` : name,
-          eta_label: eta,
-          live_from_biteship: true,
-        });
+        let bucket = grouped.get(baseProvider);
+        if (!bucket) {
+          bucket = {
+            provider: baseProvider,
+            courier_code: code,
+            courier_name: name,
+            servicesMap: new Map<string, BiteshipCourierServiceEntry>(),
+          };
+          grouped.set(baseProvider, bucket);
+        }
+
+        if (!bucket.servicesMap.has(svcCode)) {
+          bucket.servicesMap.set(svcCode, {
+            provider: `${baseProvider}__${svcCode.toUpperCase()}`,
+            base_provider: baseProvider,
+            courier_code: code,
+            courier_name: name,
+            service_code: svcCode,
+            service_name: svcName,
+            service_label: `${name} — ${svcName}`,
+            eta_label: eta,
+            live_from_biteship: true,
+          });
+        }
       }
 
+      const liveEntries: BiteshipCourierCatalogEntry[] = Array.from(grouped.values()).map(
+        (bucket) => {
+          const services = Array.from(bucket.servicesMap.values());
+          const summaryNames = services
+            .slice(0, 4)
+            .map((s) => s.service_name)
+            .join(', ');
+          const extraCount = services.length > 4 ? ` +${services.length - 4}` : '';
+          return {
+            provider: bucket.provider,
+            courier_code: bucket.courier_code,
+            courier_name: bucket.courier_name,
+            service_label: bucket.courier_name,
+            eta_label: `${services.length} layanan: ${summaryNames}${extraCount}`,
+            live_from_biteship: true,
+            services,
+          };
+        },
+      );
+
       const entries =
-        grouped.size > 0 ? Array.from(grouped.values()) : [...FALLBACK_THIRD_PARTY_CATALOG];
+        liveEntries.length > 0 ? liveEntries : this.filterFallbackCatalog(enabledCodes);
+      const isLive = liveEntries.length > 0;
       this.cachedCatalog = {
+        cacheKey,
         expiresAt: Date.now() + BITESHIP_COURIERS_CACHE_TTL_MS,
-        live: grouped.size > 0,
+        live: isLive,
         entries,
       };
-      return { biteship_live: grouped.size > 0, couriers: entries };
+      return { biteship_live: isLive, couriers: entries };
     } catch (err) {
       this.logger.warn(
-        { err: err instanceof Error ? err.message : String(err) },
+        this.describeFetchError(err),
         'Gagal mengambil daftar kurir dari Biteship; menggunakan katalog fallback.',
       );
-      return { biteship_live: false, couriers: [...FALLBACK_THIRD_PARTY_CATALOG] };
+      return { biteship_live: false, couriers: this.filterFallbackCatalog(enabledCodes) };
     }
   }
 
@@ -231,7 +391,7 @@ export class CourierGatewayAdapterService {
       };
     }
 
-    const apiKey = process.env['BITESHIP_API_KEY']?.trim();
+    const apiKey = this.getApiKey();
     if (apiKey && q.length >= 2) {
       try {
         const url = `https://api.biteship.com/v1/maps/areas?countries=ID&input=${encodeURIComponent(q)}&type=single`;
@@ -293,7 +453,7 @@ export class CourierGatewayAdapterService {
         }
       } catch (err) {
         this.logger.warn(
-          { err: err instanceof Error ? err.message : String(err) },
+          this.describeFetchError(err),
           'Biteship GET /v1/maps/areas gagal; menggunakan fallback wilayah Indonesia.',
         );
       }
@@ -355,10 +515,12 @@ export class CourierGatewayAdapterService {
     destinationAreaId?: string | null;
     destinationPostalCode?: string | null;
     weightGrams: number;
-  }): Promise<{ price: number; etaLabel: string } | null> {
-    const apiKey = process.env['BITESHIP_API_KEY']?.trim();
-    const courierCode = this.resolveBiteshipCourierCode(params.courierProvider);
-    if (!apiKey || !courierCode) {
+    itemName?: string;
+    itemValue?: number;
+  }): Promise<{ price: number; etaLabel: string; serviceCode: string | null } | null> {
+    const apiKey = this.getApiKey();
+    const { courierCode, serviceCode } = this.parseCourierProvider(params.courierProvider);
+    if (!apiKey || !courierCode || !this.isCourierEnabledInBiteshipAccount(params.courierProvider)) {
       return null;
     }
 
@@ -374,14 +536,21 @@ export class CourierGatewayAdapterService {
       return null;
     }
 
+    const resolvedItemValue =
+      params.itemValue !== undefined &&
+      Number.isFinite(params.itemValue) &&
+      params.itemValue > 0
+        ? Math.max(1000, Math.round(params.itemValue))
+        : 10000;
+
     const body: Record<string, unknown> = {
       couriers: courierCode,
       items: [
         {
-          name: 'Produk Pawsnora',
+          name: params.itemName?.trim().slice(0, 120) || 'Produk Pesanan',
           weight: Math.max(100, params.weightGrams),
           quantity: 1,
-          value: 50000,
+          value: resolvedItemValue,
         },
       ],
     };
@@ -412,23 +581,44 @@ export class CourierGatewayAdapterService {
       });
 
       if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        this.logger.warn(
+          { status: resp.status, courier: courierCode, body: errBody.slice(0, 300) },
+          'Biteship POST /v1/rates/couriers tidak merespons 2xx.',
+        );
         return null;
       }
 
       const data = (await resp.json()) as {
-        pricing?: Array<{ price?: number; duration?: string }>;
+        pricing?: Array<{
+          courier_code?: string;
+          courier_service_code?: string;
+          courier_service_name?: string;
+          price?: number;
+          duration?: string;
+        }>;
       };
-      const first = data.pricing?.[0];
-      if (!first || typeof first.price !== 'number') {
+      const list = data.pricing ?? [];
+      if (list.length === 0) {
+        return null;
+      }
+
+      // Cocokkan tepat dengan sub-layanan yang dipilih pembeli (mis. instant_car / same_day / best / gokil / halu)
+      const matched = serviceCode
+        ? list.find((p) => (p.courier_service_code ?? '').trim().toLowerCase() === serviceCode)
+        : list[0];
+      const chosen = matched ?? (serviceCode ? null : list[0]);
+      if (!chosen || typeof chosen.price !== 'number') {
         return null;
       }
       return {
-        price: first.price,
-        etaLabel: first.duration?.trim() || 'Sesuai estimasi kurir',
+        price: chosen.price,
+        etaLabel: chosen.duration?.trim() || 'Sesuai estimasi kurir',
+        serviceCode: chosen.courier_service_code?.trim().toLowerCase() ?? serviceCode,
       };
     } catch (err) {
       this.logger.warn(
-        { err: err instanceof Error ? err.message : String(err) },
+        this.describeFetchError(err),
         'Biteship rates API gagal; fallback ke kalkulasi tarif lokal cabang.',
       );
       return null;
@@ -443,18 +633,68 @@ export class CourierGatewayAdapterService {
     originAddress: string;
     originAreaId?: string | null;
     originPostalCode?: string | null;
+    originLatitude?: number | null;
+    originLongitude?: number | null;
     destinationName: string;
     destinationPhone: string;
     destinationAddress: string;
     destinationAreaId?: string | null;
     destinationPostalCode?: string | null;
+    destinationLatitude?: number | null;
+    destinationLongitude?: number | null;
     pickupNotes?: string;
+    fallbackOrderValue?: number;
+    items?: Array<{
+      name: string;
+      value: number;
+      weight: number;
+      quantity: number;
+    }>;
   }): Promise<{ trackingNumber: string; externalOrderId: string; mode: 'LIVE' } | null> {
-    const apiKey = process.env['BITESHIP_API_KEY']?.trim();
-    const courierCode = this.resolveBiteshipCourierCode(params.courierProvider);
-    if (!apiKey || !courierCode) {
+    const apiKey = this.getApiKey();
+    const { courierCode, serviceCode } = this.parseCourierProvider(params.courierProvider);
+    if (!apiKey || !courierCode || !this.isCourierEnabledInBiteshipAccount(params.courierProvider)) {
       return null;
     }
+
+    const resolvedCourierType =
+      serviceCode || (courierCode === 'gojek' || courierCode === 'grab' ? 'instant' : 'reg');
+
+    const hasOriginCoordinate =
+      params.originLatitude != null &&
+      params.originLongitude != null &&
+      Number.isFinite(params.originLatitude) &&
+      Number.isFinite(params.originLongitude);
+
+    const hasDestinationCoordinate =
+      params.destinationLatitude != null &&
+      params.destinationLongitude != null &&
+      Number.isFinite(params.destinationLatitude) &&
+      Number.isFinite(params.destinationLongitude);
+
+    const fallbackItemValue =
+      params.fallbackOrderValue !== undefined &&
+      Number.isFinite(params.fallbackOrderValue) &&
+      params.fallbackOrderValue > 0
+        ? Math.max(1000, Math.round(params.fallbackOrderValue))
+        : 1000;
+
+    const shipmentItems =
+      params.items && params.items.length > 0
+        ? params.items.map((item) => ({
+            name: item.name.slice(0, 120) || `Produk ${params.orderNumber}`,
+            value: Math.max(1000, Math.round(item.value)),
+            weight: Math.max(100, Math.round(item.weight)),
+            quantity: Math.max(1, Math.round(item.quantity)),
+          }))
+        : [
+            {
+              name: `Pesanan ${params.orderNumber}`,
+              value: fallbackItemValue,
+              weight: 1000,
+              quantity: 1,
+            },
+          ];
 
     try {
       const resp = await fetch('https://api.biteship.com/v1/orders', {
@@ -472,6 +712,14 @@ export class CourierGatewayAdapterService {
           ...(params.originPostalCode
             ? { origin_postal_code: Number(params.originPostalCode) }
             : {}),
+          ...(hasOriginCoordinate
+            ? {
+                origin_coordinate: {
+                  latitude: params.originLatitude,
+                  longitude: params.originLongitude,
+                },
+              }
+            : {}),
           destination_contact_name: params.destinationName,
           destination_contact_phone: params.destinationPhone,
           destination_address: params.destinationAddress,
@@ -479,23 +727,29 @@ export class CourierGatewayAdapterService {
           ...(params.destinationPostalCode
             ? { destination_postal_code: Number(params.destinationPostalCode) }
             : {}),
+          ...(hasDestinationCoordinate
+            ? {
+                destination_coordinate: {
+                  latitude: params.destinationLatitude,
+                  longitude: params.destinationLongitude,
+                },
+              }
+            : {}),
           courier_company: courierCode,
-          courier_type: courierCode === 'gojek' || courierCode === 'grab' ? 'instant' : 'reg',
+          courier_type: resolvedCourierType,
           delivery_type: 'now',
-          order_note: params.pickupNotes || `Pesanan Pawsnora ${params.orderNumber}`,
-          items: [
-            {
-              name: `Pesanan ${params.orderNumber}`,
-              value: 50000,
-              weight: 1000,
-              quantity: 1,
-            },
-          ],
+          order_note: params.pickupNotes || `Pesanan ${params.originName} ${params.orderNumber}`,
+          items: shipmentItems,
         }),
         signal: AbortSignal.timeout(BITESHIP_TIMEOUT_MS),
       });
 
       if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        this.logger.warn(
+          { status: resp.status, courier: courierCode, body: errBody.slice(0, 300) },
+          'Biteship POST /v1/orders tidak merespons 2xx.',
+        );
         return null;
       }
 
@@ -513,7 +767,7 @@ export class CourierGatewayAdapterService {
       };
     } catch (err) {
       this.logger.warn(
-        { err: err instanceof Error ? err.message : String(err) },
+        this.describeFetchError(err),
         'Biteship create order gagal; fallback ke nomor resi lokal.',
       );
       return null;
@@ -521,15 +775,17 @@ export class CourierGatewayAdapterService {
   }
 
   verifyBiteshipWebhook(rawBody: string, signatureHeader?: string, queryToken?: string): boolean {
-    const secret = process.env['BITESHIP_WEBHOOK_SECRET']?.trim();
+    const secret = this.getWebhookSecret();
     if (!secret) {
-      if (process.env['NODE_ENV'] === 'production') {
-        this.logger.error(
-          'BITESHIP_WEBHOOK_SECRET belum dikonfigurasi pada produksi; menolak webhook Biteship (fail-closed).',
-        );
-        return false;
+      const nodeEnv = this.config ? this.config.get('NODE_ENV') : process.env['NODE_ENV'];
+      if (nodeEnv === 'test') {
+        return true;
       }
-      return true;
+      this.logger.error(
+        { nodeEnv: nodeEnv ?? 'undefined' },
+        'BITESHIP_WEBHOOK_SECRET belum dikonfigurasi; menolak webhook Biteship (fail-closed).',
+      );
+      return false;
     }
 
     const token = (queryToken ?? '').trim();

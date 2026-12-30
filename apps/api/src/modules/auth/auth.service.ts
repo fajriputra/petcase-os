@@ -321,48 +321,28 @@ export class AuthService {
   }
 
   async resendVerificationPublic(dto: ResendVerificationPublicDto) {
+    const genericResponse = {
+      sent: true,
+      message:
+        'Jika email terdaftar dan belum terverifikasi, kami telah mengirimkan tautan verifikasi ke alamat email tersebut.',
+    };
     const email = dto.email.trim().toLowerCase();
     const res = await this.prisma.queryGlobal<ResendVerificationPublicQueryRow>(
       RESEND_VERIFICATION_PUBLIC_SELECT_USERS_SQL,
       [email],
     );
     const u = res.rows[0];
-    if (!u) {
-      throw new DomainException({
-        status: HttpStatus.NOT_FOUND,
-        code: 'RESOURCE_NOT_FOUND',
-        message:
-          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
-      });
+    if (!u || !u.is_active || u.email_verified_at) {
+      return genericResponse;
     }
-    if (!u.is_active) {
-      throw new DomainException({
-        status: HttpStatus.FORBIDDEN,
-        code: 'FORBIDDEN',
-        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
-      });
-    }
-    if (u.email_verified_at) {
-      return {
-        already_verified: true,
-        sent: false,
-        message: 'Email ini sudah terverifikasi. Silakan langsung masuk.',
-      };
-    }
-    const result = await this.accountEmail.sendVerification(u.id, u.email, u.full_name, {
-      planCode: dto.plan_code,
-      billingInterval: dto.billing_interval,
-      accountType: u.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'business',
-    });
-    if (result.cooldown) {
-      throw new DomainException({
-        status: HttpStatus.TOO_MANY_REQUESTS,
-        code: 'RATE_LIMITED',
-        message:
-          'Email verifikasi baru saja dikirim. Tunggu sekitar 1 menit sebelum mengirim ulang.',
-      });
-    }
-    return { already_verified: false, sent: result.sent };
+    await this.accountEmail
+      .sendVerification(u.id, u.email, u.full_name, {
+        planCode: dto.plan_code,
+        billingInterval: dto.billing_interval,
+        accountType: u.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'business',
+      })
+      .catch(() => undefined);
+    return genericResponse;
   }
 
   async resendVerification(auth: AuthContext) {
@@ -769,20 +749,14 @@ export class AuthService {
       [email],
     );
     const user = userRes.rows[0];
-    if (!user) {
-      throw new DomainException({
-        status: HttpStatus.NOT_FOUND,
-        code: 'RESOURCE_NOT_FOUND',
-        message:
-          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
-      });
+    if (user) {
+      void this.accountEmail.sendPasswordReset(user.id, user.email).catch(() => undefined);
     }
-
-    void this.accountEmail.sendPasswordReset(user.id, user.email).catch(() => undefined);
 
     return {
       accepted: true,
-      message: 'Tautan pengaturan ulang kata sandi telah dikirim ke email Anda.',
+      message:
+        'Jika email tersebut terdaftar dan aktif, tautan pengaturan ulang kata sandi telah dikirim ke email Anda.',
     };
   }
 
@@ -1554,28 +1528,38 @@ export class AuthService {
     meta: AuthActionMeta,
   ): Promise<UserPasskeyView> {
     const challengeKey = `auth:passkey:reg:${auth.userId}`;
-    const stored = await this.getEphemeralJson<PasskeyChallengePayload>(challengeKey);
-    const isProd = this.config.get('NODE_ENV') === 'production';
+    const stored = await this.consumeEphemeralJson<PasskeyChallengePayload>(challengeKey);
+    if (!stored) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Sesi challenge Passkey sudah kedaluwarsa. Silakan ulangi pendaftaran Passkey.',
+      });
+    }
+    const isTestEnv = this.config.get('NODE_ENV') === 'test';
 
     let credentialId = dto.credential_id?.trim() ?? '';
     let publicKey = dto.public_key?.trim() ?? '';
     let transports = dto.transports?.length ? dto.transports : ['internal'];
 
     if (dto.attestation_response) {
-      if (!stored) {
+      let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
+      try {
+        verification = await verifyRegistrationResponse({
+          response: dto.attestation_response as unknown as RegistrationResponseJSON,
+          expectedChallenge: stored.challenge,
+          expectedOrigin: this.resolveWebAuthnExpectedOrigins(),
+          expectedRPID: this.resolveWebAuthnRpId(),
+          requireUserVerification: false,
+        });
+      } catch (err) {
+        if (err instanceof DomainException) throw err;
         throw new DomainException({
           status: HttpStatus.BAD_REQUEST,
           code: 'VALIDATION_ERROR',
-          message: 'Sesi challenge Passkey sudah kedaluwarsa. Silakan ulangi pendaftaran Passkey.',
+          message: 'Verifikasi kriptografi registrasi Passkey gagal.',
         });
       }
-      const verification = await verifyRegistrationResponse({
-        response: dto.attestation_response as unknown as RegistrationResponseJSON,
-        expectedChallenge: stored.challenge,
-        expectedOrigin: this.resolveWebAuthnExpectedOrigins(),
-        expectedRPID: this.resolveWebAuthnRpId(),
-        requireUserVerification: false,
-      });
       if (!verification.verified || !verification.registrationInfo) {
         throw new DomainException({
           status: HttpStatus.BAD_REQUEST,
@@ -1591,14 +1575,14 @@ export class AuthService {
         transports = verification.registrationInfo.credential.transports;
       }
     } else {
-      if (isProd) {
+      if (!isTestEnv) {
         throw new DomainException({
           status: HttpStatus.BAD_REQUEST,
           code: 'VALIDATION_ERROR',
-          message: 'Bukti attestation WebAuthn wajib disertakan pada lingkungan produksi.',
+          message: 'Bukti attestation WebAuthn wajib disertakan untuk pendaftaran Passkey.',
         });
       }
-      if (dto.challenge && stored && dto.challenge !== stored.challenge) {
+      if (!dto.challenge || dto.challenge !== stored.challenge) {
         throw new DomainException({
           status: HttpStatus.BAD_REQUEST,
           code: 'VALIDATION_ERROR',
@@ -1612,10 +1596,6 @@ export class AuthService {
           message: 'Data kredensial Passkey tidak lengkap.',
         });
       }
-    }
-
-    if (stored) {
-      await this.deleteEphemeral(challengeKey);
     }
 
     const existing = await this.prisma.queryGlobal<VerifyPasskeyRegisterQueryRow>(
@@ -1719,7 +1699,7 @@ export class AuthService {
     const webauthnOptions = await generateAuthenticationOptions({
       rpID,
       timeout: 300_000,
-      userVerification: 'preferred',
+      userVerification: 'required',
       allowCredentials: allowCredentials.map((c) => ({
         id: c.id,
         transports: c.transports as AuthenticatorTransport[] | undefined,
@@ -1736,7 +1716,7 @@ export class AuthService {
       challenge: webauthnOptions.challenge,
       rp_id: rpID,
       timeout: 300_000,
-      user_verification: 'preferred',
+      user_verification: 'required',
       allow_credentials: allowCredentials,
       webauthn_options: webauthnOptions as unknown as Record<string, unknown>,
     };
@@ -1771,6 +1751,14 @@ export class AuthService {
       });
     }
 
+    if (row.principal_type === 'PLATFORM_ADMIN') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Akun Pemilik SaaS wajib masuk menggunakan kata sandi dan MFA TOTP.',
+      });
+    }
+
     let nextCounter: number | null = null;
     let passkeyUserVerified = false;
     if (assertion) {
@@ -1779,32 +1767,41 @@ export class AuthService {
         this.tryExtractChallengeFromClientData(assertion.response?.clientDataJSON ?? '');
       const challengeKey = challengeFromClient ? `auth:passkey:login:${challengeFromClient}` : null;
       const stored = challengeKey
-        ? await this.getEphemeralJson<PasskeyChallengePayload>(challengeKey)
+        ? await this.consumeEphemeralJson<PasskeyChallengePayload>(challengeKey)
         : null;
-      if (!stored || !challengeKey) {
+      if (!stored) {
         throw new DomainException({
           status: HttpStatus.UNAUTHORIZED,
           code: 'UNAUTHENTICATED',
           message: 'Sesi challenge Passkey sudah kedaluwarsa. Coba masuk kembali.',
         });
       }
-      await this.deleteEphemeral(challengeKey);
 
-      const verification = await verifyAuthenticationResponse({
-        response: assertion,
-        expectedChallenge: stored.challenge,
-        expectedOrigin: this.resolveWebAuthnExpectedOrigins(),
-        expectedRPID: this.resolveWebAuthnRpId(),
-        credential: {
-          id: row.credential_id,
-          publicKey: Buffer.from(row.public_key, 'base64url'),
-          counter: Number(row.counter ?? 0),
-          transports: Array.isArray(row.transports_json)
-            ? (row.transports_json.map((t) => String(t)) as AuthenticatorTransport[])
-            : undefined,
-        },
-        requireUserVerification: false,
-      });
+      let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
+      try {
+        verification = await verifyAuthenticationResponse({
+          response: assertion,
+          expectedChallenge: stored.challenge,
+          expectedOrigin: this.resolveWebAuthnExpectedOrigins(),
+          expectedRPID: this.resolveWebAuthnRpId(),
+          credential: {
+            id: row.credential_id,
+            publicKey: Buffer.from(row.public_key, 'base64url'),
+            counter: Number(row.counter ?? 0),
+            transports: Array.isArray(row.transports_json)
+              ? (row.transports_json.map((t) => String(t)) as AuthenticatorTransport[])
+              : undefined,
+          },
+          requireUserVerification: true,
+        });
+      } catch (err) {
+        if (err instanceof DomainException) throw err;
+        throw new DomainException({
+          status: HttpStatus.UNAUTHORIZED,
+          code: 'UNAUTHENTICATED',
+          message: 'Verifikasi tanda tangan Passkey tidak valid.',
+        });
+      }
 
       if (!verification.verified) {
         throw new DomainException({
@@ -1827,12 +1824,25 @@ export class AuthService {
       if (dto.client_data_json) {
         const parsedChallenge = this.tryExtractChallengeFromClientData(dto.client_data_json);
         if (parsedChallenge) {
-          const key = `auth:passkey:login:${parsedChallenge}`;
-          const stored = await this.getEphemeralJson<PasskeyChallengePayload>(key);
-          if (stored) {
-            await this.deleteEphemeral(key);
-          }
+          await this.consumeEphemeralJson<PasskeyChallengePayload>(
+            `auth:passkey:login:${parsedChallenge}`,
+          );
         }
+      }
+    }
+
+    if (!passkeyUserVerified) {
+      const mfaRes = await this.prisma.queryGlobal<RegisterQueryRow>(LOGIN_SELECT_MFA_FACTORS_SQL, [
+        row.user_id,
+      ]);
+      if (mfaRes.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          subCode: 'MFA_REQUIRED',
+          message:
+            'Verifikasi pengguna Passkey (biometrik/PIN) wajib aktif untuk akun yang dilindungi MFA.',
+        });
       }
     }
 
@@ -1951,22 +1961,6 @@ export class AuthService {
     await this.cache.setJson(key, value, ttlSeconds);
   }
 
-  private async getEphemeralJson<T>(key: string): Promise<T | null> {
-    const fromRedis = await this.cache.getJson<T>(key);
-    if (fromRedis !== null) {
-      return fromRedis;
-    }
-    const local = this.memoryEphemeralStore.get(key);
-    if (!local) {
-      return null;
-    }
-    if (local.expiresAt <= Date.now()) {
-      this.memoryEphemeralStore.delete(key);
-      return null;
-    }
-    return local.value as T;
-  }
-
   async listDeviceTokens(auth: AuthContext) {
     const res = await this.prisma.queryGlobal<{
       id: string;
@@ -2044,10 +2038,5 @@ export class AuthService {
       return null;
     }
     return local.value as T;
-  }
-
-  private async deleteEphemeral(key: string): Promise<void> {
-    this.memoryEphemeralStore.delete(key);
-    await this.cache.deleteKey(key);
   }
 }

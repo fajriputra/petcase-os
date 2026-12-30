@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, ImagePlus, Loader2, MessageSquare, Send } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -12,7 +12,7 @@ import { useServerInfiniteList } from '@/hooks/use-server-infinite-list';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatEnumLabel } from '@/lib/format';
-import { readFileAsDataUrl, resolveApiMediaUrl } from '@/lib/media-url';
+import { readFileAsDataUrl, resolveSafeChatAttachmentUrl } from '@/lib/media-url';
 import { toast } from '@/stores/toast.store';
 import type { BranchChatInnerProps, ChatThreadDetailResponse, ChatThreadRow } from './chat.types';
 
@@ -22,6 +22,11 @@ export function BranchChatInner({ orgId, branchId, canManage }: BranchChatInnerP
   const [replyBody, setReplyBody] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setSelectedId('');
+    setReplyBody('');
+  }, [branchId]);
 
   const threadsFeed = useServerInfiniteList<ChatThreadRow>({
     queryKey: ['chat', orgId, branchId, 'threads'],
@@ -230,7 +235,7 @@ export function BranchChatInner({ orgId, branchId, canManage }: BranchChatInnerP
                 </div>
               )}
               {chronologicalMessages.map((m) => {
-                const imgSrc = resolveApiMediaUrl(m.attachment_url);
+                const imgSrc = resolveSafeChatAttachmentUrl(m.attachment_url);
                 return (
                   <div
                     key={m.id}
@@ -245,7 +250,12 @@ export function BranchChatInner({ orgId, branchId, canManage }: BranchChatInnerP
                       {m.sender_name} ({formatEnumLabel(m.sender_role)})
                     </p>
                     {imgSrc && (
-                      <a href={imgSrc} target="_blank" rel="noreferrer" className="mt-2 block">
+                      <a
+                        href={imgSrc}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 block"
+                      >
                         <img
                           src={imgSrc}
                           alt="Lampiran foto percakapan"

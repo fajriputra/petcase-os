@@ -16,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { detectMimeFromMagicBytes } from '../files/files.constants';
 import { stripImageMetadata } from '../files/image-sanitizer.util';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
+import type { TransactionalEmailParams } from '../notifications/auto-notification.types';
 import { RealtimeService } from '../realtime/realtime.service';
 import type {
   CreatePortalChatThreadDto,
@@ -61,6 +62,7 @@ import type {
 @Injectable()
 export class ChatService {
   private static readonly CHAT_MEDIA_TTL_SECONDS = 24 * 60 * 60;
+  private static readonly CHAT_MEDIA_URL_REGEX = /^\/api\/v1\/chat\/media\/([A-Za-z0-9._-]+)$/;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -77,7 +79,7 @@ export class ChatService {
   ): Promise<ChatThreadView[] | EnvelopedPayload<ChatThreadView[]>> {
     const user = await this.loadUserContact(auth.userId);
     const { rows, meta } = await this.prisma.withPortalUserTransaction(
-      { userId: user.id, email: user.email, phone: user.phone },
+      this.buildPortalRlsContext(user),
       async (client) =>
         queryPaginatedRows<Record<string, unknown>>(
           client,
@@ -124,7 +126,7 @@ export class ChatService {
 
     const threadType: ChatThreadType = dto.thread_type ?? 'GENERAL';
     const linkedCustomers = await this.prisma.withPortalUserTransaction(
-      { userId: user.id, email: user.email, phone: user.phone },
+      this.buildPortalRlsContext(user),
       async (client) => {
         const custRes = await client.query<CreatePortalThreadQueryRow2>(
           CHAT_FIND_PORTAL_CUSTOMER_IN_ORG_SQL,
@@ -165,7 +167,7 @@ export class ChatService {
     }
 
     const { threadRow, messageRow } = await this.prisma.withPortalUserTransaction(
-      { userId: user.id, email: user.email, phone: user.phone },
+      this.buildPortalRlsContext(user),
       async (client) => {
         const insertedThread = await client.query<Record<string, unknown>>(CHAT_INSERT_THREAD_SQL, [
           target.organization_id,
@@ -250,7 +252,7 @@ export class ChatService {
       maxPageSize: 100,
     });
     const { threadRow, messageRows, meta } = await this.prisma.withPortalUserTransaction(
-      { userId: user.id, email: user.email, phone: user.phone },
+      this.buildPortalRlsContext(user),
       async (client) => {
         const threadRes = await client.query<Record<string, unknown>>(
           CHAT_GET_PORTAL_THREAD_BY_ID_SQL,
@@ -313,7 +315,7 @@ export class ChatService {
   ): Promise<ChatMessageView> {
     const user = await this.loadUserContact(auth.userId);
     const { messageView, organizationId, branchId } = await this.prisma.withPortalUserTransaction(
-      { userId: user.id, email: user.email, phone: user.phone },
+      this.buildPortalRlsContext(user),
       async (client) => {
         const threadRes = await client.query<Record<string, unknown>>(
           CHAT_GET_PORTAL_THREAD_BY_ID_SQL,
@@ -335,14 +337,21 @@ export class ChatService {
           });
         }
 
+        const threadOrgId = String(thread.organization_id);
+        const validatedAttachmentUrl = this.validateThreadAttachmentUrl(
+          dto.attachment_url,
+          threadOrgId,
+          threadId,
+        );
+
         const msgRes = await client.query<Record<string, unknown>>(CHAT_INSERT_MESSAGE_SQL, [
-          String(thread.organization_id),
+          threadOrgId,
           threadId,
           user.id,
           'CUSTOMER',
           user.full_name,
           dto.body.trim(),
-          dto.attachment_url?.trim() ?? null,
+          validatedAttachmentUrl,
         ]);
         await client.query(CHAT_TOUCH_THREAD_ON_CUSTOMER_MESSAGE_SQL, [threadId]);
 
@@ -413,7 +422,24 @@ export class ChatService {
               to: target.admin_email,
               subject: `${label} dari ${senderName} — ${target.branch_name}`,
               heading: `${label} dari pemilik anabul (${senderName})`,
-              body: `Ada pesan baru dari ${senderName} di ${target.branch_name}. Demi menjaga privasi konsultasi, silakan buka Dashboard Bisnis Pawsnora untuk membaca dan membalas.`,
+              body: `Ada pesan baru dari ${senderName} di ${target.branch_name}. Demi menjaga privasi konsultasi, silakan buka Dashboard ${target.organization_name} untuk membaca dan membalas.`,
+              brandName: target.organization_name,
+              brandSubtitle: target.branch_name,
+              badge: {
+                text: isNewThread ? 'CHAT BARU MASUK' : 'PESAN PELANGGAN BARU',
+                tone: 'info' as const,
+              },
+              details: [
+                { label: 'Pengirim', value: senderName, emphasize: true },
+                { label: 'Cabang Tujuan', value: target.branch_name },
+                { label: 'Aktivitas', value: label },
+                { label: 'Kanal', value: 'Chat & Konsultasi Portal Anabul' },
+              ],
+              noticeBox: {
+                tone: 'info' as const,
+                title: 'Privasi Konsultasi Terjaga',
+                text: 'Isi pesan tidak ditampilkan dalam email demi melindungi privasi percakapan dan data klinis pelanggan. Buka Dashboard Bisnis untuk membalas.',
+              },
               actionLabel: 'Buka Chat & Konsultasi',
               actionUrl: `${this.autoNotify.webBaseUrl}/org/${target.organization_slug}/chat`,
             }
@@ -552,6 +578,12 @@ export class ChatService {
           });
         }
 
+        const validatedAttachmentUrl = this.validateThreadAttachmentUrl(
+          dto.attachment_url,
+          orgId,
+          threadId,
+        );
+
         const msgRes = await client.query<Record<string, unknown>>(CHAT_INSERT_MESSAGE_SQL, [
           orgId,
           threadId,
@@ -559,7 +591,7 @@ export class ChatService {
           senderRole,
           auth.fullName,
           dto.body.trim(),
-          dto.attachment_url?.trim() ?? null,
+          validatedAttachmentUrl,
         ]);
         await client.query(CHAT_TOUCH_THREAD_ON_STAFF_MESSAGE_SQL, [orgId, threadId]);
         await client.query(CHAT_MARK_CUSTOMER_MESSAGES_READ_BY_STAFF_SQL, [orgId, threadId]);
@@ -587,17 +619,15 @@ export class ChatService {
         const targetPortalUserId = threadRow.portal_user_id
           ? String(threadRow.portal_user_id)
           : null;
-        let customerReplyEmail: {
-          to: string;
-          subject: string;
-          heading: string;
-          body: string;
-        } | null = null;
+        let customerReplyEmail: TransactionalEmailParams | null = null;
 
         let recipientName = 'Pemilik Anabul';
         let recipientPhone: string | null = null;
         let recipientEmail: string | null = null;
-        let branchLabel = threadRow.branch_name ? String(threadRow.branch_name) : 'cabang kami';
+        const orgLabel = threadRow.organization_name ? String(threadRow.organization_name) : null;
+        let branchLabel = threadRow.branch_name
+          ? String(threadRow.branch_name)
+          : (orgLabel ?? 'cabang kami');
 
         if (customerId) {
           const contact = await this.autoNotify.findCustomerContactInTx(client, {
@@ -628,9 +658,10 @@ export class ChatService {
           }
         }
 
+        const resolvedBrand = orgLabel ?? branchLabel;
         if (recipientPhone || recipientEmail) {
           // Pesan aman tanpa isi teks mentah (melindungi privasi chat telemedicine & PII)
-          const msg = `Halo ${recipientName}, ${auth.fullName} dari ${branchLabel} telah membalas percakapan Anda. Buka Portal Anabul Pawsnora untuk membaca dan melanjutkan percakapan.`;
+          const msg = `Halo ${recipientName}, ${auth.fullName} dari ${branchLabel} telah membalas percakapan Anda. Buka Portal Anabul untuk membaca dan melanjutkan percakapan.`;
           const waInserted = recipientPhone
             ? await this.autoNotify.enqueueWhatsappInTx(client, {
                 organizationId: orgId,
@@ -655,11 +686,28 @@ export class ChatService {
             });
           }
           if (recipientEmail && emailAllowed) {
+            const subjectSuffix =
+              orgLabel && orgLabel !== branchLabel ? ` — ${orgLabel}` : '';
             customerReplyEmail = {
               to: recipientEmail,
-              subject: `Balasan Pesan dari ${branchLabel} — Pawsnora`,
+              subject: `Balasan Pesan dari ${branchLabel}${subjectSuffix}`,
               heading: `${auth.fullName} membalas pesan Anda`,
               body: msg,
+              brandName: resolvedBrand,
+              brandSubtitle: branchLabel,
+              badge: { text: 'BALASAN CHAT', tone: 'forest' },
+              details: [
+                { label: 'Dibalas Oleh', value: auth.fullName, emphasize: true },
+                { label: 'Cabang', value: branchLabel },
+                { label: 'Penerima', value: recipientName },
+                { label: 'Kanal', value: 'Chat & Konsultasi Portal Anabul' },
+              ],
+              noticeBox: {
+                tone: 'info',
+                title: 'Privasi Percakapan',
+                text: 'Demi menjaga kerahasiaan konsultasi kesehatan anabul Anda, isi pesan hanya dapat dibaca setelah masuk ke Portal Anabul.',
+              },
+              actionLabel: 'Baca & Balas di Portal Anabul',
             };
           }
         }
@@ -770,7 +818,7 @@ export class ChatService {
   ): Promise<{ attachment_url: string; mime_type: string; size_bytes: number }> {
     const user = await this.loadUserContact(auth.userId);
     const orgId = await this.prisma.withPortalUserTransaction(
-      { userId: user.id, email: user.email, phone: user.phone },
+      this.buildPortalRlsContext(user),
       async (client) => {
         const res = await client.query<Record<string, unknown>>(CHAT_GET_PORTAL_THREAD_BY_ID_SQL, [
           threadId,
@@ -909,16 +957,67 @@ export class ChatService {
     };
   }
 
-  private refreshAttachmentUrl(rawUrl: string | null): string | null {
-    if (!rawUrl) return null;
-    const prefix = '/api/v1/chat/media/';
-    if (!rawUrl.startsWith(prefix)) return rawUrl;
-    const token = rawUrl.slice(prefix.length);
+  private buildExpectedChatMediaPrefix(organizationId: string, threadId: string): string {
+    const cleanResource = `chat_${threadId}`.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+    return `org/${organizationId}/${cleanResource}/`;
+  }
+
+  private validateThreadAttachmentUrl(
+    rawUrl: string | undefined | null,
+    organizationId: string,
+    threadId: string,
+  ): string | null {
+    const trimmed = rawUrl?.trim();
+    if (!trimmed) return null;
+    const match = trimmed.match(ChatService.CHAT_MEDIA_URL_REGEX);
+    if (!match || !match[1]) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'URL lampiran chat tidak valid.',
+      });
+    }
+    let parsed: { k: string; m: string; exp?: number };
     try {
-      const parsed = this.verifyChatMediaToken(token, { ignoreExpiry: true });
-      return `${prefix}${this.signChatMediaToken(parsed.k, parsed.m)}`;
+      parsed = this.verifyChatMediaToken(match[1]);
+    } catch (err) {
+      if (err instanceof DomainException && err.getStatus() === HttpStatus.FORBIDDEN) {
+        throw err;
+      }
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Token lampiran foto chat tidak valid.',
+      });
+    }
+    const expectedPrefix = this.buildExpectedChatMediaPrefix(organizationId, threadId);
+    if (parsed.k.includes('..') || !parsed.k.startsWith(expectedPrefix)) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Lampiran foto tidak berasal dari percakapan ini.',
+      });
+    }
+    return trimmed;
+  }
+
+  private refreshAttachmentUrl(
+    rawUrl: string | null,
+    organizationId: string,
+    threadId: string,
+  ): string | null {
+    if (!rawUrl) return null;
+    const match = rawUrl.trim().match(ChatService.CHAT_MEDIA_URL_REGEX);
+    if (!match || !match[1]) return null;
+    try {
+      const parsed = this.verifyChatMediaToken(match[1], { ignoreExpiry: true });
+      const expectedPrefix = this.buildExpectedChatMediaPrefix(organizationId, threadId);
+      if (parsed.k.includes('..') || !parsed.k.startsWith(expectedPrefix)) {
+        return null;
+      }
+      return `/api/v1/chat/media/${this.signChatMediaToken(parsed.k, parsed.m)}`;
     } catch {
-      return rawUrl;
+      return null;
     }
   }
 
@@ -980,6 +1079,14 @@ export class ChatService {
       attachment_url: `/api/v1/chat/media/${signedToken}`,
       mime_type: detectedMime,
       size_bytes: sanitized.buffer.length,
+    };
+  }
+
+  private buildPortalRlsContext(user: LoadUserContactQueryRow) {
+    return {
+      userId: user.id,
+      email: user.email_verified_at ? user.email : null,
+      phone: user.phone_verified_at ? user.phone : null,
     };
   }
 
@@ -1056,16 +1163,20 @@ export class ChatService {
   }
 
   private mapMessageRow(row: Record<string, unknown>): ChatMessageView {
+    const organizationId = String(row.organization_id);
+    const threadId = String(row.thread_id);
     return {
       id: String(row.id),
-      organization_id: String(row.organization_id),
-      thread_id: String(row.thread_id),
+      organization_id: organizationId,
+      thread_id: threadId,
       sender_user_id: row.sender_user_id ? String(row.sender_user_id) : null,
       sender_role: String(row.sender_role) as ChatSenderRole,
       sender_name: String(row.sender_name),
       body: String(row.body),
       attachment_url: this.refreshAttachmentUrl(
         row.attachment_url ? String(row.attachment_url) : null,
+        organizationId,
+        threadId,
       ),
       read_at: row.read_at ? new Date(String(row.read_at)).toISOString() : null,
       created_at: new Date(String(row.created_at)).toISOString(),

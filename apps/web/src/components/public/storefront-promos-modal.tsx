@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { formatApproxDistanceKm } from '@/components/public/branch-interactive-map.utils';
 import type { PublicPromoVoucher } from '@/components/public/public.types';
 import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiRequest } from '@/lib/api-client';
@@ -198,12 +199,12 @@ export function StorefrontPromosModal({
               </div>
             </div>
           ) : items.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-line bg-white p-8 text-center">
-              <p className="text-sm font-semibold text-ink">Promo tidak ditemukan</p>
-              <p className="mt-1 text-xs text-ink-soft">
-                Coba ubah kata kunci pencarian Anda untuk melihat voucher aktif lainnya.
-              </p>
-            </div>
+            <EmptyState
+              compact
+              icon={<Tag className="h-5 w-5" aria-hidden="true" />}
+              title="Promo tidak ditemukan"
+              description="Coba ubah kata kunci pencarian Anda untuk melihat voucher aktif lainnya."
+            />
           ) : (
             <>
               {items.map((promo) => {

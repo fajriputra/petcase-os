@@ -19,8 +19,14 @@ export class StockReservationsController {
   @Get()
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('inventory.stock.read')
-  list(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {
-    return this.reservations.list(auth, status);
+  list(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.reservations.list(auth, status, { q, page, page_size: pageSize });
   }
 
   @Post()

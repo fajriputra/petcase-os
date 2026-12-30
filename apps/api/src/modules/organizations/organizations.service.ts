@@ -5,8 +5,21 @@ import {
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  buildPaginationMeta,
+  parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
+} from '../../common/http/pagination.util';
+import {
+  abbreviateCodeSegment,
+  generateUniqueCodeInTx,
+  normalizeManualCode,
+} from '../../common/utils/code-generator.util';
+import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { CLINICAL_OWNER_RESOURCE_TYPES } from '../files/files.constants';
 import { FilesService } from '../files/files.service';
 import { RbacService } from '../rbac/rbac.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
@@ -20,8 +33,21 @@ import type {
   UpdateBranchStaticQrisDto,
   UpdateDepartmentDto,
   UpdateOrganizationDto,
+  UpdateOrganizationLogoDto,
 } from './organizations.dto';
 import {
+  ALLOWED_ORG_LOGO_MIMES,
+  assertValidCoordinates,
+  assertValidCurrencyCodeWithCatalog,
+  assertValidIanaTimezone,
+  assertValidIsoCalendarDate,
+  assertValidLocale,
+  assertValidNpwp,
+  assertValidPhoneNumber,
+  assertValidTrimmedName,
+} from './organizations.validators';
+import {
+  CHECK_ORG_HAS_TRANSACTIONS_SQL,
   CHECK_USER_HAS_MEMBERSHIP_SQL,
   CREATE_BRANCH_INSERT_BRANCHES_SQL,
   CREATE_BRANCH_SELECT_BRANCHES_2_SQL,
@@ -42,10 +68,6 @@ import {
   FIND_PRIMARY_BRANCH_ID_SQL,
   GET_CURRENT_ORGANIZATION_SELECT_ORGANIZATIONS_SQL,
   GET_OPERATING_HOURS_SELECT_BRANCH_OPERATING_HOURS_SQL,
-  LIST_BRANCHES_ALL_SQL,
-  LIST_BRANCHES_EXPLICIT_SQL,
-  LIST_DEPARTMENTS_SELECT_DEPARTMENTS_SQL,
-  LIST_HOLIDAYS_SELECT_BRANCH_HOLIDAYS_SQL,
   LOCK_USER_FOR_ORG_CREATION_SQL,
   OVERVIEW_APPOINTMENTS_TODAY_BY_BRANCH_SQL,
   OVERVIEW_COUNT_ACTIVE_STAFF_SQL,
@@ -59,6 +81,8 @@ import {
   OVERVIEW_OPEN_INVOICES_BY_BRANCH_SQL,
   OVERVIEW_REVENUE_30D_BY_BRANCH_SQL,
   REPLACE_OPERATING_HOURS_INSERT_BRANCH_OPERATING_HOURS_SQL,
+  SELECT_ACTIVE_CURRENCIES_SQL,
+  SELECT_FILE_ASSET_LOCK_STATUS_SQL,
   SET_AUTH_USER_SCOPE_SQL,
   SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL,
   SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL,
@@ -69,10 +93,15 @@ import {
   UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATION_LOCALIZATIONS_SQL,
   UPDATE_DEPARTMENT_SELECT_DEPARTMENTS_SQL,
   UPDATE_DEPARTMENT_UPDATE_DEPARTMENTS_SQL,
+  UPDATE_ORGANIZATION_LOGO_SQL,
   UPSERT_PRIMARY_BRANCH_SQL,
+  buildListBranchesSql,
+  buildListDepartmentsSql,
+  buildListHolidaysSql,
 } from './organizations.queries';
 import type {
   BranchOperationalRollupView,
+  CheckOrgTransactionsRow,
   CreateBranchQueryRow,
   CreateBranchQueryRow2,
   CreateBranchQueryRow3,
@@ -97,6 +126,7 @@ import type {
   UpdateBranchQueryRow,
   UpdateBranchStaticQrisQueryRow,
   UpdateDepartmentQueryRow,
+  UpdateOrganizationLogoRow,
 } from './organizations.types';
 
 /**
@@ -142,10 +172,14 @@ export class OrganizationsService {
     const countryCode = (dto.country_code ?? 'ID').toUpperCase();
     const locale = dto.locale ?? 'id-ID';
     const timezone = dto.timezone ?? 'Asia/Jakarta';
-    const currencyCode = (dto.currency_code ?? 'IDR').toUpperCase();
+    const rawCurrencyCode = (dto.currency_code ?? 'IDR').toUpperCase();
     const defaultBranchName = dto.default_branch_name?.trim() || 'Cabang Utama';
 
     return this.prisma.withGlobalTransaction(async (client) => {
+      const curRes = await client.query<{ code: string }>(SELECT_ACTIVE_CURRENCIES_SQL);
+      const dbCurrencySet = new Set(curRes.rows.map((r) => r.code.trim().toUpperCase()));
+      const currencyCode = assertValidCurrencyCodeWithCatalog(rawCurrencyCode, dbCurrencySet);
+
       // Kunci baris pengguna + verifikasi ulang di dalam transaksi agar double-submit paralel tetap 1 akun = 1 bisnis
       await client.query(LOCK_USER_FOR_ORG_CREATION_SQL, [auth.userId]);
       await client.query(SET_AUTH_USER_SCOPE_SQL, [auth.userId]);
@@ -307,6 +341,7 @@ export class OrganizationsService {
         locale: row.locale,
         timezone: row.timezone,
         currency_code: row.currency_code,
+        logo_file_asset_id: row.logo_file_asset_id ?? null,
         localization: {
           blind_stock_opname: row.blind_stock_opname ?? true,
           is_tax_registered: row.is_tax_registered ?? false,
@@ -325,29 +360,89 @@ export class OrganizationsService {
     correlationId?: string,
   ) {
     const organizationId = auth.organizationId as string;
+    const nextName =
+      dto.name !== undefined ? assertValidTrimmedName(dto.name, 'Nama bisnis', 'name') : null;
+    const nextLocale = dto.locale !== undefined ? assertValidLocale(dto.locale) : null;
+    const nextTimezone = dto.timezone !== undefined ? assertValidIanaTimezone(dto.timezone) : null;
 
     await this.prisma.withTenantTransaction(organizationId, async (client) => {
-      await client.query(UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATIONS_SQL, [
-        organizationId,
-        dto.name?.trim() ?? null,
-        dto.locale ?? null,
-        dto.timezone ?? null,
-        dto.currency_code?.toUpperCase() ?? null,
-      ]);
+      let nextCurrency: string | null = null;
+      if (dto.currency_code !== undefined) {
+        const curRes = await client.query<{ code: string }>(SELECT_ACTIVE_CURRENCIES_SQL);
+        const dbCurrencySet = new Set(curRes.rows.map((r) => r.code.trim().toUpperCase()));
+        nextCurrency = assertValidCurrencyCodeWithCatalog(dto.currency_code, dbCurrencySet);
+      }
+
+      const existingRes = await client.query<GetCurrentOrganizationQueryRow>(
+        GET_CURRENT_ORGANIZATION_SELECT_ORGANIZATIONS_SQL,
+        [organizationId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Organisasi tidak ditemukan.',
+        });
+      }
+
+      if (nextCurrency && nextCurrency !== existing.currency_code.toUpperCase()) {
+        const txCheck = await client.query<CheckOrgTransactionsRow>(
+          CHECK_ORG_HAS_TRANSACTIONS_SQL,
+          [organizationId],
+        );
+        if (txCheck.rows[0]?.has_transactions) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message:
+              'Mata uang bisnis tidak dapat diubah karena sudah terdapat faktur atau pembayaran yang tercatat.',
+            details: [
+              {
+                code: 'CURRENCY_LOCKED_BY_TRANSACTIONS',
+                field: 'currency_code',
+                message: 'Mata uang terkunci setelah transaksi keuangan pertama tercatat.',
+              },
+            ],
+          });
+        }
+      }
+
+      const effectiveTaxRegistered =
+        dto.is_tax_registered !== undefined
+          ? dto.is_tax_registered
+          : Boolean(existing.is_tax_registered);
 
       const clearTaxNo =
         dto.tax_registration_no === null ||
-        (dto.is_tax_registered === false && dto.tax_registration_no === undefined);
+        (dto.is_tax_registered === false && dto.tax_registration_no === undefined) ||
+        (typeof dto.tax_registration_no === 'string' && dto.tax_registration_no.trim() === '');
+
+      const candidateTaxNo = clearTaxNo
+        ? null
+        : typeof dto.tax_registration_no === 'string'
+          ? dto.tax_registration_no.trim()
+          : (existing.tax_registration_no ?? null);
+
+      const validatedTaxNo = effectiveTaxRegistered ? assertValidNpwp(candidateTaxNo) : null;
+
+      await client.query(UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATIONS_SQL, [
+        organizationId,
+        nextName,
+        nextLocale,
+        nextTimezone,
+        nextCurrency,
+      ]);
 
       await client.query(UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATION_LOCALIZATIONS_SQL, [
         organizationId,
-        dto.locale ?? null,
-        dto.timezone ?? null,
-        dto.currency_code?.toUpperCase() ?? null,
+        nextLocale,
+        nextTimezone,
+        nextCurrency,
         dto.blind_stock_opname ?? null,
         dto.is_tax_registered ?? null,
-        clearTaxNo,
-        dto.tax_registration_no ? dto.tax_registration_no.trim() : null,
+        !effectiveTaxRegistered || clearTaxNo,
+        effectiveTaxRegistered ? validatedTaxNo : null,
       ]);
 
       await this.audit.recordInTx(client, {
@@ -357,34 +452,167 @@ export class OrganizationsService {
         resourceType: 'Organization',
         resourceId: organizationId,
         correlationId,
+        metadata: {
+          ...(nextTimezone ? { timezone: nextTimezone } : {}),
+          ...(nextCurrency ? { currency_code: nextCurrency } : {}),
+          ...(nextLocale ? { locale: nextLocale } : {}),
+        },
       });
     });
 
     return this.getCurrentOrganization(organizationId);
   }
 
-  async listBranches(auth: AuthContext) {
+  async updateOrganizationLogo(
+    auth: AuthContext,
+    dto: UpdateOrganizationLogoDto,
+    correlationId?: string,
+  ): Promise<{ logo_file_asset_id: string | null }> {
     const organizationId = auth.organizationId as string;
+    const nextFileId = dto.file_asset_id ?? null;
+
+    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      if (nextFileId) {
+        const file = await this.filesService.assertReadyFileOwnedByOrg(
+          client,
+          organizationId,
+          nextFileId,
+        );
+        if (
+          file.owner_resource_type !== 'ORGANIZATION' ||
+          file.owner_resource_id !== organizationId
+        ) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+            message: 'Berkas logo harus diunggah khusus sebagai aset logo organisasi aktif.',
+            details: [
+              {
+                code: 'INVALID_LOGO_ASSET',
+                field: 'file_asset_id',
+                message: 'Berkas yang dipilih bukan merupakan aset logo milik organisasi aktif.',
+              },
+            ],
+          });
+        }
+        if (!ALLOWED_ORG_LOGO_MIMES.has(file.mime_type.trim().toLowerCase())) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+            message: 'Logo bisnis harus berupa gambar PNG, JPEG, atau WEBP.',
+          });
+        }
+      }
+
+      const res = await client.query<UpdateOrganizationLogoRow>(UPDATE_ORGANIZATION_LOGO_SQL, [
+        organizationId,
+        nextFileId,
+      ]);
+      const updated = res.rows[0];
+      if (!updated) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Organisasi tidak ditemukan.',
+        });
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId,
+        actorUserId: auth.userId,
+        action: 'ORGANIZATION_LOGO_UPDATED',
+        resourceType: 'Organization',
+        resourceId: organizationId,
+        correlationId,
+        metadata: { logo_file_asset_id: updated.logo_file_asset_id },
+      });
+
+      return { logo_file_asset_id: updated.logo_file_asset_id ?? null };
+    });
+  }
+
+  async listBranches(
+    auth: AuthContext,
+    query: { q?: string; is_active?: string; page?: string; page_size?: string } = {},
+  ) {
+    const organizationId = auth.organizationId as string;
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 20,
+      maxPageSize: 100,
+    });
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
       const filterByExplicit = auth.branchScopeMode === 'EXPLICIT';
       if (filterByExplicit && auth.allowedBranchIds.length === 0) {
-        return [];
+        return wrapOptionalPagination(
+          [],
+          pag.requested ? buildPaginationMeta(pag.page, pag.pageSize, 0) : null,
+        );
       }
 
-      const res = await client.query<ListBranchesQueryRow>(
-        filterByExplicit ? LIST_BRANCHES_EXPLICIT_SQL : LIST_BRANCHES_ALL_SQL,
-        filterByExplicit ? [organizationId, auth.allowedBranchIds] : [organizationId],
+      const clauses = ['b.organization_id = $1::uuid', 'b.deleted_at IS NULL'];
+      const params: unknown[] = [organizationId];
+      if (filterByExplicit) {
+        params.push(auth.allowedBranchIds);
+        clauses.push(`b.id = ANY($${params.length}::uuid[])`);
+      }
+      if (query.is_active === 'true' || query.is_active === 'false') {
+        params.push(query.is_active === 'true');
+        clauses.push(`b.is_active = $${params.length}`);
+      }
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(
+          `(b.code ILIKE $${idx} OR b.name ILIKE $${idx} OR COALESCE(b.address, '') ILIKE $${idx} OR COALESCE(b.phone, '') ILIKE $${idx})`,
+        );
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListBranchesQueryRow>(
+        client,
+        buildListBranchesSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
 
-      return res.rows.map((b) => ({
+      const items = rows.map((b) => ({
         ...b,
         created_at: b.created_at.toISOString(),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
   async createBranch(auth: AuthContext, dto: CreateBranchDto, correlationId?: string) {
+    if (dto.is_primary === true && auth.branchScopeMode === 'EXPLICIT') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'BRANCH_SCOPE_MISMATCH',
+        message:
+          'Hanya pengguna dengan akses seluruh cabang (ALL_BRANCHES) yang dapat menetapkan cabang utama bisnis.',
+      });
+    }
     const organizationId = auth.organizationId as string;
+    const trimmedName = assertValidTrimmedName(dto.name, 'Nama cabang', 'name');
+    assertValidCoordinates(dto.latitude, dto.longitude);
+    const validatedTimezone =
+      dto.timezone !== undefined && dto.timezone.trim() !== ''
+        ? assertValidIanaTimezone(dto.timezone)
+        : null;
+    const validatedPhone =
+      dto.phone !== undefined && dto.phone.trim() !== ''
+        ? assertValidPhoneNumber(dto.phone, 'phone', 'Nomor telepon cabang')
+        : null;
+    const validatedEmergencyPhone =
+      dto.emergency_phone !== undefined &&
+      dto.emergency_phone !== null &&
+      dto.emergency_phone.trim() !== ''
+        ? assertValidPhoneNumber(dto.emergency_phone, 'emergency_phone', 'Nomor telepon darurat')
+        : null;
 
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
       // Penegakan kuota transaksional limit.max_branches (ADR-0014)
@@ -408,39 +636,72 @@ export class OrganizationsService {
         }
       }
 
-      const dup = await client.query<CreateOrganizationQueryRow>(
-        CREATE_BRANCH_SELECT_BRANCHES_2_SQL,
-        [organizationId, dto.code],
-      );
-      if (dup.rows[0]) {
-        throw new DomainException({
-          status: HttpStatus.CONFLICT,
-          code: 'CONFLICT',
-          message: `Kode cabang '${dto.code}' sudah digunakan.`,
+      const manualCode = normalizeManualCode(dto.code);
+      let finalCode: string;
+      if (manualCode) {
+        const dup = await client.query<CreateOrganizationQueryRow>(
+          CREATE_BRANCH_SELECT_BRANCHES_2_SQL,
+          [organizationId, manualCode],
+        );
+        if (dup.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode cabang '${manualCode}' sudah digunakan.`,
+          });
+        }
+        finalCode = manualCode;
+      } else {
+        finalCode = await generateUniqueCodeInTx(client, {
+          prefix: 'CBG',
+          segment: abbreviateCodeSegment(dto.name, 3, 'UTG'),
+          padLength: 3,
+          alwaysIncludeSequence: true,
+          maxCodeLength: 32,
+          existsCheck: async (candidate, tx) => {
+            const existsRes = await tx.query<CreateOrganizationQueryRow>(
+              CREATE_BRANCH_SELECT_BRANCHES_2_SQL,
+              [organizationId, candidate],
+            );
+            return Boolean(existsRes.rows[0]);
+          },
         });
       }
 
-      const res = await client.query<CreateBranchQueryRow3>(CREATE_BRANCH_INSERT_BRANCHES_SQL, [
-        organizationId,
-        dto.code,
-        dto.name.trim(),
-        dto.address?.trim() ?? null,
-        dto.phone?.trim() ?? null,
-        dto.latitude ?? null,
-        dto.longitude ?? null,
-        dto.province_code?.trim() || null,
-        dto.city_code?.trim() || null,
-        dto.district_code?.trim() || null,
-        dto.village_code?.trim() || null,
-        dto.timezone ?? null,
-        dto.is_24_hours ?? false,
-        dto.is_emergency_ready ?? false,
-        dto.emergency_phone?.trim() ?? null,
-        dto.is_public_listed ?? false,
-        dto.postal_code?.trim() || null,
-        dto.biteship_area_id?.trim() || null,
-      ]);
-      const branch = res.rows[0];
+      let branch: CreateBranchQueryRow3 | undefined;
+      try {
+        const res = await client.query<CreateBranchQueryRow3>(CREATE_BRANCH_INSERT_BRANCHES_SQL, [
+          organizationId,
+          finalCode,
+          trimmedName,
+          dto.address?.trim() || null,
+          validatedPhone,
+          dto.latitude?.trim() || null,
+          dto.longitude?.trim() || null,
+          dto.province_code?.trim() || null,
+          dto.city_code?.trim() || null,
+          dto.district_code?.trim() || null,
+          dto.village_code?.trim() || null,
+          validatedTimezone,
+          dto.is_24_hours ?? false,
+          dto.is_emergency_ready ?? false,
+          validatedEmergencyPhone,
+          dto.is_public_listed ?? false,
+          dto.postal_code?.trim() || null,
+          dto.biteship_area_id?.trim() || null,
+          dto.max_daily_grooming_bookings ?? null,
+        ]);
+        branch = res.rows[0];
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode cabang '${finalCode}' sudah digunakan.`,
+          });
+        }
+        throw err;
+      }
       if (!branch) {
         throw new Error('Gagal membuat cabang baru.');
       }
@@ -483,7 +744,53 @@ export class OrganizationsService {
     dto: UpdateBranchDto,
     correlationId?: string,
   ) {
+    if (dto.is_primary === true && auth.branchScopeMode === 'EXPLICIT') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'BRANCH_SCOPE_MISMATCH',
+        message:
+          'Hanya pengguna dengan akses seluruh cabang (ALL_BRANCHES) yang dapat menetapkan cabang utama bisnis.',
+      });
+    }
     const organizationId = auth.organizationId as string;
+    const validatedName =
+      dto.name !== undefined ? assertValidTrimmedName(dto.name, 'Nama cabang', 'name') : null;
+    assertValidCoordinates(dto.latitude, dto.longitude);
+    const validatedTimezone =
+      dto.timezone !== undefined && dto.timezone.trim() !== ''
+        ? assertValidIanaTimezone(dto.timezone)
+        : null;
+
+    const hasAddress = dto.address !== undefined;
+    const nextAddress =
+      dto.address === null || dto.address === undefined ? null : dto.address.trim() || null;
+
+    const hasPhone = dto.phone !== undefined;
+    const nextPhone =
+      dto.phone === null || dto.phone === undefined || dto.phone.trim() === ''
+        ? null
+        : assertValidPhoneNumber(dto.phone, 'phone', 'Nomor telepon cabang');
+
+    const hasEmergencyPhone = dto.emergency_phone !== undefined;
+    const nextEmergencyPhone =
+      dto.emergency_phone === null ||
+      dto.emergency_phone === undefined ||
+      dto.emergency_phone.trim() === ''
+        ? null
+        : assertValidPhoneNumber(dto.emergency_phone, 'emergency_phone', 'Nomor telepon darurat');
+
+    const hasLatitude = dto.latitude !== undefined;
+    const nextLatitude =
+      dto.latitude === null || dto.latitude === undefined || dto.latitude.trim() === ''
+        ? null
+        : dto.latitude.trim();
+
+    const hasLongitude = dto.longitude !== undefined;
+    const nextLongitude =
+      dto.longitude === null || dto.longitude === undefined || dto.longitude.trim() === ''
+        ? null
+        : dto.longitude.trim();
 
     const updatedBranch = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const existingRes = await client.query<UpdateBranchExistingRow>(
@@ -553,15 +860,15 @@ export class OrganizationsService {
       const res = await client.query<UpdateBranchQueryRow>(UPDATE_BRANCH_UPDATE_BRANCHES_SQL, [
         branchId,
         organizationId,
-        dto.name?.trim() ?? null,
-        dto.address?.trim() ?? null,
-        dto.phone?.trim() ?? null,
-        dto.latitude ?? null,
-        dto.longitude ?? null,
-        dto.timezone ?? null,
+        validatedName,
+        nextAddress,
+        nextPhone,
+        nextLatitude,
+        nextLongitude,
+        validatedTimezone,
         dto.is_24_hours ?? null,
         dto.is_emergency_ready ?? null,
-        dto.emergency_phone?.trim() ?? null,
+        nextEmergencyPhone,
         nextIsPublicListed,
         effectiveIsActive,
         dto.province_code?.trim() ?? null,
@@ -570,25 +877,36 @@ export class OrganizationsService {
         dto.village_code?.trim() ?? null,
         dto.postal_code?.trim() ?? null,
         dto.biteship_area_id?.trim() ?? null,
+        dto.max_daily_grooming_bookings !== undefined,
+        dto.max_daily_grooming_bookings ?? null,
+        hasAddress,
+        hasPhone,
+        hasLatitude,
+        hasLongitude,
+        hasEmergencyPhone,
       ]);
 
       await client.query(SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL, [
         organizationId,
         branchId,
-        dto.name?.trim() ?? null,
-        dto.address?.trim() ?? null,
-        dto.phone?.trim() ?? null,
+        validatedName,
+        nextAddress,
+        nextPhone,
         dto.province_code?.trim() ?? null,
         dto.city_code?.trim() ?? null,
         dto.district_code?.trim() ?? null,
         dto.village_code?.trim() ?? null,
         dto.postal_code?.trim() ?? null,
         dto.biteship_area_id?.trim() ?? null,
-        dto.latitude ?? null,
-        dto.longitude ?? null,
+        nextLatitude,
+        nextLongitude,
         dto.is_24_hours ?? null,
         dto.is_emergency_ready ?? null,
         nextIsPublicListed,
+        hasAddress,
+        hasPhone,
+        hasLatitude,
+        hasLongitude,
       ]);
 
       if (dto.is_primary === true) {
@@ -618,6 +936,12 @@ export class OrganizationsService {
       await Promise.all([
         this.cache.deleteKey('public:promos:all:v1'),
         this.cache.deleteKey(`org:${organizationId}:public:products:v2:${branchId}`),
+        ...(dto.is_active !== undefined || dto.is_primary
+          ? [
+              this.cache.invalidateBranchActive(organizationId, branchId),
+              this.cache.invalidateOrgMembersAuthz(organizationId),
+            ]
+          : []),
       ]);
     }
 
@@ -646,11 +970,46 @@ export class OrganizationsService {
       }
 
       if (dto.file_asset_id) {
-        await this.filesService.assertReadyFileOwnedByOrg(
+        const file = await this.filesService.assertReadyFileOwnedByOrg(
           client,
           organizationId,
           dto.file_asset_id,
         );
+        const lockRes = await client.query<{ is_locked_by_finalized_record: boolean }>(
+          SELECT_FILE_ASSET_LOCK_STATUS_SQL,
+          [dto.file_asset_id, organizationId],
+        );
+        const isLockedClinical = Boolean(lockRes.rows[0]?.is_locked_by_finalized_record);
+        const ownerType = file.owner_resource_type.trim().toUpperCase();
+        if (
+          ownerType !== 'BRANCH' ||
+          file.owner_resource_id !== branchId ||
+          CLINICAL_OWNER_RESOURCE_TYPES.has(ownerType) ||
+          isLockedClinical
+        ) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+            message:
+              'Berkas QRIS statis harus diunggah khusus sebagai aset non-klinis milik cabang ini.',
+            details: [
+              {
+                code: 'INVALID_STATIC_QRIS_ASSET',
+                field: 'file_asset_id',
+                message: 'Berkas yang dipilih bukan merupakan aset gambar milik cabang aktif.',
+              },
+            ],
+          });
+        }
+        if (!ALLOWED_ORG_LOGO_MIMES.has(file.mime_type.trim().toLowerCase())) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+            message: 'Gambar QRIS statis cabang harus berformat PNG, JPEG, atau WEBP.',
+          });
+        }
       }
 
       const clearFile = dto.file_asset_id === null;
@@ -698,12 +1057,6 @@ export class OrganizationsService {
         GET_OPERATING_HOURS_SELECT_BRANCH_OPERATING_HOURS_SQL,
         [organizationId, branchId],
       );
-
-      await client.query(SYNC_BRANCH_HOURS_TO_PUBLIC_PROFILE_SQL, [
-        organizationId,
-        branchId,
-        JSON.stringify(res.rows),
-      ]);
 
       return res.rows;
     });
@@ -774,7 +1127,11 @@ export class OrganizationsService {
     });
   }
 
-  async listHolidays(organizationId: string, branchId: string) {
+  async listHolidays(
+    organizationId: string,
+    branchId: string,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ) {
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
       const check = await client.query<CreateOrganizationQueryRow>(
         UPDATE_BRANCH_SELECT_BRANCHES_SQL,
@@ -788,14 +1145,27 @@ export class OrganizationsService {
         });
       }
 
-      const res = await client.query<ListHolidaysQueryRow>(
-        LIST_HOLIDAYS_SELECT_BRANCH_HOLIDAYS_SQL,
-        [organizationId, branchId],
+      const clauses = ['organization_id = $1', 'branch_id = $2'];
+      const params: unknown[] = [organizationId, branchId];
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(`(name ILIKE $${idx} OR holiday_date::text ILIKE $${idx})`);
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListHolidaysQueryRow>(
+        client,
+        buildListHolidaysSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
-      return res.rows.map((h) => ({
+      const items = rows.map((h) => ({
         ...h,
         holiday_date: h.holiday_date.toISOString().slice(0, 10),
       }));
+      return wrapOptionalPagination(items, meta);
     });
   }
 
@@ -807,6 +1177,19 @@ export class OrganizationsService {
   ) {
     const organizationId = auth.organizationId as string;
     const isClosed = dto.is_closed ?? true;
+    const validatedDate = assertValidIsoCalendarDate(dto.holiday_date, 'holiday_date');
+    const validatedName = assertValidTrimmedName(dto.name, 'Nama hari libur', 'name');
+    const openTime = isClosed ? null : (dto.open_time?.trim() ?? null);
+    const closeTime = isClosed ? null : (dto.close_time?.trim() ?? null);
+
+    if (!isClosed && (!openTime || !closeTime || openTime >= closeTime)) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'INVALID_TIME_RANGE',
+        message: 'Jika buka dengan jam khusus, jam buka dan jam tutup wajib diisi (jam buka < jam tutup).',
+      });
+    }
 
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
       const check = await client.query<CreateOrganizationQueryRow>(
@@ -826,11 +1209,11 @@ export class OrganizationsService {
         [
           organizationId,
           branchId,
-          dto.holiday_date,
-          dto.name.trim(),
+          validatedDate,
+          validatedName,
           isClosed,
-          isClosed ? null : (dto.open_time ?? null),
-          isClosed ? null : (dto.close_time ?? null),
+          openTime,
+          closeTime,
         ],
       );
       const holiday = res.rows[0];
@@ -887,7 +1270,11 @@ export class OrganizationsService {
     });
   }
 
-  async listDepartments(organizationId: string, branchId: string) {
+  async listDepartments(
+    organizationId: string,
+    branchId: string,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ) {
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
       const check = await client.query<CreateOrganizationQueryRow>(
         UPDATE_BRANCH_SELECT_BRANCHES_SQL,
@@ -901,11 +1288,23 @@ export class OrganizationsService {
         });
       }
 
-      const res = await client.query<ListDepartmentsQueryRow>(
-        LIST_DEPARTMENTS_SELECT_DEPARTMENTS_SQL,
-        [organizationId, branchId],
+      const clauses = ['organization_id = $1', 'branch_id = $2', 'deleted_at IS NULL'];
+      const params: unknown[] = [organizationId, branchId];
+      if (query.q?.trim()) {
+        params.push(`%${query.q.trim()}%`);
+        const idx = params.length;
+        clauses.push(`(code ILIKE $${idx} OR name ILIKE $${idx})`);
+      }
+
+      const { rows, meta } = await queryPaginatedRows<ListDepartmentsQueryRow>(
+        client,
+        buildListDepartmentsSql(clauses.join(' AND ')),
+        params,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 20, maxPageSize: 100, legacyLimit: 500 },
       );
-      return res.rows;
+      return wrapOptionalPagination(rows, meta);
     });
   }
 
@@ -1132,6 +1531,7 @@ export class OrganizationsService {
           locale: org.locale,
           timezone: org.timezone,
           currency_code: org.currency_code,
+          logo_file_asset_id: org.logo_file_asset_id ?? null,
           created_at: org.created_at.toISOString(),
         },
         subscription: subRow

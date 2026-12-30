@@ -2,7 +2,9 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { toast } from '@/stores/toast.store';
@@ -22,6 +24,7 @@ export function AppointmentActionBar({
   canManage,
 }: AppointmentActionBarProps) {
   const queryClient = useQueryClient();
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   const runAction = useMutation({
     mutationFn: ({ path, body }: { path: string; body: Record<string, unknown> }) =>
@@ -128,19 +131,42 @@ export function AppointmentActionBar({
           size="sm"
           variant="ghost"
           disabled={busy}
-          onClick={() =>
-            runAction.mutate({
+          onClick={() => setConfirmCancelOpen(true)}
+        >
+          Batalkan
+        </Button>
+      )}
+      <ConfirmDialog
+        open={confirmCancelOpen}
+        tone="danger"
+        title="Batalkan janji temu ini?"
+        description={
+          <>
+            Janji temu <strong>{serviceSummary}</strong> untuk pasien{' '}
+            <strong>{appointment.pet_name}</strong> akan dibatalkan dan slot sumber daya akan
+            dilepaskan.
+          </>
+        }
+        confirmLabel="Ya, batalkan janji temu"
+        loading={runAction.isPending}
+        onCancel={() => {
+          if (!runAction.isPending) setConfirmCancelOpen(false);
+        }}
+        onConfirm={() =>
+          runAction.mutate(
+            {
               path: 'cancel',
               body: {
                 version: appointment.version,
                 cancel_reason: 'Dibatalkan oleh staf resepsionis',
               },
-            })
-          }
-        >
-          Batalkan
-        </Button>
-      )}
+            },
+            {
+              onSettled: () => setConfirmCancelOpen(false),
+            },
+          )
+        }
+      />
     </div>
   );
 }

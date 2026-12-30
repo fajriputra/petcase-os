@@ -66,13 +66,41 @@ export const CREATE_ORGANIZATION_INSERT_MEMBERSHIP_ROLES_SQL = `
 
 export const GET_CURRENT_ORGANIZATION_SELECT_ORGANIZATIONS_SQL = `
   SELECT o.id, o.name, o.slug, o.status, o.business_type, o.country_code,
-         o.locale, o.timezone, o.currency_code, o.created_at,
+         o.locale, o.timezone, o.currency_code, o.logo_file_asset_id, o.created_at,
          ol.blind_stock_opname, ol.is_tax_registered, ol.tax_registration_no,
          ol.date_format, ol.time_format
   FROM organizations o
   LEFT JOIN organization_localizations ol ON ol.organization_id = o.id
   WHERE o.id = $1 AND o.deleted_at IS NULL
   LIMIT 1
+`;
+
+export const CHECK_ORG_HAS_TRANSACTIONS_SQL = `
+  SELECT (
+    EXISTS (SELECT 1 FROM invoices WHERE organization_id = $1 LIMIT 1)
+    OR EXISTS (SELECT 1 FROM payments WHERE organization_id = $1 LIMIT 1)
+  ) AS has_transactions
+`;
+
+export const SELECT_ACTIVE_CURRENCIES_SQL = `
+  SELECT UPPER(code) AS code
+  FROM currencies
+  WHERE is_active = true
+`;
+
+export const SELECT_FILE_ASSET_LOCK_STATUS_SQL = `
+  SELECT is_locked_by_finalized_record
+  FROM file_assets
+  WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const UPDATE_ORGANIZATION_LOGO_SQL = `
+  UPDATE organizations
+  SET logo_file_asset_id = $2::uuid,
+      updated_at = NOW()
+  WHERE id = $1 AND deleted_at IS NULL
+  RETURNING logo_file_asset_id
 `;
 
 export const UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATIONS_SQL = `
@@ -86,18 +114,38 @@ export const UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATIONS_SQL = `
 `;
 
 export const UPDATE_CURRENT_ORGANIZATION_UPDATE_ORGANIZATION_LOCALIZATIONS_SQL = `
-  UPDATE organization_localizations
-  SET locale = COALESCE($2, locale),
-      timezone = COALESCE($3, timezone),
-      currency_code = COALESCE($4, currency_code),
-      blind_stock_opname = COALESCE($5, blind_stock_opname),
-      is_tax_registered = COALESCE($6, is_tax_registered),
-      tax_registration_no = CASE
-        WHEN $7::boolean THEN NULL
-        ELSE COALESCE($8, tax_registration_no)
-      END,
-      updated_at = NOW()
-  WHERE organization_id = $1
+  INSERT INTO organization_localizations (
+    id, organization_id, country_code, locale, timezone, currency_code,
+    date_format, time_format, is_tax_registered, tax_registration_no, blind_stock_opname,
+    created_at, updated_at
+  )
+  SELECT
+    gen_random_uuid(),
+    o.id,
+    o.country_code,
+    COALESCE($2, o.locale),
+    COALESCE($3, o.timezone),
+    COALESCE($4, o.currency_code),
+    'DD/MM/YYYY',
+    'HH:mm',
+    COALESCE($6, false),
+    CASE WHEN $7::boolean THEN NULL ELSE $8 END,
+    COALESCE($5, true),
+    NOW(),
+    NOW()
+  FROM organizations o
+  WHERE o.id = $1
+  ON CONFLICT (organization_id) DO UPDATE SET
+    locale = COALESCE($2, organization_localizations.locale),
+    timezone = COALESCE($3, organization_localizations.timezone),
+    currency_code = COALESCE($4, organization_localizations.currency_code),
+    blind_stock_opname = COALESCE($5, organization_localizations.blind_stock_opname),
+    is_tax_registered = COALESCE($6, organization_localizations.is_tax_registered),
+    tax_registration_no = CASE
+      WHEN $7::boolean THEN NULL
+      ELSE COALESCE($8, organization_localizations.tax_registration_no)
+    END,
+    updated_at = NOW()
 `;
 
 export const CREATE_BRANCH_SELECT_ORGANIZATION_ENTITLEMENTS_SQL = `
@@ -113,7 +161,7 @@ export const CREATE_BRANCH_SELECT_BRANCHES_SQL = `
   WHERE organization_id = $1 AND deleted_at IS NULL AND is_active = true
 `;
 
-export const CREATE_BRANCH_SELECT_BRANCHES_2_SQL = `SELECT id FROM branches WHERE organization_id = $1 AND code = $2 LIMIT 1`;
+export const CREATE_BRANCH_SELECT_BRANCHES_2_SQL = `SELECT id FROM branches WHERE organization_id = $1 AND UPPER(TRIM(code)) = UPPER(TRIM($2)) LIMIT 1`;
 
 export const CREATE_BRANCH_INSERT_BRANCHES_SQL = `
   INSERT INTO branches (
@@ -121,6 +169,7 @@ export const CREATE_BRANCH_INSERT_BRANCHES_SQL = `
     latitude, longitude, province_code, city_code, district_code, village_code,
     postal_code, biteship_area_id,
     timezone, is_24_hours, is_emergency_ready, emergency_phone, is_public_listed,
+    max_daily_grooming_bookings,
     is_active, created_at, updated_at
   )
   VALUES (
@@ -128,9 +177,11 @@ export const CREATE_BRANCH_INSERT_BRANCHES_SQL = `
     $6::numeric, $7::numeric, $8, $9, $10, $11,
     $17, $18,
     $12, $13, $14, $15, $16,
+    $19::int,
     true, NOW(), NOW()
   )
-  RETURNING id, code, name, is_24_hours, is_emergency_ready, is_public_listed, is_active, created_at
+  RETURNING id, code, name, is_24_hours, is_emergency_ready, is_public_listed,
+            max_daily_grooming_bookings, is_active, created_at
 `;
 
 export const UPSERT_PRIMARY_BRANCH_SQL = `
@@ -204,7 +255,8 @@ export const LIST_BRANCHES_ALL_SQL = `
          b.province_code, b.city_code, b.district_code, b.village_code,
          b.postal_code, b.biteship_area_id,
          b.timezone, b.currency_code, b.is_24_hours, b.is_emergency_ready,
-         b.emergency_phone, b.is_public_listed, b.static_qris_file_asset_id,
+         b.emergency_phone, b.is_public_listed, b.max_daily_grooming_bookings,
+         b.static_qris_file_asset_id,
          b.static_qris_merchant_name, b.is_active,
          (b.id = rp.primary_id) AS is_primary,
          b.created_at
@@ -244,7 +296,8 @@ export const LIST_BRANCHES_EXPLICIT_SQL = `
          b.province_code, b.city_code, b.district_code, b.village_code,
          b.postal_code, b.biteship_area_id,
          b.timezone, b.currency_code, b.is_24_hours, b.is_emergency_ready,
-         b.emergency_phone, b.is_public_listed, b.static_qris_file_asset_id,
+         b.emergency_phone, b.is_public_listed, b.max_daily_grooming_bookings,
+         b.static_qris_file_asset_id,
          b.static_qris_merchant_name, b.is_active,
          (b.id = rp.primary_id) AS is_primary,
          b.created_at
@@ -254,6 +307,49 @@ export const LIST_BRANCHES_EXPLICIT_SQL = `
   ORDER BY (b.id = rp.primary_id) DESC, b.created_at ASC
 `;
 
+export function buildListBranchesSql(whereClause: string): string {
+  return `
+  WITH resolved_primary AS (
+    SELECT COALESCE(
+      (
+        SELECT b.id
+        FROM external_references er
+        JOIN branches b
+          ON b.id = er.entity_id
+         AND b.organization_id = er.organization_id
+         AND b.deleted_at IS NULL
+        WHERE er.organization_id = $1::uuid
+          AND er.provider = 'PAWSNORA'
+          AND er.entity_type = 'PRIMARY_BRANCH'
+          AND er.external_id = 'PRIMARY'
+        LIMIT 1
+      ),
+      (
+        SELECT b.id
+        FROM branches b
+        WHERE b.organization_id = $1::uuid
+          AND b.deleted_at IS NULL
+        ORDER BY CASE WHEN b.code = 'MAIN' THEN 0 ELSE 1 END ASC, b.created_at ASC
+        LIMIT 1
+      )
+    ) AS primary_id
+  )
+  SELECT b.id, b.code, b.name, b.address, b.phone, b.latitude::text, b.longitude::text,
+         b.province_code, b.city_code, b.district_code, b.village_code,
+         b.postal_code, b.biteship_area_id,
+         b.timezone, b.currency_code, b.is_24_hours, b.is_emergency_ready,
+         b.emergency_phone, b.is_public_listed, b.max_daily_grooming_bookings,
+         b.static_qris_file_asset_id,
+         b.static_qris_merchant_name, b.is_active,
+         (b.id = rp.primary_id) AS is_primary,
+         b.created_at
+  FROM branches b
+  CROSS JOIN resolved_primary rp
+  WHERE ${whereClause}
+  ORDER BY (b.id = rp.primary_id) DESC, b.created_at ASC
+  `;
+}
+
 export const UPDATE_BRANCH_SELECT_BRANCHES_SQL = `
   SELECT id, is_active FROM branches WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1
 `;
@@ -261,10 +357,10 @@ export const UPDATE_BRANCH_SELECT_BRANCHES_SQL = `
 export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
   UPDATE branches
   SET name = COALESCE($3, name),
-      address = COALESCE($4, address),
-      phone = COALESCE($5, phone),
-      latitude = COALESCE($6::numeric, latitude),
-      longitude = COALESCE($7::numeric, longitude),
+      address = CASE WHEN $22::boolean THEN $4 ELSE address END,
+      phone = CASE WHEN $23::boolean THEN $5 ELSE phone END,
+      latitude = CASE WHEN $24::boolean THEN $6::numeric ELSE latitude END,
+      longitude = CASE WHEN $25::boolean THEN $7::numeric ELSE longitude END,
       province_code = CASE WHEN $14::text IS NOT NULL THEN NULLIF($14::text, '') ELSE province_code END,
       city_code = CASE WHEN $15::text IS NOT NULL THEN NULLIF($15::text, '') ELSE city_code END,
       district_code = CASE WHEN $16::text IS NOT NULL THEN NULLIF($16::text, '') ELSE district_code END,
@@ -274,33 +370,37 @@ export const UPDATE_BRANCH_UPDATE_BRANCHES_SQL = `
       timezone = COALESCE($8, timezone),
       is_24_hours = COALESCE($9, is_24_hours),
       is_emergency_ready = COALESCE($10, is_emergency_ready),
-      emergency_phone = COALESCE($11, emergency_phone),
+      emergency_phone = CASE WHEN $26::boolean THEN $11 ELSE emergency_phone END,
       is_public_listed = CASE
         WHEN COALESCE($13, is_active) = false THEN false
         ELSE COALESCE($12, is_public_listed)
       END,
       is_active = COALESCE($13, is_active),
+      max_daily_grooming_bookings = CASE
+        WHEN $20::boolean THEN $21::int
+        ELSE max_daily_grooming_bookings
+      END,
       updated_at = NOW()
   WHERE id = $1 AND organization_id = $2
   RETURNING id, code, name, address, phone, latitude::text, longitude::text,
             province_code, city_code, district_code, village_code,
-            postal_code, biteship_area_id, is_24_hours, is_emergency_ready,
-            emergency_phone, is_public_listed, is_active
+            postal_code, biteship_area_id, timezone, is_24_hours, is_emergency_ready,
+            emergency_phone, is_public_listed, max_daily_grooming_bookings, is_active
 `;
 
 export const SYNC_BRANCH_LOCATION_TO_PUBLIC_PROFILE_SQL = `
   UPDATE branch_public_profiles
   SET branch_name = COALESCE($3, branch_name),
-      address = COALESCE($4, address),
-      phone = COALESCE($5, phone),
+      address = CASE WHEN $17::boolean THEN $4 ELSE address END,
+      phone = CASE WHEN $18::boolean THEN $5 ELSE phone END,
       province = CASE WHEN $6::text IS NOT NULL THEN NULLIF($6::text, '') ELSE province END,
       city = CASE WHEN $7::text IS NOT NULL THEN NULLIF($7::text, '') ELSE city END,
       district = CASE WHEN $8::text IS NOT NULL THEN NULLIF($8::text, '') ELSE district END,
       subdistrict = CASE WHEN $9::text IS NOT NULL THEN NULLIF($9::text, '') ELSE subdistrict END,
       postal_code = CASE WHEN $10::text IS NOT NULL THEN NULLIF($10::text, '') ELSE postal_code END,
       biteship_area_id = CASE WHEN $11::text IS NOT NULL THEN NULLIF($11::text, '') ELSE biteship_area_id END,
-      latitude = COALESCE($12::numeric, latitude),
-      longitude = COALESCE($13::numeric, longitude),
+      latitude = CASE WHEN $19::boolean THEN $12::numeric ELSE latitude END,
+      longitude = CASE WHEN $20::boolean THEN $13::numeric ELSE longitude END,
       is_24_hours = COALESCE($14, is_24_hours),
       is_emergency_ready = COALESCE($15, is_emergency_ready),
       is_listed = COALESCE($16, is_listed),
@@ -357,6 +457,15 @@ export const LIST_HOLIDAYS_SELECT_BRANCH_HOLIDAYS_SQL = `
   ORDER BY holiday_date ASC
 `;
 
+export function buildListHolidaysSql(whereClause: string): string {
+  return `
+    SELECT id, holiday_date, name, is_closed, open_time, close_time
+    FROM branch_holidays
+    WHERE ${whereClause}
+    ORDER BY holiday_date ASC
+  `;
+}
+
 export const CREATE_HOLIDAY_INSERT_BRANCH_HOLIDAYS_SQL = `
   INSERT INTO branch_holidays (
     id, organization_id, branch_id, holiday_date, name, is_closed, open_time, close_time,
@@ -384,6 +493,15 @@ export const LIST_DEPARTMENTS_SELECT_DEPARTMENTS_SQL = `
   WHERE organization_id = $1 AND branch_id = $2 AND deleted_at IS NULL
   ORDER BY code ASC
 `;
+
+export function buildListDepartmentsSql(whereClause: string): string {
+  return `
+    SELECT id, branch_id, code, name, is_active
+    FROM departments
+    WHERE ${whereClause}
+    ORDER BY code ASC
+  `;
+}
 
 export const CREATE_DEPARTMENT_SELECT_DEPARTMENTS_SQL = `SELECT id FROM departments WHERE organization_id = $1 AND branch_id = $2 AND code = $3 LIMIT 1`;
 

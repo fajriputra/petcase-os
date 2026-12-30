@@ -527,8 +527,9 @@ model Organization {
   countryCode  String       @default("ID") @map("country_code")
   locale       String       @default("id-ID")
   timezone     String       @default("Asia/Jakarta")
-  currencyCode String       @default("IDR") @map("currency_code")
-  deletedAt    DateTime?    @db.Timestamptz(6) @map("deleted_at")
+  currencyCode    String       @default("IDR") @map("currency_code")
+  logoFileAssetId String?      @db.Uuid @map("logo_file_asset_id")
+  deletedAt       DateTime?    @db.Timestamptz(6) @map("deleted_at")
   createdAt    DateTime     @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt    DateTime     @updatedAt @db.Timestamptz(6) @map("updated_at")
 
@@ -653,6 +654,7 @@ model Organization {
   paymentWebhookEvents    PaymentWebhookEvent[]
   groomingBookings        GroomingBooking[]
   groomingChecklists      GroomingChecklist[]
+  boardingZones           BoardingZone[]
   boardingFacilityRooms   BoardingFacilityRoom[]
   boardingReservations    BoardingReservation[]
   boardingStays           BoardingStay[]
@@ -736,8 +738,9 @@ model Branch {
   is24Hours              Boolean   @default(false) @map("is_24_hours")
   isEmergencyReady       Boolean   @default(false) @map("is_emergency_ready")
   emergencyPhone         String?   @map("emergency_phone")
-  isPublicListed         Boolean   @default(false) @map("is_public_listed") // Ready for Phase 2 public directory
-  staticQrisFileAssetId  String?   @db.Uuid @map("static_qris_file_asset_id")
+  isPublicListed           Boolean   @default(false) @map("is_public_listed") // Ready for Phase 2 public directory
+  maxDailyGroomingBookings Int?      @map("max_daily_grooming_bookings")
+  staticQrisFileAssetId    String?   @db.Uuid @map("static_qris_file_asset_id")
   staticQrisMerchantName String?   @map("static_qris_merchant_name")
   isActive               Boolean   @default(true) @map("is_active")
   deletedAt              DateTime? @db.Timestamptz(6) @map("deleted_at")
@@ -788,6 +791,7 @@ model Branch {
   refunds               Refund[]
   expenses              Expense[]
   groomingBookings      GroomingBooking[]
+  boardingZones         BoardingZone[]
   boardingFacilityRooms BoardingFacilityRoom[]
   boardingReservations  BoardingReservation[]
   boardingStays         BoardingStay[]
@@ -835,6 +839,7 @@ model User {
   passwordHash        String? @map("password_hash") // Argon2id hash (null for external OIDC-only accounts)
   fullName            String @map("full_name")
   phone               String?
+  phoneVerifiedAt     DateTime?     @db.Timestamptz(6) @map("phone_verified_at")
   principalType       PrincipalType @default(TENANT_STAFF) @map("principal_type")
   isActive            Boolean       @default(true) @map("is_active")
   emailVerifiedAt     DateTime?     @db.Timestamptz(6) @map("email_verified_at")
@@ -1815,6 +1820,7 @@ model Appointment {
   notes             String?
   depositStatus     DepositStatus     @default(NOT_REQUIRED) @map("deposit_status")
   depositInvoiceId  String?           @db.Uuid @map("deposit_invoice_id")
+  depositPaidAmount Decimal           @default(0) @db.Decimal(20, 4) @map("deposit_paid_amount")
   checkedInAt       DateTime?         @db.Timestamptz(6) @map("checked_in_at")
   cancelledAt       DateTime?         @db.Timestamptz(6) @map("cancelled_at")
   cancelledByUserId String?           @db.Uuid @map("cancelled_by_user_id")
@@ -1957,6 +1963,7 @@ model Encounter {
   voidedByUserId       String?         @db.Uuid @map("voided_by_user_id")
   voidReason           String? @map("void_reason")
   isSharedWithCustomer Boolean         @default(false) @map("is_shared_with_customer")
+  invoiceId            String?         @db.Uuid @map("invoice_id")
   version              Int             @default(1)
   createdAt            DateTime        @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt            DateTime        @updatedAt @db.Timestamptz(6) @map("updated_at")
@@ -3157,6 +3164,7 @@ model Ward {
   code           String
   name           String
   isIsolation    Boolean   @default(false) @map("is_isolation") // Contagious/isolation ward flag
+  maxRooms       Int?      @map("max_rooms")
   isActive       Boolean   @default(true) @map("is_active")
   deletedAt      DateTime? @db.Timestamptz(6) @map("deleted_at")
   createdAt      DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
@@ -3177,6 +3185,7 @@ model Room {
   wardId         String    @db.Uuid @map("ward_id")
   code           String
   name           String
+  maxBeds        Int?      @map("max_beds")
   isActive       Boolean   @default(true) @map("is_active")
   deletedAt      DateTime? @db.Timestamptz(6) @map("deleted_at")
   createdAt      DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
@@ -3222,6 +3231,7 @@ model Admission {
   admittedAt      DateTime        @default(now()) @db.Timestamptz(6) @map("admitted_at")
   dischargedAt    DateTime?       @db.Timestamptz(6) @map("discharged_at")
   reason          String?
+  invoiceId       String?         @db.Uuid @map("invoice_id")
   version         Int             @default(1)
   createdAt       DateTime        @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt       DateTime        @updatedAt @db.Timestamptz(6) @map("updated_at")
@@ -3397,6 +3407,7 @@ model EmergencyCase {
   chiefComplaint String @map("chief_complaint")
   acuityLevel    AcuityLevel @default(SERIOUS) @map("acuity_level")
   status         String      @default("ACTIVE") // ACTIVE, STABILIZED, ADMITTED, DISCHARGED, DECEASED
+  invoiceId      String?     @db.Uuid @map("invoice_id")
   createdAt      DateTime    @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt      DateTime    @updatedAt @db.Timestamptz(6) @map("updated_at")
 
@@ -3447,6 +3458,7 @@ model Surgery {
   startedAt         DateTime?     @db.Timestamptz(6) @map("started_at")
   completedAt       DateTime?     @db.Timestamptz(6) @map("completed_at")
   notes             String?
+  invoiceId         String?       @db.Uuid @map("invoice_id")
   version           Int           @default(1)
   createdAt         DateTime      @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt         DateTime      @updatedAt @db.Timestamptz(6) @map("updated_at")
@@ -3809,6 +3821,7 @@ model Invoice {
   creditNotes         CreditNote[]
   voucherRedemptions  VoucherRedemption[]
   sales               Sale[]
+  boardingStays       BoardingStay[]
   depositAppointments Appointment[]       @relation("AppointmentDepositInvoice")
 
   @@unique([organizationId, invoiceNumber])
@@ -4046,6 +4059,8 @@ model GroomingBooking {
   scheduledEndsAt     DateTime       @db.Timestamptz(6) @map("scheduled_ends_at")
   intakeConditionNote String? @map("intake_condition_note")
   completionNotes     String? @map("completion_notes")
+  depositPaidAmount   Decimal        @default(0) @db.Decimal(20, 4) @map("deposit_paid_amount")
+  invoiceId           String?        @db.Uuid @map("invoice_id")
   version             Int            @default(1)
   createdAt           DateTime       @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt           DateTime       @updatedAt @db.Timestamptz(6) @map("updated_at")
@@ -4068,9 +4083,11 @@ model GroomingChecklist {
   id                String   @id @default(uuid()) @db.Uuid
   organizationId    String   @db.Uuid @map("organization_id")
   groomingBookingId String   @db.Uuid @map("grooming_booking_id")
-  phase             String // INTAKE, COMPLETION
-  itemsJson         Json @map("items_json")
+  phase             String // INTAKE, CHECKED_IN, IN_PROGRESS, DRYING, READY_FOR_PICKUP, COMPLETED
+  itemsJson         Json     @map("items_json")
   notes             String?
+  photoFileAssetId  String?  @db.Uuid @map("photo_file_asset_id")
+  photoCaption      String?  @map("photo_caption")
   createdAt         DateTime @default(now()) @db.Timestamptz(6) @map("created_at")
 
   organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
@@ -4081,10 +4098,34 @@ model GroomingChecklist {
 }
 
 // Physically & logically separated from Hospital clinical Ward/Room/Bed.
+model BoardingZone {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid @map("organization_id")
+  branchId       String    @db.Uuid @map("branch_id")
+  code           String
+  name           String
+  description    String?
+  maxRooms       Int?      @map("max_rooms")
+  isActive       Boolean   @default(true) @map("is_active")
+  deletedAt      DateTime? @db.Timestamptz(6) @map("deleted_at")
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(6) @map("updated_at")
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  branch       Branch                 @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  rooms        BoardingFacilityRoom[]
+
+  @@unique([organizationId, branchId, code])
+  @@unique([id, organizationId])
+  @@index([organizationId, branchId, isActive])
+  @@map("boarding_zones")
+}
+
 model BoardingFacilityRoom {
   id             String    @id @default(uuid()) @db.Uuid
   organizationId String    @db.Uuid @map("organization_id")
   branchId       String    @db.Uuid @map("branch_id")
+  zoneId         String?   @db.Uuid @map("zone_id")
   code           String
   name           String
   roomTier       String    @default("STANDARD") @map("room_tier") // STANDARD, VIP, CAT_CONDO, LARGE_DOG
@@ -4097,10 +4138,12 @@ model BoardingFacilityRoom {
 
   organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   branch       Branch         @relation(fields: [branchId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  zone         BoardingZone?  @relation(fields: [zoneId, organizationId], references: [id, organizationId], onDelete: Restrict)
   stays        BoardingStay[]
 
   @@unique([organizationId, branchId, code])
   @@unique([id, organizationId])
+  @@index([organizationId, branchId, zoneId])
   @@map("boarding_facility_rooms")
 }
 
@@ -4142,6 +4185,8 @@ model BoardingStay {
   checkedInAt           DateTime  @default(now()) @db.Timestamptz(6) @map("checked_in_at")
   checkedOutAt          DateTime? @db.Timestamptz(6) @map("checked_out_at")
   checkInAssessment     String? @map("check_in_assessment")
+  checkOutNotes         String? @map("check_out_notes")
+  invoiceId             String?   @db.Uuid @map("invoice_id")
   createdAt             DateTime  @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt             DateTime  @updatedAt @db.Timestamptz(6) @map("updated_at")
 
@@ -4150,6 +4195,7 @@ model BoardingStay {
   reservation  BoardingReservation  @relation(fields: [reservationId, organizationId], references: [id, organizationId], onDelete: Restrict)
   pet          Pet                  @relation(fields: [petId, organizationId], references: [id, organizationId], onDelete: Restrict)
   facilityRoom BoardingFacilityRoom @relation(fields: [boardingFacilityRoomId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  invoice      Invoice?             @relation(fields: [invoiceId, organizationId], references: [id, organizationId], onDelete: Restrict)
   dailyLogs    BoardingDailyLog[]
 
   @@unique([id, organizationId])
@@ -4776,6 +4822,9 @@ model BranchPublicProfile {
   description           String?
   acceptsOnlineBooking  Boolean  @default(true) @map("accepts_online_booking")
   acceptsEcommerce      Boolean  @default(false) @map("accepts_ecommerce")
+  requireBookingDeposit Boolean  @default(false) @map("require_booking_deposit")
+  bookingDepositType    String   @default("FIXED") @map("booking_deposit_type")
+  bookingDepositValue   Decimal  @default(0) @db.Decimal(20, 4) @map("booking_deposit_value")
   deliveryRadiusKm      Decimal? @db.Decimal(8, 2) @map("delivery_radius_km")
   supportedCouriersJson Json?    @map("supported_couriers_json")
   baseShippingFee       Decimal  @default(0) @db.Decimal(20, 4) @map("base_shipping_fee")
@@ -4832,9 +4881,18 @@ model PublicBookingRequest {
   requestedStartAt       DateTime            @db.Timestamptz(6) @map("requested_start_at")
   notes                  String?
   voucherCode            String?             @map("voucher_code")
+  servicePriceSnapshot   Decimal             @default(0) @db.Decimal(20, 4) @map("service_price_snapshot")
+  discountAmount         Decimal             @default(0) @db.Decimal(20, 4) @map("discount_amount")
+  depositRequiredAmount  Decimal             @default(0) @db.Decimal(20, 4) @map("deposit_required_amount")
+  depositPaidAmount      Decimal             @default(0) @db.Decimal(20, 4) @map("deposit_paid_amount")
+  depositStatus          String              @default("NOT_REQUIRED") @map("deposit_status")
+  depositPaymentProofUrl String?             @map("deposit_payment_proof_url")
+  depositSenderNote      String?             @map("deposit_sender_note")
+  depositVerifiedAt      DateTime?           @db.Timestamptz(6) @map("deposit_verified_at")
   status                 PublicBookingStatus @default(PENDING)
   rejectionReason        String?             @map("rejection_reason")
   convertedAppointmentId String?             @db.Uuid @map("converted_appointment_id")
+  convertedGroomingId    String?             @db.Uuid @map("converted_grooming_booking_id")
   createdAt              DateTime            @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt              DateTime            @updatedAt @db.Timestamptz(6) @map("updated_at")
 
@@ -4864,14 +4922,17 @@ model StorefrontOrder {
   destinationSubdistrict    String?               @map("destination_subdistrict")
   destinationPostalCode     String?               @map("destination_postal_code")
   destinationBiteshipAreaId String?               @map("destination_biteship_area_id")
+  destinationLatitude       Decimal?              @db.Decimal(10, 7) @map("destination_latitude")
+  destinationLongitude      Decimal?              @db.Decimal(10, 7) @map("destination_longitude")
   shippingFee               Decimal               @default(0) @db.Decimal(20, 4) @map("shipping_fee")
   subtotalAmount            Decimal               @db.Decimal(20, 4) @map("subtotal_amount")
   voucherId                 String?               @db.Uuid @map("voucher_id")
   voucherCode               String?               @map("voucher_code")
   discountAmount            Decimal               @default(0) @db.Decimal(20, 4) @map("discount_amount")
   totalAmount               Decimal               @db.Decimal(20, 4) @map("total_amount")
-  trackingNumber  String?               @map("tracking_number")
-  notes           String?
+  trackingNumber            String?               @map("tracking_number")
+  invoiceId                 String?               @db.Uuid @map("invoice_id")
+  notes                     String?
   createdAt       DateTime              @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt       DateTime              @updatedAt @db.Timestamptz(6) @map("updated_at")
 
@@ -4937,6 +4998,7 @@ model LabOrder {
   clinicalNotes    String?          @map("clinical_notes")
   verifiedAt       DateTime?        @db.Timestamptz(6) @map("verified_at")
   verifiedByUserId String?          @db.Uuid @map("verified_by_user_id")
+  invoiceId        String?          @db.Uuid @map("invoice_id")
   createdAt        DateTime         @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt        DateTime         @updatedAt @db.Timestamptz(6) @map("updated_at")
 

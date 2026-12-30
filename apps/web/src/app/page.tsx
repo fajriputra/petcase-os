@@ -15,13 +15,21 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
-  title: `${SITE_NAME} — ${SITE_TAGLINE}`,
-  description: SITE_DESCRIPTION,
-  alternates: {
-    canonical: '/',
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const siteConfig = await fetchPublicSiteConfigServer();
+  const profile = siteConfig?.site_profile;
+  const brandName = profile?.brand_name?.trim() || SITE_NAME;
+  const tagline = profile?.tagline?.trim() || SITE_TAGLINE;
+  const description = profile?.description?.trim() || SITE_DESCRIPTION;
+
+  return {
+    title: `${brandName} — ${tagline}`,
+    description,
+    alternates: {
+      canonical: '/',
+    },
+  };
+}
 
 export default async function HomePage() {
   const siteConfig = await fetchPublicSiteConfigServer();
@@ -35,7 +43,7 @@ export default async function HomePage() {
       <JsonLd
         data={[
           buildOrganizationJsonLd(siteConfig?.site_profile),
-          buildWebsiteJsonLd(),
+          buildWebsiteJsonLd(siteConfig?.site_profile),
           buildSoftwareApplicationJsonLd(siteConfig?.plans),
           buildFaqJsonLd(faqs),
         ]}

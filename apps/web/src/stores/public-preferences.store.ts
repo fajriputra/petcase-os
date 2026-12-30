@@ -22,6 +22,16 @@ export interface GeoCoords {
 
 export type LocationSource = 'gps' | 'manual' | null;
 
+export interface ActiveStorefrontOrderRef {
+  orderNumber: string;
+  totalAmount: string;
+  deliveryMethod: 'PICKUP' | 'BRANCH_COURIER' | 'THIRD_PARTY_COURIER';
+  paymentMethod: 'QRIS_DYNAMIC' | 'QRIS_STATIC' | 'PAY_ON_DELIVERY';
+  voucherCode?: string | null;
+  discountAmount?: string | null;
+  savedAt: number;
+}
+
 interface PublicPreferencesState {
   coords: GeoCoords | null;
   gpsEnabled: boolean;
@@ -34,6 +44,7 @@ interface PublicPreferencesState {
   homeQuickFilter: HomeQuickFilter['id'];
   pricingAnnual: boolean;
   storefrontCarts: Record<string, StorefrontCartEntry[]>;
+  activeStorefrontOrders: Record<string, ActiveStorefrontOrderRef>;
   setCoords: (coords: GeoCoords, meta?: { accuracyM?: number | null; label?: string | null }) => void;
   setManualLocation: (coords: GeoCoords, label: string) => void;
   setLocationLabel: (label: string | null) => void;
@@ -44,6 +55,8 @@ interface PublicPreferencesState {
   setPricingAnnual: (annual: boolean) => void;
   setBranchCart: (branchKey: string, items: StorefrontCartEntry[]) => void;
   clearBranchCart: (branchKey: string) => void;
+  setActiveStorefrontOrder: (branchKey: string, order: ActiveStorefrontOrderRef) => void;
+  clearActiveStorefrontOrder: (branchKey: string) => void;
 }
 
 /**
@@ -64,6 +77,7 @@ export const usePublicPreferencesStore = create<PublicPreferencesState>()(
       homeQuickFilter: 'all',
       pricingAnnual: true,
       storefrontCarts: {},
+      activeStorefrontOrders: {},
       setCoords: (coords, meta) =>
         set((state) => {
           const movedSignificantly =
@@ -120,6 +134,19 @@ export const usePublicPreferencesStore = create<PublicPreferencesState>()(
           const next = { ...state.storefrontCarts };
           delete next[branchKey];
           return { storefrontCarts: next };
+        }),
+      setActiveStorefrontOrder: (branchKey, order) =>
+        set((state) => ({
+          activeStorefrontOrders: {
+            ...state.activeStorefrontOrders,
+            [branchKey]: order,
+          },
+        })),
+      clearActiveStorefrontOrder: (branchKey) =>
+        set((state) => {
+          const next = { ...state.activeStorefrontOrders };
+          delete next[branchKey];
+          return { activeStorefrontOrders: next };
         }),
     }),
     {

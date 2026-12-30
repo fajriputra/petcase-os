@@ -3,20 +3,24 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import { MailService } from '../../common/mail/mail.service';
+import type { ActionEmailParams } from '../../common/mail/mail.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { decryptAesGcm } from '../../common/security/crypto.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { detectMimeFromMagicBytes } from '../../modules/files/files.constants';
-import { assertSafeWebhookUrlWithDns } from '../../modules/integrations/ssrf-guard.util';
+import { stripImageMetadata } from '../../modules/files/image-sanitizer.util';
+import { safeFetchWithPinnedDns } from '../../modules/integrations/ssrf-guard.util';
 import { AutoNotificationService } from '../../modules/notifications/auto-notification.service';
 import { RealtimeService } from '../../modules/realtime/realtime.service';
 import {
   ENQUEUE_IN_APP_DELIVERY_SQL,
   ENQUEUE_WHATSAPP_DELIVERY_SQL,
-  LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL,
   LIST_UPCOMING_VACCINE_REMINDERS_SQL,
 } from '../../modules/notifications/auto-notification.queries';
-import type { ScheduledReminderCandidateRow } from '../../modules/notifications/auto-notification.types';
+import type {
+  ScheduledReminderCandidateRow,
+  TransactionalEmailParams,
+} from '../../modules/notifications/auto-notification.types';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
 import {
@@ -36,9 +40,12 @@ import {
 } from './workers.constants';
 import {
   CANCEL_EXPIRED_STOREFRONT_ORDER_SQL,
+  CHECK_ACTIVE_WHATSAPP_CHANNEL_FOR_SCOPE_SQL,
+  CHECK_ORG_WHATSAPP_ENTITLEMENT_ACTIVE_SQL,
   CLAIM_SUBSCRIPTION_REMINDER_MARKER_SQL,
   COUNT_ALL_PENDING_WHATSAPP_SQL,
   COUNT_DEFERRED_QUIET_WHATSAPP_SQL,
+  COUNT_SENT_TODAY_WHATSAPP_SQL,
   DECREMENT_EXPIRED_ORDER_VOUCHER_USAGE_SQL,
   DELETE_EXPIRED_SESSIONS_SQL,
   ENQUEUE_OUTBOX_WEBHOOK_DELIVERIES_SQL,
@@ -47,6 +54,7 @@ import {
   FIND_ACTIVE_WHATSAPP_CHANNEL_SQL,
   FIND_SUBSCRIPTION_EXPIRY_REMINDER_CANDIDATE_SQL,
   FIND_WHATSAPP_ANTI_BLOCK_CONFIG_SQL,
+  INSERT_AUTO_REENGAGEMENT_CAMPAIGN_SQL,
   INSERT_EXPIRED_ORDER_TRACKING_EVENT_SQL,
   LIST_ACTIVE_ORGANIZATION_IDS_SQL,
   LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL,
@@ -56,6 +64,7 @@ import {
   LIST_PENDING_WEBHOOK_DELIVERIES_SQL,
   LIST_PENDING_WHATSAPP_DELIVERIES_SQL,
   LIST_QUARANTINED_FILES_SQL,
+  LIST_UPCOMING_APPOINTMENT_REMINDERS_TZ_SQL,
   MARK_FILE_SCAN_CLEAN_SQL,
   MARK_FILE_SCAN_REJECTED_SQL,
   MARK_WHATSAPP_DELIVERY_FAILED_SQL,
@@ -63,6 +72,8 @@ import {
   RECORD_WEBHOOK_ENDPOINT_FAILURE_SQL,
   RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL,
   RESET_WEBHOOK_ENDPOINT_FAILURES_SQL,
+  RESOLVE_REENGAGEMENT_SCHEDULE_CONTEXT_SQL,
+  SELECT_ORG_TIMEZONE_SQL,
   SUMMARIZE_ORG_INVENTORY_ALERTS_SQL,
   SUSPEND_OVERDUE_SUBSCRIPTIONS_SQL,
   UPDATE_REENGAGEMENT_SCHEDULE_LAST_RUN_SQL,
@@ -196,11 +207,9 @@ export class QueueWorkersService {
           let ok = false;
 
           try {
-            // Re-validasi URL & DNS resolution sebelum fetch untuk menutup DNS rebinding SSRF
-            await assertSafeWebhookUrlWithDns(row.endpoint_url);
-            const resp = await fetch(row.endpoint_url, {
+            // Resolusi DNS tunggal + pinned IP socket (tutup TOCTOU DNS rebinding & tolak redirect 3xx)
+            const resp = await safeFetchWithPinnedDns(row.endpoint_url, {
               method: 'POST',
-              redirect: 'error',
               headers: {
                 'Content-Type': 'application/json',
                 'User-Agent': 'PetCare-OS-Webhook/1.0',
@@ -209,7 +218,7 @@ export class QueueWorkersService {
                 'X-PetCare-Signature': `t=${timestamp},v1=${signature}`,
               },
               body: bodyStr,
-              signal: AbortSignal.timeout(WEBHOOK_HTTP_TIMEOUT_MS),
+              timeoutMs: WEBHOOK_HTTP_TIMEOUT_MS,
             });
             httpStatusCode = resp.status;
             // Jangan simpan body mentah dari endpoint eksternal (hindari eksfiltrasi/penyimpanan konten tak tepercaya)
@@ -302,7 +311,7 @@ export class QueueWorkersService {
     };
     const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
     const isTestEnv = this.config.get('NODE_ENV') === 'test';
-    const envMetaToken = process.env.WHATSAPP_CLOUD_ACCESS_TOKEN?.trim() || null;
+    const envMetaToken = this.config.get('WHATSAPP_CLOUD_ACCESS_TOKEN')?.trim() || null;
     const evoGatewayUrl = this.config.get('WHATSAPP_QR_GATEWAY_URL')?.replace(/\/+$/, '') || null;
     const evoApiKey = this.config.get('WHATSAPP_QR_GATEWAY_API_KEY') || null;
 
@@ -317,7 +326,7 @@ export class QueueWorkersService {
             [orgId],
           );
           const channel = channelRes.rows[0] ?? null;
-          if (!channel) {
+          if (!channel || channel.connection_status !== 'CONNECTED') {
             const cnt = await client.query<DispatchPendingWhatsappQueryRow>(
               COUNT_ALL_PENDING_WHATSAPP_SQL,
               [orgId],
@@ -327,6 +336,8 @@ export class QueueWorkersService {
               deferredCount: Number(cnt.rows[0]?.count ?? 0),
               messages: [] as PendingWhatsappDeliveryRow[],
               quietOnlyUrgent: false,
+              delayMinMs: 0,
+              delayMaxMs: 0,
             };
           }
 
@@ -335,18 +346,57 @@ export class QueueWorkersService {
             [orgId, channel.id],
           );
           const abMeta = abRes.rows[0]?.metadata ?? {};
+          const channelTz = this.resolveSafeTimeZone(channel.timezone);
           const quietEnabled = abMeta.quiet_hours_enabled !== false;
           const quietStart = Number(abMeta.quiet_hours_start ?? WHATSAPP_QUIET_START_HOUR_WIB);
           const quietEnd = Number(abMeta.quiet_hours_end ?? WHATSAPP_QUIET_END_HOUR_WIB);
           const channelQuiet =
             !options?.bypassQuietHours &&
             quietEnabled &&
-            this.isHourWithinQuietRange(this.getCurrentHourWib(now), quietStart, quietEnd);
+            this.isHourWithinQuietRange(
+              this.getCurrentHourInTimeZone(now, channelTz),
+              quietStart,
+              quietEnd,
+            );
 
           const perMinCap = Math.max(
             1,
             Math.min(WHATSAPP_BATCH_LIMIT, Number(abMeta.max_messages_per_minute ?? WHATSAPP_BATCH_LIMIT)),
           );
+          const dailyCapRaw = Number(abMeta.daily_cap_per_number ?? 250);
+          const dailyCap = Number.isFinite(dailyCapRaw)
+            ? Math.max(10, Math.min(5000, Math.trunc(dailyCapRaw)))
+            : 250;
+          const rawDelayMin = Number(abMeta.random_delay_min_ms ?? 2500);
+          const delayMinMs = Number.isFinite(rawDelayMin)
+            ? Math.max(0, Math.min(30_000, Math.trunc(rawDelayMin)))
+            : 2500;
+          const rawDelayMax = Number(abMeta.random_delay_max_ms ?? 6500);
+          const delayMaxMs = Number.isFinite(rawDelayMax)
+            ? Math.max(delayMinMs, Math.min(60_000, Math.trunc(rawDelayMax)))
+            : Math.max(delayMinMs, 6500);
+
+          const sentTodayRes = await client.query<DispatchPendingWhatsappQueryRow>(
+            COUNT_SENT_TODAY_WHATSAPP_SQL,
+            [orgId, now.toISOString(), channelTz],
+          );
+          const sentToday = Number(sentTodayRes.rows[0]?.count ?? 0);
+          const remainingDailyCap = Math.max(0, dailyCap - sentToday);
+
+          if (remainingDailyCap === 0) {
+            const cnt = await client.query<DispatchPendingWhatsappQueryRow>(
+              COUNT_ALL_PENDING_WHATSAPP_SQL,
+              [orgId],
+            );
+            return {
+              channel,
+              deferredCount: Number(cnt.rows[0]?.count ?? 0),
+              messages: [] as PendingWhatsappDeliveryRow[],
+              quietOnlyUrgent: channelQuiet,
+              delayMinMs,
+              delayMaxMs,
+            };
+          }
 
           let deferredCount = 0;
           if (channelQuiet) {
@@ -357,17 +407,20 @@ export class QueueWorkersService {
             deferredCount = Number(deferredRes.rows[0]?.count ?? 0);
           }
 
+          const effectiveBatchLimit = Math.min(perMinCap, remainingDailyCap);
           const pendingRes = await client.query<PendingWhatsappDeliveryRow>(
             channelQuiet
               ? LIST_PENDING_URGENT_WHATSAPP_DELIVERIES_SQL
               : LIST_PENDING_WHATSAPP_DELIVERIES_SQL,
-            [orgId, perMinCap],
+            [orgId, effectiveBatchLimit],
           );
           return {
             channel,
             deferredCount,
             messages: pendingRes.rows,
             quietOnlyUrgent: channelQuiet,
+            delayMinMs,
+            delayMaxMs,
           };
         });
 
@@ -391,8 +444,8 @@ export class QueueWorkersService {
         const canSendEvolutionLive =
           !isTestEnv &&
           Boolean(evoGatewayUrl) &&
-          channel.connection_status === 'CONNECTED' &&
-          !canSendMetaLive;
+          channel.adapter_type === 'CUSTOM_WEBHOOK_GATEWAY' &&
+          channel.connection_status === 'CONNECTED';
 
         // Jika non-test dan kanal belum terhubung / gateway tidak tersedia, jangan palsukan SENT
         if (!isTestEnv && !canSendMetaLive && !canSendEvolutionLive) {
@@ -400,12 +453,16 @@ export class QueueWorkersService {
             summary.deferred += batch.messages.length;
             continue;
           }
+          const missingConfigError =
+            channel.adapter_type === 'WHATSAPP_CLOUD_OFFICIAL'
+              ? 'Token akses Meta WhatsApp Cloud API belum dikonfigurasi untuk kanal ini.'
+              : 'Gateway WhatsApp (Evolution API) belum dikonfigurasi pada server produksi.';
           await this.prisma.withTenantTransaction(orgId, async (client) => {
             for (const msg of batch.messages) {
               await client.query(MARK_WHATSAPP_DELIVERY_FAILED_SQL, [
                 msg.id,
                 orgId,
-                'Gateway WhatsApp belum dikonfigurasi pada server produksi.',
+                missingConfigError,
               ]);
             }
           });
@@ -414,12 +471,28 @@ export class QueueWorkersService {
         }
 
         // Fase 2: kirim HTTP ke Evolution API / Meta Cloud API DI LUAR transaksi DB
+        // Terapkan jeda acak terikat (anti-blokir) antar pesan live dengan anggaran maksimum 25 detik per batch
         const outcomes: Array<
           | { id: string; ok: true; simulated: boolean; providerMsgId: string }
           | { id: string; ok: false; errorDetail: string }
         > = [];
+        let remainingDelayBudgetMs = 25_000;
 
-        for (const msg of batch.messages) {
+        for (let idx = 0; idx < batch.messages.length; idx += 1) {
+          const msg = batch.messages[idx]!;
+          if (!isTestEnv && idx > 0 && batch.delayMaxMs > 0 && remainingDelayBudgetMs > 0) {
+            const boundedMin = Math.min(batch.delayMinMs, 5_000);
+            const boundedMax = Math.min(Math.max(boundedMin, batch.delayMaxMs), 10_000);
+            const rawJitter =
+              boundedMin + Math.floor(Math.random() * (boundedMax - boundedMin + 1));
+            const waitMs = Math.min(rawJitter, remainingDelayBudgetMs);
+            if (waitMs > 0) {
+              remainingDelayBudgetMs -= waitMs;
+              await new Promise<void>((resolve) => {
+                setTimeout(resolve, waitMs);
+              });
+            }
+          }
           const rawDigits = (msg.destination ?? '').replace(/[^\d]/g, '');
           const recipientPhone = rawDigits.startsWith('0') ? `62${rawDigits.slice(1)}` : rawDigits;
           if (!recipientPhone) {
@@ -573,8 +646,8 @@ export class QueueWorkersService {
    */
   async scanPendingFilesAndCleanupOrphans(): Promise<FileHygieneRunSummary> {
     const orgIds = await this.listActiveOrganizationIds();
-    const clamavHost = process.env.CLAMAV_HOST?.trim() || null;
-    const clamavPort = Number(process.env.CLAMAV_PORT || CLAMAV_DEFAULT_PORT);
+    const clamavHost = this.config.get('CLAMAV_HOST')?.trim() || null;
+    const clamavPort = Number(this.config.get('CLAMAV_PORT') || CLAMAV_DEFAULT_PORT);
 
     const summary: FileHygieneRunSummary = {
       orphans_deleted: 0,
@@ -602,9 +675,9 @@ export class QueueWorkersService {
 
         if (candidates.length === 0) continue;
 
-        // Baca byte berkas & pindai ClamAV di luar transaksi DB (tidak menahan koneksi Postgres)
+        // Baca byte berkas, pindai ClamAV, & bersihkan metadata EXIF gambar di luar transaksi DB
         const decisions: Array<
-          | { fileId: string; action: 'CLEAN'; verifiedMime: string }
+          | { fileId: string; action: 'CLEAN'; verifiedMime: string; sizeBytes: number | null }
           | { fileId: string; action: 'REJECTED' }
           | { fileId: string; action: 'RETRY_LATER' }
         > = [];
@@ -616,10 +689,14 @@ export class QueueWorkersService {
             continue;
           }
 
-          const bytes = await this.storage.readObjectHeadBytes(
-            file.object_key,
-            clamavHost ? CLAMAV_MAX_SCAN_BYTES : 64,
-          );
+          const needsMetadataStrip =
+            normalizedMime === 'image/jpeg' || normalizedMime === 'image/png';
+          const bytes = needsMetadataStrip
+            ? await this.storage.readFullObjectBytes(file.object_key)
+            : await this.storage.readObjectHeadBytes(
+                file.object_key,
+                clamavHost ? CLAMAV_MAX_SCAN_BYTES : 64,
+              );
           if (!bytes) {
             decisions.push({ fileId: file.id, action: 'RETRY_LATER' });
             continue;
@@ -636,7 +713,11 @@ export class QueueWorkersService {
           }
 
           if (clamavHost) {
-            const verdict = await this.scanBufferWithClamAv(clamavHost, clamavPort, bytes);
+            const scanSlice =
+              bytes.length > CLAMAV_MAX_SCAN_BYTES
+                ? bytes.subarray(0, CLAMAV_MAX_SCAN_BYTES)
+                : bytes;
+            const verdict = await this.scanBufferWithClamAv(clamavHost, clamavPort, scanSlice);
             if (verdict === 'INFECTED') {
               decisions.push({ fileId: file.id, action: 'REJECTED' });
               continue;
@@ -648,13 +729,49 @@ export class QueueWorkersService {
             }
           }
 
-          decisions.push({ fileId: file.id, action: 'CLEAN', verifiedMime: detectedMime });
+          let updatedSizeBytes: number | null = null;
+          if (detectedMime === 'image/jpeg' || detectedMime === 'image/png') {
+            const sanitized = stripImageMetadata(bytes, detectedMime);
+            if (sanitized.stripped) {
+              try {
+                await this.storage.putObjectBuffer({
+                  objectKey: file.object_key,
+                  body: sanitized.buffer,
+                  contentType: detectedMime,
+                });
+                updatedSizeBytes = sanitized.buffer.length;
+              } catch (err) {
+                this.logger.error(
+                  {
+                    orgId,
+                    fileId: file.id,
+                    err: err instanceof Error ? err.message : String(err),
+                  },
+                  'Gagal menulis ulang gambar setelah pembersihan metadata EXIF; menahan berkas (fail-closed)',
+                );
+                decisions.push({ fileId: file.id, action: 'RETRY_LATER' });
+                continue;
+              }
+            }
+          }
+
+          decisions.push({
+            fileId: file.id,
+            action: 'CLEAN',
+            verifiedMime: detectedMime,
+            sizeBytes: updatedSizeBytes,
+          });
         }
 
         await this.prisma.withTenantTransaction(orgId, async (client) => {
           for (const dec of decisions) {
             if (dec.action === 'CLEAN') {
-              await client.query(MARK_FILE_SCAN_CLEAN_SQL, [dec.fileId, orgId, dec.verifiedMime]);
+              await client.query(MARK_FILE_SCAN_CLEAN_SQL, [
+                dec.fileId,
+                orgId,
+                dec.verifiedMime,
+                dec.sizeBytes,
+              ]);
               summary.scanned_clean += 1;
             } else if (dec.action === 'REJECTED') {
               await client.query(MARK_FILE_SCAN_REJECTED_SQL, [dec.fileId, orgId]);
@@ -697,13 +814,7 @@ export class QueueWorkersService {
     for (const orgId of orgIds) {
       try {
         let changed = false;
-        let emailReminderJob: {
-          to: string;
-          subject: string;
-          heading: string;
-          body: string;
-          actionUrl: string;
-        } | null = null;
+        let emailReminderJob: ActionEmailParams | null = null;
 
         await this.prisma.withTenantTransaction(orgId, async (client) => {
           // 1. Kirim pengingat H-3 & H-1 sebelum masa uji coba atau langganan aktif berakhir
@@ -741,7 +852,7 @@ export class QueueWorkersService {
                 const periodLabel = isTrial ? 'Uji Coba Gratis 14 Hari' : 'Langganan Aktif';
                 const expiryDateLabel = new Intl.DateTimeFormat('id-ID', {
                   dateStyle: 'long',
-                  timeZone: 'Asia/Jakarta',
+                  timeZone: this.resolveSafeTimeZone(cand.timezone),
                 }).format(targetExpiry);
                 const subject = `Pengingat ${milestoneLabel}: ${periodLabel} ${cand.plan_name} Pawsnora`;
                 const body = `Halo ${cand.owner_name}, masa ${periodLabel.toLowerCase()} paket ${cand.plan_name} untuk ${cand.organization_name} akan berakhir pada ${expiryDateLabel}. Lakukan aktivasi atau perpanjangan melalui Checkout Midtrans agar operasional bisnis tetap berjalan lancar.`;
@@ -769,9 +880,29 @@ export class QueueWorkersService {
                 emailReminderJob = {
                   to: cand.owner_email,
                   subject,
+                  brandName: 'Pawsnora',
+                  brandSubtitle: 'Penagihan & Siklus Langganan',
+                  badge: {
+                    text: milestone === 'H1' ? 'PENGINGAT H-1' : 'PENGINGAT H-3',
+                    tone: 'warning',
+                  },
                   heading: `${periodLabel} ${cand.organization_name} segera berakhir`,
                   body,
+                  details: [
+                    { label: 'Organisasi', value: cand.organization_name },
+                    { label: 'Paket Langganan', value: cand.plan_name, emphasize: true },
+                    { label: 'Jenis Masa Aktif', value: periodLabel },
+                    { label: 'Berakhir Pada', value: expiryDateLabel, emphasize: true },
+                    { label: 'Pengingat', value: milestoneLabel },
+                  ],
+                  noticeBox: {
+                    tone: 'warning',
+                    title: 'Jaga Kelancaran Operasional',
+                    text: 'Perpanjang atau aktifkan paket sebelum tanggal berakhir agar seluruh cabang, jadwal, dan modul tetap aktif tanpa jeda.',
+                  },
+                  actionLabel: 'Kelola Langganan Sekarang',
                   actionUrl: `${this.mail.webBaseUrl}/org/${cand.organization_slug}/settings/subscription`,
+                  footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
                 };
                 summary.reminders_sent += 1;
               }
@@ -811,9 +942,24 @@ export class QueueWorkersService {
                 emailReminderJob = {
                   to: target.admin_email,
                   subject,
+                  brandName: 'Pawsnora',
+                  brandSubtitle: 'Penagihan & Siklus Langganan',
+                  badge: { text: 'MASA TENGGANG 7 HARI', tone: 'warning' },
                   heading: `Langganan ${target.organization_name} memasuki Masa Tenggang`,
                   body,
+                  details: [
+                    { label: 'Organisasi', value: target.organization_name },
+                    { label: 'Status Langganan', value: 'Masa Tenggang (Past Due)', emphasize: true },
+                    { label: 'Durasi Tenggang', value: '7 Hari Kalender' },
+                  ],
+                  noticeBox: {
+                    tone: 'warning',
+                    title: 'Tindakan Diperlukan',
+                    text: 'Selesaikan pembayaran dalam masa tenggang 7 hari agar akses operasional penuh tidak beralih ke mode baca saja.',
+                  },
+                  actionLabel: 'Perpanjang Langganan Sekarang',
                   actionUrl: `${this.mail.webBaseUrl}/org/${target.organization_slug}/settings/subscription`,
+                  footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
                 };
               }
             }
@@ -852,9 +998,28 @@ export class QueueWorkersService {
                 emailReminderJob = {
                   to: target.admin_email,
                   subject,
+                  brandName: 'Pawsnora',
+                  brandSubtitle: 'Penagihan & Siklus Langganan',
+                  badge: { text: 'LANGGANAN DITANGGUHKAN', tone: 'danger' },
                   heading: `Langganan ${target.organization_name} ditangguhkan sementara`,
                   body,
+                  details: [
+                    { label: 'Organisasi', value: target.organization_name },
+                    {
+                      label: 'Status Langganan',
+                      value: 'Ditangguhkan (Mode Baca Saja)',
+                      emphasize: true,
+                    },
+                    { label: 'Akses Data Historis', value: 'Rekam medis & faktur tetap dapat diakses' },
+                  ],
+                  noticeBox: {
+                    tone: 'info',
+                    title: 'Data Anda Tetap Aman',
+                    text: 'Seluruh rekam medis, data pelanggan, dan faktur tetap aman tersimpan serta dapat dibaca/diekspor. Aktifkan kembali langganan kapan saja.',
+                  },
+                  actionLabel: 'Aktifkan Kembali Langganan',
                   actionUrl: `${this.mail.webBaseUrl}/org/${target.organization_slug}/settings/subscription`,
+                  footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
                 };
               }
             }
@@ -862,24 +1027,7 @@ export class QueueWorkersService {
         });
 
         if (emailReminderJob) {
-          const job = emailReminderJob as {
-            to: string;
-            subject: string;
-            heading: string;
-            body: string;
-            actionUrl: string;
-          };
-          void this.mail
-            .sendActionEmail({
-              to: job.to,
-              subject: job.subject,
-              heading: job.heading,
-              body: job.body,
-              actionLabel: 'Kelola Langganan Sekarang',
-              actionUrl: job.actionUrl,
-              footnote: 'Pengingat otomatis ini dikirim oleh sistem penagihan Pawsnora.',
-            })
-            .catch(() => undefined);
+          void this.mail.sendActionEmail(emailReminderJob).catch(() => undefined);
         }
 
         if (changed) {
@@ -908,25 +1056,70 @@ export class QueueWorkersService {
     const orgIds = targetOrgId ? [targetOrgId] : await this.listActiveOrganizationIds();
     let appointmentsEnqueued = 0;
     let vaccinesEnqueued = 0;
-    const todayKey = new Date().toISOString().slice(0, 10);
+    const now = new Date();
 
     for (const orgId of orgIds) {
       try {
+        const reminderEmails: TransactionalEmailParams[] = [];
         await this.prisma.withTenantTransaction(orgId, async (client) => {
-          const apptRes = await client.query<ScheduledReminderCandidateRow>(
-            LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL,
-            [orgId],
-          );
+          const tzRes = await client.query<{ timezone: string | null }>(SELECT_ORG_TIMEZONE_SQL, [
+            orgId,
+          ]);
+          const orgTz = this.resolveSafeTimeZone(tzRes.rows[0]?.timezone);
+          const orgTodayKey = this.formatDateKeyInTimeZone(now, orgTz);
+
+          const apptRes = await client.query<
+            ScheduledReminderCandidateRow & { timezone?: string | null; starts_at?: Date }
+          >(LIST_UPCOMING_APPOINTMENT_REMINDERS_TZ_SQL, [orgId]);
           for (const row of apptRes.rows) {
+            const rowTz = this.resolveSafeTimeZone(row.timezone ?? orgTz);
+            const tzLabel = this.getTimeZoneShortLabel(row.starts_at ?? now, rowTz);
+            const rowTodayKey = this.formatDateKeyInTimeZone(now, rowTz);
+            const apptBody = `Halo ${row.customer_name}, ini pengingat janji temu untuk ${row.pet_name} (${row.label}) di ${row.branch_name} pada ${row.target_date} ${tzLabel}. Mohon hadir 10 menit lebih awal.`;
             const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
               organizationId: orgId,
               recipientCustomerId: row.customer_id,
               recipientPhone: row.customer_phone,
               subject: `Pengingat Janji Temu ${row.pet_name}`,
-              body: `Halo ${row.customer_name}, ini pengingat janji temu untuk ${row.pet_name} (${row.label}) di ${row.branch_name} pada ${row.target_date} WIB. Mohon hadir 10 menit lebih awal.`,
-              idempotencyKey: `auto:appt-reminder:${row.ref_id}:${todayKey}`,
+              body: apptBody,
+              idempotencyKey: `auto:appt-reminder:${row.ref_id}:${rowTodayKey}`,
             });
-            if (inserted) appointmentsEnqueued += 1;
+            if (inserted) {
+              appointmentsEnqueued += 1;
+              if (row.customer_id) {
+                const contact = await this.autoNotify.findCustomerContactInTx(client, {
+                  organizationId: orgId,
+                  customerId: row.customer_id,
+                });
+                if (contact?.customer_email) {
+                  reminderEmails.push({
+                    to: contact.customer_email,
+                    brandName: row.branch_name,
+                    brandSubtitle: 'Pengingat Jadwal Kunjungan',
+                    badge: { text: 'PENGINGAT JADWAL', tone: 'forest' },
+                    subject: `Pengingat Janji Temu ${row.pet_name} — ${row.branch_name}`,
+                    heading: `Jadwal kunjungan ${row.pet_name} segera tiba`,
+                    body: apptBody,
+                    details: [
+                      { label: 'Pemilik Anabul', value: row.customer_name },
+                      { label: 'Nama Anabul', value: row.pet_name, emphasize: true },
+                      { label: 'Keperluan / Layanan', value: row.label },
+                      { label: 'Cabang', value: row.branch_name },
+                      {
+                        label: 'Waktu Kunjungan',
+                        value: `${row.target_date} ${tzLabel}`,
+                        emphasize: true,
+                      },
+                    ],
+                    noticeBox: {
+                      tone: 'forest',
+                      title: 'Persiapan Kunjungan',
+                      text: 'Mohon hadir 10 menit lebih awal agar proses pendaftaran dan pemeriksaan anabul berjalan lancar.',
+                    },
+                  });
+                }
+              }
+            }
           }
 
           const vacRes = await client.query<ScheduledReminderCandidateRow>(
@@ -934,17 +1127,53 @@ export class QueueWorkersService {
             [orgId],
           );
           for (const row of vacRes.rows) {
+            const vacBody = `Halo ${row.customer_name}, jadwal vaksin ${row.label} untuk ${row.pet_name} jatuh tempo pada ${row.target_date}. Silakan jadwalkan kunjungan di ${row.branch_name}.`;
             const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
               organizationId: orgId,
               recipientCustomerId: row.customer_id,
               recipientPhone: row.customer_phone,
               subject: `Pengingat Vaksin ${row.pet_name}`,
-              body: `Halo ${row.customer_name}, jadwal vaksin ${row.label} untuk ${row.pet_name} jatuh tempo pada ${row.target_date}. Silakan jadwalkan kunjungan di ${row.branch_name} melalui Pawsnora.`,
-              idempotencyKey: `auto:vac-reminder:${row.ref_id}:${todayKey}`,
+              body: vacBody,
+              idempotencyKey: `auto:vac-reminder:${row.ref_id}:${orgTodayKey}`,
             });
-            if (inserted) vaccinesEnqueued += 1;
+            if (inserted) {
+              vaccinesEnqueued += 1;
+              if (row.customer_id) {
+                const contact = await this.autoNotify.findCustomerContactInTx(client, {
+                  organizationId: orgId,
+                  customerId: row.customer_id,
+                });
+                if (contact?.customer_email) {
+                  reminderEmails.push({
+                    to: contact.customer_email,
+                    brandName: row.branch_name,
+                    brandSubtitle: 'Pengingat Vaksinasi & Imunisasi',
+                    badge: { text: 'PENGINGAT VAKSIN', tone: 'info' },
+                    subject: `Pengingat Vaksin ${row.label} untuk ${row.pet_name} — ${row.branch_name}`,
+                    heading: `Jadwal vaksin ${row.pet_name} jatuh tempo ${row.target_date}`,
+                    body: vacBody,
+                    details: [
+                      { label: 'Pemilik Anabul', value: row.customer_name },
+                      { label: 'Nama Anabul', value: row.pet_name, emphasize: true },
+                      { label: 'Jenis Vaksin', value: row.label },
+                      { label: 'Tanggal Jatuh Tempo', value: row.target_date, emphasize: true },
+                      { label: 'Cabang', value: row.branch_name },
+                    ],
+                    noticeBox: {
+                      tone: 'info',
+                      title: 'Jaga Perlindungan Imunitas',
+                      text: 'Vaksinasi tepat waktu membantu menjaga kekebalan anabul Anda. Buka Portal Anabul untuk memesan jadwal vaksinasi.',
+                    },
+                  });
+                }
+              }
+            }
           }
         });
+
+        for (const em of reminderEmails) {
+          this.autoNotify.sendCustomerEmailBestEffort(em);
+        }
       } catch (err) {
         this.logger.error(
           { orgId, err: err instanceof Error ? err.message : String(err) },
@@ -960,41 +1189,50 @@ export class QueueWorkersService {
   }
 
   /**
-   * Menjadwalkan sapaan WA Re-Engagement otomatis harian sesuai `run_hour_wib` untuk cabang yang mengaktifkan auto-schedule.
+   * Menjadwalkan sapaan WA Re-Engagement otomatis harian sesuai jam lokal cabang/organisasi.
    */
   async enqueueScheduledReengagement(now = new Date()): Promise<{ enqueued: number }> {
     const orgIds = await this.listActiveOrganizationIds();
-    const todayWibKey = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now);
-    const currentHourWib = this.getCurrentHourWib(now);
     let enqueued = 0;
 
     for (const orgId of orgIds) {
       try {
         await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const entRes = await client.query<{ allowed: boolean }>(
+            CHECK_ORG_WHATSAPP_ENTITLEMENT_ACTIVE_SQL,
+            [orgId],
+          );
+          if (!entRes.rows[0]?.allowed) {
+            return;
+          }
+
           const schedRes = await client.query<AutoReengagementScheduleRow>(
             LIST_ENABLED_REENGAGEMENT_SCHEDULES_SQL,
             [orgId],
           );
           for (const sched of schedRes.rows) {
             const meta = sched.metadata ?? {};
-            const runHourWib = Number(meta.run_hour_wib ?? 10);
-            if (Number.isFinite(runHourWib) && currentHourWib !== ((Math.trunc(runHourWib) % 24) + 24) % 24) {
+            const ctxRes = await client.query<{
+              matched_branch_id: string | null;
+              timezone: string | null;
+              fallback_branch_id: string | null;
+              actor_user_id: string | null;
+            }>(RESOLVE_REENGAGEMENT_SCHEDULE_CONTEXT_SQL, [orgId, sched.scope_key]);
+            const schedTz = this.resolveSafeTimeZone(ctxRes.rows[0]?.timezone);
+            const todayKey = this.formatDateKeyInTimeZone(now, schedTz);
+            const currentHourLocal = this.getCurrentHourInTimeZone(now, schedTz);
+
+            const runHourLocal = Number(meta.run_hour_wib ?? 10);
+            if (
+              Number.isFinite(runHourLocal) &&
+              currentHourLocal !== ((Math.trunc(runHourLocal) % 24) + 24) % 24
+            ) {
               continue;
             }
             const lastRunAt = typeof meta.last_run_at === 'string' ? meta.last_run_at : null;
             if (lastRunAt) {
-              const lastDateWib = new Intl.DateTimeFormat('en-CA', {
-                timeZone: 'Asia/Jakarta',
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-              }).format(new Date(lastRunAt));
-              if (lastDateWib === todayWibKey) {
+              const lastDateLocal = this.formatDateKeyInTimeZone(new Date(lastRunAt), schedTz);
+              if (lastDateLocal === todayKey) {
                 continue;
               }
             }
@@ -1004,10 +1242,23 @@ export class QueueWorkersService {
               meta.message_template ??
                 'Halo Kak {{customer_name}}, sudah lama anabul belum berkunjung. Yuk jadwalkan kunjungan di cabang kami!',
             );
+            const scopedBranchId = ctxRes.rows[0]?.matched_branch_id ?? null;
+            const recordBranchId = scopedBranchId ?? ctxRes.rows[0]?.fallback_branch_id ?? null;
+            const actorUserId = ctxRes.rows[0]?.actor_user_id ?? null;
+
+            const activeChannelRes = await client.query<{ id: string }>(
+              CHECK_ACTIVE_WHATSAPP_CHANNEL_FOR_SCOPE_SQL,
+              [orgId, scopedBranchId],
+            );
+            if (!activeChannelRes.rows[0]) {
+              continue;
+            }
+
             const custRes = await client.query<AutoReengagementCustomerRow>(
               LIST_INACTIVE_CUSTOMERS_FOR_AUTO_REENGAGEMENT_SQL,
-              [orgId, days],
+              [orgId, days, scopedBranchId],
             );
+            let enqueuedForSched = 0;
             for (const cust of custRes.rows) {
               const body = template.replace(/\{\{\s*customer_name\s*\}\}/gi, cust.full_name);
               const inserted = await this.autoNotify.enqueueWhatsappInTx(client, {
@@ -1016,9 +1267,23 @@ export class QueueWorkersService {
                 recipientPhone: cust.phone,
                 subject: 'Sapaan Pelanggan Setia',
                 body,
-                idempotencyKey: `auto:reengage:${sched.scope_key}:${cust.customer_id}:${todayWibKey}`,
+                idempotencyKey: `auto:reengage:${sched.scope_key}:${cust.customer_id}:${todayKey}`,
               });
-              if (inserted) enqueued += 1;
+              if (inserted) {
+                enqueued += 1;
+                enqueuedForSched += 1;
+              }
+            }
+            if (enqueuedForSched > 0 && recordBranchId && actorUserId) {
+              await client.query(INSERT_AUTO_REENGAGEMENT_CAMPAIGN_SQL, [
+                orgId,
+                recordBranchId,
+                days,
+                template,
+                custRes.rows.length,
+                enqueuedForSched,
+                actorUserId,
+              ]);
             }
             await client.query(UPDATE_REENGAGEMENT_SCHEDULE_LAST_RUN_SQL, [orgId, sched.scope_key]);
           }
@@ -1048,7 +1313,12 @@ export class QueueWorkersService {
 
     for (const orgId of orgIds) {
       try {
-        const expiredEmails: Array<{ to: string; orderNumber: string; customerName: string }> = [];
+        const expiredEmails: Array<{
+          to: string;
+          orderNumber: string;
+          customerName: string;
+          branchName: string;
+        }> = [];
         const expiredOrderNumbers: string[] = [];
         await this.prisma.withTenantTransaction(orgId, async (client) => {
           const candidates = await client.query<{
@@ -1058,9 +1328,11 @@ export class QueueWorkersService {
             customer_phone: string;
             customer_email: string | null;
             voucher_id: string | null;
+            branch_name: string | null;
           }>(LIST_EXPIRED_UNPAID_STOREFRONT_ORDERS_SQL, [orgId, expiryMinutes]);
 
           for (const ord of candidates.rows) {
+            const storeLabel = ord.branch_name?.trim() || 'toko kami';
             await client.query(CANCEL_EXPIRED_STOREFRONT_ORDER_SQL, [orgId, ord.id]);
             const rel = await client.query<{ id: string }>(RELEASE_EXPIRED_ORDER_RESERVATIONS_SQL, [
               orgId,
@@ -1082,7 +1354,7 @@ export class QueueWorkersService {
               organizationId: orgId,
               recipientPhone: ord.customer_phone,
               subject: `Pesanan ${ord.order_number} Kedaluwarsa`,
-              body: `Halo ${ord.customer_name}, pesanan ${ord.order_number} dibatalkan otomatis karena batas waktu pembayaran (${expiryMinutes} menit) telah berakhir. Anda dapat membuat pesanan baru kapan saja di Pawsnora.`,
+              body: `Halo ${ord.customer_name}, pesanan ${ord.order_number} dibatalkan otomatis karena batas waktu pembayaran (${expiryMinutes} menit) telah berakhir. Anda dapat membuat pesanan baru kapan saja di ${storeLabel}.`,
               idempotencyKey: `auto:order-expired:${ord.id}`,
             });
             if (ord.customer_email) {
@@ -1090,6 +1362,7 @@ export class QueueWorkersService {
                 to: ord.customer_email,
                 orderNumber: ord.order_number,
                 customerName: ord.customer_name,
+                branchName: storeLabel,
               });
             }
             expiredOrderNumbers.push(ord.order_number);
@@ -1108,9 +1381,29 @@ export class QueueWorkersService {
         for (const em of expiredEmails) {
           this.autoNotify.sendCustomerEmailBestEffort({
             to: em.to,
-            subject: `Pesanan ${em.orderNumber} Dibatalkan Otomatis — Pawsnora`,
+            subject: `Pesanan ${em.orderNumber} Dibatalkan Otomatis — ${em.branchName}`,
             heading: `Batas pembayaran pesanan ${em.orderNumber} berakhir`,
-            body: `Halo ${em.customerName}, pesanan ${em.orderNumber} dibatalkan otomatis karena belum dibayar dalam ${expiryMinutes} menit. Reservasi stok telah dilepaskan dan Anda dapat memesan kembali kapan saja.`,
+            body: `Halo ${em.customerName}, pesanan ${em.orderNumber} di ${em.branchName} dibatalkan otomatis karena belum dibayar dalam ${expiryMinutes} menit. Reservasi stok telah dilepaskan dan Anda dapat memesan kembali kapan saja.`,
+            brandName: em.branchName,
+            brandSubtitle: 'Toko Online & Pengiriman',
+            badge: { text: 'PESANAN KEDALUWARSA', tone: 'warning' },
+            highlightBox: {
+              label: 'Nomor Pesanan',
+              value: em.orderNumber,
+              hint: `Dibatalkan otomatis setelah melewati batas waktu ${expiryMinutes} menit`,
+            },
+            details: [
+              { label: 'Pelanggan', value: em.customerName },
+              { label: 'Cabang / Toko', value: em.branchName },
+              { label: 'Status Pesanan', value: 'Dibatalkan Otomatis', emphasize: true },
+              { label: 'Batas Pembayaran', value: `${expiryMinutes} Menit` },
+              { label: 'Reservasi Stok', value: 'Telah Dilepaskan' },
+            ],
+            noticeBox: {
+              tone: 'info',
+              title: 'Ingin Memesan Ulang?',
+              text: 'Anda dapat membuat pesanan baru kapan saja melalui etalase toko online selama stok masih tersedia.',
+            },
           });
         }
       } catch (err) {
@@ -1125,28 +1418,26 @@ export class QueueWorkersService {
   }
 
   /**
-   * Mengirim ringkasan harian (1x/hari antara 08:00–20:00 WIB) untuk stok menipis & batch mendekati kedaluwarsa (<= 30 hari).
+   * Mengirim ringkasan harian (1x/hari antara 08:00–20:00 waktu lokal organisasi) untuk stok menipis & batch mendekati kedaluwarsa (<= 30 hari).
    */
   async enqueueDailyInventoryAlerts(now = new Date()): Promise<{ alerts_sent: number }> {
-    const hourWib = this.getCurrentHourWib(now);
-    if (hourWib < 8 || hourWib >= 20) {
-      return { alerts_sent: 0 };
-    }
-    const todayWibKey = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now);
-
     const orgIds = await this.listActiveOrganizationIds();
     let alertsSent = 0;
 
     for (const orgId of orgIds) {
       try {
-        let emailJob: { to: string; subject: string; heading: string; body: string; url: string } | null =
-          null;
+        let emailJob: TransactionalEmailParams | null = null;
         await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const tzRes = await client.query<{ timezone: string | null }>(SELECT_ORG_TIMEZONE_SQL, [
+            orgId,
+          ]);
+          const orgTz = this.resolveSafeTimeZone(tzRes.rows[0]?.timezone);
+          const localHour = this.getCurrentHourInTimeZone(now, orgTz);
+          if (localHour < 8 || localHour >= 20) {
+            return;
+          }
+          const todayKey = this.formatDateKeyInTimeZone(now, orgTz);
+
           const sumRes = await client.query<{
             low_stock_count: number;
             expiring_batch_count: number;
@@ -1169,31 +1460,59 @@ export class QueueWorkersService {
             recipientUserId: target.admin_user_id,
             subject,
             body,
-            idempotencyKey: `auto:inv-alert:${orgId}:${todayWibKey}`,
+            idempotencyKey: `auto:inv-alert:${orgId}:${todayKey}`,
           });
           if (!inserted) return;
 
           alertsSent += 1;
           if (target.admin_email) {
+            const alertRows: Array<[string, string, string]> = [];
+            if (lowCount > 0) {
+              alertRows.push(['Varian Stok Menipis', '≤ Batas Minimum', `${lowCount} varian`]);
+            }
+            if (expCount > 0) {
+              alertRows.push([
+                'Batch Mendekati Kedaluwarsa',
+                '≤ 30 Hari',
+                `${expCount} batch`,
+              ]);
+            }
             emailJob = {
               to: target.admin_email,
+              brandName: target.organization_name,
+              brandSubtitle: 'Pemantauan Inventaris & Farmasi',
+              badge: { text: 'STOK MENIPIS', tone: 'warning' },
               subject,
               heading: `Peringatan stok & kedaluwarsa (${target.organization_name})`,
               body,
-              url: `${this.mail.webBaseUrl}/org/${target.organization_slug}/inventory`,
+              details: [
+                { label: 'Organisasi', value: target.organization_name },
+                { label: 'Tanggal Laporan', value: todayKey },
+                {
+                  label: 'Total Peringatan Aktif',
+                  value: `${lowCount + expCount} item perlu tinjauan`,
+                  emphasize: true,
+                },
+              ],
+              itemsTable: {
+                title: 'Ringkasan Peringatan Inventaris',
+                columns: ['Kategori Peringatan', 'Ambang Batas', 'Jumlah'],
+                rows: alertRows,
+                footerLabel: 'Total Temuan',
+                footerValue: `${lowCount + expCount} item`,
+              },
+              noticeBox: {
+                tone: 'warning',
+                title: 'Tindak Lanjut Disarankan',
+                text: 'Segera buat pesanan pembelian (PO) untuk varian stok kritis dan periksa urutan FEFO pada batch yang mendekati tanggal kedaluwarsa.',
+              },
+              actionLabel: 'Buka Inventaris',
+              actionUrl: `${this.mail.webBaseUrl}/org/${target.organization_slug}/inventory`,
             };
           }
         });
         if (emailJob) {
-          const ej = emailJob as { to: string; subject: string; heading: string; body: string; url: string };
-          this.autoNotify.sendBusinessEmailBestEffort({
-            to: ej.to,
-            subject: ej.subject,
-            heading: ej.heading,
-            body: ej.body,
-            actionLabel: 'Buka Inventaris',
-            actionUrl: ej.url,
-          });
+          this.autoNotify.sendBusinessEmailBestEffort(emailJob);
         }
       } catch (err) {
         this.logger.error(
@@ -1281,13 +1600,44 @@ export class QueueWorkersService {
     };
   }
 
-  private getCurrentHourWib(now = new Date()): number {
+  private resolveSafeTimeZone(rawTimeZone?: string | null): string {
+    const candidate = rawTimeZone?.trim();
+    if (!candidate) return 'Asia/Jakarta';
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+      return candidate;
+    } catch {
+      return 'Asia/Jakarta';
+    }
+  }
+
+  private getCurrentHourInTimeZone(now = new Date(), timeZone = 'Asia/Jakarta'): number {
     const hourStr = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Jakarta',
+      timeZone,
       hour: '2-digit',
       hour12: false,
     }).format(now);
     return Number(hourStr) % 24;
+  }
+
+  private formatDateKeyInTimeZone(date = new Date(), timeZone = 'Asia/Jakarta'): string {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  }
+
+  private getTimeZoneShortLabel(date = new Date(), timeZone = 'Asia/Jakarta'): string {
+    if (timeZone === 'Asia/Jakarta' || timeZone === 'Asia/Pontianak') return 'WIB';
+    if (timeZone === 'Asia/Makassar') return 'WITA';
+    if (timeZone === 'Asia/Jayapura') return 'WIT';
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'short',
+    }).formatToParts(date);
+    return parts.find((p) => p.type === 'timeZoneName')?.value || timeZone;
   }
 
   private isHourWithinQuietRange(hour: number, startHour: number, endHour: number): boolean {
@@ -1297,9 +1647,9 @@ export class QueueWorkersService {
     return s > e ? hour >= s || hour < e : hour >= s && hour < e;
   }
 
-  isWhatsappQuietHoursWib(now = new Date()): boolean {
+  isWhatsappQuietHoursWib(now = new Date(), timeZone = 'Asia/Jakarta'): boolean {
     return this.isHourWithinQuietRange(
-      this.getCurrentHourWib(now),
+      this.getCurrentHourInTimeZone(now, this.resolveSafeTimeZone(timeZone)),
       WHATSAPP_QUIET_START_HOUR_WIB,
       WHATSAPP_QUIET_END_HOUR_WIB,
     );
@@ -1350,6 +1700,7 @@ export class QueueWorkersService {
       const token =
         (typeof parsed.access_token === 'string' && parsed.access_token.trim()) ||
         (typeof parsed.token === 'string' && parsed.token.trim()) ||
+        (typeof parsed.api_key === 'string' && parsed.api_key.trim()) ||
         null;
       return token;
     } catch {

@@ -5,7 +5,6 @@ export interface OnboardingBusinessOption {
   readonly value: OnboardingValues['businessType'];
   readonly title: string;
   readonly desc: string;
-  readonly plan: string;
   readonly icon: LucideIcon;
 }
 

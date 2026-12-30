@@ -2,7 +2,8 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { CalendarSearch, PackageSearch, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
@@ -15,12 +16,17 @@ import type { PublicBookingItem, StorefrontOrder } from './public.types';
 import { PublicNavbar } from './public-navbar';
 
 export function PetParentPortalView() {
-  const [orderCode, setOrderCode] = useState('');
-  const [bookingCode, setBookingCode] = useState('');
+  const searchParams = useSearchParams();
+  const initialOrderParam = (searchParams.get('order') ?? '').trim();
+  const initialBookingParam = (searchParams.get('booking') ?? '').trim();
+  const [orderCode, setOrderCode] = useState(initialOrderParam);
+  const [bookingCode, setBookingCode] = useState(initialBookingParam);
   const [orderResult, setOrderResult] = useState<StorefrontOrder | null>(null);
   const [bookingResult, setBookingResult] = useState<PublicBookingItem | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
+  const autoLookedUpOrder = useRef<string>('');
+  const autoLookedUpBooking = useRef<string>('');
 
   const orderLookup = useMutation({
     mutationFn: (code: string) =>
@@ -48,6 +54,30 @@ export function PetParentPortalView() {
     },
   });
 
+  const lookupOrderMutate = orderLookup.mutate;
+  const lookupBookingMutate = bookingLookup.mutate;
+
+  useEffect(() => {
+    if (initialOrderParam && autoLookedUpOrder.current !== initialOrderParam) {
+      autoLookedUpOrder.current = initialOrderParam;
+      setOrderCode(initialOrderParam);
+      lookupOrderMutate(initialOrderParam);
+      window.setTimeout(() => {
+        document
+          .getElementById('portal-order-lookup')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 180);
+    }
+  }, [initialOrderParam, lookupOrderMutate]);
+
+  useEffect(() => {
+    if (initialBookingParam && autoLookedUpBooking.current !== initialBookingParam) {
+      autoLookedUpBooking.current = initialBookingParam;
+      setBookingCode(initialBookingParam);
+      lookupBookingMutate(initialBookingParam);
+    }
+  }, [initialBookingParam, lookupBookingMutate]);
+
   return (
     <div className="min-h-screen bg-paper">
       <PublicNavbar />
@@ -66,7 +96,7 @@ export function PetParentPortalView() {
           </p>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div id="portal-order-lookup" className="grid gap-6 lg:grid-cols-2">
           <Panel
             title="Lacak Pesanan & Pengiriman Kurir"
             description="Pantau status pengemasan, unggah bukti bayar QRIS Statis, nomor resi, dan riwayat paket Anda."

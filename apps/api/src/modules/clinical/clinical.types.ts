@@ -86,6 +86,10 @@ export interface EncounterSummaryView {
   owner_name: string | null;
   appointment_id: string | null;
   admission_id: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
+  deposit_paid_amount: string | null;
   status: string;
   occurred_at: string;
   chief_complaint: string | null;
@@ -146,7 +150,11 @@ export interface ReferralView {
   id: string;
   organization_id: string;
   branch_id: string;
+  branch_name?: string | null;
   pet_id: string;
+  pet_name?: string;
+  species_name?: string | null;
+  owner_name?: string | null;
   encounter_id: string;
   referred_to_name: string;
   referred_to_clinic: string | null;
@@ -154,6 +162,7 @@ export interface ReferralView {
   clinical_summary: string;
   status: string;
   author_user_id: string;
+  author_name?: string | null;
   created_at: string;
 }
 
@@ -161,7 +170,11 @@ export interface DischargeSummaryView {
   id: string;
   organization_id: string;
   branch_id: string;
+  branch_name?: string | null;
   pet_id: string;
+  pet_name?: string;
+  species_name?: string | null;
+  owner_name?: string | null;
   encounter_id: string | null;
   admission_id: string | null;
   diagnosis_summary: string;
@@ -169,6 +182,7 @@ export interface DischargeSummaryView {
   medication_summary: string | null;
   follow_up_date: string | null;
   author_user_id: string;
+  author_name?: string | null;
   finalized_at: string | null;
   is_shared_with_customer: boolean;
   created_at: string;
@@ -178,7 +192,11 @@ export interface VaccinationCreatedView {
   id: string;
   organization_id: string;
   branch_id: string;
+  branch_name?: string | null;
   pet_id: string;
+  pet_name?: string;
+  species_name?: string | null;
+  owner_name?: string | null;
   encounter_id: string | null;
   vaccine_name: string;
   manufacturer: string | null;
@@ -186,7 +204,10 @@ export interface VaccinationCreatedView {
   dose_description: string | null;
   administered_at: string;
   next_due_date: string | null;
+  administered_by_user_id?: string | null;
+  administered_by_name?: string | null;
   provenance: string;
+  is_shared_with_customer: boolean;
   notes: string | null;
 }
 
@@ -201,6 +222,10 @@ export interface ListEncountersQueryRow {
   owner_name: string | null;
   appointment_id: string | null;
   admission_id: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
+  deposit_paid_amount: string | null;
   status: string;
   occurred_at: Date;
   chief_complaint: string | null;
@@ -326,7 +351,11 @@ export interface CreateVaccinationQueryRow {
   id: string;
   organization_id: string;
   branch_id: string;
+  branch_name?: string | null;
   pet_id: string;
+  pet_name?: string;
+  species_name?: string | null;
+  owner_name?: string | null;
   encounter_id: string | null;
   vaccine_name: string;
   manufacturer: string | null;
@@ -334,7 +363,10 @@ export interface CreateVaccinationQueryRow {
   dose_description: string | null;
   administered_at: Date;
   next_due_date: Date | null;
+  administered_by_user_id?: string | null;
+  administered_by_name?: string | null;
   provenance: string;
+  is_shared_with_customer?: boolean;
   notes: string | null;
 }
 
@@ -373,7 +405,11 @@ export interface CreateReferralQueryRow {
   id: string;
   organization_id: string;
   branch_id: string;
+  branch_name?: string | null;
   pet_id: string;
+  pet_name?: string;
+  species_name?: string | null;
+  owner_name?: string | null;
   encounter_id: string;
   referred_to_name: string;
   referred_to_clinic: string | null;
@@ -381,6 +417,7 @@ export interface CreateReferralQueryRow {
   clinical_summary: string;
   status: string;
   author_user_id: string;
+  author_name?: string | null;
   created_at: Date;
 }
 
@@ -388,7 +425,11 @@ export interface CreateDischargeSummaryQueryRow {
   id: string;
   organization_id: string;
   branch_id: string;
+  branch_name?: string | null;
   pet_id: string;
+  pet_name?: string;
+  species_name?: string | null;
+  owner_name?: string | null;
   encounter_id: string | null;
   admission_id: string | null;
   diagnosis_summary: string;
@@ -396,6 +437,7 @@ export interface CreateDischargeSummaryQueryRow {
   medication_summary: string | null;
   follow_up_date: Date | null;
   author_user_id: string;
+  author_name?: string | null;
   finalized_at: Date | null;
   is_shared_with_customer: boolean;
   created_at: Date;
@@ -420,6 +462,10 @@ export interface LoadEncounterDetailInTxQueryRow {
   owner_name: string | null;
   appointment_id: string | null;
   admission_id: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
+  deposit_paid_amount: string | null;
   status: string;
   occurred_at: Date;
   chief_complaint: string | null;

@@ -20,10 +20,22 @@ export function CustomerForm({
   orgId,
   orgSlug,
   editingCustomer,
+  embedded = false,
+  formId,
+  hideFooter = false,
+  onSubmittingChange,
+  onSuccess,
+  onCancel,
 }: {
   orgId: string;
   orgSlug: string;
   editingCustomer?: CustomerItem | null;
+  embedded?: boolean;
+  formId?: string;
+  hideFooter?: boolean;
+  onSubmittingChange?: (submitting: boolean) => void;
+  onSuccess?: () => void;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -100,23 +112,27 @@ export function CustomerForm({
         isEdit ? 'Data pelanggan berhasil diperbarui.' : 'Pelanggan baru berhasil ditambahkan.',
       );
       void queryClient.invalidateQueries({ queryKey: ['customers', orgId] });
-      router.push(backHref);
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(backHref);
+      }
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyimpan data pelanggan.')),
   });
 
-  return (
-    <FormPageLayout
-      backHref={backHref}
-      backLabel="Kembali ke daftar pelanggan"
-      title={isEdit ? 'Ubah data pelanggan' : 'Informasi pelanggan baru'}
-      description="Kode pelanggan dibuat otomatis dan dapat digunakan lintas cabang."
+  useEffect(() => {
+    onSubmittingChange?.(mutation.isPending);
+    return () => onSubmittingChange?.(false);
+  }, [mutation.isPending, onSubmittingChange]);
+
+  const formBody = (
+    <form
+      id={formId}
+      noValidate
+      onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+      className="space-y-4"
     >
-      <form
-        noValidate
-        onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
-        className="space-y-4"
-      >
         <Field label="Nama lengkap" htmlFor="cust-full-name" required error={form.errors.full_name}>
           <Input
             id="cust-full-name"
@@ -186,12 +202,27 @@ export function CustomerForm({
           />
         </Field>
 
-        <FormPageActions
-          cancelHref={backHref}
-          submitLabel={isEdit ? 'Simpan perubahan' : 'Simpan pelanggan'}
-          loading={mutation.isPending}
-        />
+        {!hideFooter && (
+          <FormPageActions
+            cancelHref={backHref}
+            onCancel={onCancel}
+            submitLabel={isEdit ? 'Simpan perubahan' : 'Simpan pelanggan'}
+            loading={mutation.isPending}
+          />
+        )}
       </form>
+  );
+
+  if (embedded) return formBody;
+
+  return (
+    <FormPageLayout
+      backHref={backHref}
+      backLabel="Kembali ke daftar pelanggan"
+      title={isEdit ? 'Ubah data pelanggan' : 'Informasi pelanggan baru'}
+      description="Kode pelanggan dibuat otomatis dan dapat digunakan lintas cabang."
+    >
+      {formBody}
     </FormPageLayout>
   );
 }

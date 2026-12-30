@@ -2,15 +2,18 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, PawPrint, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, PawPrint, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { DataTable } from '@/components/data-table';
+import { PetCreateForm } from '@/components/patients/pet-create-form';
+import { PetEditDrawer } from '@/components/patients/pet-edit-drawer';
 import { PET_GENDER_LABELS } from '@/components/patients/patients.constants';
 import type { PetListPayload, PetSummaryItem } from '@/components/patients/patients.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Drawer } from '@/components/ui/drawer';
 import { Input, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
 import { Panel } from '@/components/ui/panel';
@@ -34,6 +37,9 @@ export function PatientsPageContent({
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 350);
   const [speciesId, setSpeciesId] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [editingPet, setEditingPet] = useState<PetSummaryItem | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PetSummaryItem | null>(null);
   const isMobile = useIsMobile();
   const canManage = can('patient.manage');
@@ -159,7 +165,16 @@ export function PatientsPageContent({
               header: '',
               enableSorting: false,
               cell: ({ row }) => (
-                <div className="flex justify-end">
+                <div className="flex justify-end gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditingPet(row.original)}
+                    aria-label={`Ubah ${row.original.name}`}
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-ink-soft" aria-hidden="true" />
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -218,13 +233,13 @@ export function PatientsPageContent({
         </div>
 
         {canManage && (
-          <Link
-            href={`/org/${orgSlug}/patients/new`}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-forest-700 px-4 text-sm font-medium text-paper shadow-xs transition-colors hover:bg-forest-800"
+          <Button
+            type="button"
+            iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => setCreateOpen(true)}
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Daftarkan hewan
-          </Link>
+            Tambah Pasien
+          </Button>
         )}
       </div>
 
@@ -239,13 +254,14 @@ export function PatientsPageContent({
           emptyDescription="Daftarkan hewan peliharaan untuk mencatat profil klinis, alergi, berat badan, dan janji temu."
           emptyAction={
             canManage ? (
-              <Link
-                href={`/org/${orgSlug}/patients/new`}
-                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3.5 text-sm font-medium text-paper hover:bg-forest-800"
+              <Button
+                type="button"
+                size="sm"
+                iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setCreateOpen(true)}
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Daftarkan hewan
-              </Link>
+                Tambah Pasien
+              </Button>
             ) : undefined
           }
         />
@@ -264,6 +280,49 @@ export function PatientsPageContent({
           />
         )}
       </Panel>
+
+      <Drawer
+        open={createOpen}
+        onClose={() => {
+          if (!createSubmitting) setCreateOpen(false);
+        }}
+        size="lg"
+        title="Tambah Pasien Hewan"
+        description="Pasien baru akan langsung ditautkan ke pemilik utamanya."
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={createSubmitting}
+              onClick={() => setCreateOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" form="pet-create-form" loading={createSubmitting}>
+              Simpan pasien
+            </Button>
+          </>
+        }
+      >
+        <PetCreateForm
+          orgId={orgId}
+          orgSlug={orgSlug}
+          embedded
+          formId="pet-create-form"
+          hideFooter
+          onSubmittingChange={setCreateSubmitting}
+          onSuccess={() => setCreateOpen(false)}
+          onCancel={() => setCreateOpen(false)}
+        />
+      </Drawer>
+
+      <PetEditDrawer
+        open={Boolean(editingPet)}
+        onClose={() => setEditingPet(null)}
+        orgId={orgId}
+        pet={editingPet}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

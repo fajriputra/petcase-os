@@ -10,12 +10,13 @@ export default function AdmissionDetailPage() {
     <WorkspaceShell
       orgSlug={params.orgSlug}
       title="Detail Rawat Inap"
-      permission="hospital.admission.read"
-      description="Catatan monitoring tanda vital, riwayat penempatan bed, dan penyelesaian rawat inap."
+      permission={['hospital.admission.read', 'hospital.admission.manage', 'hospital.care.record']}
+      description="Catatan monitoring tanda vital, riwayat penempatan tempat tidur, dan penyelesaian rawat inap."
     >
       {({ org, activeBranchId, can }) => (
         <AdmissionDetailPanel
           orgId={org.organization_id}
+          orgSlug={params.orgSlug}
           branchId={activeBranchId}
           admissionId={params.admissionId}
           canRecordCare={can('hospital.care.record')}

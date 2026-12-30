@@ -6,7 +6,13 @@ import {
   wrapOptionalPagination,
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
+import {
+  abbreviateCodeSegment,
+  generateUniqueCodeInTx,
+  normalizeManualCode,
+} from '../../common/utils/code-generator.util';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
+import { getPgErrorInfo, isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type {
@@ -18,6 +24,10 @@ import type {
   RecordCalibrationDto,
   RecordTransfusionDto,
   ReportImagingStudyDto,
+  UpdateBloodUnitDto,
+  UpdateIcuVentilatorLogDto,
+  UpdateImagingStudyDto,
+  UpdateMedicalEquipmentDto,
 } from './hospital-advanced.dto';
 import type {
   BloodBankUnitView,
@@ -32,6 +42,7 @@ import type {
   LockImagingStudyQueryRow,
   MedicalEquipmentView,
   ParsedDeviceResult,
+  SelectEntityIdQueryRow,
 } from './hospital-advanced.types';
 import {
   CREATE_BLOOD_UNIT_INSERT_BLOOD_BANK_UNITS_SQL,
@@ -39,25 +50,53 @@ import {
   CREATE_ICU_LOG_INSERT_ICU_VENTILATOR_LOGS_SQL,
   CREATE_ICU_LOG_SELECT_ADMISSION_SQL,
   CREATE_IMAGING_STUDY_INSERT_IMAGING_STUDIES_SQL,
+  DELETE_BLOOD_UNIT_SQL,
+  DELETE_EQUIPMENT_CALIBRATIONS_BY_EQUIPMENT_SQL,
+  DELETE_ICU_LOG_SQL,
+  DELETE_IMAGING_STUDY_SQL,
+  DELETE_MEDICAL_EQUIPMENT_SQL,
+  EXISTS_BLOOD_UNIT_CODE_SQL,
+  EXISTS_EQUIPMENT_ASSET_CODE_SQL,
+  FIND_DUPLICATE_BLOOD_UNIT_SQL,
+  FIND_DUPLICATE_EQUIPMENT_SQL,
   INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_DEVICE_MESSAGES_SQL,
   INGEST_LAB_DEVICE_MESSAGE_INSERT_LAB_RESULTS_SQL,
   INGEST_LAB_DEVICE_MESSAGE_SELECT_LAB_ORDERS_SQL,
   INGEST_LAB_DEVICE_MESSAGE_UPDATE_LAB_ORDERS_SQL,
   LIST_BLOOD_UNITS_SELECT_BLOOD_BANK_UNITS_SQL,
   LIST_EQUIPMENTS_SELECT_MEDICAL_EQUIPMENTS_SQL,
+  LIST_EQUIPMENT_CALIBRATIONS_SQL,
   LIST_ICU_LOGS_SELECT_ICU_VENTILATOR_LOGS_SQL,
   LIST_IMAGING_STUDIES_SELECT_IMAGING_STUDIES_SQL,
   LIST_LAB_DEVICE_MESSAGES_SELECT_LAB_DEVICE_MESSAGES_SQL,
   LIST_TRANSFUSIONS_SELECT_BLOOD_TRANSFUSIONS_SQL,
+  LOCK_BLOOD_UNIT_FOR_MUTATION_SQL,
+  LOCK_ICU_LOG_FOR_MUTATION_SQL,
   RECORD_CALIBRATION_INSERT_EQUIPMENT_CALIBRATIONS_SQL,
   RECORD_CALIBRATION_SELECT_MEDICAL_EQUIPMENTS_SQL,
   RECORD_CALIBRATION_UPDATE_MEDICAL_EQUIPMENTS_SQL,
   RECORD_TRANSFUSION_INSERT_BLOOD_TRANSFUSIONS_SQL,
+  RECORD_TRANSFUSION_SELECT_ADMISSION_SQL,
   RECORD_TRANSFUSION_SELECT_BLOOD_BANK_UNITS_SQL,
+  RECORD_TRANSFUSION_SELECT_PET_SQL,
   RECORD_TRANSFUSION_UPDATE_BLOOD_BANK_UNITS_SQL,
   REPORT_IMAGING_STUDY_SELECT_FOR_UPDATE_SQL,
   REPORT_IMAGING_STUDY_UPDATE_IMAGING_STUDIES_SQL,
+  SELECT_EQUIPMENT_IN_BRANCH_SQL,
+  SELECT_IMAGING_STUDY_IN_BRANCH_SQL,
+  buildUpdateBloodUnitSql,
+  buildUpdateIcuLogSql,
+  buildUpdateImagingStudySql,
+  buildUpdateMedicalEquipmentSql,
 } from './hospital-advanced.queries';
+
+const TERMINAL_ADMISSION_STATUSES = new Set<string>([
+  'DISCHARGED',
+  'DECEASED',
+  'TRANSFERRED',
+  'TRANSFERRED_OUT',
+  'AMA',
+]);
 
 function normalizeLabFlag(raw?: string): 'NORMAL' | 'LOW' | 'HIGH' | 'CRITICAL' {
   const f = (raw ?? '').trim().toUpperCase();
@@ -144,35 +183,259 @@ export class HospitalAdvancedService {
     correlationId: string,
   ): Promise<BloodBankUnitView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const manualUnitCode = normalizeManualCode(dto.unit_code);
+    const normalizedSpeciesCode = dto.species_code.trim().toUpperCase();
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
-        CREATE_BLOOD_UNIT_INSERT_BLOOD_BANK_UNITS_SQL,
-        [
-          orgId,
+      if (manualUnitCode !== null) {
+        const dupRes = await client.query<{ id: string; unit_code: string }>(
+          FIND_DUPLICATE_BLOOD_UNIT_SQL,
+          [orgId, manualUnitCode, null],
+        );
+        if (dupRes.rows.length > 0) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode kantong darah '${manualUnitCode}' sudah terdaftar. Gunakan kode kantong yang berbeda.`,
+          });
+        }
+      }
+
+      const finalUnitCode =
+        manualUnitCode ??
+        (await generateUniqueCodeInTx(client, {
+          prefix: 'BB',
+          segment: abbreviateCodeSegment(normalizedSpeciesCode, 3, 'PET', false),
+          padLength: 3,
+          alwaysIncludeSequence: true,
+          maxCodeLength: 40,
+          existsCheck: async (candidate, tx) => {
+            const existsRes = await tx.query<{ exists_flag: number }>(
+              EXISTS_BLOOD_UNIT_CODE_SQL,
+              [orgId, candidate],
+            );
+            return existsRes.rows.length > 0;
+          },
+        }));
+
+      try {
+        const res = await client.query<Record<string, unknown>>(
+          CREATE_BLOOD_UNIT_INSERT_BLOOD_BANK_UNITS_SQL,
+          [
+            orgId,
+            branchId,
+            finalUnitCode,
+            normalizedSpeciesCode,
+            dto.blood_type.trim(),
+            dto.component_type.trim(),
+            dto.volume_ml,
+            dto.donor_pet_name?.trim() ?? null,
+            dto.expires_at,
+            dto.notes?.trim() ?? null,
+          ],
+        );
+        const row = res.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
           branchId,
-          dto.unit_code.trim().toUpperCase(),
-          dto.species_code.trim().toUpperCase(),
-          dto.blood_type.trim(),
-          dto.component_type.trim(),
-          dto.volume_ml,
-          dto.donor_pet_name?.trim() ?? null,
-          dto.expires_at,
-          dto.notes?.trim() ?? null,
-        ],
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'BLOOD_UNIT_REGISTERED',
+          resourceType: 'BloodBankUnit',
+          resourceId: String(row.id),
+          outcome: 'SUCCESS',
+          correlationId,
+        });
+        return this.mapBloodUnit(row);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode kantong darah '${finalUnitCode}' sudah terdaftar. Gunakan kode kantong yang berbeda.`,
+          });
+        }
+        const pgCode = getPgErrorInfo(err).code;
+        if (pgCode === '22001' || pgCode === '22007' || pgCode === '22008') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Format tanggal kedaluwarsa atau panjang data kantong darah tidak valid.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async updateBloodUnit(
+    auth: AuthContext,
+    unitId: string,
+    dto: UpdateBloodUnitDto,
+    correlationId: string,
+  ): Promise<BloodBankUnitView> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    const nextUnitCode = dto.unit_code !== undefined ? dto.unit_code.trim().toUpperCase() : null;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const unitRes = await client.query<Record<string, unknown>>(
+        LOCK_BLOOD_UNIT_FOR_MUTATION_SQL,
+        [orgId, unitId],
       );
-      const row = res.rows[0]!;
+      const unit = unitRes.rows[0];
+      if (!unit || String(unit.branch_id) !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Unit kantong darah tidak ditemukan.',
+        });
+      }
+
+      const status = String(unit.status);
+      if (status === 'TRANSFUSED' || status === 'USED' || unit.has_transfusion === true) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Unit kantong darah yang sudah ditransfusikan tidak dapat diubah demi keutuhan rekam medis.',
+        });
+      }
+
+      if (nextUnitCode !== null) {
+        const dupRes = await client.query<{ id: string; unit_code: string }>(
+          FIND_DUPLICATE_BLOOD_UNIT_SQL,
+          [orgId, nextUnitCode, unitId],
+        );
+        if (dupRes.rows.length > 0) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode kantong darah '${nextUnitCode}' sudah terdaftar. Gunakan kode kantong yang berbeda.`,
+          });
+        }
+      }
+
+      const sets = ['updated_at = NOW()'];
+      const vals: unknown[] = [orgId, unitId, branchId];
+      let idx = 4;
+
+      if (nextUnitCode !== null) {
+        sets.push(`unit_code = $${idx++}`);
+        vals.push(nextUnitCode);
+      }
+      if (dto.species_code !== undefined) {
+        sets.push(`species_code = $${idx++}`);
+        vals.push(dto.species_code.trim().toUpperCase());
+      }
+      if (dto.blood_type !== undefined) {
+        sets.push(`blood_type = $${idx++}`);
+        vals.push(dto.blood_type.trim());
+      }
+      if (dto.component_type !== undefined) {
+        sets.push(`component_type = $${idx++}`);
+        vals.push(dto.component_type.trim());
+      }
+      if (dto.volume_ml !== undefined) {
+        sets.push(`volume_ml = $${idx++}`);
+        vals.push(dto.volume_ml);
+      }
+      if (dto.donor_pet_name !== undefined) {
+        sets.push(`donor_pet_name = $${idx++}`);
+        vals.push(dto.donor_pet_name?.trim() || null);
+      }
+      if (dto.expires_at !== undefined) {
+        sets.push(`expires_at = $${idx++}::timestamptz`);
+        vals.push(dto.expires_at);
+      }
+      if (dto.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        vals.push(dto.notes?.trim() || null);
+      }
+
+      try {
+        const res = await client.query<Record<string, unknown>>(
+          buildUpdateBloodUnitSql(sets.join(', ')),
+          vals,
+        );
+        const row = res.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'BLOOD_UNIT_UPDATED',
+          resourceType: 'BloodBankUnit',
+          resourceId: unitId,
+          outcome: 'SUCCESS',
+          correlationId,
+        });
+        return this.mapBloodUnit(row);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode kantong darah '${nextUnitCode ?? ''}' sudah terdaftar. Gunakan kode kantong yang berbeda.`,
+          });
+        }
+        const pgCode = getPgErrorInfo(err).code;
+        if (pgCode === '22001' || pgCode === '22007' || pgCode === '22008') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'VALIDATION_ERROR',
+            message: 'Format tanggal kedaluwarsa atau panjang data kantong darah tidak valid.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async deleteBloodUnit(
+    auth: AuthContext,
+    unitId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const unitRes = await client.query<Record<string, unknown>>(
+        LOCK_BLOOD_UNIT_FOR_MUTATION_SQL,
+        [orgId, unitId],
+      );
+      const unit = unitRes.rows[0];
+      if (!unit || String(unit.branch_id) !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Unit kantong darah tidak ditemukan.',
+        });
+      }
+
+      if (String(unit.status) !== 'AVAILABLE' || unit.has_transfusion === true) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Unit kantong darah dengan status selain AVAILABLE atau yang sudah ditransfusikan tidak dapat dihapus demi keutuhan rekam medis.',
+        });
+      }
+
+      await client.query(DELETE_BLOOD_UNIT_SQL, [orgId, unitId, branchId]);
+
       await this.audit.recordInTx(client, {
         organizationId: orgId,
         branchId,
         actorType: 'USER',
         actorUserId: auth.userId,
-        action: 'BLOOD_UNIT_REGISTERED',
+        action: 'BLOOD_UNIT_DELETED',
         resourceType: 'BloodBankUnit',
-        resourceId: String(row.id),
+        resourceId: unitId,
         outcome: 'SUCCESS',
         correlationId,
+        metadata: { unit_code: String(unit.unit_code) },
       });
-      return this.mapBloodUnit(row);
+
+      return { deleted: true, id: unitId };
     });
   }
 
@@ -227,23 +490,61 @@ export class HospitalAdvancedService {
         });
       }
 
+      const petRes = await client.query<SelectEntityIdQueryRow>(
+        RECORD_TRANSFUSION_SELECT_PET_SQL,
+        [orgId, dto.pet_id],
+      );
+      if (!petRes.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Pasien hewan tidak ditemukan.',
+        });
+      }
+
+      if (dto.admission_id) {
+        const admRes = await client.query<SelectEntityIdQueryRow>(
+          RECORD_TRANSFUSION_SELECT_ADMISSION_SQL,
+          [orgId, dto.admission_id, branchId, dto.pet_id],
+        );
+        if (!admRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Sesi rawat inap tidak ditemukan atau bukan milik pasien dan cabang aktif.',
+          });
+        }
+      }
+
       await client.query(RECORD_TRANSFUSION_UPDATE_BLOOD_BANK_UNITS_SQL, [orgId, unitId]);
 
-      const res = await client.query<Record<string, unknown>>(
-        RECORD_TRANSFUSION_INSERT_BLOOD_TRANSFUSIONS_SQL,
-        [
-          orgId,
-          branchId,
-          unitId,
-          dto.pet_id,
-          dto.admission_id ?? null,
-          dto.crossmatch_result.trim(),
-          dto.volume_administered_ml,
-          dto.reaction_notes?.trim() ?? null,
-          auth.userId,
-        ],
-      );
-      const row = res.rows[0]!;
+      let row: Record<string, unknown>;
+      try {
+        const res = await client.query<Record<string, unknown>>(
+          RECORD_TRANSFUSION_INSERT_BLOOD_TRANSFUSIONS_SQL,
+          [
+            orgId,
+            branchId,
+            unitId,
+            dto.pet_id,
+            dto.admission_id ?? null,
+            dto.crossmatch_result.trim(),
+            dto.volume_administered_ml,
+            dto.reaction_notes?.trim() ?? null,
+            auth.userId,
+          ],
+        );
+        row = res.rows[0]!;
+      } catch (err) {
+        if (getPgErrorInfo(err).code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Pasien hewan atau sesi rawat inap tidak ditemukan.',
+          });
+        }
+        throw err;
+      }
       await this.audit.recordInTx(client, {
         organizationId: orgId,
         branchId,
@@ -322,7 +623,7 @@ export class HospitalAdvancedService {
           message: 'Data rawat inap tidak ditemukan pada cabang ini.',
         });
       }
-      if (adm.status === 'DISCHARGED' || adm.status === 'DECEASED' || adm.status === 'TRANSFERRED') {
+      if (TERMINAL_ADMISSION_STATUSES.has(adm.status)) {
         throw new DomainException({
           status: HttpStatus.UNPROCESSABLE_ENTITY,
           code: 'BUSINESS_RULE_VIOLATION',
@@ -366,6 +667,180 @@ export class HospitalAdvancedService {
     });
   }
 
+  async updateIcuLog(
+    auth: AuthContext,
+    logId: string,
+    dto: UpdateIcuVentilatorLogDto,
+    correlationId: string,
+  ): Promise<IcuVentilatorLogView> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<Record<string, unknown>>(
+        LOCK_ICU_LOG_FOR_MUTATION_SQL,
+        [orgId, logId, branchId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Log pemantauan ICU tidak ditemukan pada cabang ini.',
+        });
+      }
+      if (TERMINAL_ADMISSION_STATUSES.has(String(existing.admission_status ?? ''))) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Log pemantauan ICU pada sesi rawat inap yang sudah selesai (pulang/dirujuk/meninggal) bersifat permanen dan tidak dapat diubah.',
+        });
+      }
+
+      const sets: string[] = [];
+      const vals: unknown[] = [orgId, logId, branchId];
+      let idx = 4;
+
+      if (dto.ventilation_mode !== undefined) {
+        sets.push(`ventilation_mode = $${idx++}`);
+        vals.push(dto.ventilation_mode.trim());
+      }
+      if (dto.fio2_percent !== undefined) {
+        sets.push(`fio2_percent = $${idx++}`);
+        vals.push(dto.fio2_percent);
+      }
+      if (dto.peep_cmh2o !== undefined) {
+        sets.push(`peep_cmh2o = $${idx++}`);
+        vals.push(dto.peep_cmh2o);
+      }
+      if (dto.tidal_volume_ml !== undefined) {
+        sets.push(`tidal_volume_ml = $${idx++}`);
+        vals.push(dto.tidal_volume_ml);
+      }
+      if (dto.respiratory_rate !== undefined) {
+        sets.push(`respiratory_rate = $${idx++}`);
+        vals.push(dto.respiratory_rate);
+      }
+      if (dto.spo2_percent !== undefined) {
+        sets.push(`spo2_percent = $${idx++}`);
+        vals.push(dto.spo2_percent);
+      }
+      if (dto.etco2_mmhg !== undefined) {
+        sets.push(`etco2_mmhg = $${idx++}`);
+        vals.push(dto.etco2_mmhg);
+      }
+      if (dto.map_mmhg !== undefined) {
+        sets.push(`map_mmhg = $${idx++}`);
+        vals.push(dto.map_mmhg);
+      }
+      if (dto.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        vals.push(dto.notes === null ? null : dto.notes.trim() || null);
+      }
+
+      const previousValues = this.mapIcuLog(existing);
+      let row = existing;
+      if (sets.length > 0) {
+        const res = await client.query<Record<string, unknown>>(
+          buildUpdateIcuLogSql(sets.join(', ')),
+          vals,
+        );
+        row = res.rows[0]!;
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorType: 'USER',
+        actorUserId: auth.userId,
+        action: 'ICU_VENTILATOR_LOG_UPDATED',
+        resourceType: 'IcuVentilatorLog',
+        resourceId: logId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          admission_id: previousValues.admission_id,
+          previous: {
+            ventilation_mode: previousValues.ventilation_mode,
+            fio2_percent: previousValues.fio2_percent,
+            peep_cmh2o: previousValues.peep_cmh2o,
+            tidal_volume_ml: previousValues.tidal_volume_ml,
+            respiratory_rate: previousValues.respiratory_rate,
+            spo2_percent: previousValues.spo2_percent,
+            etco2_mmhg: previousValues.etco2_mmhg,
+            map_mmhg: previousValues.map_mmhg,
+            notes: previousValues.notes,
+          },
+        },
+      });
+
+      return this.mapIcuLog(row);
+    });
+  }
+
+  async deleteIcuLog(
+    auth: AuthContext,
+    logId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<Record<string, unknown>>(
+        LOCK_ICU_LOG_FOR_MUTATION_SQL,
+        [orgId, logId, branchId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Log pemantauan ICU tidak ditemukan pada cabang ini.',
+        });
+      }
+      if (TERMINAL_ADMISSION_STATUSES.has(String(existing.admission_status ?? ''))) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Log pemantauan ICU pada sesi rawat inap yang sudah selesai (pulang/dirujuk/meninggal) bersifat permanen dan tidak dapat dihapus.',
+        });
+      }
+
+      const summary = this.mapIcuLog(existing);
+      await client.query(DELETE_ICU_LOG_SQL, [orgId, logId, branchId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorType: 'USER',
+        actorUserId: auth.userId,
+        action: 'ICU_VENTILATOR_LOG_DELETED',
+        resourceType: 'IcuVentilatorLog',
+        resourceId: logId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          deleted_summary: {
+            admission_id: summary.admission_id,
+            ventilation_mode: summary.ventilation_mode,
+            fio2_percent: summary.fio2_percent,
+            peep_cmh2o: summary.peep_cmh2o,
+            tidal_volume_ml: summary.tidal_volume_ml,
+            respiratory_rate: summary.respiratory_rate,
+            spo2_percent: summary.spo2_percent,
+            etco2_mmhg: summary.etco2_mmhg,
+            map_mmhg: summary.map_mmhg,
+            notes: summary.notes,
+            recorded_at: summary.recorded_at,
+          },
+        },
+      });
+
+      return { deleted: true, id: logId };
+    });
+  }
+
   async listEquipments(
     auth: AuthContext,
     query: { page?: string; page_size?: string } = {},
@@ -393,33 +868,258 @@ export class HospitalAdvancedService {
     correlationId: string,
   ): Promise<MedicalEquipmentView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const manualAssetCode = normalizeManualCode(dto.asset_code);
+    const trimmedCategory = dto.category.trim();
+    const trimmedName = dto.name.trim();
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
-        CREATE_EQUIPMENT_INSERT_MEDICAL_EQUIPMENTS_SQL,
-        [
-          orgId,
+      if (manualAssetCode !== null) {
+        const dupRes = await client.query<{ id: string; asset_code: string }>(
+          FIND_DUPLICATE_EQUIPMENT_SQL,
+          [orgId, manualAssetCode, null],
+        );
+        if (dupRes.rows.length > 0) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode aset alat medis '${manualAssetCode}' sudah terdaftar. Gunakan kode aset yang berbeda.`,
+          });
+        }
+      }
+
+      const finalAssetCode =
+        manualAssetCode ??
+        (await generateUniqueCodeInTx(client, {
+          prefix: 'EQ',
+          segment: abbreviateCodeSegment(trimmedCategory || trimmedName, 3, 'ALT'),
+          padLength: 3,
+          alwaysIncludeSequence: true,
+          maxCodeLength: 40,
+          existsCheck: async (candidate, tx) => {
+            const existsRes = await tx.query<{ exists_flag: number }>(
+              EXISTS_EQUIPMENT_ASSET_CODE_SQL,
+              [orgId, candidate],
+            );
+            return existsRes.rows.length > 0;
+          },
+        }));
+
+      try {
+        const res = await client.query<Record<string, unknown>>(
+          CREATE_EQUIPMENT_INSERT_MEDICAL_EQUIPMENTS_SQL,
+          [
+            orgId,
+            branchId,
+            finalAssetCode,
+            trimmedName,
+            trimmedCategory,
+            dto.serial_number?.trim() ?? null,
+            dto.manufacturer?.trim() ?? null,
+            dto.calibration_interval_days ?? 180,
+          ],
+        );
+        const row = res.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
           branchId,
-          dto.asset_code.trim().toUpperCase(),
-          dto.name.trim(),
-          dto.category.trim(),
-          dto.serial_number?.trim() ?? null,
-          dto.manufacturer?.trim() ?? null,
-          dto.calibration_interval_days ?? 180,
-        ],
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'MEDICAL_EQUIPMENT_REGISTERED',
+          resourceType: 'MedicalEquipment',
+          resourceId: String(row.id),
+          outcome: 'SUCCESS',
+          correlationId,
+        });
+        return this.mapEquipment(row);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode aset alat medis '${finalAssetCode}' sudah terdaftar. Gunakan kode aset yang berbeda.`,
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async updateEquipment(
+    auth: AuthContext,
+    equipmentId: string,
+    dto: UpdateMedicalEquipmentDto,
+    correlationId: string,
+  ): Promise<MedicalEquipmentView> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    const nextAssetCode = dto.asset_code !== undefined ? dto.asset_code.trim().toUpperCase() : null;
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const eqRes = await client.query<Record<string, unknown>>(
+        RECORD_CALIBRATION_SELECT_MEDICAL_EQUIPMENTS_SQL,
+        [orgId, equipmentId],
       );
-      const row = res.rows[0]!;
+      const eq = eqRes.rows[0];
+      if (!eq || String(eq.branch_id) !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Alat medis tidak ditemukan.',
+        });
+      }
+
+      if (nextAssetCode !== null) {
+        const dupRes = await client.query<{ id: string; asset_code: string }>(
+          FIND_DUPLICATE_EQUIPMENT_SQL,
+          [orgId, nextAssetCode, equipmentId],
+        );
+        if (dupRes.rows.length > 0) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode aset alat medis '${nextAssetCode}' sudah terdaftar. Gunakan kode aset yang berbeda.`,
+          });
+        }
+      }
+
+      const sets = ['updated_at = NOW()'];
+      const vals: unknown[] = [orgId, equipmentId, branchId];
+      let idx = 4;
+
+      if (nextAssetCode !== null) {
+        sets.push(`asset_code = $${idx++}`);
+        vals.push(nextAssetCode);
+      }
+      if (dto.name !== undefined) {
+        sets.push(`name = $${idx++}`);
+        vals.push(dto.name.trim());
+      }
+      if (dto.category !== undefined) {
+        sets.push(`category = $${idx++}`);
+        vals.push(dto.category.trim());
+      }
+      if (dto.serial_number !== undefined) {
+        sets.push(`serial_number = $${idx++}`);
+        vals.push(dto.serial_number?.trim() || null);
+      }
+      if (dto.manufacturer !== undefined) {
+        sets.push(`manufacturer = $${idx++}`);
+        vals.push(dto.manufacturer?.trim() || null);
+      }
+      if (dto.calibration_interval_days !== undefined) {
+        sets.push(`calibration_interval_days = $${idx++}`);
+        vals.push(dto.calibration_interval_days);
+        if (eq.last_calibrated_at) {
+          const lastCal = new Date(String(eq.last_calibrated_at));
+          const nextDue = new Date(lastCal.getTime() + dto.calibration_interval_days * 86_400_000)
+            .toISOString()
+            .slice(0, 10);
+          sets.push(`next_calibration_due_at = $${idx++}::date`);
+          vals.push(nextDue);
+        }
+      }
+
+      try {
+        const res = await client.query<Record<string, unknown>>(
+          buildUpdateMedicalEquipmentSql(sets.join(', ')),
+          vals,
+        );
+        const row = res.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'MEDICAL_EQUIPMENT_UPDATED',
+          resourceType: 'MedicalEquipment',
+          resourceId: equipmentId,
+          outcome: 'SUCCESS',
+          correlationId,
+        });
+        return this.mapEquipment(row);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Kode aset alat medis '${nextAssetCode ?? ''}' sudah terdaftar. Gunakan kode aset yang berbeda.`,
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async deleteEquipment(
+    auth: AuthContext,
+    equipmentId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const eqRes = await client.query<Record<string, unknown>>(
+        RECORD_CALIBRATION_SELECT_MEDICAL_EQUIPMENTS_SQL,
+        [orgId, equipmentId],
+      );
+      const eq = eqRes.rows[0];
+      if (!eq || String(eq.branch_id) !== branchId) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Alat medis tidak ditemukan.',
+        });
+      }
+
+      await client.query(DELETE_EQUIPMENT_CALIBRATIONS_BY_EQUIPMENT_SQL, [orgId, equipmentId]);
+      await client.query(DELETE_MEDICAL_EQUIPMENT_SQL, [orgId, equipmentId, branchId]);
+
       await this.audit.recordInTx(client, {
         organizationId: orgId,
         branchId,
         actorType: 'USER',
         actorUserId: auth.userId,
-        action: 'MEDICAL_EQUIPMENT_REGISTERED',
+        action: 'MEDICAL_EQUIPMENT_DELETED',
         resourceType: 'MedicalEquipment',
-        resourceId: String(row.id),
+        resourceId: equipmentId,
         outcome: 'SUCCESS',
         correlationId,
+        metadata: { asset_code: String(eq.asset_code) },
       });
-      return this.mapEquipment(row);
+
+      return { deleted: true, id: equipmentId };
+    });
+  }
+
+  async listEquipmentCalibrations(
+    auth: AuthContext,
+    equipmentId: string,
+    query: { page?: string; page_size?: string } = {},
+  ): Promise<EquipmentCalibrationView[] | EnvelopedPayload<EquipmentCalibrationView[]>> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const eqCheck = await client.query<{ id: string }>(SELECT_EQUIPMENT_IN_BRANCH_SQL, [
+        orgId,
+        equipmentId,
+        branchId,
+      ]);
+      if (eqCheck.rows.length === 0) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Alat medis tidak ditemukan.',
+        });
+      }
+
+      const { rows, meta } = await queryPaginatedRows<Record<string, unknown>>(
+        client,
+        LIST_EQUIPMENT_CALIBRATIONS_SQL,
+        [orgId, equipmentId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
+      );
+
+      return wrapOptionalPagination(
+        rows.map((r) => this.mapEquipmentCalibration(r)),
+        meta,
+      );
     });
   }
 
@@ -486,17 +1186,7 @@ export class HospitalAdvancedService {
         correlationId,
       });
 
-      return {
-        id: String(row.id),
-        equipment_id: String(row.equipment_id),
-        calibrated_at: new Date(String(row.calibrated_at)).toISOString().slice(0, 10),
-        next_due_at: new Date(String(row.next_due_at)).toISOString().slice(0, 10),
-        technician_name: String(row.technician_name),
-        certificate_number: row.certificate_number ? String(row.certificate_number) : null,
-        result_status: String(row.result_status),
-        notes: row.notes ? String(row.notes) : null,
-        created_at: new Date(String(row.created_at)).toISOString(),
-      };
+      return this.mapEquipmentCalibration(row);
     });
   }
 
@@ -531,32 +1221,197 @@ export class HospitalAdvancedService {
       dto.study_instance_uid?.trim() ||
       `1.2.826.0.1.3680043.10.999.${Date.now()}.${Math.floor(Math.random() * 10000)}`;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<Record<string, unknown>>(
-        CREATE_IMAGING_STUDY_INSERT_IMAGING_STUDIES_SQL,
-        [
-          orgId,
+      try {
+        const res = await client.query<Record<string, unknown>>(
+          CREATE_IMAGING_STUDY_INSERT_IMAGING_STUDIES_SQL,
+          [
+            orgId,
+            branchId,
+            dto.pet_id,
+            dto.encounter_id ?? null,
+            dto.modality,
+            uid,
+            dto.body_part.trim(),
+            dto.pacs_viewer_url?.trim() ?? null,
+          ],
+        );
+        const row = res.rows[0]!;
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
           branchId,
-          dto.pet_id,
-          dto.encounter_id ?? null,
-          dto.modality,
-          uid,
-          dto.body_part.trim(),
-          dto.pacs_viewer_url?.trim() ?? null,
-        ],
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'IMAGING_STUDY_CREATED',
+          resourceType: 'ImagingStudy',
+          resourceId: String(row.id),
+          outcome: 'SUCCESS',
+          correlationId,
+        });
+        return this.mapImagingStudy(row);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Study Instance UID '${uid}' sudah terdaftar pada organisasi ini.`,
+          });
+        }
+        if (getPgErrorInfo(err).code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Pasien hewan atau kunjungan medis tidak ditemukan.',
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async updateImagingStudy(
+    auth: AuthContext,
+    studyId: string,
+    dto: UpdateImagingStudyDto,
+    correlationId: string,
+  ): Promise<ImagingStudyView> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<LockImagingStudyQueryRow>(
+        REPORT_IMAGING_STUDY_SELECT_FOR_UPDATE_SQL,
+        [orgId, studyId, branchId],
       );
-      const row = res.rows[0]!;
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Studi radiologi tidak ditemukan.',
+        });
+      }
+      if (existing.reported_at !== null) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: 'Studi radiologi yang sudah dilaporkan (REPORTED/final) tidak dapat diubah.',
+        });
+      }
+
+      const sets: string[] = [];
+      const vals: unknown[] = [orgId, studyId, branchId];
+      let idx = 4;
+
+      if (dto.modality !== undefined) {
+        sets.push(`modality = $${idx++}::"ImagingModality"`);
+        vals.push(dto.modality);
+      }
+      if (dto.body_part !== undefined) {
+        sets.push(`body_part = $${idx++}`);
+        vals.push(dto.body_part.trim());
+      }
+      if (dto.study_instance_uid !== undefined) {
+        sets.push(`study_instance_uid = $${idx++}`);
+        vals.push(dto.study_instance_uid.trim());
+      }
+      if (dto.pacs_viewer_url !== undefined) {
+        sets.push(`pacs_viewer_url = $${idx++}`);
+        vals.push(dto.pacs_viewer_url?.trim() || null);
+      }
+
+      try {
+        let row: Record<string, unknown> | undefined;
+        if (sets.length > 0) {
+          const upd = await client.query<Record<string, unknown>>(
+            buildUpdateImagingStudySql(sets.join(', ')),
+            vals,
+          );
+          row = upd.rows[0];
+        } else {
+          const cur = await client.query<Record<string, unknown>>(
+            SELECT_IMAGING_STUDY_IN_BRANCH_SQL,
+            [orgId, studyId, branchId],
+          );
+          row = cur.rows[0];
+        }
+
+        if (!row) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message: 'Studi radiologi yang sudah dilaporkan (REPORTED/final) tidak dapat diubah.',
+          });
+        }
+
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorType: 'USER',
+          actorUserId: auth.userId,
+          action: 'IMAGING_STUDY_UPDATED',
+          resourceType: 'ImagingStudy',
+          resourceId: studyId,
+          outcome: 'SUCCESS',
+          correlationId,
+        });
+        return this.mapImagingStudy(row);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: `Study Instance UID ${dto.study_instance_uid ?? ''} sudah terdaftar pada organisasi ini.`,
+          });
+        }
+        throw err;
+      }
+    });
+  }
+
+  async deleteImagingStudy(
+    auth: AuthContext,
+    studyId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<LockImagingStudyQueryRow>(
+        REPORT_IMAGING_STUDY_SELECT_FOR_UPDATE_SQL,
+        [orgId, studyId, branchId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Studi radiologi tidak ditemukan.',
+        });
+      }
+      if (existing.reported_at !== null) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message:
+            'Studi radiologi yang sudah dilaporkan (REPORTED/final) tidak dapat dihapus demi keutuhan rekam medis.',
+        });
+      }
+
+      await client.query(DELETE_IMAGING_STUDY_SQL, [orgId, studyId, branchId]);
+
       await this.audit.recordInTx(client, {
         organizationId: orgId,
         branchId,
         actorType: 'USER',
         actorUserId: auth.userId,
-        action: 'IMAGING_STUDY_CREATED',
+        action: 'IMAGING_STUDY_DELETED',
         resourceType: 'ImagingStudy',
-        resourceId: String(row.id),
+        resourceId: studyId,
         outcome: 'SUCCESS',
         correlationId,
       });
-      return this.mapImagingStudy(row);
+
+      return { deleted: true, id: studyId };
     });
   }
 
@@ -793,6 +1648,20 @@ export class HospitalAdvancedService {
         ? new Date(String(r.next_calibration_due_at)).toISOString().slice(0, 10)
         : null,
       status: String(r.status),
+    };
+  }
+
+  private mapEquipmentCalibration(r: Record<string, unknown>): EquipmentCalibrationView {
+    return {
+      id: String(r.id),
+      equipment_id: String(r.equipment_id),
+      calibrated_at: new Date(String(r.calibrated_at)).toISOString().slice(0, 10),
+      next_due_at: new Date(String(r.next_due_at)).toISOString().slice(0, 10),
+      technician_name: String(r.technician_name),
+      certificate_number: r.certificate_number ? String(r.certificate_number) : null,
+      result_status: String(r.result_status),
+      notes: r.notes ? String(r.notes) : null,
+      created_at: new Date(String(r.created_at)).toISOString(),
     };
   }
 

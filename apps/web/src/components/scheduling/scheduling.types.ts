@@ -24,7 +24,9 @@ export interface QueueTicketItem {
   branch_id: string;
   pet_id: string;
   pet_name: string;
+  customer_id?: string | null;
   owner_name: string | null;
+  owner_phone?: string | null;
   appointment_id: string | null;
   queue_date: string;
   ticket_number: string;

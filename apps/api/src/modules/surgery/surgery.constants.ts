@@ -1,3 +1,13 @@
+export const SURGERY_STATUSES = [
+  'REQUESTED',
+  'SCHEDULED',
+  'PREPARATION',
+  'IN_PROGRESS',
+  'RECOVERY',
+  'COMPLETED',
+  'CANCELLED',
+] as const;
+
 export const SURGERY_ROLES = [
   'LEAD_SURGEON',
   'ASSISTANT_SURGEON',

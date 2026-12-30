@@ -154,6 +154,7 @@ export function GuidesIndexView({ initialGuides }: GuidesIndexViewProps = {}) {
           <ErrorState error={pagedQuery.error} onRetry={() => void pagedQuery.refetch()} />
         ) : visibleGuides.length === 0 ? (
           <EmptyState
+            framed
             icon={<BookOpen className="h-5 w-5" aria-hidden="true" />}
             title="Panduan tidak ditemukan"
             description="Coba ubah kata kunci pencarian atau pilih kategori lain."

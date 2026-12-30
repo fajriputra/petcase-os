@@ -15,12 +15,30 @@ import { PET_CARE_GUIDES } from './guides.constants';
 import type { GuideDetailViewProps } from './guides.types';
 import { PublicNavbar } from './public-navbar';
 
+const SAFE_RELATIVE_OR_HTTPS_RE = /^(\/(?![/\\])[^\s\\]*|https:\/\/[^\s\\]+)$/i;
+
+function resolveSafeUrl(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return null;
+  return SAFE_RELATIVE_OR_HTTPS_RE.test(trimmed) ? trimmed : null;
+}
+
+function resolveSafeCoverUrl(guide: GuideDetailViewProps['guide']): string | null {
+  return resolveSafeUrl(guide.coverImageUrl);
+}
+
+function resolveSafeDiscoverHref(href: string | null | undefined): string {
+  return resolveSafeUrl(href) ?? '/discover';
+}
+
 export function GuideDetailView({
   guide,
   recommendedBranches,
   relatedGuides: relatedGuidesProp,
 }: GuideDetailViewProps) {
   const reviewerClinic = recommendedBranches[0] ?? null;
+  const coverImageUrl = resolveSafeCoverUrl(guide);
+  const safeDiscoverHref = resolveSafeDiscoverHref(guide.targetDiscoverHref);
   const relatedGuides =
     relatedGuidesProp && relatedGuidesProp.length > 0
       ? relatedGuidesProp
@@ -109,20 +127,30 @@ export function GuideDetailView({
               </div>
             </header>
 
+            {coverImageUrl && (
+              <figure className="overflow-hidden rounded-xl border border-line bg-paper/40">
+                <img
+                  src={coverImageUrl}
+                  alt={guide.title}
+                  className="max-h-80 w-full object-cover"
+                />
+              </figure>
+            )}
+
             <div className="space-y-6">
-              {guide.sections.map((section) => (
-                <section key={section.heading} className="space-y-3">
+              {guide.sections.map((section, idx) => (
+                <section key={`${idx}-${section.heading}`} className="space-y-3">
                   <h2 className="font-display text-xl font-medium text-ink">{section.heading}</h2>
-                  {section.paragraphs.map((p, idx) => (
-                    <p key={idx} className="text-sm leading-relaxed text-ink-soft">
+                  {section.paragraphs.map((p, pIdx) => (
+                    <p key={`${idx}-p-${pIdx}`} className="text-sm leading-relaxed text-ink-soft">
                       {p}
                     </p>
                   ))}
                   {section.checklist && section.checklist.length > 0 && (
                     <ul className="space-y-2 rounded-xl border border-line bg-paper/45 p-4">
-                      {section.checklist.map((item) => (
+                      {section.checklist.map((item, itemIdx) => (
                         <li
-                          key={item}
+                          key={`${idx}-c-${itemIdx}-${item}`}
                           className="flex items-start gap-2.5 text-sm leading-relaxed text-ink"
                         >
                           <CheckCircle2
@@ -144,9 +172,9 @@ export function GuideDetailView({
                   Pertanyaan yang Sering Diajukan
                 </h2>
                 <div className="space-y-3">
-                  {guide.faqs.map((faq) => (
+                  {guide.faqs.map((faq, faqIdx) => (
                     <div
-                      key={faq.question}
+                      key={`${faqIdx}-${faq.question}`}
                       className="rounded-xl border border-line bg-paper/40 p-4"
                     >
                       <h3 className="text-sm font-semibold text-ink">{faq.question}</h3>
@@ -177,7 +205,7 @@ export function GuideDetailView({
                 mitra resmi Pawsnora.
               </p>
               <Link
-                href={guide.targetDiscoverHref}
+                href={safeDiscoverHref}
                 className="mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-forest-700 px-4 text-xs font-semibold text-white hover:bg-forest-800"
               >
                 <span>{guide.targetDiscoverLabel}</span>

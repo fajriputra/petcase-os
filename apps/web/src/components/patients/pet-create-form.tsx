@@ -2,18 +2,51 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { useCustomerCombobox } from '@/hooks/use-entity-comboboxes';
-import { apiRequest, describeApiError } from '@/lib/api-client';
+import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { PET_CREATE_INITIAL, PET_GENDER_OPTIONS } from './patients.constants';
 import { createPetSchema, type CreatePetValues } from './patients.schemas';
 import type { PetDetailPayload } from './patients.types';
 
-export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: string }) {
+const CREATE_PET_FIELDS = [
+  'primary_customer_id',
+  'species_id',
+  'breed_id',
+  'name',
+  'gender',
+  'is_neutered',
+  'birth_date',
+  'microchip_no',
+  'color',
+  'initial_weight_kg',
+] as const;
+
+export function PetCreateForm({
+  orgId,
+  orgSlug,
+  embedded = false,
+  formId,
+  hideFooter = false,
+  onSubmittingChange,
+  onSuccess,
+  onCancel,
+}: {
+  orgId: string;
+  orgSlug: string;
+  embedded?: boolean;
+  formId?: string;
+  hideFooter?: boolean;
+  onSubmittingChange?: (submitting: boolean) => void;
+  onSuccess?: () => void;
+  onCancel?: () => void;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const backHref = `/org/${orgSlug}/patients`;
@@ -58,37 +91,55 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
           birth_date: values.birth_date || undefined,
           microchip_no: values.microchip_no?.trim() || undefined,
           color: values.color?.trim() || undefined,
+          initial_weight_kg: values.initial_weight_kg?.trim() || undefined,
         },
       }),
     onSuccess: () => {
       toast.success('Pasien hewan baru berhasil didaftarkan.');
       void queryClient.invalidateQueries({ queryKey: ['pets', orgId] });
-      router.push(backHref);
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(backHref);
+      }
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal mendaftarkan pasien hewan.')),
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.details.length > 0) {
+        for (const detail of err.details) {
+          if (
+            detail.field &&
+            detail.message &&
+            (CREATE_PET_FIELDS as readonly string[]).includes(detail.field)
+          ) {
+            form.setFieldError(detail.field as keyof CreatePetValues, detail.message);
+          }
+        }
+      }
+      toast.error(describeApiError(err, 'Gagal mendaftarkan pasien hewan.'));
+    },
   });
 
-  return (
-    <FormPageLayout
-      backHref={backHref}
-      backLabel="Kembali ke daftar pasien hewan"
-      title="Data pasien hewan baru"
-      description="Pasien akan langsung ditautkan ke pemilik utamanya."
+  useEffect(() => {
+    onSubmittingChange?.(mutation.isPending);
+    return () => onSubmittingChange?.(false);
+  }, [mutation.isPending, onSubmittingChange]);
+
+  const formBody = (
+    <form
+      id={formId}
+      noValidate
+      onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
+      className="space-y-4"
     >
-      <form
-        noValidate
-        onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
-        className="space-y-4"
-      >
         <Field
           label="Pemilik utama"
-          htmlFor="pet-owner"
+          htmlFor="primary_customer_id"
           required
           error={form.errors.primary_customer_id}
         >
           <Select
             placeholder="Pilih pemilik…"
-            id="pet-owner"
+            id="primary_customer_id"
             invalid={Boolean(form.errors.primary_customer_id)}
             value={form.values.primary_customer_id}
             {...customerCombo.selectProps}
@@ -96,20 +147,21 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
           />
         </Field>
 
-        <Field label="Nama hewan" htmlFor="pet-name" required error={form.errors.name}>
+        <Field label="Nama hewan" htmlFor="name" required error={form.errors.name}>
           <Input
-            id="pet-name"
+            id="name"
             placeholder="Contoh: Mochi"
             invalid={Boolean(form.errors.name)}
             value={form.values.name}
             onChange={(e) => form.setValue('name', e.target.value)}
+            onBlur={() => form.blur('name')}
           />
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Spesies" htmlFor="pet-species" required error={form.errors.species_id}>
+          <Field label="Spesies" htmlFor="species_id" required error={form.errors.species_id}>
             <Select
-              id="pet-species"
+              id="species_id"
               placeholder="Pilih spesies…"
               invalid={Boolean(form.errors.species_id)}
               value={form.values.species_id}
@@ -127,10 +179,10 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
             </Select>
           </Field>
 
-          <Field label="Ras (opsional)" htmlFor="pet-breed">
+          <Field label="Ras (opsional)" htmlFor="breed_id">
             <Select
               placeholder="Pilih ras..."
-              id="pet-breed"
+              id="breed_id"
               disabled={!form.values.species_id}
               value={form.values.breed_id ?? ''}
               onChange={(e) => form.setValue('breed_id', e.target.value)}
@@ -146,19 +198,19 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Jenis kelamin" htmlFor="pet-gender">
+          <Field label="Jenis kelamin" htmlFor="gender">
             <Select
               placeholder="Pilih jenis kelamin…"
-              id="pet-gender"
+              id="gender"
               value={form.values.gender}
               onChange={(e) => form.setValue('gender', e.target.value as CreatePetValues['gender'])}
               options={PET_GENDER_OPTIONS}
             />
           </Field>
 
-          <Field label="Tanggal lahir (perkiraan)" htmlFor="pet-birth">
+          <Field label="Tanggal lahir (perkiraan)" htmlFor="birth_date">
             <Input
-              id="pet-birth"
+              id="birth_date"
               type="date"
               value={form.values.birth_date ?? ''}
               onChange={(e) => form.setValue('birth_date', e.target.value)}
@@ -166,41 +218,73 @@ export function PetCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: stri
           </Field>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Nomor microchip" htmlFor="pet-chip">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field
+            label="Berat badan awal (kg)"
+            htmlFor="initial_weight_kg"
+            hint="Otomatis masuk ke riwayat berat badan & kolom tabel"
+            error={form.errors.initial_weight_kg}
+          >
             <Input
-              id="pet-chip"
+              id="initial_weight_kg"
+              inputMode="decimal"
+              placeholder="Contoh: 4.50"
+              invalid={Boolean(form.errors.initial_weight_kg)}
+              value={form.values.initial_weight_kg ?? ''}
+              onChange={(e) => form.setValue('initial_weight_kg', e.target.value)}
+              onBlur={() => form.blur('initial_weight_kg')}
+            />
+          </Field>
+
+          <Field label="Nomor microchip" htmlFor="microchip_no" error={form.errors.microchip_no}>
+            <Input
+              id="microchip_no"
               placeholder="Opsional"
+              invalid={Boolean(form.errors.microchip_no)}
               value={form.values.microchip_no ?? ''}
               onChange={(e) => form.setValue('microchip_no', e.target.value)}
             />
           </Field>
-          <Field label="Warna / ciri bulu" htmlFor="pet-color">
+
+          <Field label="Warna / ciri bulu" htmlFor="color" error={form.errors.color}>
             <Input
-              id="pet-color"
+              id="color"
               placeholder="Contoh: Putih Oranye"
+              invalid={Boolean(form.errors.color)}
               value={form.values.color ?? ''}
               onChange={(e) => form.setValue('color', e.target.value)}
             />
           </Field>
         </div>
 
-        <label className="flex items-center gap-2.5 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={Boolean(form.values.is_neutered)}
-            onChange={(e) => form.setValue('is_neutered', e.target.checked)}
-            className="h-4 w-4 rounded border-line text-forest-700"
-          />
-          Sudah steril / kebiri
-        </label>
-
-        <FormPageActions
-          cancelHref={backHref}
-          submitLabel="Simpan pasien"
-          loading={mutation.isPending}
+        <CheckboxField
+          name="is_neutered"
+          label="Sudah steril / kebiri"
+          checked={Boolean(form.values.is_neutered)}
+          onChange={(e) => form.setValue('is_neutered', e.target.checked)}
         />
+
+        {!hideFooter && (
+          <FormPageActions
+            cancelHref={backHref}
+            onCancel={onCancel}
+            submitLabel="Simpan pasien"
+            loading={mutation.isPending}
+          />
+        )}
       </form>
+  );
+
+  if (embedded) return formBody;
+
+  return (
+    <FormPageLayout
+      backHref={backHref}
+      backLabel="Kembali ke daftar pasien hewan"
+      title="Data pasien hewan baru"
+      description="Pasien akan langsung ditautkan ke pemilik utamanya."
+    >
+      {formBody}
     </FormPageLayout>
   );
 }

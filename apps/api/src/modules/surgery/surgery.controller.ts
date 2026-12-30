@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import {
   CurrentAuth,
   RequireEntitlement,
@@ -18,6 +29,7 @@ import {
   RecordSurgeryMaterialDto,
   SetSurgeryTeamDto,
   SurgeryVersionDto,
+  UpdateSurgeryDto,
 } from './surgery.dto';
 import { SurgeryService } from './surgery.service';
 
@@ -32,7 +44,7 @@ export class SurgeryController {
   listSurgeries(
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
-    @Query('pet_id') petId?: string,
+    @Query('pet_id', new ParseUUIDPipe({ optional: true })) petId?: string,
     @Query('page') page?: string,
     @Query('page_size') pageSize?: string,
   ) {
@@ -62,10 +74,35 @@ export class SurgeryController {
   @RequirePermission('surgery.read')
   getSurgery(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.surgery.getSurgery(auth, id, meta.correlationId, meta.ipAddress);
+  }
+
+  @Patch('surgeries/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.surgery')
+  @RequirePermission('surgery.manage')
+  updateSurgery(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSurgeryDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.surgery.updateSurgery(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('surgeries/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.surgery')
+  @RequirePermission('surgery.manage')
+  deleteSurgery(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.surgery.deleteSurgery(auth, id, meta.correlationId);
   }
 
   @Put('surgeries/:id/team')
@@ -74,7 +111,7 @@ export class SurgeryController {
   @RequirePermission('surgery.manage')
   setTeam(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetSurgeryTeamDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -87,7 +124,7 @@ export class SurgeryController {
   @RequirePermission('surgery.manage')
   addChecklist(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateSurgeryChecklistDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -100,7 +137,7 @@ export class SurgeryController {
   @RequirePermission('surgery.operate')
   startSurgery(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SurgeryVersionDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -113,7 +150,7 @@ export class SurgeryController {
   @RequirePermission('surgery.anesthesia.record')
   addAnesthesiaRecord(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateAnesthesiaRecordDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -126,7 +163,7 @@ export class SurgeryController {
   @RequirePermission('surgery.anesthesia.record')
   addAnesthesiaObservation(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateAnesthesiaObservationDto,
   ) {
     return this.surgery.addAnesthesiaObservation(auth, id, dto);
@@ -138,7 +175,7 @@ export class SurgeryController {
   @RequirePermission('surgery.operate')
   addSurgicalNote(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateSurgicalNoteDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -151,7 +188,7 @@ export class SurgeryController {
   @RequirePermission('surgery.operate')
   recordMaterialUsage(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RecordSurgeryMaterialDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -170,7 +207,7 @@ export class SurgeryController {
   @RequirePermission('surgery.operate')
   addRecoveryRecord(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateRecoveryRecordDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -183,7 +220,7 @@ export class SurgeryController {
   @RequirePermission('surgery.operate')
   completeSurgery(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SurgeryVersionDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
@@ -196,7 +233,7 @@ export class SurgeryController {
   @RequirePermission('surgery.manage')
   cancelSurgery(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SurgeryVersionDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {

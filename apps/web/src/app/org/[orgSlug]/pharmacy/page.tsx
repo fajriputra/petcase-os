@@ -1,30 +1,31 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { WorkspaceShell } from '@/components/workspace-shell';
-import { PharmacyCompoundingPanel } from '@/components/pharmacy/pharmacy-compounding-panel';
 import { PharmacyPageContent } from '@/components/pharmacy/pharmacy-page-content';
+import { WorkspaceShell } from '@/components/workspace-shell';
 
 export default function PharmacyPage() {
   const params = useParams<{ orgSlug: string }>();
   return (
     <WorkspaceShell
       orgSlug={params.orgSlug}
-      title="Farmasi & obat"
-      description="Kelola resep obat, penyiapan prioritas kedaluwarsa, pantauan stok, dan catatan obat terkontrol."
+      title="Farmasi & Racikan"
+      description="Kelola profil obat, aturan interaksi, resep & etiket, formula racikan, batch BUD, pemberian obat MAR, antrean FEFO, dan mutasi obat terkontrol."
+      entitlement="module.pharmacy"
     >
-      {({ org, activeBranchId, can }) => (
-        <div className="space-y-6">
-          <PharmacyPageContent orgId={org.organization_id} branchId={activeBranchId} can={can} />
-          {can('pharmacy.prescription.read') && (
-            <PharmacyCompoundingPanel
-              orgId={org.organization_id}
-              branchId={activeBranchId}
-              canManage={can('pharmacy.dispensing.create')}
-            />
-          )}
-        </div>
-      )}
+      {({ org, user, activeBranchId, can }) => {
+        const branchName = org.branches.find((b) => b.id === activeBranchId)?.name ?? org.name;
+        return (
+          <PharmacyPageContent
+            orgId={org.organization_id}
+            orgSlug={params.orgSlug}
+            branchId={activeBranchId}
+            branchName={branchName}
+            currentUserName={user?.full_name}
+            can={can}
+          />
+        );
+      }}
     </WorkspaceShell>
   );
 }

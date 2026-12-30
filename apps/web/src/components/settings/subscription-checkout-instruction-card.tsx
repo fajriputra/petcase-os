@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SubscriptionCheckoutInstructionCardProps } from '@/components/settings/settings.types';
 import { formatCountdown } from '@/components/settings/subscription-checkout.utils';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Badge } from '@/components/ui/panel';
 import { QrCodeImage } from '@/components/ui/qr-code-image';
 import { cn } from '@/lib/cn';
@@ -23,6 +24,7 @@ export function SubscriptionCheckoutInstructionCard({
   const [qrImgFailed, setQrImgFailed] = useState(false);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const [remainingMs, setRemainingMs] = useState<number>(() =>
     Math.max(0, Date.parse(result.expires_at) - Date.now()),
   );
@@ -33,6 +35,7 @@ export function SubscriptionCheckoutInstructionCard({
   useEffect(() => {
     setQrImgFailed(false);
     setInstructionsOpen(false);
+    setConfirmCancel(false);
     expiredFiredRef.current = null;
 
     const targetMs = Date.parse(result.expires_at);
@@ -57,6 +60,8 @@ export function SubscriptionCheckoutInstructionCard({
   const isRetailStore =
     result.payment_method === 'CSTORE_ALFAMART' || result.payment_method === 'CSTORE_INDOMARET';
   const isShopeePay = result.payment_method === 'SHOPEEPAY';
+  const isMandiriBill =
+    result.payment_method === 'VA_MANDIRI' || Boolean(result.biller_code && result.bill_key);
 
   const envBadgeLabel =
     result.mode === 'LIVE'
@@ -200,7 +205,76 @@ export function SubscriptionCheckoutInstructionCard({
           </div>
         )}
 
-        {!isQrMethod && !isRetailStore && !isShopeePay && result.va_number && (
+        {/* VA Mandiri Bill Payment: tampilkan Kode Perusahaan (biller_code) & Kode Bayar (bill_key) terpisah */}
+        {!isQrMethod && !isRetailStore && !isShopeePay && isMandiriBill && (
+          <div className="space-y-2.5 rounded-xl border border-line bg-white p-4">
+            <p className="text-xs font-semibold text-ink">
+              Mandiri Bill Payment (Livin&apos; by Mandiri / ATM Mandiri)
+            </p>
+            {result.biller_code && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line/80 bg-paper/45 px-3.5 py-2.5">
+                <div>
+                  <p className="text-[11px] font-medium text-ink-mute">
+                    Kode Perusahaan (Biller Code)
+                  </p>
+                  <p className="mt-0.5 font-mono text-base font-bold tracking-wider text-ink select-all">
+                    {result.biller_code}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  iconLeft={
+                    copiedKey === 'biller_code' ? (
+                      <Check className="h-3.5 w-3.5 text-forest-700" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )
+                  }
+                  onClick={() =>
+                    void handleCopy('biller_code', result.biller_code!, 'Kode Perusahaan')
+                  }
+                >
+                  Salin Kode Perusahaan
+                </Button>
+              </div>
+            )}
+            {(result.bill_key || result.va_number) && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line/80 bg-paper/45 px-3.5 py-2.5">
+                <div>
+                  <p className="text-[11px] font-medium text-ink-mute">Kode Bayar (Bill Key)</p>
+                  <p className="mt-0.5 break-all font-mono text-base font-bold tracking-wider text-ink select-all">
+                    {result.bill_key || result.va_number}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  iconLeft={
+                    copiedKey === 'bill_key' ? (
+                      <Check className="h-3.5 w-3.5 text-forest-700" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )
+                  }
+                  onClick={() =>
+                    void handleCopy(
+                      'bill_key',
+                      (result.bill_key || result.va_number)!,
+                      'Kode Bayar Mandiri',
+                    )
+                  }
+                >
+                  Salin Kode Bayar
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!isQrMethod && !isRetailStore && !isShopeePay && !isMandiriBill && result.va_number && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3.5">
             <div>
               <p className="text-xs font-medium text-ink-mute">
@@ -298,11 +372,25 @@ export function SubscriptionCheckoutInstructionCard({
           loading={cancelling}
           disabled={expiring}
           iconLeft={<XCircle className="h-3.5 w-3.5" />}
-          onClick={onCancel}
+          onClick={() => setConfirmCancel(true)}
         >
           Batalkan Tagihan
         </Button>
       </div>
+
+      <ConfirmDialog
+        open={confirmCancel}
+        tone="danger"
+        title="Batalkan tagihan pembayaran ini?"
+        description="Tagihan yang sedang menunggu pembayaran akan dibatalkan di Midtrans. Anda dapat menerbitkan tagihan baru kapan saja."
+        confirmLabel="Ya, batalkan tagihan"
+        loading={cancelling}
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={() => {
+          setConfirmCancel(false);
+          onCancel();
+        }}
+      />
     </div>
   );
 }

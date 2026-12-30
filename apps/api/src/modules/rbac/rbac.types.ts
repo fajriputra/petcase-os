@@ -11,6 +11,7 @@ export interface RoleView {
   name: string;
   description: string | null;
   is_system: boolean;
+  member_count: number;
   permission_codes: string[];
   created_at?: string;
 }
@@ -51,6 +52,7 @@ export interface ListRolesQueryRow {
   name: string;
   description: string | null;
   is_system: boolean;
+  member_count: number;
   created_at: Date;
 }
 
@@ -128,6 +130,7 @@ export interface UpdateMembershipQueryRow {
   id: string;
   user_id: string;
   status: string;
+  branch_scope_mode: 'EXPLICIT' | 'ALL_BRANCHES';
 }
 
 export interface UpdateMembershipQueryRow2 {
@@ -145,9 +148,41 @@ export interface ListPermissionsQueryRow {
 }
 
 export interface InviteMemberQueryRow5 {
+  id: string;
   password_hash: string | null;
+  principal_type: string;
 }
 
 export interface InviteMemberQueryRow6 {
   id: string;
+}
+
+export interface RoleIdCodeRow {
+  id: string;
+  code: string;
+}
+
+export interface RoleMemberCountRow {
+  count: number;
+}
+
+export interface MembershipForRoleUpdateRow {
+  id: string;
+  user_id: string;
+  status: string;
+  branch_scope_mode: 'EXPLICIT' | 'ALL_BRANCHES';
+}
+
+export interface MembershipBranchIdRow {
+  branch_id: string;
+}
+
+export interface MembershipForResendInviteRow {
+  id: string;
+  user_id: string;
+  status: string;
+  email: string;
+  full_name: string;
+  password_hash: string | null;
+  organization_name: string;
 }

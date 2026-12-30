@@ -28,6 +28,23 @@ export class CreateLabOrderDto {
   clinical_notes?: string;
 }
 
+export class UpdateLabOrderDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  panel_name?: string;
+
+  @IsOptional()
+  @IsIn(LAB_PRIORITIES)
+  priority?: LabOrderPriority;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  clinical_notes?: string | null;
+}
+
 export class AddLabSampleDto {
   @IsString()
   @IsNotEmpty()

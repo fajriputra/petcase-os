@@ -85,6 +85,9 @@ export interface SurgeryView {
   started_at: string | null;
   completed_at: string | null;
   notes: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   version: number;
   signed_consents_count?: number;
   created_at: string;
@@ -112,6 +115,9 @@ export interface ListSurgeriesQueryRow {
   started_at: Date | null;
   completed_at: Date | null;
   notes: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   version: number;
   created_at: Date;
   updated_at: Date;
@@ -200,6 +206,14 @@ export interface LockMutableSurgeryQueryRow {
   status: string;
   version: number;
   pet_id: string;
+}
+
+export interface SurgeryDeleteDependenciesRow {
+  has_anesthesia: boolean;
+  has_notes: boolean;
+  has_recovery: boolean;
+  has_materials: boolean;
+  has_consents: boolean;
 }
 
 export interface SetTeamQueryRow {

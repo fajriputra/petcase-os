@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+const optionalPositiveWeightSchema = z
+  .string()
+  .trim()
+  .refine(
+    (v) => v === '' || (/^\d+(\.\d{1,4})?$/.test(v) && Number(v) > 0),
+    'Gunakan angka desimal positif, mis. 4.50',
+  )
+  .optional();
+
 export const createPetSchema = z.object({
   primary_customer_id: z.string().uuid('Pilih pemilik utama terlebih dahulu.'),
   species_id: z.string().uuid('Pilih spesies hewan.'),
@@ -10,9 +19,23 @@ export const createPetSchema = z.object({
   birth_date: z.string().optional(),
   microchip_no: z.string().trim().max(80).optional(),
   color: z.string().trim().max(80).optional(),
+  initial_weight_kg: optionalPositiveWeightSchema,
 });
 
 export type CreatePetValues = z.infer<typeof createPetSchema>;
+
+export const updatePetSchema = z.object({
+  species_id: z.string().uuid('Pilih spesies hewan.'),
+  breed_id: z.string().optional(),
+  name: z.string().trim().min(1, 'Nama hewan wajib diisi.').max(120),
+  gender: z.enum(['MALE', 'FEMALE', 'UNKNOWN']),
+  is_neutered: z.boolean().optional(),
+  birth_date: z.string().optional(),
+  microchip_no: z.string().trim().max(80).optional(),
+  color: z.string().trim().max(80).optional(),
+});
+
+export type UpdatePetValues = z.infer<typeof updatePetSchema>;
 
 export const createAllergySchema = z.object({
   allergen_name: z.string().trim().min(2, 'Nama alergen minimal 2 karakter.').max(160),

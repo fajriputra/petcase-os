@@ -7,10 +7,22 @@ export interface SurgeryListItem {
   scheduled_at: string | null;
   started_at: string | null;
   completed_at: string | null;
+  notes?: string | null;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
+  invoice_status?: string | null;
   version: number;
 }
 
 export interface SurgeryDetailItem extends SurgeryListItem {
+  branch_id?: string;
+  org_name?: string | null;
+  org_logo_url?: string | null;
+  branch_name?: string | null;
+  branch_address?: string | null;
+  branch_phone?: string | null;
+  surgeon_name?: string | null;
+  anesthetist_name?: string | null;
   notes: string | null;
   signed_consents_count?: number;
   team_members: Array<{
@@ -23,6 +35,7 @@ export interface SurgeryDetailItem extends SurgeryListItem {
   anesthesia_records: Array<{
     id: string;
     protocol_summary: string;
+    complications?: string | null;
     finalized_at: string | null;
     observations: Array<{
       id: string;
@@ -36,6 +49,7 @@ export interface SurgeryDetailItem extends SurgeryListItem {
     id: string;
     findings: string;
     procedure_steps: string;
+    closure_notes?: string | null;
     finalized_at: string | null;
   }>;
   recovery_records: Array<{

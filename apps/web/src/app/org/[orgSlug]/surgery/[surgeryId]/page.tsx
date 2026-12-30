@@ -16,6 +16,7 @@ export default function SurgeryDetailPage() {
       {({ org, activeBranchId, can }) => (
         <SurgeryDetailWorkspace
           orgId={org.organization_id}
+          orgSlug={params.orgSlug}
           branchId={activeBranchId}
           surgeryId={params.surgeryId}
           canManage={can('surgery.manage')}

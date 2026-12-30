@@ -34,6 +34,7 @@ export interface DownloadUrlResponse {
 
 export interface RequestUploadUrlQueryRow {
   status: string;
+  branch_id: string | null;
 }
 
 export interface RequestUploadUrlQueryRow2 {

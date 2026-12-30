@@ -1,149 +1,284 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { type FormEvent } from 'react';
-import { SelectField, TextField } from '@/components/ui/field';
+import { type FormEvent, useEffect, useMemo } from 'react';
+import { Alert } from '@/components/ui/feedback';
+import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { extractList } from '@/lib/extract-list';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
-import { SERVICE_CATEGORY_OPTIONS } from './catalogs.constants';
+import {
+  CATALOG_EDIT_POLICY_NOTICE,
+  SERVICE_CATEGORY_OPTIONS,
+  formatDecimalForEdit,
+} from './catalogs.constants';
 import { serviceCreateSchema } from './catalogs.schemas';
-import type { ServiceCatalogRow } from './catalogs.types';
+import type { ServiceCatalogRow, TaxRateRow } from './catalogs.types';
+
+type ServiceCategoryValue = (typeof SERVICE_CATEGORY_OPTIONS)[number]['value'];
+
+function toServiceCategory(raw?: string): ServiceCategoryValue {
+  const valid = SERVICE_CATEGORY_OPTIONS.some((o) => o.value === raw);
+  return (valid ? raw : 'CONSULTATION') as ServiceCategoryValue;
+}
 
 export function ServiceCreateForm({
   orgId,
   orgSlug,
   currencyCode,
+  initialData,
+  formId,
+  embedded = false,
+  onSuccess,
+  onCancel,
+  onPendingChange,
 }: {
   orgId: string;
   orgSlug: string;
   currencyCode: string;
+  initialData?: ServiceCatalogRow | null;
+  formId?: string;
+  embedded?: boolean;
+  onSuccess?: () => void;
+  onCancel?: () => void;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const backHref = `/org/${orgSlug}/settings/catalogs`;
+  const backHref = `/org/${orgSlug}/settings/catalogs/services`;
+  const isEdit = Boolean(initialData);
+  const displayCurrency = initialData?.currency_code || currencyCode;
 
   const form = useZodForm(serviceCreateSchema, {
-    code: '',
-    name: '',
-    category: 'CONSULTATION',
-    durationMinutes: 30,
-    defaultPrice: '100000',
+    code: initialData?.code ?? '',
+    name: initialData?.name ?? '',
+    category: toServiceCategory(initialData?.category),
+    durationMinutes: initialData?.duration_minutes ?? 30,
+    defaultPrice: initialData ? formatDecimalForEdit(initialData.default_price) : '',
+    taxRateId: initialData?.tax_rate_id ?? '',
+    isActive: initialData?.is_active ?? true,
   });
 
-  const createMutation = useMutation({
+  const taxRatesQuery = useQuery({
+    queryKey: [...tenantQueryKey(orgId, null, 'catalog-tax-rates'), 'service-form-options'],
+    queryFn: async () => {
+      const res = await apiRequest<TaxRateRow[]>('/catalogs/tax-rates?page=1&page_size=100', {
+        organizationId: orgId,
+      });
+      return extractList<TaxRateRow>(res.data);
+    },
+    retry: false,
+  });
+
+  const taxRateOptions = useMemo(() => {
+    const currentTaxRateId = initialData?.tax_rate_id ?? null;
+    const visibleRates = (taxRatesQuery.data ?? []).filter(
+      (t) => t.is_active || (Boolean(currentTaxRateId) && t.id === currentTaxRateId),
+    );
+    const options = [
+      { value: '', label: 'Tanpa pajak (Bebas pajak)' },
+      ...visibleRates.map((t) => ({
+        value: t.id,
+        label: `${t.code} — ${t.name} (${Number(t.rate_percent)}% ${t.is_inclusive ? 'Inklusif' : 'Eksklusif'})${t.is_active ? '' : ' [Nonaktif]'}`,
+      })),
+    ];
+    if (
+      !taxRatesQuery.isLoading &&
+      currentTaxRateId &&
+      !visibleRates.some((t) => t.id === currentTaxRateId)
+    ) {
+      const fallbackLabel = initialData?.tax_rate_code
+        ? `${initialData.tax_rate_code}${initialData.tax_rate_name ? ` — ${initialData.tax_rate_name}` : ''}${initialData.tax_rate_percent ? ` (${Number(initialData.tax_rate_percent)}%)` : ''} [Nonaktif]`
+        : 'Tarif pajak terhubung saat ini [Nonaktif]';
+      options.push({ value: currentTaxRateId, label: fallbackLabel });
+    }
+    return options;
+  }, [
+    taxRatesQuery.data,
+    taxRatesQuery.isLoading,
+    initialData?.tax_rate_id,
+    initialData?.tax_rate_code,
+    initialData?.tax_rate_name,
+    initialData?.tax_rate_percent,
+  ]);
+
+  const submitMutation = useMutation({
     mutationFn: (v: {
       code: string;
       name: string;
       category: string;
       durationMinutes: number;
       defaultPrice: string;
-    }) =>
-      apiRequest('/catalogs/services', {
+      taxRateId: string;
+      isActive: boolean;
+    }) => {
+      const trimmedCode = v.code.trim();
+      if (initialData) {
+        return apiRequest(`/catalogs/services/${initialData.id}`, {
+          method: 'PATCH',
+          organizationId: orgId,
+          body: {
+            ...(trimmedCode ? { code: trimmedCode } : {}),
+            name: v.name,
+            category: v.category,
+            duration_minutes: v.durationMinutes,
+            default_price: v.defaultPrice,
+            tax_rate_id: v.taxRateId || null,
+            is_active: v.isActive,
+          },
+        });
+      }
+      return apiRequest('/catalogs/services', {
         method: 'POST',
         organizationId: orgId,
         body: {
-          code: v.code,
+          ...(trimmedCode ? { code: trimmedCode } : {}),
           name: v.name,
           category: v.category,
           duration_minutes: v.durationMinutes,
           default_price: v.defaultPrice,
           currency_code: currencyCode,
+          tax_rate_id: v.taxRateId || undefined,
         },
-      }),
+      });
+    },
     onSuccess: () => {
-      toast.success('Layanan baru ditambahkan ke katalog.');
+      toast.success(
+        isEdit ? 'Perubahan layanan berhasil disimpan.' : 'Layanan baru ditambahkan ke katalog.',
+      );
       void queryClient.invalidateQueries({
         queryKey: tenantQueryKey(orgId, null, 'catalog-services'),
       });
-      router.push(backHref);
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        router.push(backHref);
+      }
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal menambahkan layanan.')),
+    onError: (err) =>
+      toast.error(
+        describeApiError(err, isEdit ? 'Gagal memperbarui layanan.' : 'Gagal menambahkan layanan.'),
+      ),
   });
+
+  useEffect(() => {
+    onPendingChange?.(submitMutation.isPending);
+  }, [submitMutation.isPending, onPendingChange]);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const parsed = form.validate();
-    if (parsed) createMutation.mutate(parsed);
+    if (parsed) submitMutation.mutate(parsed);
   }
+
+  const formBody = (
+    <form id={formId} noValidate onSubmit={handleSubmit} className="space-y-4">
+      {isEdit && <Alert tone="info">{CATALOG_EDIT_POLICY_NOTICE.pricing}</Alert>}
+      <TextField
+        name="code"
+        label="Kode layanan"
+        optional={!isEdit}
+        placeholder={isEdit ? 'LYN-KNS-001' : 'Otomatis (mis. LYN-KNS-001)'}
+        hint={
+          isEdit
+            ? undefined
+            : 'Kosongkan untuk membuat kode otomatis berformat LYN-XXX-001 dari nama layanan.'
+        }
+        className="font-mono uppercase"
+        value={form.values.code}
+        error={form.errors.code}
+        onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
+        onBlur={() => form.blur('code')}
+      />
+      <TextField
+        name="name"
+        label="Nama layanan"
+        placeholder="Konsultasi Dokter Hewan Umum"
+        value={form.values.name}
+        error={form.errors.name}
+        onChange={(e) => form.setValue('name', e.target.value)}
+        onBlur={() => form.blur('name')}
+      />
+      <SelectField
+        placeholder="Pilih kategori…"
+        name="category"
+        label="Kategori"
+        value={form.values.category}
+        error={form.errors.category}
+        onChange={(e) => form.setValue('category', toServiceCategory(e.target.value))}
+        options={SERVICE_CATEGORY_OPTIONS}
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          placeholder="Masukkan durasi standar (menit)"
+          name="durationMinutes"
+          label="Durasi standar (menit)"
+          type="number"
+          min={5}
+          max={1440}
+          value={String(form.values.durationMinutes)}
+          error={form.errors.durationMinutes}
+          onChange={(e) => form.setValue('durationMinutes', Number(e.target.value))}
+          onBlur={() => form.blur('durationMinutes')}
+        />
+        <TextField
+          name="defaultPrice"
+          label={`Tarif standar (${displayCurrency})`}
+          inputMode="decimal"
+          placeholder="100000"
+          className="font-mono"
+          value={form.values.defaultPrice}
+          error={form.errors.defaultPrice}
+          onChange={(e) => form.setValue('defaultPrice', e.target.value)}
+          onBlur={() => form.blur('defaultPrice')}
+        />
+      </div>
+      <SelectField
+        name="taxRateId"
+        label="Tarif pajak"
+        optional
+        placeholder="Tanpa pajak (Bebas pajak)"
+        value={form.values.taxRateId}
+        error={form.errors.taxRateId}
+        options={taxRateOptions}
+        loading={taxRatesQuery.isLoading}
+        onChange={(e) => form.setValue('taxRateId', e.target.value)}
+      />
+      {isEdit && (
+        <CheckboxField
+          name="serviceActive"
+          label="Layanan aktif"
+          description="Nonaktifkan layanan jika tidak lagi ditawarkan tanpa menghapus riwayat transaksi."
+          checked={form.values.isActive}
+          onChange={(e) => form.setValue('isActive', e.target.checked)}
+        />
+      )}
+      {!formId && (
+        <FormPageActions
+          cancelHref={backHref}
+          onCancel={onCancel}
+          submitLabel={isEdit ? 'Simpan perubahan' : 'Simpan layanan'}
+          loading={submitMutation.isPending}
+        />
+      )}
+    </form>
+  );
+
+  if (embedded) return formBody;
 
   return (
     <FormPageLayout
       backHref={backHref}
       backLabel="Kembali ke katalog master"
-      title="Tambah layanan baru"
-      description="Tambahkan layanan baru beserta durasi dan tarif standarnya."
+      title={isEdit ? 'Ubah layanan' : 'Tambah layanan baru'}
+      description="Tambahkan layanan baru beserta durasi, tarif standar, dan pajaknya."
     >
-      <form noValidate onSubmit={handleSubmit} className="space-y-4">
-        <TextField
-          name="code"
-          label="Kode layanan"
-          placeholder="KONSUL-UMUM"
-          className="font-mono uppercase"
-          value={form.values.code}
-          error={form.errors.code}
-          onChange={(e) => form.setValue('code', e.target.value.toUpperCase())}
-          onBlur={() => form.blur('code')}
-        />
-        <TextField
-          name="name"
-          label="Nama layanan"
-          placeholder="Konsultasi Dokter Hewan Umum"
-          value={form.values.name}
-          error={form.errors.name}
-          onChange={(e) => form.setValue('name', e.target.value)}
-          onBlur={() => form.blur('name')}
-        />
-        <SelectField
-          placeholder="Pilih kategori…"
-          name="category"
-          label="Kategori"
-          value={form.values.category}
-          error={form.errors.category}
-          onChange={(e) =>
-            form.setValue(
-              'category',
-              e.target.value as ServiceCatalogRow['category'] &
-                (typeof SERVICE_CATEGORY_OPTIONS)[number]['value'],
-            )
-          }
-          options={SERVICE_CATEGORY_OPTIONS}
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            placeholder="Masukkan durasi standar (menit)"
-            name="durationMinutes"
-            label="Durasi standar (menit)"
-            type="number"
-            min={5}
-            max={1440}
-            value={String(form.values.durationMinutes)}
-            error={form.errors.durationMinutes}
-            onChange={(e) => form.setValue('durationMinutes', Number(e.target.value))}
-            onBlur={() => form.blur('durationMinutes')}
-          />
-          <TextField
-            name="defaultPrice"
-            label={`Tarif standar (${currencyCode})`}
-            inputMode="decimal"
-            placeholder="150000"
-            className="font-mono"
-            value={form.values.defaultPrice}
-            error={form.errors.defaultPrice}
-            onChange={(e) => form.setValue('defaultPrice', e.target.value)}
-            onBlur={() => form.blur('defaultPrice')}
-          />
-        </div>
-        <FormPageActions
-          cancelHref={backHref}
-          submitLabel="Simpan layanan"
-          loading={createMutation.isPending}
-        />
-      </form>
+      {formBody}
     </FormPageLayout>
   );
 }

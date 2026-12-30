@@ -1,6 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { ErrorSubCode } from '@petcare/types';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  paginateArray,
+  parsePaginationQuery,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
 import { PrismaService } from '../../database/prisma.service';
 import { QueueWorkersService } from '../../queue/workers/queue-workers.service';
 import type { MaintenanceCycleSummary } from '../../queue/workers/workers.types';
@@ -51,7 +58,10 @@ export class PlatformService {
     private readonly queueWorkers: QueueWorkersService,
   ) {}
 
-  async listAccessGrants(auth: AuthContext): Promise<PlatformAccessGrantView[]> {
+  async listAccessGrants(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<PlatformAccessGrantView[] | EnvelopedPayload<PlatformAccessGrantView[]>> {
     const orgsRes = await this.prisma.queryGlobal<ListAccessGrantsQueryRow2>(LIST_ORGS_BASIC_SQL);
     const allGrants: PlatformAccessGrantView[] = [];
     const now = Date.now();
@@ -79,7 +89,29 @@ export class PlatformService {
       }
     }
 
-    return allGrants.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50);
+    const qLower = query.q?.trim().toLowerCase() ?? '';
+    const filtered = qLower
+      ? allGrants.filter(
+          (g) =>
+            g.organization_name.toLowerCase().includes(qLower) ||
+            g.organization_slug.toLowerCase().includes(qLower) ||
+            g.reason.toLowerCase().includes(qLower) ||
+            g.scope.toLowerCase().includes(qLower) ||
+            (g.ticket_ref?.toLowerCase().includes(qLower) ?? false),
+        )
+      : allGrants;
+
+    const sorted = filtered.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const pag = parsePaginationQuery(query.page, query.page_size, {
+      defaultPageSize: 20,
+      maxPageSize: 100,
+    });
+    if (pag.requested) {
+      const { slice, pagination } = paginateArray(sorted, pag.page, pag.pageSize);
+      return wrapOptionalPagination(slice, pagination);
+    }
+
+    return wrapOptionalPagination(sorted.slice(0, 50), null);
   }
 
   async createAccessGrant(
@@ -89,6 +121,17 @@ export class PlatformService {
   ): Promise<PlatformAccessGrantView> {
     const durationHours = dto.duration_hours ?? DEFAULT_BREAK_GLASS_HOURS;
     const scope: PlatformAccessScopeValue = dto.scope ?? 'METADATA_ONLY';
+    const trimmedTicketRef = dto.ticket_ref?.trim() ?? '';
+
+    if (scope === 'CLINICAL_EMERGENCY_APPROVED' && trimmedTicketRef.length < 3) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        subCode: 'TICKET_REF_REQUIRED' as unknown as ErrorSubCode,
+        message:
+          'Nomor tiket dukungan (minimal 3 karakter) wajib diisi untuk akses darurat klinis.',
+      });
+    }
 
     const orgRes = await this.prisma.queryGlobal<ListAccessGrantsQueryRow2>(FIND_ORG_BASIC_SQL, [
       dto.organization_id,
@@ -108,7 +151,7 @@ export class PlatformService {
         org.id,
         scope,
         dto.reason.trim(),
-        dto.ticket_ref?.trim() ?? null,
+        trimmedTicketRef || null,
         String(durationHours),
       ]);
       const grant = res.rows[0];
@@ -121,7 +164,7 @@ export class PlatformService {
         resourceType: 'PlatformAdminAccessGrant',
         resourceId: grant.id,
         correlationId,
-        metadata: { scope, ticket_ref: dto.ticket_ref ?? null, duration_hours: durationHours },
+        metadata: { scope, ticket_ref: trimmedTicketRef || null, duration_hours: durationHours },
       });
 
       return {
@@ -132,7 +175,7 @@ export class PlatformService {
         organization_slug: org.slug,
         scope,
         reason: dto.reason.trim(),
-        ticket_ref: dto.ticket_ref?.trim() ?? null,
+        ticket_ref: trimmedTicketRef || null,
         starts_at: grant.starts_at.toISOString(),
         expires_at: grant.expires_at.toISOString(),
         revoked_at: null,
@@ -210,9 +253,10 @@ export class PlatformService {
       );
       const grant = grantRes.rows[0];
       if (!grant) {
-        await this.audit.recordInTx(client, {
+        await this.audit.recordBestEffort({
           organizationId,
           actorUserId: auth.userId,
+          actorType: 'PLATFORM_ADMIN',
           action: 'PLATFORM_DIAGNOSTICS_DENIED',
           resourceType: 'Organization',
           resourceId: organizationId,
@@ -230,9 +274,10 @@ export class PlatformService {
       }
 
       if (includeClinical && grant.scope === 'METADATA_ONLY') {
-        await this.audit.recordInTx(client, {
+        await this.audit.recordBestEffort({
           organizationId,
           actorUserId: auth.userId,
+          actorType: 'PLATFORM_ADMIN',
           action: 'PLATFORM_CLINICAL_REDACTED',
           resourceType: 'Organization',
           resourceId: organizationId,

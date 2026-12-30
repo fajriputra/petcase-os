@@ -20,6 +20,7 @@ import {
   CLINICAL_PROVENANCES,
   DIAGNOSIS_CERTAINTIES,
   ENCOUNTER_STATUSES,
+  REFERRAL_STATUSES,
   SIGNATURE_METHODS,
   SIGNER_ROLES,
   TREATMENT_PLAN_STATUSES,
@@ -156,6 +157,33 @@ export class AddObservationDto {
   observed_at?: string;
 }
 
+export class UpdateObservationDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  display_name?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^-?\d+(\.\d{1,6})?$/, { message: 'value harus berupa string desimal valid.' })
+  value?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  value_text?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  unit?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  observed_at?: string;
+}
+
 export class AddEncounterDiagnosisDto {
   @IsUUID()
   diagnosis_id!: string;
@@ -172,6 +200,25 @@ export class AddEncounterDiagnosisDto {
   @IsString()
   @MaxLength(1000)
   notes?: string;
+}
+
+export class UpdateEncounterDiagnosisDto {
+  @IsOptional()
+  @IsUUID()
+  diagnosis_id?: string;
+
+  @IsOptional()
+  @IsIn(DIAGNOSIS_CERTAINTIES)
+  certainty?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_primary?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string | null;
 }
 
 export class TreatmentPlanItemInputDto {
@@ -252,6 +299,32 @@ export class AddProcedureExecutionDto {
   @IsOptional()
   @IsDateString()
   performed_at?: string;
+}
+
+export class UpdateProcedureExecutionDto {
+  @IsOptional()
+  @IsUUID()
+  procedure_id?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  code?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  performed_at?: string | null;
 }
 
 export class SubmitReviewDto {
@@ -362,6 +435,46 @@ export class CreateVaccinationDto {
   notes?: string;
 }
 
+export class UpdateVaccinationDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  vaccine_name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  manufacturer?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  batch_number?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  dose_description?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  administered_at?: string;
+
+  @IsOptional()
+  @IsDateString()
+  next_due_date?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  is_shared_with_customer?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string | null;
+}
+
 export class CreateConsentDto {
   @IsUUID()
   pet_id!: string;
@@ -406,7 +519,7 @@ export class SignConsentDto {
 
   @IsString()
   @MinLength(4)
-  @MaxLength(2000)
+  @MaxLength(500_000)
   signature_payload!: string;
 }
 
@@ -437,6 +550,35 @@ export class CreateReferralDto {
   @MinLength(10)
   @MaxLength(10000)
   clinical_summary!: string;
+}
+
+export class UpdateReferralDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  referred_to_name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  referred_to_clinic?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(1000)
+  reason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(10)
+  @MaxLength(10000)
+  clinical_summary?: string;
+
+  @IsOptional()
+  @IsIn(REFERRAL_STATUSES)
+  status?: string;
 }
 
 export class CreateDischargeSummaryDto {
@@ -473,4 +615,102 @@ export class CreateDischargeSummaryDto {
   @IsOptional()
   @IsBoolean()
   is_shared_with_customer?: boolean;
+}
+
+export class UpdateDischargeSummaryDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(5000)
+  diagnosis_summary?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(10000)
+  home_care_instructions?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  medication_summary?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  follow_up_date?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  is_shared_with_customer?: boolean;
+}
+
+export class ListEncounterSubItemsQueryDto {
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
+}
+
+export class ListVaccinationsQueryDto {
+  @IsOptional()
+  @IsUUID()
+  pet_id?: string;
+
+  @IsOptional()
+  @IsIn(['ALL', 'UPCOMING', 'OVERDUE'])
+  due_filter?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
+}
+
+export class ListReferralsQueryDto {
+  @IsOptional()
+  @IsUUID()
+  pet_id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
+}
+
+export class ListDischargeSummariesQueryDto {
+  @IsOptional()
+  @IsUUID()
+  pet_id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
 }

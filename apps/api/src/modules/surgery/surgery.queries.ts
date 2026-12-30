@@ -1,5 +1,44 @@
 export const CREATE_SURGERY_SELECT_PETS_SQL = `SELECT id FROM pets WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`;
 
+export const VALIDATE_ORG_ACTIVE_MEMBERS_BY_IDS_SQL = `
+  SELECT user_id
+  FROM memberships
+  WHERE organization_id = $1
+    AND user_id = ANY($2::uuid[])
+    AND status = 'ACTIVE'::"MembershipStatus"
+`;
+
+export const VALIDATE_ENCOUNTER_FOR_PET_IN_BRANCH_SQL = `
+  SELECT id
+  FROM encounters
+  WHERE id = $1
+    AND organization_id = $2
+    AND branch_id = $3
+    AND pet_id = $4
+  LIMIT 1
+`;
+
+export const VALIDATE_ADMISSION_FOR_PET_IN_BRANCH_SQL = `
+  SELECT id
+  FROM admissions
+  WHERE id = $1
+    AND organization_id = $2
+    AND branch_id = $3
+    AND pet_id = $4
+  LIMIT 1
+`;
+
+export const VALIDATE_OPERATING_ROOM_IN_BRANCH_SQL = `
+  SELECT id
+  FROM resources
+  WHERE id = $1
+    AND organization_id = $2
+    AND branch_id = $3
+    AND is_active = true
+    AND deleted_at IS NULL
+  LIMIT 1
+`;
+
 export const CREATE_SURGERY_INSERT_SURGERIES_SQL = `
   INSERT INTO surgeries (
     id, organization_id, branch_id, pet_id, encounter_id, admission_id,
@@ -18,9 +57,14 @@ export const GET_SURGERY_IN_TX_SELECT_SURGERIES_SQL = `
   SELECT s.id, s.organization_id, s.branch_id, s.pet_id, p.name AS pet_name,
          s.encounter_id, s.admission_id, s.operating_room_id, s.status::text AS status,
          s.procedure_name, s.scheduled_at, s.started_at, s.completed_at, s.notes,
+         inv.id AS invoice_id, inv.invoice_number, inv.status::text AS invoice_status,
          s.version, s.created_at, s.updated_at
   FROM surgeries s
   JOIN pets p ON p.id = s.pet_id AND p.organization_id = s.organization_id
+  LEFT JOIN invoices inv
+    ON inv.id = s.invoice_id
+   AND inv.organization_id = s.organization_id
+   AND inv.status <> 'VOIDED'::"InvoiceStatus"
   WHERE s.id = $1 AND s.organization_id = $2
 `;
 
@@ -91,6 +135,37 @@ export const LOCK_MUTABLE_SURGERY_SELECT_SURGERIES_SQL = `
   WHERE id = $1 AND organization_id = $2 AND branch_id = $3
   FOR UPDATE
 `;
+
+export function buildUpdateSurgerySql(setClause: string): string {
+  return `
+  UPDATE surgeries
+  SET ${setClause}
+  WHERE id = $1 AND organization_id = $2 AND branch_id = $3
+`;
+}
+
+export const CHECK_SURGERY_DELETE_DEPENDENCIES_SQL = `
+  SELECT
+    EXISTS (
+      SELECT 1 FROM anesthesia_records WHERE organization_id = $1 AND surgery_id = $2
+    ) AS has_anesthesia,
+    EXISTS (
+      SELECT 1 FROM surgical_notes WHERE organization_id = $1 AND surgery_id = $2
+    ) AS has_notes,
+    EXISTS (
+      SELECT 1 FROM recovery_records WHERE organization_id = $1 AND surgery_id = $2
+    ) AS has_recovery,
+    EXISTS (
+      SELECT 1 FROM surgery_material_usages WHERE organization_id = $1 AND surgery_id = $2
+    ) AS has_materials,
+    EXISTS (
+      SELECT 1 FROM consents WHERE organization_id = $1 AND surgery_id = $2
+    ) AS has_consents
+`;
+
+export const DELETE_SURGERY_CHECKLISTS_SQL = `DELETE FROM surgery_checklists WHERE organization_id = $1 AND surgery_id = $2`;
+
+export const DELETE_SURGERY_SQL = `DELETE FROM surgeries WHERE organization_id = $1 AND id = $2 AND branch_id = $3`;
 
 export const SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL = `DELETE FROM surgery_team_members WHERE organization_id = $1 AND surgery_id = $2`;
 
@@ -274,9 +349,14 @@ export function buildListSurgeriesSELECTSurgeriesSql(whereClause: string): strin
   return `SELECT s.id, s.organization_id, s.branch_id, s.pet_id, p.name AS pet_name,
                 s.encounter_id, s.admission_id, s.operating_room_id, s.status::text AS status,
                 s.procedure_name, s.scheduled_at, s.started_at, s.completed_at, s.notes,
+                inv.id AS invoice_id, inv.invoice_number, inv.status::text AS invoice_status,
                 s.version, s.created_at, s.updated_at
          FROM surgeries s
          JOIN pets p ON p.id = s.pet_id AND p.organization_id = s.organization_id
+         LEFT JOIN invoices inv
+           ON inv.id = s.invoice_id
+          AND inv.organization_id = s.organization_id
+          AND inv.status <> 'VOIDED'::"InvoiceStatus"
          WHERE ${whereClause}
          ORDER BY COALESCE(s.scheduled_at, s.created_at) DESC
          LIMIT 200`;

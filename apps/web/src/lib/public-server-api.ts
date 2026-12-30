@@ -21,10 +21,14 @@ function getInternalApiBaseUrl(): string {
 
 async function fetchPublicJson<T>(path: string, revalidateSeconds = 300): Promise<T | null> {
   try {
+    const cacheOpts: RequestInit & { next?: { revalidate: number } } =
+      revalidateSeconds <= 0
+        ? { cache: 'no-store' }
+        : { next: { revalidate: revalidateSeconds } };
     const res = await fetch(`${getInternalApiBaseUrl()}${path}`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(4000),
-      next: { revalidate: revalidateSeconds },
+      ...cacheOpts,
     });
     if (!res.ok) return null;
     const envelope = (await res.json()) as { data?: T };
@@ -40,7 +44,7 @@ export async function fetchPublicBranchDetailServer(
 ): Promise<PublicBranchDetail | null> {
   return fetchPublicJson<PublicBranchDetail>(
     `/public/branches/${encodeURIComponent(orgSlug)}/${encodeURIComponent(branchCode)}`,
-    180,
+    0,
   );
 }
 
@@ -52,7 +56,7 @@ export async function fetchPublicDiscoverServer(
     if (v && v.trim()) qs.set(k, v.trim());
   }
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  const data = await fetchPublicJson<PublicDirectoryBranch[]>(`/public/discover${suffix}`, 180);
+  const data = await fetchPublicJson<PublicDirectoryBranch[]>(`/public/discover${suffix}`, 30);
   return Array.isArray(data) ? data : [];
 }
 
@@ -71,7 +75,7 @@ export async function fetchPublicPromosServer(
     }
   }
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  const data = await fetchPublicJson<PublicPromoVoucher[]>(`/public/promos${suffix}`, 180);
+  const data = await fetchPublicJson<PublicPromoVoucher[]>(`/public/promos${suffix}`, 45);
   return Array.isArray(data) ? data : [];
 }
 
@@ -90,7 +94,7 @@ export async function fetchPublicCmsArticleBySlugServer(
 }
 
 export async function fetchPublicSiteConfigServer(): Promise<PublicSiteConfigResponse | null> {
-  return fetchPublicJson<PublicSiteConfigResponse>('/public/cms/site-config', 180);
+  return fetchPublicJson<PublicSiteConfigResponse>('/public/cms/site-config', 60);
 }
 
 export async function resolvePublicGuideServer(slug: string): Promise<PetCareGuide | null> {

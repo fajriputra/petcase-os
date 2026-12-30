@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -17,10 +18,10 @@ const IMAGING_MODALITIES: readonly ImagingModality[] = ['XRAY', 'USG', 'CT', 'MR
 const LAB_PROTOCOLS: readonly LabDeviceProtocol[] = ['HL7', 'ASTM'];
 
 export class CreateBloodUnitDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(40)
-  unit_code!: string;
+  unit_code?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -47,13 +48,59 @@ export class CreateBloodUnitDto {
   @MaxLength(100)
   donor_pet_name?: string;
 
-  @IsISO8601()
+  @IsISO8601({ strict: true })
   expires_at!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(400)
   notes?: string;
+}
+
+export class UpdateBloodUnitDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  unit_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(20)
+  species_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  blood_type?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  component_type?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(2000)
+  volume_ml?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  donor_pet_name?: string | null;
+
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  expires_at?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  notes?: string | null;
 }
 
 export class RecordTransfusionDto {
@@ -137,11 +184,66 @@ export class CreateIcuVentilatorLogDto {
   notes?: string;
 }
 
-export class CreateMedicalEquipmentDto {
+export class UpdateIcuVentilatorLogDto {
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(60)
+  ventilation_mode?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(21)
+  @Max(100)
+  fio2_percent?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(30)
+  peep_cmh2o?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(2000)
+  tidal_volume_ml?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  respiratory_rate?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  spo2_percent?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(120)
+  etco2_mmhg?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(300)
+  map_mmhg?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string | null;
+}
+
+export class CreateMedicalEquipmentDto {
+  @IsOptional()
+  @IsString()
   @MaxLength(40)
-  asset_code!: string;
+  asset_code?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -162,6 +264,42 @@ export class CreateMedicalEquipmentDto {
   @IsString()
   @MaxLength(80)
   manufacturer?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(7)
+  @Max(1825)
+  calibration_interval_days?: number;
+}
+
+export class UpdateMedicalEquipmentDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  asset_code?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  serial_number?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  manufacturer?: string | null;
 
   @IsOptional()
   @IsInt()
@@ -217,7 +355,32 @@ export class CreateImagingStudyDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  @Matches(/^https?:\/\//i, { message: 'URL PACS viewer harus diawali http:// atau https://' })
   pacs_viewer_url?: string;
+}
+
+export class UpdateImagingStudyDto {
+  @IsOptional()
+  @IsIn(IMAGING_MODALITIES)
+  modality?: ImagingModality;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  body_part?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  study_instance_uid?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^https?:\/\//i, { message: 'URL PACS viewer harus diawali http:// atau https://' })
+  pacs_viewer_url?: string | null;
 }
 
 export class ReportImagingStudyDto {

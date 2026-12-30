@@ -17,6 +17,8 @@ export interface WorkspaceNavItem {
    * menu hanya tampil & dapat diakses jika minimal 1 aturan di bawah ini lolos (permission && entitlement).
    */
   readonly accessRules?: readonly WorkspaceNavAccessRule[];
+  /** Sub-menu berjenjang di bawah menu induk ini (collapsible di sidebar). */
+  readonly children?: readonly WorkspaceNavItem[];
 }
 
 export interface WorkspaceNavGroup {
@@ -100,6 +102,8 @@ export interface WorkspaceShellProps {
   actions?: ReactNode;
   permission?: string | readonly string[];
   entitlement?: string;
+  /** Perlebar kontainer utama hingga 1440px (mis. Kasir POS atau papan antrean/bangsal). */
+  wide?: boolean;
   children: (ctx: ShellRenderContext) => ReactNode;
 }
 

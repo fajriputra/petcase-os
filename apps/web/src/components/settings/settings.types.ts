@@ -12,8 +12,10 @@ export interface OrganizationDetail {
   name: string;
   slug: string;
   business_type: string;
+  locale: string;
   timezone: string;
   currency_code: string;
+  logo_file_asset_id?: string | null;
   localization: {
     blind_stock_opname: boolean;
     is_tax_registered: boolean;
@@ -27,6 +29,7 @@ export interface RoleRow {
   name: string;
   description: string | null;
   is_system: boolean;
+  member_count?: number;
   permission_codes: string[];
 }
 
@@ -53,8 +56,10 @@ export interface RoleAssignmentItem {
 
 export interface MembershipRow {
   id: string;
+  user_id?: string;
   email: string;
   full_name: string;
+  phone?: string | null;
   status: 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
   branch_scope_mode: 'EXPLICIT' | 'ALL_BRANCHES';
   branch_ids: string[];

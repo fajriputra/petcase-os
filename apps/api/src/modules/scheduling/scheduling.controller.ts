@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -22,6 +23,7 @@ import {
   ListQueuesQueryDto,
   NoShowAppointmentDto,
   RescheduleAppointmentDto,
+  UpdateQueueTicketDto,
   VersionedActionDto,
 } from './scheduling.dto';
 import { SchedulingService } from './scheduling.service';
@@ -240,5 +242,29 @@ export class SchedulingController {
       'CANCELLED',
       meta.correlationId || undefined,
     );
+  }
+
+  @Post('queues/:id/recall')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('scheduling.appointment.manage')
+  @HttpCode(HttpStatus.OK)
+  recallQueueTicket(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.scheduling.recallQueueTicket(auth, id, meta.correlationId || undefined);
+  }
+
+  @Patch('queues/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('scheduling.appointment.manage')
+  updateQueueTicket(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateQueueTicketDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.scheduling.updateQueueTicket(auth, id, dto, meta.correlationId || undefined);
   }
 }

@@ -9,10 +9,15 @@ import { AuditService } from '../audit/audit.service';
 import { ClamavScannerService } from './clamav-scanner.service';
 import {
   ALLOWED_MIME_SET,
+  BOARDING_OWNER_RESOURCE_TYPES,
   CLINICAL_OWNER_RESOURCE_TYPES,
   DOWNLOAD_URL_TTL_SECONDS,
+  FINANCE_OWNER_RESOURCE_TYPES,
+  GROOMING_OWNER_RESOURCE_TYPES,
   MAX_FILE_SIZE_BYTES,
   MIME_TO_EXTENSION,
+  ORG_MEMBER_READABLE_OWNER_RESOURCE_TYPES,
+  PET_OWNER_RESOURCE_TYPES,
   UPLOAD_URL_TTL_SECONDS,
   detectMimeFromMagicBytes,
 } from './files.constants';
@@ -20,6 +25,7 @@ import { stripImageMetadata } from './image-sanitizer.util';
 import type { RequestUploadUrlDto } from './files.dto';
 import { type FileAssetRow, mapFileAssetRow } from './files.helpers';
 import {
+  CHECK_MEMBERSHIP_BRANCH_PERMISSIONS_SQL,
   CONFIRM_FILE_ASSET_SQL,
   FIND_BRANCH_ACTIVE_SQL,
   FIND_ENCOUNTER_STATUS_SQL,
@@ -84,6 +90,17 @@ export class FilesService {
     }
 
     return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      let encounterBranchId: string | null = null;
+
+      if (dto.owner_resource_type === 'ORGANIZATION' && dto.owner_resource_id !== organizationId) {
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message:
+            'owner_resource_id untuk berkas ORGANIZATION harus cocok dengan organisasi aktif.',
+        });
+      }
+
       if (dto.owner_resource_type === 'ENCOUNTER') {
         const encRes = await client.query<RequestUploadUrlQueryRow>(FIND_ENCOUNTER_STATUS_SQL, [
           dto.owner_resource_id,
@@ -97,6 +114,18 @@ export class FilesService {
             message: 'Kunjungan klinis tujuan tidak ditemukan.',
           });
         }
+        if (
+          auth.branchScopeMode === 'EXPLICIT' &&
+          enc.branch_id &&
+          !auth.allowedBranchIds.includes(enc.branch_id)
+        ) {
+          throw new DomainException({
+            status: HttpStatus.FORBIDDEN,
+            code: 'FORBIDDEN',
+            subCode: 'BRANCH_ACCESS_DENIED',
+            message: 'Anda tidak memiliki akses cabang terhadap kunjungan klinis tujuan.',
+          });
+        }
         if (enc.status === 'FINALIZED' || enc.status === 'AMENDED') {
           throw new DomainException({
             status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -106,9 +135,21 @@ export class FilesService {
               'Rekam medis sudah difinalisasi. Lampirkan berkas baru melalui amandemen medis (MEDICAL_AMENDMENT).',
           });
         }
+        encounterBranchId = enc.branch_id;
       }
 
       if (dto.owner_resource_type === 'BRANCH') {
+        if (
+          auth.branchScopeMode === 'EXPLICIT' &&
+          !auth.allowedBranchIds.includes(dto.owner_resource_id)
+        ) {
+          throw new DomainException({
+            status: HttpStatus.FORBIDDEN,
+            code: 'FORBIDDEN',
+            subCode: 'BRANCH_ACCESS_DENIED',
+            message: 'Anda tidak memiliki akses cabang untuk mengunggah berkas pada cabang ini.',
+          });
+        }
         const brRes = await client.query<RequestUploadUrlQueryRow2>(FIND_BRANCH_ACTIVE_SQL, [
           dto.owner_resource_id,
           organizationId,
@@ -136,9 +177,11 @@ export class FilesService {
         ext,
       );
       const branchId =
-        dto.owner_resource_type === 'BRANCH'
-          ? dto.owner_resource_id
-          : (auth.activeBranchId ?? null);
+        dto.owner_resource_type === 'ORGANIZATION'
+          ? null
+          : dto.owner_resource_type === 'BRANCH'
+            ? dto.owner_resource_id
+            : (encounterBranchId ?? auth.activeBranchId ?? null);
 
       await client.query(INSERT_FILE_ASSET_SQL, [
         fileAssetId,
@@ -224,6 +267,16 @@ export class FilesService {
 
     if (existing.upload_status === 'READY') {
       return mapFileAssetRow(existing);
+    }
+
+    if (existing.upload_status === 'REJECTED' || existing.upload_status === 'DELETED') {
+      throw new DomainException({
+        status: HttpStatus.CONFLICT,
+        code: 'CONFLICT',
+        subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+        message:
+          'Berkas ini telah ditolak atau dihapus sebelumnya dan tidak dapat dikonfirmasi ulang. Silakan minta URL unggah baru.',
+      });
     }
 
     const head = await this.storage.headObject(existing.object_key);
@@ -409,16 +462,7 @@ export class FilesService {
           message: 'Anda tidak memiliki akses cabang terhadap berkas ini.',
         });
       }
-      if (
-        CLINICAL_OWNER_RESOURCE_TYPES.has(file.owner_resource_type) &&
-        !auth.effectivePermissions.includes('clinical.encounter.read')
-      ) {
-        throw new DomainException({
-          status: HttpStatus.FORBIDDEN,
-          code: 'FORBIDDEN',
-          message: 'Izin rekam medis (clinical.encounter.read) diperlukan untuk mengunduh berkas klinis.',
-        });
-      }
+      await this.assertFileDownloadPermissionInTx(client, auth, organizationId, file);
       if (file.upload_status !== 'READY') {
         throw new DomainException({
           status: HttpStatus.UNPROCESSABLE_ENTITY,
@@ -459,6 +503,80 @@ export class FilesService {
       mime_type: resolvedMime,
       original_file_name: row.original_file_name,
     };
+  }
+
+  private async assertFileDownloadPermissionInTx(
+    client: PoolClient,
+    auth: AuthContext,
+    organizationId: string,
+    file: GetDownloadUrlQueryRow,
+  ): Promise<void> {
+    const resourceType = file.owner_resource_type;
+    if (ORG_MEMBER_READABLE_OWNER_RESOURCE_TYPES.has(resourceType)) {
+      return;
+    }
+
+    let requiredPermissions: readonly string[] = [];
+    let deniedMessage = 'Anda tidak memiliki izin untuk mengunduh berkas sumber daya ini.';
+
+    if (CLINICAL_OWNER_RESOURCE_TYPES.has(resourceType)) {
+      requiredPermissions =
+        resourceType === 'SURGERY'
+          ? ['clinical.encounter.read', 'surgery.read']
+          : ['clinical.encounter.read'];
+      deniedMessage =
+        'Izin rekam medis (clinical.encounter.read) diperlukan untuk mengunduh berkas klinis.';
+    } else if (FINANCE_OWNER_RESOURCE_TYPES.has(resourceType)) {
+      requiredPermissions = [
+        'finance.invoice.read',
+        'finance.invoice.manage',
+        'finance.payment.record',
+        'accounting.read',
+      ];
+      deniedMessage =
+        'Izin keuangan (finance.invoice.read) diperlukan untuk mengunduh berkas faktur atau pembayaran.';
+    } else if (PET_OWNER_RESOURCE_TYPES.has(resourceType)) {
+      requiredPermissions = [
+        'patient.read',
+        'patient.manage',
+        'clinical.encounter.read',
+        'grooming.manage',
+        'boarding.manage',
+      ];
+      deniedMessage = 'Izin akses data pasien (patient.read) diperlukan untuk mengunduh foto hewan.';
+    } else if (GROOMING_OWNER_RESOURCE_TYPES.has(resourceType)) {
+      requiredPermissions = ['grooming.manage', 'scheduling.appointment.read'];
+      deniedMessage = 'Izin grooming diperlukan untuk mengunduh berkas grooming.';
+    } else if (BOARDING_OWNER_RESOURCE_TYPES.has(resourceType)) {
+      requiredPermissions = ['boarding.manage', 'hospital.admission.read'];
+      deniedMessage = 'Izin boarding/rawat inap diperlukan untuk mengunduh berkas penitipan.';
+    } else {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: deniedMessage,
+      });
+    }
+
+    if (requiredPermissions.some((perm) => auth.effectivePermissions.includes(perm))) {
+      return;
+    }
+
+    if (file.branch_id && auth.membershipId) {
+      const branchPermRes = await client.query<{ code: string }>(
+        CHECK_MEMBERSHIP_BRANCH_PERMISSIONS_SQL,
+        [organizationId, auth.membershipId, file.branch_id, [...requiredPermissions]],
+      );
+      if (branchPermRes.rows[0]) {
+        return;
+      }
+    }
+
+    throw new DomainException({
+      status: HttpStatus.FORBIDDEN,
+      code: 'FORBIDDEN',
+      message: deniedMessage,
+    });
   }
 
   async softDelete(auth: AuthContext, fileId: string, correlationId?: string) {
@@ -517,11 +635,18 @@ export class FilesService {
     client: PoolClient,
     organizationId: string,
     fileAssetId: string,
-  ): Promise<{ id: string; mime_type: string }> {
-    const res = await client.query<AssertReadyFileOwnedByOrgQueryRow>(FIND_READY_FILE_OWNED_SQL, [
-      fileAssetId,
-      organizationId,
-    ]);
+  ): Promise<{
+    id: string;
+    mime_type: string;
+    owner_resource_type: string;
+    owner_resource_id: string;
+  }> {
+    const res = await client.query<
+      AssertReadyFileOwnedByOrgQueryRow & {
+        owner_resource_type: string;
+        owner_resource_id: string;
+      }
+    >(FIND_READY_FILE_OWNED_SQL, [fileAssetId, organizationId]);
     const file = res.rows[0];
     if (!file) {
       throw new DomainException({
@@ -541,6 +666,8 @@ export class FilesService {
     return {
       id: file.id,
       mime_type: file.verified_mime_type ?? file.declared_mime_type,
+      owner_resource_type: file.owner_resource_type,
+      owner_resource_id: file.owner_resource_id,
     };
   }
 }

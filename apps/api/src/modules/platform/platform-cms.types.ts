@@ -2,6 +2,7 @@ export interface CmsArticleSection {
   heading: string;
   paragraphs: string[];
   checklist?: string[];
+  bullets?: string[];
 }
 
 export interface CmsArticleFaq {
@@ -85,6 +86,15 @@ export interface PlatformAboutConfig {
   b2c_description: string;
 }
 
+export interface PlatformHomeHeroConfig {
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  primary_cta_label: string;
+  secondary_cta_label: string;
+  trust_note: string;
+}
+
 export interface PlatformHelpGuidesConfig {
   headline: string;
   business_guides: Array<{ title: string; detail: string }>;
@@ -100,6 +110,7 @@ export interface PlatformHomeFaqItem {
 export interface PublicSiteConfigView {
   site_profile: PlatformSiteProfileConfig;
   about_content: PlatformAboutConfig;
+  home_hero: PlatformHomeHeroConfig;
   help_guides: PlatformHelpGuidesConfig;
   home_faqs: PlatformHomeFaqItem[];
   midtrans_enabled_methods: Array<{
@@ -136,7 +147,17 @@ export interface PlatformGlobalOverviewView {
   draft_articles: number;
   pending_outbox_events: number;
   failed_outbox_events: number;
+  truncated_notice: string | null;
 }
+
+export interface PlatformOrganizationOptionRow {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+}
+
+export type PlatformOrganizationOptionView = PlatformOrganizationOptionRow;
 
 export interface PlatformGlobalAuditRow {
   id: string;
@@ -240,6 +261,10 @@ export interface PlatformPlanUpdateRow {
   price_amount: string;
 }
 
+export interface PlatformPlanUpdateResult extends PlatformPlanUpdateRow {
+  synced_organizations_count: number;
+}
+
 export interface PlatformOverviewCountsRow {
   total_organizations: string;
   active_organizations: string;
@@ -255,6 +280,20 @@ export interface PlatformOrgBasicRow {
   business_type: string;
   status: string;
   created_at: Date;
+}
+
+export interface PlatformOrgIdRow {
+  id: string;
+}
+
+export interface OrgLatestSubForSyncRow {
+  plan_id: string;
+  status: string;
+}
+
+export interface BranchActiveCheckRow {
+  id: string;
+  is_active: boolean;
 }
 
 export interface TenantOrgStatsRow {
@@ -273,4 +312,16 @@ export interface TenantLatestSubWithPriceRow {
 
 export interface DeleteCmsArticleRow {
   id: string;
+}
+
+export interface PlatformAuditLogQueryInput {
+  organization_id?: string;
+  action?: string;
+  outcome?: string;
+  q?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  page?: string;
+  page_size?: string;
 }

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import crypto from 'node:crypto';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import type {
   MidtransPaymentMethodOption,
@@ -112,7 +113,17 @@ export class PaymentGatewayAdapterService {
     methods: MidtransPaymentMethodOption[];
   } | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  private resolveChargeContext(input: PaymentGatewayChargeInput): 'SUBSCRIPTION' | 'STOREFRONT' {
+    if (input.chargeContext) {
+      return input.chargeContext;
+    }
+    return input.planCode === 'STOREFRONT_ORDER' ? 'STOREFRONT' : 'SUBSCRIPTION';
+  }
 
   invalidateMidtransMethodsCache(): void {
     this.cachedEnabledMethods = null;
@@ -127,8 +138,8 @@ export class PaymentGatewayAdapterService {
     isProduction: boolean;
     mode: 'LIVE' | 'SANDBOX';
   } {
-    const configured = Boolean(process.env.MIDTRANS_SERVER_KEY?.trim());
-    const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const configured = Boolean(this.config.get('MIDTRANS_SERVER_KEY')?.trim());
+    const isProduction = Boolean(this.config.get('MIDTRANS_IS_PRODUCTION'));
     return {
       configured,
       isProduction,
@@ -185,7 +196,7 @@ export class PaymentGatewayAdapterService {
    * Fallback sinkron (env `MIDTRANS_ENABLED_METHODS`).
    */
   listMidtransPaymentMethods(): MidtransPaymentMethodOption[] {
-    const rawAllow = process.env.MIDTRANS_ENABLED_METHODS?.trim();
+    const rawAllow = this.config.get('MIDTRANS_ENABLED_METHODS')?.trim();
     if (!rawAllow) {
       return [...MIDTRANS_PAYMENT_METHOD_CATALOG];
     }
@@ -208,14 +219,15 @@ export class PaymentGatewayAdapterService {
     serverKeyOverride?: string,
     isProductionOverride?: boolean,
   ): Promise<{ expired: boolean; statusCode?: number }> {
-    const serverKey = serverKeyOverride?.trim() || process.env.MIDTRANS_SERVER_KEY?.trim() || '';
+    const serverKey =
+      serverKeyOverride?.trim() || this.config.get('MIDTRANS_SERVER_KEY')?.trim() || '';
     if (!serverKey || !orderIdOrRef.trim()) {
       return { expired: false };
     }
     const isProduction =
       isProductionOverride !== undefined
         ? isProductionOverride
-        : process.env.MIDTRANS_IS_PRODUCTION === 'true';
+        : Boolean(this.config.get('MIDTRANS_IS_PRODUCTION'));
     const baseUrl = isProduction ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
 
@@ -262,15 +274,17 @@ export class PaymentGatewayAdapterService {
     fraudStatus?: string;
     transactionId?: string;
     statusCode?: string;
+    grossAmount?: string;
   }> {
-    const serverKey = serverKeyOverride?.trim() || process.env.MIDTRANS_SERVER_KEY?.trim() || '';
+    const serverKey =
+      serverKeyOverride?.trim() || this.config.get('MIDTRANS_SERVER_KEY')?.trim() || '';
     if (!serverKey || !orderIdOrRef.trim()) {
       return { found: false };
     }
     const isProduction =
       isProductionOverride !== undefined
         ? isProductionOverride
-        : process.env.MIDTRANS_IS_PRODUCTION === 'true';
+        : Boolean(this.config.get('MIDTRANS_IS_PRODUCTION'));
     const baseUrl = isProduction ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
 
@@ -288,6 +302,7 @@ export class PaymentGatewayAdapterService {
         transaction_status?: string;
         fraud_status?: string;
         transaction_id?: string;
+        gross_amount?: string;
       };
       if (!resp.ok || data.status_code === '404' || !data.transaction_status) {
         return { found: false, statusCode: data.status_code };
@@ -298,6 +313,7 @@ export class PaymentGatewayAdapterService {
         fraudStatus: data.fraud_status,
         transactionId: data.transaction_id,
         statusCode: data.status_code,
+        grossAmount: data.gross_amount,
       };
     } catch (err) {
       this.logger.warn(
@@ -320,8 +336,8 @@ export class PaymentGatewayAdapterService {
       return this.chargeWithXendit(input, input.tenantCredential.serverKey);
     }
 
-    const midtransKey = process.env.MIDTRANS_SERVER_KEY?.trim() || null;
-    const xenditKey = process.env.XENDIT_SECRET_KEY?.trim() || null;
+    const midtransKey = this.config.get('MIDTRANS_SERVER_KEY')?.trim() || null;
+    const xenditKey = this.config.get('XENDIT_SECRET_KEY')?.trim() || null;
 
     const provider = this.resolveProvider(input.preferredProvider, midtransKey, xenditKey);
 
@@ -356,7 +372,7 @@ export class PaymentGatewayAdapterService {
     const isProduction =
       isProductionOverride !== undefined
         ? isProductionOverride
-        : process.env.MIDTRANS_IS_PRODUCTION === 'true';
+        : Boolean(this.config.get('MIDTRANS_IS_PRODUCTION'));
     const baseUrl = isProduction ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
     const grossAmount = Math.max(1, Math.round(Number(input.amount)));
     const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
@@ -465,6 +481,8 @@ export class PaymentGatewayAdapterService {
         billerCode,
         billKey,
         paymentCode,
+        chargeContext: this.resolveChargeContext(input),
+        merchantName: input.merchantName,
       }),
     };
   }
@@ -473,10 +491,16 @@ export class PaymentGatewayAdapterService {
     input: PaymentGatewayChargeInput,
     grossAmount: number,
   ): Record<string, unknown> {
-    const webBaseUrl = (process.env.WEB_BASE_URL?.trim() || 'https://pawsnora.com').replace(
+    const webBaseUrl = (this.config.get('WEB_BASE_URL')?.trim() || 'https://pawsnora.com').replace(
       /\/+$/,
       '',
     );
+    const isStorefront = this.resolveChargeContext(input) === 'STOREFRONT';
+    const merchantLabel = input.merchantName?.trim() || 'Toko';
+    const itemName = isStorefront
+      ? `${merchantLabel} — ${input.planName}`.slice(0, 50)
+      : `Pawsnora ${input.planName} (${input.billingInterval})`.slice(0, 50);
+
     const base = {
       transaction_details: {
         order_id: input.orderId,
@@ -491,7 +515,7 @@ export class PaymentGatewayAdapterService {
           id: input.planCode,
           price: grossAmount,
           quantity: 1,
-          name: `Pawsnora ${input.planName} (${input.billingInterval})`.slice(0, 50),
+          name: itemName,
         },
       ],
     };
@@ -525,8 +549,10 @@ export class PaymentGatewayAdapterService {
           ...base,
           payment_type: 'echannel',
           echannel: {
-            bill_info1: 'Pawsnora Subscription',
-            bill_info2: input.planCode.slice(0, 30),
+            bill_info1: isStorefront
+              ? `Pesanan ${merchantLabel}`.slice(0, 30)
+              : 'Pawsnora Subscription',
+            bill_info2: (isStorefront ? input.planName : input.planCode).slice(0, 30),
           },
         };
       case 'VA_PERMATA':
@@ -540,8 +566,14 @@ export class PaymentGatewayAdapterService {
           payment_type: 'cstore',
           cstore: {
             store: 'alfamart',
-            message: `Langganan Pawsnora ${input.planName}`.slice(0, 40),
-            alfamart_free_text_1: 'Pembayaran Langganan Pawsnora',
+            message: (isStorefront
+              ? `Pesanan ${merchantLabel}`
+              : `Langganan Pawsnora ${input.planName}`
+            ).slice(0, 40),
+            alfamart_free_text_1: (isStorefront
+              ? `Pembayaran ${merchantLabel}`
+              : 'Pembayaran Langganan Pawsnora'
+            ).slice(0, 40),
           },
         };
       case 'CSTORE_INDOMARET':
@@ -550,7 +582,10 @@ export class PaymentGatewayAdapterService {
           payment_type: 'cstore',
           cstore: {
             store: 'indomaret',
-            message: `Langganan Pawsnora ${input.planName}`.slice(0, 40),
+            message: (isStorefront
+              ? `Pesanan ${merchantLabel}`
+              : `Langganan Pawsnora ${input.planName}`
+            ).slice(0, 40),
           },
         };
       default: {
@@ -568,13 +603,13 @@ export class PaymentGatewayAdapterService {
     input: PaymentGatewayChargeInput,
     secretKey: string,
   ): Promise<PaymentGatewayChargeResult> {
-    const baseUrl = (process.env.XENDIT_API_URL?.trim() || 'https://api.xendit.co').replace(
-      /\/+$/,
-      '',
-    );
+    const baseUrl = (
+      this.config.get('XENDIT_API_URL')?.trim() || 'https://api.xendit.co'
+    ).replace(/\/+$/, '');
     const authHeader = `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`;
     const expectedAmount = Math.max(1, Math.round(Number(input.amount)));
     const defaultExpiry = this.computeDefaultExpiry(input.paymentMethod);
+    const chargeContext = this.resolveChargeContext(input);
 
     if (input.paymentMethod === 'QRIS') {
       const resp = await fetch(`${baseUrl}/qr_codes`, {
@@ -621,7 +656,10 @@ export class PaymentGatewayAdapterService {
         amount: input.amount,
         expires_at: data.expires_at ?? defaultExpiry,
         mode: 'LIVE',
-        instructions: this.buildInstructions('QRIS', {}),
+        instructions: this.buildInstructions('QRIS', {
+          chargeContext,
+          merchantName: input.merchantName,
+        }),
       };
     }
 
@@ -672,7 +710,12 @@ export class PaymentGatewayAdapterService {
       amount: input.amount,
       expires_at: data.expiration_date ?? defaultExpiry,
       mode: 'LIVE',
-      instructions: this.buildInstructions(input.paymentMethod, { bankCode, vaNumber }),
+      instructions: this.buildInstructions(input.paymentMethod, {
+        bankCode,
+        vaNumber,
+        chargeContext,
+        merchantName: input.merchantName,
+      }),
     };
   }
 
@@ -688,10 +731,19 @@ export class PaymentGatewayAdapterService {
     const refPrefix = provider === 'XENDIT' ? 'XND-SBX' : 'MDT-SBX';
     const paymentReference = `${refPrefix}-${digest.slice(0, 14).toUpperCase()}`;
     const expiresAt = this.computeDefaultExpiry(input.paymentMethod);
+    const chargeContext = this.resolveChargeContext(input);
+    const isStorefront = chargeContext === 'STOREFRONT';
 
     if (input.paymentMethod === 'QRIS' || input.paymentMethod === 'GOPAY') {
       const amountInt = Math.max(1, Math.round(Number(input.amount)));
-      const qrString = `00020101021226610016ID.CO.PAWSNORA.WWW0118936009143${digest.slice(0, 10).toUpperCase()}520480995303360540${String(amountInt).length}${amountInt}5802ID5908PAWSNORA6007JAKARTA62180514${paymentReference.slice(-14)}6304${digest.slice(16, 20).toUpperCase()}`;
+      const qrMerchantTag = isStorefront
+        ? (input.merchantName?.trim() || 'TOKO')
+            .toUpperCase()
+            .replace(/[^A-Z0-9 ]/g, '')
+            .slice(0, 20) || 'TOKO'
+        : 'PAWSNORA';
+      const qrMerchantLen = String(qrMerchantTag.length).padStart(2, '0');
+      const qrString = `00020101021226610016ID.CO.PAWSNORA.WWW0118936009143${digest.slice(0, 10).toUpperCase()}520480995303360540${String(amountInt).length}${amountInt}5802ID59${qrMerchantLen}${qrMerchantTag}6007JAKARTA62180514${paymentReference.slice(-14)}6304${digest.slice(16, 20).toUpperCase()}`;
       return {
         payment_reference: paymentReference,
         provider,
@@ -711,7 +763,10 @@ export class PaymentGatewayAdapterService {
         amount: input.amount,
         expires_at: expiresAt,
         mode: 'SANDBOX',
-        instructions: this.buildInstructions(input.paymentMethod, {}),
+        instructions: this.buildInstructions(input.paymentMethod, {
+          chargeContext,
+          merchantName: input.merchantName,
+        }),
       };
     }
 
@@ -732,7 +787,10 @@ export class PaymentGatewayAdapterService {
         amount: input.amount,
         expires_at: expiresAt,
         mode: 'SANDBOX',
-        instructions: this.buildInstructions('SHOPEEPAY', {}),
+        instructions: this.buildInstructions('SHOPEEPAY', {
+          chargeContext,
+          merchantName: input.merchantName,
+        }),
       };
     }
 
@@ -759,7 +817,11 @@ export class PaymentGatewayAdapterService {
         amount: input.amount,
         expires_at: expiresAt,
         mode: 'SANDBOX',
-        instructions: this.buildInstructions(input.paymentMethod, { paymentCode }),
+        instructions: this.buildInstructions(input.paymentMethod, {
+          paymentCode,
+          chargeContext,
+          merchantName: input.merchantName,
+        }),
       };
     }
 
@@ -790,6 +852,8 @@ export class PaymentGatewayAdapterService {
         vaNumber,
         billerCode,
         billKey,
+        chargeContext,
+        merchantName: input.merchantName,
       }),
     };
   }
@@ -810,8 +874,64 @@ export class PaymentGatewayAdapterService {
       billerCode?: string | null;
       billKey?: string | null;
       paymentCode?: string | null;
+      chargeContext?: 'SUBSCRIPTION' | 'STOREFRONT';
+      merchantName?: string;
     },
   ): string[] {
+    if (detail.chargeContext === 'STOREFRONT') {
+      const merchant = detail.merchantName?.trim() || 'Toko';
+      switch (paymentMethod) {
+        case 'QRIS':
+          return [
+            'Buka aplikasi mobile banking atau dompet digital (BCA Mobile, Livin, GoPay, OVO, DANA, ShopeePay).',
+            'Pilih menu Scan QRIS lalu pindai kode QR di atas sebelum waktu kedaluwarsa.',
+            `Pastikan nama merchant ${merchant} dan nominal tagihan sesuai, lalu konfirmasi pembayaran.`,
+            'Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+        case 'GOPAY':
+          return [
+            'Buka aplikasi Gojek di ponsel Anda atau ketuk tombol "Buka Aplikasi GoPay" di atas.',
+            'Jika memakai komputer, pilih menu Bayar di Gojek lalu pindai kode QR GoPay yang tampil.',
+            `Periksa rincian tagihan ${merchant} dan masukkan PIN GoPay Anda untuk menyelesaikan transaksi.`,
+            'Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+        case 'SHOPEEPAY':
+          return [
+            'Ketuk tombol "Buka Aplikasi ShopeePay" di atas untuk diarahkan ke halaman konfirmasi Shopee.',
+            `Periksa total tagihan pesanan ${merchant} lalu pilih Bayar Sekarang.`,
+            'Masukkan PIN ShopeePay Anda; Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+        case 'VA_MANDIRI':
+          return [
+            "Buka aplikasi Livin' by Mandiri, Internet Banking, atau ATM Mandiri.",
+            'Pilih menu Bayar > Virtual Account / Multipayment Mandiri.',
+            `Masukkan nomor Virtual Account Mandiri: ${detail.vaNumber ?? '-'} untuk ${merchant} dan pastikan nominal tagihan sesuai.`,
+            'Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+        case 'CSTORE_ALFAMART':
+          return [
+            'Kunjungi gerai Alfamart, Alfamidi, atau Dan+Dan terdekat sebelum batas waktu pembayaran.',
+            `Sampaikan ke kasir bahwa Anda ingin melakukan pembayaran pesanan ${merchant}.`,
+            `Tunjukkan Kode Pembayaran: ${detail.paymentCode ?? '-'} dan bayar sesuai nominal tagihan.`,
+            'Simpan struk bukti bayar; Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+        case 'CSTORE_INDOMARET':
+          return [
+            'Kunjungi gerai Indomaret terdekat sebelum batas waktu pembayaran.',
+            `Sampaikan ke kasir bahwa Anda ingin melakukan pembayaran pesanan ${merchant}.`,
+            `Tunjukkan Kode Pembayaran: ${detail.paymentCode ?? '-'} dan bayar sesuai nominal tagihan.`,
+            'Simpan struk bukti bayar; Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+        default:
+          return [
+            `Buka mobile banking, internet banking, atau ATM ${detail.bankCode ?? 'Bank'}.`,
+            `Pilih menu Transfer ke Virtual Account ${detail.bankCode ?? ''}.`,
+            `Masukkan nomor Virtual Account: ${detail.vaNumber ?? '-'} untuk ${merchant} dan pastikan nominal tagihan sesuai.`,
+            'Pesanan Anda otomatis terkonfirmasi setelah pembayaran diterima.',
+          ];
+      }
+    }
+
     switch (paymentMethod) {
       case 'QRIS':
         return [

@@ -35,6 +35,7 @@ export interface InventoryValuationRow {
   product_variant_id: string;
   sku: string;
   product_name: string;
+  base_unit: string;
   quantity_on_hand: string;
   quantity_reserved: string;
   quantity_available: string;
@@ -42,8 +43,18 @@ export interface InventoryValuationRow {
   estimated_retail_value: string;
 }
 
+export interface InventoryValuationSummaryRow {
+  total_sku_count: number;
+  total_quantity_on_hand: string;
+  total_quantity_reserved: string;
+  total_quantity_available: string;
+  total_retail_value: string;
+}
+
 export type ReportExportDataset = 'revenue' | 'inventory' | 'lab' | 'ecommerce';
 
 export interface GetOverviewQueryRow {
   currency_code: string;
+  slug: string;
+  name: string;
 }

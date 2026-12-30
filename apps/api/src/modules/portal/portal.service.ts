@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import {
@@ -9,14 +11,17 @@ import {
   wrapOptionalPagination,
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
+import { sha256Hex } from '../../common/security/crypto.util';
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EcommerceService } from '../ecommerce/ecommerce.service';
-import type { CreatePortalReviewDto, LinkPhoneDto } from './portal.dto';
+import type { CreatePortalReviewDto, LinkPhoneDto, RequestPhoneLinkOtpDto } from './portal.dto';
 import {
   PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
   PORTAL_COUNT_LINKED_CUSTOMERS_SQL,
   PORTAL_COUNT_UNREAD_CHAT_SQL,
+  PORTAL_LINK_CUSTOMERS_BY_PHONE_AND_EMAIL_SQL,
   PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL,
   PORTAL_LIST_BOOKINGS_SQL,
   PORTAL_LIST_ORDERS_SQL,
@@ -46,6 +51,7 @@ import {
   PORTAL_SELECT_PRESCRIPTION_ITEMS_BATCH_SQL,
   PORTAL_SELECT_USER_PROFILE_SQL,
   PORTAL_UPDATE_USER_PHONE_SQL,
+  PORTAL_UPDATE_USER_PHONE_VERIFIED_SQL,
 } from './portal.queries';
 import type {
   GetDashboardQueryRow,
@@ -67,12 +73,23 @@ import type {
   PortalOrderTrackingEventView,
   PortalOrderView,
   PortalPetSummaryView,
+  PortalPhoneOtpRequestResult,
   PortalPosSaleLineView,
   PortalPosSaleView,
   PortalPrescriptionItemView,
   PortalUserProfile,
 } from './portal.types';
 import { resolveTierForPoints } from '../finance/loyalty.service';
+
+const PHONE_OTP_TTL_SECONDS = 600;
+const PHONE_OTP_MAX_ATTEMPTS = 5;
+
+interface PortalPhoneOtpRecord {
+  phone: string;
+  otpHash: string;
+  attempts: number;
+  expiresAt: number;
+}
 
 interface OrgCustomerGroup {
   organizationId: string;
@@ -83,10 +100,17 @@ interface OrgCustomerGroup {
 
 @Injectable()
 export class PortalService {
+  private readonly phoneOtpMemoryFallback = new Map<
+    string,
+    { value: PortalPhoneOtpRecord; expiresAt: number }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly ecommerce: EcommerceService,
+    private readonly cache: AuthCacheService,
+    private readonly config: AppConfigService,
   ) {}
 
   async getDashboard(auth: AuthContext): Promise<PortalDashboardView> {
@@ -138,6 +162,64 @@ export class PortalService {
     };
   }
 
+  async requestPhoneLinkOtp(
+    auth: AuthContext,
+    dto: RequestPhoneLinkOtpDto,
+    correlationId?: string,
+  ): Promise<PortalPhoneOtpRequestResult> {
+    const normalizedPhone = dto.phone.trim();
+    const profile = await this.loadUserProfile(auth.userId);
+    if (!profile.email_verified_at) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Verifikasi email akun Anda terlebih dahulu sebelum memverifikasi nomor telepon.',
+      });
+    }
+
+    const otherOwner = await this.prisma.queryGlobal<{ id: string }>(
+      PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
+      [normalizedPhone, auth.userId],
+    );
+    if (otherOwner.rows[0]) {
+      throw new DomainException({
+        status: HttpStatus.CONFLICT,
+        code: 'CONFLICT',
+        message: 'Nomor telepon tersebut sudah tertaut ke akun pengguna lain.',
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100_000, 1_000_000));
+    const otpHash = sha256Hex(`${auth.userId}:${normalizedPhone}:${otpCode}`);
+    const otpKey = `portal:phone-otp:${auth.userId}`;
+    const record: PortalPhoneOtpRecord = {
+      phone: normalizedPhone,
+      otpHash,
+      attempts: 0,
+      expiresAt: Date.now() + PHONE_OTP_TTL_SECONDS * 1000,
+    };
+
+    await this.setPhoneOtpEphemeral(otpKey, record, PHONE_OTP_TTL_SECONDS);
+
+    await this.audit.recordBestEffort({
+      actorUserId: auth.userId,
+      action: 'PORTAL_PHONE_OTP_REQUESTED',
+      resourceType: 'User',
+      resourceId: auth.userId,
+      outcome: 'SUCCESS',
+      correlationId,
+    });
+
+    const isTestOnly = this.config.get('NODE_ENV') === 'test';
+    return {
+      sent: true,
+      phone: normalizedPhone,
+      expires_in_seconds: PHONE_OTP_TTL_SECONDS,
+      ...(isTestOnly ? { dev_otp_code: otpCode } : {}),
+    };
+  }
+
   async linkPhone(
     auth: AuthContext,
     dto: LinkPhoneDto,
@@ -166,16 +248,82 @@ export class PortalService {
       });
     }
 
-    await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, normalizedPhone]);
+    const otpCode = dto.otp_code?.trim();
+    let phoneVerified = false;
+
+    if (otpCode) {
+      const otpKey = `portal:phone-otp:${auth.userId}`;
+      const record = await this.consumePhoneOtpEphemeral(otpKey);
+      if (!record || record.expiresAt <= Date.now()) {
+        throw new DomainException({
+          status: HttpStatus.BAD_REQUEST,
+          code: 'VALIDATION_ERROR',
+          message: 'Kode OTP telepon tidak valid atau telah kedaluwarsa. Minta kode OTP baru.',
+        });
+      }
+      if (record.attempts >= PHONE_OTP_MAX_ATTEMPTS) {
+        throw new DomainException({
+          status: HttpStatus.TOO_MANY_REQUESTS,
+          code: 'RATE_LIMITED',
+          message: 'Terlalu banyak percobaan OTP gagal. Silakan minta kode OTP baru.',
+        });
+      }
+
+      const expectedBuf = Buffer.from(record.otpHash, 'hex');
+      const actualBuf = Buffer.from(
+        sha256Hex(`${auth.userId}:${normalizedPhone}:${otpCode}`),
+        'hex',
+      );
+      const isMatch =
+        record.phone === normalizedPhone &&
+        expectedBuf.length === actualBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+      if (!isMatch) {
+        const nextAttempts = record.attempts + 1;
+        if (nextAttempts < PHONE_OTP_MAX_ATTEMPTS) {
+          const remainingTtl = Math.max(1, Math.ceil((record.expiresAt - Date.now()) / 1000));
+          await this.setPhoneOtpEphemeral(
+            otpKey,
+            { ...record, attempts: nextAttempts },
+            remainingTtl,
+          );
+        }
+        throw new DomainException({
+          status:
+            nextAttempts >= PHONE_OTP_MAX_ATTEMPTS
+              ? HttpStatus.TOO_MANY_REQUESTS
+              : HttpStatus.BAD_REQUEST,
+          code: nextAttempts >= PHONE_OTP_MAX_ATTEMPTS ? 'RATE_LIMITED' : 'VALIDATION_ERROR',
+          message:
+            nextAttempts >= PHONE_OTP_MAX_ATTEMPTS
+              ? 'Terlalu banyak percobaan OTP gagal. Silakan minta kode OTP baru.'
+              : 'Kode OTP telepon tidak cocok dengan nomor telepon yang dimasukkan.',
+        });
+      }
+
+      phoneVerified = true;
+      await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_VERIFIED_SQL, [
+        auth.userId,
+        normalizedPhone,
+      ]);
+    } else {
+      await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, normalizedPhone]);
+    }
 
     const { newlyLinkedIds, totalLinked } = await this.prisma.withPortalUserTransaction(
-      { userId: auth.userId, email: profile.email, phone: normalizedPhone },
+      {
+        userId: auth.userId,
+        email: profile.email,
+        phone: phoneVerified ? normalizedPhone : null,
+      },
       async (client) => {
-        const updated = await client.query<LinkPhoneQueryRow>(PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL, [
-          auth.userId,
-          normalizedPhone,
-          profile.email,
-        ]);
+        const updated = await client.query<LinkPhoneQueryRow>(
+          phoneVerified
+            ? PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL
+            : PORTAL_LINK_CUSTOMERS_BY_PHONE_AND_EMAIL_SQL,
+          [auth.userId, normalizedPhone, profile.email],
+        );
         const countRes = await client.query<LinkPhoneQueryRow2>(PORTAL_COUNT_LINKED_CUSTOMERS_SQL, [
           auth.userId,
         ]);
@@ -194,6 +342,7 @@ export class PortalService {
       outcome: 'SUCCESS',
       correlationId,
       metadata: {
+        phone_verified: phoneVerified,
         newly_linked_count: newlyLinkedIds.length,
         total_linked_customers: totalLinked,
       },
@@ -201,6 +350,7 @@ export class PortalService {
 
     return {
       phone: normalizedPhone,
+      phone_verified: phoneVerified,
       newly_linked_count: newlyLinkedIds.length,
       total_linked_customers: totalLinked,
       linked_customer_ids: newlyLinkedIds,
@@ -812,6 +962,7 @@ export class PortalService {
       phone: u.phone,
       principal_type: u.principal_type,
       email_verified_at: u.email_verified_at?.toISOString() ?? null,
+      phone_verified_at: u.phone_verified_at?.toISOString() ?? null,
     };
   }
 
@@ -819,8 +970,40 @@ export class PortalService {
     return {
       userId: profile.id,
       email: profile.email_verified_at ? profile.email : null,
-      phone: profile.phone,
+      phone: profile.phone_verified_at ? profile.phone : null,
     };
+  }
+
+  private async setPhoneOtpEphemeral(
+    key: string,
+    value: PortalPhoneOtpRecord,
+    ttlSeconds: number,
+  ): Promise<void> {
+    if (this.phoneOtpMemoryFallback.size >= 1000) {
+      const now = Date.now();
+      for (const [k, entry] of this.phoneOtpMemoryFallback.entries()) {
+        if (entry.expiresAt <= now) this.phoneOtpMemoryFallback.delete(k);
+      }
+    }
+    this.phoneOtpMemoryFallback.set(key, {
+      value,
+      expiresAt: Date.now() + ttlSeconds * 1000,
+    });
+    await this.cache.setJson(key, value, ttlSeconds);
+  }
+
+  private async consumePhoneOtpEphemeral(key: string): Promise<PortalPhoneOtpRecord | null> {
+    const fromRedis = await this.cache.consumeJson<PortalPhoneOtpRecord>(key);
+    if (fromRedis !== null) {
+      this.phoneOtpMemoryFallback.delete(key);
+      return fromRedis;
+    }
+    const local = this.phoneOtpMemoryFallback.get(key);
+    this.phoneOtpMemoryFallback.delete(key);
+    if (!local || local.expiresAt <= Date.now()) {
+      return null;
+    }
+    return local.value;
   }
 
   private async loadLinkedClinics(profile: PortalUserProfile): Promise<PortalLinkedClinicView[]> {

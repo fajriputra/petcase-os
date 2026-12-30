@@ -1,15 +1,19 @@
-export const LIST_DRUG_PROFILES_SELECT_DRUG_PROFILES_SQL = `
-  SELECT dp.id, dp.product_id, p.name AS product_name, dp.generic_name,
+export function buildListDrugProfilesSql(whereClause: string): string {
+  return `
+  SELECT dp.id, dp.product_id, p.name AS product_name, p.sku AS product_sku, dp.generic_name,
          dp.active_ingredient, dp.dosage_form, dp.strength_description,
          dp.is_prescription_required, dp.is_controlled_substance,
          dp.controlled_schedule_code, dp.storage_requirements
   FROM drug_profiles dp
   JOIN products p ON p.id = dp.product_id AND p.organization_id = dp.organization_id
-  WHERE dp.organization_id = $1
+  WHERE ${whereClause}
   ORDER BY dp.generic_name ASC
 `;
+}
 
-export const CREATE_DRUG_PROFILE_SELECT_PRODUCTS_SQL = `SELECT name FROM products WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
+export const CREATE_DRUG_PROFILE_SELECT_PRODUCTS_SQL = `SELECT name, sku FROM products WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
+
+export const CREATE_DRUG_PROFILE_CHECK_EXISTING_SQL = `SELECT id FROM drug_profiles WHERE product_id = $1 AND organization_id = $2 LIMIT 1`;
 
 export const CREATE_DRUG_PROFILE_INSERT_DRUG_PROFILES_SQL = `
   INSERT INTO drug_profiles (
@@ -22,20 +26,51 @@ export const CREATE_DRUG_PROFILE_INSERT_DRUG_PROFILES_SQL = `
     $6, $7, $8,
     $9, $10, NOW(), NOW()
   )
-  ON CONFLICT (product_id, organization_id)
-  DO UPDATE SET
-    generic_name = EXCLUDED.generic_name,
-    active_ingredient = EXCLUDED.active_ingredient,
-    dosage_form = EXCLUDED.dosage_form,
-    is_controlled_substance = EXCLUDED.is_controlled_substance,
-    controlled_schedule_code = EXCLUDED.controlled_schedule_code,
-    updated_at = NOW()
   RETURNING id, product_id, generic_name, active_ingredient, dosage_form,
             strength_description, is_prescription_required, is_controlled_substance,
             controlled_schedule_code, storage_requirements
 `;
 
-export const LIST_DRUG_INTERACTIONS_SQL = `
+export function buildUpdateDrugProfileSql(setClause: string): string {
+  return `
+  UPDATE drug_profiles dp
+  SET ${setClause}
+  FROM products p
+  WHERE dp.id = $1
+    AND dp.organization_id = $2
+    AND p.id = dp.product_id
+    AND p.organization_id = dp.organization_id
+  RETURNING dp.id, dp.product_id, p.name AS product_name, p.sku AS product_sku,
+            dp.generic_name, dp.active_ingredient, dp.dosage_form,
+            dp.strength_description, dp.is_prescription_required,
+            dp.is_controlled_substance, dp.controlled_schedule_code,
+            dp.storage_requirements
+`;
+}
+
+export const LOCK_DRUG_PROFILE_FOR_DELETE_SQL = `
+  SELECT id, product_id, generic_name
+  FROM drug_profiles
+  WHERE id = $1 AND organization_id = $2
+  FOR UPDATE
+`;
+
+export const CHECK_DRUG_PROFILE_INTERACTION_USAGE_SQL = `
+  SELECT EXISTS (
+    SELECT 1
+    FROM drug_interaction_rules
+    WHERE organization_id = $1
+      AND (drug_profile_a_id = $2 OR drug_profile_b_id = $2)
+  ) AS has_interactions
+`;
+
+export const DELETE_DRUG_PROFILE_SQL = `
+  DELETE FROM drug_profiles
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export function buildListDrugInteractionsSql(whereClause: string): string {
+  return `
   SELECT dir.id, dir.drug_profile_a_id, dpa.generic_name AS drug_a_generic_name,
          dir.drug_profile_b_id, dpb.generic_name AS drug_b_generic_name,
          dir.severity::text AS severity, dir.clinical_guidance,
@@ -43,24 +78,184 @@ export const LIST_DRUG_INTERACTIONS_SQL = `
   FROM drug_interaction_rules dir
   JOIN drug_profiles dpa ON dpa.id = dir.drug_profile_a_id AND dpa.organization_id = dir.organization_id
   JOIN drug_profiles dpb ON dpb.id = dir.drug_profile_b_id AND dpb.organization_id = dir.organization_id
-  WHERE dir.organization_id = $1 AND dir.is_active = true
+  WHERE ${whereClause}
   ORDER BY dir.created_at DESC
 `;
+}
 
 export const LIST_MEDICATION_ADMINISTRATIONS_SQL = `
   SELECT ma.id, ma.pet_id, pt.name AS pet_name, ma.prescription_id,
          ma.product_variant_id, pv.name AS variant_name,
-         ma.source_warehouse_id, ma.dose_quantity::text AS dose_quantity,
+         ma.source_warehouse_id, w.name AS warehouse_name,
+         ma.dose_quantity::text AS dose_quantity,
          ma.dose_unit, ma.route::text AS route,
          u.full_name AS administered_by_name, ma.administered_at, ma.notes
   FROM medication_administrations ma
   JOIN pets pt ON pt.id = ma.pet_id AND pt.organization_id = ma.organization_id
   JOIN product_variants pv ON pv.id = ma.product_variant_id AND pv.organization_id = ma.organization_id
   JOIN users u ON u.id = ma.administered_by_user_id
+  LEFT JOIN warehouses w ON w.id = ma.source_warehouse_id AND w.organization_id = ma.organization_id
   WHERE ma.organization_id = $1 AND ma.branch_id = $2
     AND ($3::uuid IS NULL OR ma.pet_id = $3::uuid)
   ORDER BY ma.administered_at DESC
   LIMIT 100
+`;
+
+export const LOAD_MEDICATION_ADMINISTRATION_BY_ID_SQL = `
+  SELECT ma.id, ma.pet_id, pt.name AS pet_name, ma.prescription_id,
+         ma.product_variant_id, pv.name AS variant_name,
+         ma.source_warehouse_id, w.name AS warehouse_name,
+         ma.dose_quantity::text AS dose_quantity,
+         ma.dose_unit, ma.route::text AS route,
+         u.full_name AS administered_by_name, ma.administered_at, ma.notes
+  FROM medication_administrations ma
+  JOIN pets pt ON pt.id = ma.pet_id AND pt.organization_id = ma.organization_id
+  JOIN product_variants pv ON pv.id = ma.product_variant_id AND pv.organization_id = ma.organization_id
+  JOIN users u ON u.id = ma.administered_by_user_id
+  LEFT JOIN warehouses w ON w.id = ma.source_warehouse_id AND w.organization_id = ma.organization_id
+  WHERE ma.id = $1 AND ma.organization_id = $2
+  LIMIT 1
+`;
+
+export const CHECK_RECENT_DUPLICATE_MAR_SQL = `
+  SELECT id, administered_at
+  FROM medication_administrations
+  WHERE organization_id = $1
+    AND branch_id = $2
+    AND pet_id = $3
+    AND product_variant_id = $4
+    AND dose_quantity = $5::numeric(20,6)
+    AND administered_at >= NOW() - INTERVAL '5 minutes'
+  LIMIT 1
+`;
+
+export const CHECK_MAR_DOSE_POS_SQL = `
+  SELECT ($1::numeric(20,6) > 0) AS is_pos
+`;
+
+export const CHECK_MAR_DOSE_CHANGE_SQL = `
+  SELECT ($1::numeric(20,6) > 0) AS is_pos,
+         ($1::numeric(20,6) <> $2::numeric(20,6)) AS is_changed
+`;
+
+export const CHECK_MAR_STOCK_AVAILABILITY_SQL = `
+  SELECT COALESCE(quantity_on_hand - quantity_reserved, 0)::text AS available_qty,
+         (COALESCE(quantity_on_hand - quantity_reserved, 0) < $5::numeric(20,6)) AS is_insufficient
+  FROM stock_balances
+  WHERE organization_id = $1
+    AND warehouse_id = $2
+    AND product_variant_id = $3
+    AND batch_id IS NOT DISTINCT FROM $4
+  FOR UPDATE
+`;
+
+export const LOCK_MEDICATION_ADMINISTRATION_FOR_UPDATE_SQL = `
+  SELECT ma.id, ma.organization_id, ma.branch_id, ma.pet_id, ma.prescription_id,
+         ma.product_variant_id, ma.product_batch_id, ma.source_warehouse_id,
+         ma.dose_quantity::text AS dose_quantity, ma.dose_unit, ma.route::text AS route,
+         ma.administered_by_user_id, ma.administered_at, ma.notes,
+         EXISTS (
+           SELECT 1 FROM controlled_medicine_logs cml
+           WHERE cml.organization_id = ma.organization_id
+             AND cml.reference_type = 'MED_ADMIN'
+             AND cml.reference_id = ma.id
+         ) AS has_controlled_log,
+         (
+           SELECT cml.warehouse_id
+           FROM controlled_medicine_logs cml
+           WHERE cml.organization_id = ma.organization_id
+             AND cml.reference_type = 'MED_ADMIN'
+             AND cml.reference_id = ma.id
+           ORDER BY cml.occurred_at DESC
+           LIMIT 1
+         ) AS controlled_log_warehouse_id,
+         COALESCE(dp.is_controlled_substance, false) AS is_controlled
+  FROM medication_administrations ma
+  LEFT JOIN product_variants pv
+    ON pv.id = ma.product_variant_id AND pv.organization_id = ma.organization_id
+  LEFT JOIN drug_profiles dp
+    ON dp.product_id = pv.product_id AND dp.organization_id = ma.organization_id
+  WHERE ma.id = $1 AND ma.organization_id = $2
+  FOR UPDATE OF ma
+`;
+
+export const SELECT_ACTIVE_PET_BY_ID_SQL = `
+  SELECT id
+  FROM pets
+  WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const SELECT_ADMISSION_FOR_MAR_SQL = `
+  SELECT id
+  FROM admissions
+  WHERE id = $1
+    AND organization_id = $2
+    AND branch_id = $3
+    AND pet_id = $4
+  LIMIT 1
+`;
+
+export const SELECT_PRESCRIPTION_FOR_MAR_SQL = `
+  SELECT id
+  FROM prescriptions
+  WHERE id = $1
+    AND organization_id = $2
+    AND pet_id = $3
+  LIMIT 1
+`;
+
+export const SELECT_PRESCRIPTION_ITEM_FOR_MAR_SQL = `
+  SELECT pi.id, pi.prescription_id, pi.product_id, pi.product_variant_id
+  FROM prescription_items pi
+  JOIN prescriptions rx
+    ON rx.id = pi.prescription_id AND rx.organization_id = pi.organization_id
+  WHERE pi.id = $1
+    AND pi.organization_id = $2
+    AND rx.pet_id = $3
+  LIMIT 1
+`;
+
+export const SELECT_CONTROLLED_STOCK_BALANCE_SQL = `
+  SELECT COALESCE(SUM(quantity_on_hand), 0)::numeric(20,6)::text AS balance
+  FROM stock_balances
+  WHERE organization_id = $1
+    AND warehouse_id = $2
+    AND product_variant_id = $3
+    AND ($4::uuid IS NULL OR batch_id = $4::uuid)
+`;
+
+export function buildUpdateMedicationAdministrationSql(setClause: string): string {
+  return `
+  UPDATE medication_administrations
+  SET ${setClause}
+  WHERE id = $1 AND organization_id = $2
+`;
+}
+
+export const DELETE_MEDICATION_ADMINISTRATION_SQL = `
+  DELETE FROM medication_administrations
+  WHERE id = $1 AND organization_id = $2
+`;
+
+export const SELECT_PRODUCT_BATCH_WAREHOUSE_SQL = `
+  SELECT warehouse_id
+  FROM product_batches
+  WHERE id = $1 AND organization_id = $2
+  LIMIT 1
+`;
+
+export const INSERT_CONTROLLED_MED_ADMIN_REVERSAL_LOG_SQL = `
+  INSERT INTO controlled_medicine_logs (
+    id, organization_id, branch_id, warehouse_id, product_variant_id,
+    product_batch_id, action_type, quantity_delta, balance_after,
+    reference_type, reference_id, actor_user_id, notes, occurred_at
+  )
+  VALUES (
+    gen_random_uuid(), $1, $2, $3, $4,
+    $5, 'RECEIPT', $6::numeric(20,6), $7::numeric(20,6),
+    'MED_ADMIN_REVERSAL', $8, $9, 'Pembalik pembatalan MAR', NOW()
+  )
 `;
 
 export const CREATE_DRUG_INTERACTION_INSERT_DRUG_INTERACTION_RULES_SQL = `
@@ -73,6 +268,30 @@ export const CREATE_DRUG_INTERACTION_INSERT_DRUG_INTERACTION_RULES_SQL = `
     $4::"SeverityLevel", $5, $6, true, NOW(), NOW()
   )
   RETURNING id, drug_profile_a_id, drug_profile_b_id, severity, clinical_guidance, requires_override
+`;
+
+export function buildUpdateDrugInteractionSql(setClause: string): string {
+  return `
+  UPDATE drug_interaction_rules dir
+  SET ${setClause}
+  FROM drug_profiles dpa, drug_profiles dpb
+  WHERE dir.id = $1
+    AND dir.organization_id = $2
+    AND dpa.id = dir.drug_profile_a_id
+    AND dpa.organization_id = dir.organization_id
+    AND dpb.id = dir.drug_profile_b_id
+    AND dpb.organization_id = dir.organization_id
+  RETURNING dir.id, dir.drug_profile_a_id, dpa.generic_name AS drug_a_generic_name,
+            dir.drug_profile_b_id, dpb.generic_name AS drug_b_generic_name,
+            dir.severity::text AS severity, dir.clinical_guidance,
+            dir.requires_override, dir.is_active
+`;
+}
+
+export const DELETE_DRUG_INTERACTION_SQL = `
+  DELETE FROM drug_interaction_rules
+  WHERE id = $1 AND organization_id = $2
+  RETURNING id, drug_profile_a_id, drug_profile_b_id
 `;
 
 export const CREATE_PRESCRIPTION_SELECT_ENCOUNTERS_SQL = `SELECT id, branch_id, status::text AS status FROM encounters WHERE id = $1 AND organization_id = $2 AND pet_id = $3 LIMIT 1`;
@@ -100,6 +319,65 @@ export const CREATE_PRESCRIPTION_INSERT_PRESCRIPTION_ITEMS_SQL = `
     $5, $6, $7, $8::numeric(20,6),
     0, NOW(), NOW()
   )
+`;
+
+export const SELECT_EXISTING_PRODUCTS_BY_IDS_SQL = `
+  SELECT id
+  FROM products
+  WHERE organization_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+`;
+
+export const SELECT_EXISTING_VARIANTS_BY_IDS_SQL = `
+  SELECT id, product_id
+  FROM product_variants
+  WHERE organization_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+`;
+
+export const SELECT_EXISTING_UOMS_BY_IDS_SQL = `
+  SELECT id
+  FROM units_of_measure
+  WHERE organization_id = $1 AND id = ANY($2::uuid[])
+`;
+
+export const DELETE_PRESCRIPTION_ITEMS_BY_RX_SQL = `
+  DELETE FROM prescription_items
+  WHERE organization_id = $1 AND prescription_id = $2
+`;
+
+export function buildUpdatePrescriptionSql(setClause: string): string {
+  return `
+  UPDATE prescriptions
+  SET ${setClause}
+  WHERE id = $1 AND organization_id = $2
+`;
+}
+
+export const LOCK_PRESCRIPTION_FOR_DELETE_SQL = `
+  SELECT id, branch_id, pet_id, status
+  FROM prescriptions
+  WHERE id = $1 AND organization_id = $2
+  FOR UPDATE
+`;
+
+export const CHECK_PRESCRIPTION_USAGE_SQL = `
+  SELECT
+    EXISTS (
+      SELECT 1 FROM dispensings
+      WHERE organization_id = $1 AND prescription_id = $2
+    ) AS has_dispensings,
+    EXISTS (
+      SELECT 1 FROM compounding_records
+      WHERE organization_id = $1 AND prescription_id = $2
+    ) AS has_compounding,
+    EXISTS (
+      SELECT 1 FROM medication_administrations
+      WHERE organization_id = $1 AND prescription_id = $2
+    ) AS has_mar
+`;
+
+export const DELETE_PRESCRIPTION_SQL = `
+  DELETE FROM prescriptions
+  WHERE id = $1 AND organization_id = $2
 `;
 
 export const AUTHORIZE_PRESCRIPTION_SELECT_PRESCRIPTIONS_SQL = `SELECT branch_id, status, version FROM prescriptions WHERE id = $1 AND organization_id = $2 FOR UPDATE`;
@@ -297,14 +575,16 @@ export const LIST_CONTROLLED_LOGS_SELECT_CONTROLLED_MEDICINE_LOGS_SQL = `
   LIMIT 200
 `;
 
-export const LIST_RECALLS_SELECT_MEDICATION_RECALLS_SQL = `
+export function buildListRecallsSql(whereClause: string): string {
+  return `
   SELECT mr.id, mr.product_variant_id, pv.name AS variant_name, mr.product_batch_id,
          mr.batch_number, mr.recall_reason, mr.authority_ref, mr.issued_at, mr.resolved_at
   FROM medication_recalls mr
   JOIN product_variants pv ON pv.id = mr.product_variant_id AND pv.organization_id = mr.organization_id
-  WHERE mr.organization_id = $1
+  WHERE ${whereClause}
   ORDER BY mr.issued_at DESC
 `;
+}
 
 export const CREATE_RECALL_SELECT_PRODUCT_VARIANTS_SQL = `SELECT name FROM product_variants WHERE id = $1 AND organization_id = $2 LIMIT 1`;
 
@@ -360,14 +640,16 @@ export const LOAD_DISPENSING_IN_TX_SELECT_DISPENSING_ITEMS_SQL = `
   WHERE di.organization_id = $1 AND di.dispensing_id = $2
 `;
 
-export const LIST_COMPOUNDING_FORMULAS_SQL = `
+export function buildListCompoundingFormulasSql(whereClause: string): string {
+  return `
   SELECT id, organization_id, code, name, dosage_form, strength_label,
          ingredients_json, beyond_use_days, instructions, is_active,
          created_at, updated_at
   FROM compounding_formulas
-  WHERE organization_id = $1
+  WHERE ${whereClause}
   ORDER BY code ASC
 `;
+}
 
 export const INSERT_COMPOUNDING_FORMULA_SQL = `
   INSERT INTO compounding_formulas (
@@ -385,11 +667,71 @@ export const INSERT_COMPOUNDING_FORMULA_SQL = `
             created_at, updated_at
 `;
 
+export const CHECK_COMPOUNDING_FORMULA_NAME_EXISTS_SQL = `
+  SELECT id
+  FROM compounding_formulas
+  WHERE organization_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2))
+  LIMIT 1
+`;
+
+export const CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_SQL = `
+  SELECT id
+  FROM compounding_formulas
+  WHERE organization_id = $1 AND LOWER(TRIM(code)) = LOWER(TRIM($2))
+  LIMIT 1
+`;
+
+export const CHECK_COMPOUNDING_FORMULA_NAME_EXISTS_EXCL_SQL = `
+  SELECT id
+  FROM compounding_formulas
+  WHERE organization_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) AND id <> $3
+  LIMIT 1
+`;
+
+export const CHECK_COMPOUNDING_FORMULA_CODE_EXISTS_EXCL_SQL = `
+  SELECT id
+  FROM compounding_formulas
+  WHERE organization_id = $1 AND LOWER(TRIM(code)) = LOWER(TRIM($2)) AND id <> $3
+  LIMIT 1
+`;
+
 export const SELECT_COMPOUNDING_FORMULA_BY_ID_SQL = `
   SELECT id, code, name, beyond_use_days, is_active
   FROM compounding_formulas
   WHERE id = $1 AND organization_id = $2
   LIMIT 1
+  FOR SHARE
+`;
+
+export function buildUpdateCompoundingFormulaSql(setClause: string): string {
+  return `
+  UPDATE compounding_formulas
+  SET ${setClause}
+  WHERE id = $1 AND organization_id = $2
+  RETURNING id, organization_id, code, name, dosage_form, strength_label,
+            ingredients_json, beyond_use_days, instructions, is_active,
+            created_at, updated_at
+`;
+}
+
+export const LOCK_COMPOUNDING_FORMULA_FOR_DELETE_SQL = `
+  SELECT id, code, name
+  FROM compounding_formulas
+  WHERE id = $1 AND organization_id = $2
+  FOR UPDATE
+`;
+
+export const CHECK_COMPOUNDING_FORMULA_USAGE_SQL = `
+  SELECT EXISTS (
+    SELECT 1
+    FROM compounding_records
+    WHERE organization_id = $1 AND formula_id = $2
+  ) AS has_records
+`;
+
+export const DELETE_COMPOUNDING_FORMULA_SQL = `
+  DELETE FROM compounding_formulas
+  WHERE id = $1 AND organization_id = $2
 `;
 
 export const INSERT_COMPOUNDING_RECORD_SQL = `
@@ -414,12 +756,59 @@ export const CREATE_COMPOUNDING_RECORD_SELECT_PETS_SQL = `SELECT name FROM pets 
 
 export const CREATE_COMPOUNDING_RECORD_SELECT_PRESCRIPTIONS_SQL = `SELECT id FROM prescriptions WHERE id = $1 AND organization_id = $2 LIMIT 1`;
 
+export const CHECK_ACTIVE_ORG_MEMBERSHIP_SQL = `
+  SELECT 1 AS ok
+  FROM memberships
+  WHERE organization_id = $1
+    AND user_id = $2
+    AND status = 'ACTIVE'::"MembershipStatus"
+  LIMIT 1
+`;
+
+export const LOCK_COMPOUNDING_RECORD_SQL = `
+  SELECT id, organization_id, branch_id, formula_id, pet_id, prescription_id,
+         batch_code, prepared_quantity::text, unit_label, beyond_use_date,
+         prepared_by_user_id, verified_by_user_id, notes, created_at
+  FROM compounding_records
+  WHERE id = $1 AND organization_id = $2
+  FOR UPDATE
+`;
+
+export function buildUpdateCompoundingRecordSql(setClause: string): string {
+  return `
+  UPDATE compounding_records
+  SET ${setClause}
+  WHERE id = $1 AND organization_id = $2
+`;
+}
+
+export const LOAD_COMPOUNDING_RECORD_BY_ID_SQL = `
+  SELECT cr.id, cr.organization_id, cr.branch_id, cr.formula_id,
+         cf.code AS formula_code, cf.name AS formula_name,
+         cr.pet_id, p.name AS pet_name, cr.prescription_id,
+         cr.batch_code, cr.prepared_quantity::text, cr.unit_label,
+         cr.beyond_use_date, cr.prepared_by_user_id, cr.verified_by_user_id,
+         cr.notes, cr.created_at
+  FROM compounding_records cr
+  JOIN compounding_formulas cf
+    ON cf.id = cr.formula_id AND cf.organization_id = cr.organization_id
+  LEFT JOIN pets p
+    ON p.id = cr.pet_id AND p.organization_id = cr.organization_id
+  WHERE cr.id = $1 AND cr.organization_id = $2
+  LIMIT 1
+`;
+
+export const DELETE_COMPOUNDING_RECORD_SQL = `
+  DELETE FROM compounding_records
+  WHERE id = $1 AND organization_id = $2
+`;
+
 export function buildListPrescriptionsSELECTPrescriptionsSql(whereClause: string): string {
   return `SELECT id FROM prescriptions WHERE ${whereClause} ORDER BY created_at DESC LIMIT 100`;
 }
 
 export function buildListFefoBatchesSELECTProductBatchesSql(whereClause: string): string {
-  return `SELECT pb.id, pb.warehouse_id, w.name AS warehouse_name,
+  return `SELECT pb.id, pb.id AS batch_id, pb.warehouse_id, w.name AS warehouse_name,
                 pb.product_variant_id, pv.sku AS variant_sku, pv.name AS variant_name,
                 pb.batch_number, pb.expires_at, pb.is_recalled, sb.quantity_on_hand::text
          FROM product_batches pb

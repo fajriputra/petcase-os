@@ -5,4 +5,6 @@ export interface StorefrontProductCardProps {
   cartQuantity: number;
   branchPhone?: string | null;
   onAddToCart: (item: PublicProductItem) => void;
+  onDecrementCart: (variantId: string) => void;
+  onSetCartQuantity: (item: PublicProductItem, nextQty: number) => void;
 }

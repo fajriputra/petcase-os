@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { PublicNavbar } from '@/components/public/public-navbar';
 import { CalendarSyncPanel } from '@/components/shared/calendar-sync-panel';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
@@ -28,6 +29,7 @@ export function MeSecurityView() {
   const [mfaDraft, setMfaDraft] = useState<MfaEnrollResult | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [deviceName, setDeviceName] = useState('');
+  const [pendingDeletePasskey, setPendingDeletePasskey] = useState<UserPasskeyItem | null>(null);
 
   useEffect(() => {
     setHasSession(hasBrowserSessionHint());
@@ -111,6 +113,7 @@ export function MeSecurityView() {
   const deletePasskeyMutation = useMutation({
     mutationFn: (id: string) => apiRequest(`/auth/passkeys/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      setPendingDeletePasskey(null);
       toast.success('Passkey berhasil dihapus.');
       void qc.invalidateQueries({ queryKey: ['auth', 'passkeys'] });
     },
@@ -302,7 +305,7 @@ export function MeSecurityView() {
                           variant="ghost"
                           size="sm"
                           iconLeft={<Trash2 className="h-4 w-4 text-danger-600" />}
-                          onClick={() => deletePasskeyMutation.mutate(pk.id)}
+                          onClick={() => setPendingDeletePasskey(pk)}
                         >
                           Hapus
                         </Button>
@@ -334,6 +337,22 @@ export function MeSecurityView() {
                 Kelola Penghapusan Akun
               </Link>
             </div>
+            <ConfirmDialog
+              open={Boolean(pendingDeletePasskey)}
+              onCancel={() => setPendingDeletePasskey(null)}
+              onConfirm={() => {
+                if (pendingDeletePasskey) deletePasskeyMutation.mutate(pendingDeletePasskey.id);
+              }}
+              loading={deletePasskeyMutation.isPending}
+              tone="danger"
+              title="Hapus Passkey ini?"
+              description={
+                pendingDeletePasskey
+                  ? `Passkey "${pendingDeletePasskey.device_name}" akan dicabut permanen dan tidak dapat lagi dipakai untuk login cepat ke akun ini.`
+                  : null
+              }
+              confirmLabel="Ya, hapus Passkey"
+            />
           </>
         )}
       </main>

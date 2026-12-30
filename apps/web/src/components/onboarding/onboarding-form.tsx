@@ -114,12 +114,12 @@ export function OnboardingForm({ email, emailVerifiedAt }: OnboardingFormProps) 
         name: live.name || fallback.name,
         monthlyPrice: Number.isFinite(monthly) ? monthly : fallback.monthlyPrice,
         branchText:
-          live.max_branches != null
-            ? live.max_branches === 1
+          live.max_branches === null
+            ? 'Cabang Tanpa Batas'
+            : live.max_branches === 1
               ? '1 cabang'
-              : `Hingga ${live.max_branches} cabang`
-            : fallback.branchText,
-        staffText: live.max_staff != null ? `Maks ${live.max_staff} staf` : fallback.staffText,
+              : `Hingga ${live.max_branches} cabang`,
+        staffText: live.max_staff === null ? 'Staf Tanpa Batas' : `Maks ${live.max_staff} staf`,
       };
     });
   }, [plansQuery.data]);

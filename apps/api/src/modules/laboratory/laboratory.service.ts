@@ -12,13 +12,22 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { requireOrgBranchContext, requireOrgContext } from '../../common/utils/context.util';
 import { PrismaService } from '../../database/prisma.service';
-import { AuditService } from '../audit/audit.service';
-import type { AddLabResultDto, AddLabSampleDto, CreateLabOrderDto } from './laboratory.dto';
+import { AuditService, type MedicalAccessLogInput } from '../audit/audit.service';
+import type {
+  AddLabResultDto,
+  AddLabSampleDto,
+  CreateLabOrderDto,
+  UpdateLabOrderDto,
+} from './laboratory.dto';
 import {
   ADD_RESULT_UPDATE_LAB_ORDERS_SQL,
   ADD_SAMPLE_UPDATE_LAB_ORDERS_SQL,
+  CHECK_LAB_ORDER_DEVICE_MESSAGES_SQL,
   COUNT_LAB_ORDERS_SQL,
   CREATE_ORDER_SELECT_PETS_SQL,
+  DELETE_LAB_ORDER_SQL,
+  DELETE_LAB_RESULTS_BY_ORDER_SQL,
+  DELETE_LAB_SAMPLES_BY_ORDER_SQL,
   INSERT_LAB_ORDER_SQL,
   INSERT_LAB_RESULT_SQL,
   INSERT_LAB_SAMPLE_SQL,
@@ -27,8 +36,10 @@ import {
   SELECT_LAB_ORDER_BY_ID_SQL,
   SELECT_LAB_RESULTS_SQL,
   SELECT_LAB_SAMPLES_SQL,
+  VALIDATE_ENCOUNTER_FOR_PET_IN_BRANCH_SQL,
   VERIFY_ORDER_SELECT_LAB_RESULTS_SQL,
   VERIFY_ORDER_UPDATE_LAB_ORDERS_SQL,
+  buildUpdateLabOrderSql,
 } from './laboratory.queries';
 import type {
   CreateOrderQueryRow,
@@ -92,7 +103,11 @@ export class LaboratoryService {
     });
   }
 
-  async getOrder(auth: AuthContext, orderId: string): Promise<LabOrderView> {
+  async getOrder(
+    auth: AuthContext,
+    orderId: string,
+    meta?: { correlationId?: string; ipAddress?: string },
+  ): Promise<LabOrderView> {
     const orgId = requireOrgContext(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const res = await client.query<Record<string, unknown>>(SELECT_LAB_ORDER_BY_ID_SQL, [
@@ -107,6 +122,17 @@ export class LaboratoryService {
           message: 'Order lab tidak ditemukan.',
         });
       }
+      await this.audit.recordMedicalAccessInTx(client, {
+        organizationId: orgId,
+        branchId: auth.activeBranchId ?? String(row.branch_id),
+        actorUserId: auth.userId,
+        petId: String(row.pet_id),
+        resourceType: 'LAB_ORDER' as unknown as MedicalAccessLogInput['resourceType'],
+        resourceId: String(row.id),
+        accessAction: 'VIEW',
+        correlationId: meta?.correlationId,
+        ipAddress: meta?.ipAddress,
+      });
       return this.hydrateOrder(client, orgId, row);
     });
   }
@@ -129,6 +155,21 @@ export class LaboratoryService {
           code: 'RESOURCE_NOT_FOUND',
           message: 'Pasien hewan tidak ditemukan.',
         });
+      }
+
+      if (dto.encounter_id) {
+        const encRes = await client.query<{ id: string }>(
+          VALIDATE_ENCOUNTER_FOR_PET_IN_BRANCH_SQL,
+          [dto.encounter_id, orgId, branchId, dto.pet_id],
+        );
+        if (!encRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message:
+              'Kunjungan klinis tidak ditemukan atau tidak sesuai dengan pasien dan cabang aktif.',
+          });
+        }
       }
 
       const seq = await this.sequences.nextInTx(client, {
@@ -173,6 +214,123 @@ export class LaboratoryService {
       });
 
       return this.hydrateOrder(client, orgId, { ...created, pet_name: pet.name });
+    });
+  }
+
+  async updateOrder(
+    auth: AuthContext,
+    orderId: string,
+    dto: UpdateLabOrderDto,
+    correlationId: string,
+  ): Promise<LabOrderView> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const order = await this.requireMutableOrderInTx(client, orgId, branchId, orderId);
+
+      const sets: string[] = ['updated_at = NOW()'];
+      const vals: unknown[] = [orgId, orderId];
+      let idx = 3;
+
+      if (dto.panel_name !== undefined) {
+        sets.push(`panel_name = $${idx++}`);
+        vals.push(dto.panel_name.trim());
+      }
+      if (dto.priority !== undefined) {
+        sets.push(`priority = $${idx++}::"LabOrderPriority"`);
+        vals.push(dto.priority);
+      }
+      if (dto.clinical_notes !== undefined) {
+        sets.push(`clinical_notes = $${idx++}`);
+        vals.push(dto.clinical_notes ? dto.clinical_notes.trim() : null);
+      }
+
+      const updRes = await client.query<Record<string, unknown>>(
+        buildUpdateLabOrderSql(sets.join(', ')),
+        vals,
+      );
+      const updated = (updRes.rows[0] ?? order) as Record<string, unknown>;
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorType: 'USER',
+        actorUserId: auth.userId,
+        action: 'LAB_ORDER_UPDATED',
+        resourceType: 'LabOrder',
+        resourceId: orderId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          order_number: String(order.order_number),
+          panel_name: String(updated.panel_name),
+          priority: String(updated.priority),
+        },
+      });
+
+      return this.hydrateOrder(client, orgId, {
+        ...updated,
+        pet_name: order.pet_name,
+        active_invoice_id: order.active_invoice_id,
+        invoice_number: order.invoice_number,
+        invoice_status: order.invoice_status,
+      });
+    });
+  }
+
+  async deleteOrder(
+    auth: AuthContext,
+    orderId: string,
+    correlationId: string,
+  ): Promise<{ id: string; deleted: boolean }> {
+    const { orgId, branchId } = requireOrgBranchContext(auth);
+    return this.prisma.withTenantTransaction(orgId, async (client) => {
+      const order = await this.requireMutableOrderInTx(client, orgId, branchId, orderId);
+
+      if (order.active_invoice_id) {
+        const invoiceNumber = order.invoice_number
+          ? String(order.invoice_number)
+          : String(order.active_invoice_id);
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message: `Order lab ini sudah memiliki faktur aktif (${invoiceNumber}) sehingga tidak dapat dihapus. Batalkan (Void) faktur terlebih dahulu jika ingin menghapus.`,
+        });
+      }
+
+      const devMsgRes = await client.query<{ has_messages: boolean }>(
+        CHECK_LAB_ORDER_DEVICE_MESSAGES_SQL,
+        [orgId, orderId],
+      );
+      if (devMsgRes.rows[0]?.has_messages) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'CONFLICT',
+          message:
+            'Order laboratorium ini sudah menerima log data otomatis dari alat laboratorium sehingga tidak dapat dihapus.',
+        });
+      }
+
+      await client.query(DELETE_LAB_RESULTS_BY_ORDER_SQL, [orgId, orderId]);
+      await client.query(DELETE_LAB_SAMPLES_BY_ORDER_SQL, [orgId, orderId]);
+      await client.query(DELETE_LAB_ORDER_SQL, [orgId, orderId]);
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorType: 'USER',
+        actorUserId: auth.userId,
+        action: 'LAB_ORDER_DELETED',
+        resourceType: 'LabOrder',
+        resourceId: orderId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: {
+          order_number: String(order.order_number),
+          panel_name: String(order.panel_name),
+        },
+      });
+
+      return { id: orderId, deleted: true };
     });
   }
 
@@ -310,6 +468,9 @@ export class LaboratoryService {
       return this.hydrateOrder(client, orgId, {
         ...(updatedRes.rows[0] as Record<string, unknown>),
         pet_name: order.pet_name,
+        active_invoice_id: order.active_invoice_id,
+        invoice_number: order.invoice_number,
+        invoice_status: order.invoice_status,
       });
     });
   }
@@ -339,7 +500,7 @@ export class LaboratoryService {
         code: 'BUSINESS_RULE_VIOLATION',
         subCode: 'ENCOUNTER_FINALIZED',
         message:
-          'Order laboratorium yang sudah terverifikasi atau dibatalkan bersifat permanen dan tidak dapat diubah.',
+          'Order laboratorium yang sudah terverifikasi atau dibatalkan bersifat permanen dan tidak dapat diubah atau dihapus.',
       });
     }
     return row;
@@ -371,6 +532,9 @@ export class LaboratoryService {
       priority: String(row.priority) as LabOrderPriority,
       status: String(row.status) as LabOrderStatus,
       clinical_notes: row.clinical_notes ? String(row.clinical_notes) : null,
+      invoice_id: row.active_invoice_id ? String(row.active_invoice_id) : null,
+      invoice_number: row.invoice_number ? String(row.invoice_number) : null,
+      invoice_status: row.invoice_status ? String(row.invoice_status) : null,
       verified_at: row.verified_at ? new Date(String(row.verified_at)).toISOString() : null,
       created_at: new Date(String(row.created_at)).toISOString(),
       updated_at: new Date(String(row.updated_at)).toISOString(),

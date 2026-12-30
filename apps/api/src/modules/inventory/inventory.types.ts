@@ -78,6 +78,7 @@ export interface WarehouseView {
 export interface StockBalanceView {
   id: string;
   warehouse_id: string;
+  warehouse_branch_id: string | null;
   warehouse_name: string;
   product_variant_id: string;
   variant_sku: string;
@@ -90,6 +91,7 @@ export interface StockBalanceView {
   is_recalled: boolean | null;
   quantity_on_hand: string;
   quantity_reserved: string;
+  available_quantity: string;
   updated_at: string;
 }
 
@@ -98,8 +100,10 @@ export interface StockMovementView {
   warehouse_id: string;
   warehouse_name: string;
   product_variant_id: string;
+  product_name: string;
   variant_sku: string;
   variant_name: string;
+  base_unit: string;
   batch_id: string | null;
   batch_number: string | null;
   movement_type: string;
@@ -108,7 +112,19 @@ export interface StockMovementView {
   reference_type: string | null;
   reference_id: string | null;
   reason: string | null;
+  is_reversed: boolean;
   occurred_at: string;
+}
+
+export interface ReverseStockMovementResult {
+  original_movement_id: string;
+  reversal_movement: PostedStockMovementResult;
+}
+
+export interface CorrectStockMovementResult {
+  original_movement_id: string;
+  reversal_movement: PostedStockMovementResult;
+  corrected_movement: PostedStockMovementResult;
 }
 
 export interface StockCountLineView {
@@ -274,6 +290,7 @@ export interface ListWarehousesQueryRow {
 export interface ListBalancesQueryRow {
   id: string;
   warehouse_id: string;
+  warehouse_branch_id: string | null;
   warehouse_name: string;
   product_variant_id: string;
   variant_sku: string;
@@ -286,6 +303,7 @@ export interface ListBalancesQueryRow {
   is_recalled: boolean | null;
   quantity_on_hand: string;
   quantity_reserved: string;
+  available_quantity: string;
   updated_at: Date;
 }
 
@@ -294,8 +312,10 @@ export interface ListMovementsQueryRow {
   warehouse_id: string;
   warehouse_name: string;
   product_variant_id: string;
+  product_name: string;
   variant_sku: string;
   variant_name: string;
+  base_unit: string;
   batch_id: string | null;
   batch_number: string | null;
   movement_type: string;
@@ -304,7 +324,38 @@ export interface ListMovementsQueryRow {
   reference_type: string | null;
   reference_id: string | null;
   reason: string | null;
+  is_reversed: boolean;
   occurred_at: Date;
+}
+
+export interface StockMovementDetailRow {
+  id: string;
+  branch_id: string | null;
+  warehouse_id: string;
+  product_variant_id: string;
+  batch_id: string | null;
+  movement_type: StockMovementLineInput['movementType'];
+  quantity_delta: string;
+  negated_delta: string;
+  unit_cost: string | null;
+  reference_type: string | null;
+  reference_id: string | null;
+  reason: string | null;
+}
+
+export interface VariantTrackingInfoRow {
+  variant_id: string;
+  variant_name: string;
+  product_id: string;
+  product_name: string;
+  track_batch: boolean;
+  track_expiry: boolean;
+}
+
+export interface AvailableStockCheckRow {
+  available_qty: string;
+  on_hand_qty: string;
+  reserved_qty: string;
 }
 
 export interface CreateStockCountQueryRow {
@@ -319,11 +370,13 @@ export interface CreateStockCountQueryRow2 {
 
 export interface UpdateStockCountLinesQueryRow {
   status: string;
+  branch_id: string | null;
 }
 
 export interface SubmitStockCountQueryRow {
   status: string;
   version: number;
+  branch_id: string | null;
 }
 
 export interface ApproveStockCountQueryRow {

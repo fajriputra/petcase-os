@@ -19,7 +19,7 @@ export const LIST_OPERATOR_GRANTS_IN_ORG_SQL = `
   FROM platform_admin_access_grants
   WHERE organization_id = $1 AND operator_user_id = $2
   ORDER BY created_at DESC
-  LIMIT 20`;
+  LIMIT 100`;
 
 export const INSERT_PLATFORM_GRANT_SQL = `
   INSERT INTO platform_admin_access_grants (

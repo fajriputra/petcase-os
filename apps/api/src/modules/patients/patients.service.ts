@@ -6,14 +6,19 @@ import {
   envelopedPaginated,
   paginateArray,
   parsePaginationQuery,
+  queryPaginatedRows,
+  wrapOptionalPagination,
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
 import { formatDateOnly } from '../../common/utils/format.util';
 import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { CLINICAL_OWNER_RESOURCE_TYPES } from '../files/files.constants';
 import { FilesService } from '../files/files.service';
 import { TIMELINE_EVENT_TYPES } from './patients.constants';
+
+const ALLOWED_PET_PHOTO_MIMES = new Set<string>(['image/jpeg', 'image/png', 'image/webp']);
 import type {
   AddPetOwnerDto,
   CreatePetAllergyDto,
@@ -22,6 +27,7 @@ import type {
   CreatePetIdentificationDto,
   CreatePetWeightDto,
   LinkPetPhotoDto,
+  ListPetSubResourceQueryDto,
   ListPetsQueryDto,
   PetTimelineQueryDto,
   UpdatePetAllergyDto,
@@ -95,6 +101,7 @@ import {
   LINK_PHOTO_UPDATE_PET_PHOTOS_SQL,
   LIST_VACCINATIONS_SELECT_VACCINATION_RECORDS_SQL,
   LIST_WEIGHTS_SELECT_PET_WEIGHT_RECORDS_SQL,
+  SELECT_FILE_ASSET_LOCK_STATUS_SQL,
   SOFT_DELETE_UPDATE_PETS_SQL,
   UPDATE_OWNER_SELECT_CUSTOMERS_SQL,
   UPDATE_OWNER_SELECT_PET_OWNERS_SQL,
@@ -315,6 +322,26 @@ export class PatientsService {
           createdPetId,
           dto.primary_customer_id,
         ]);
+
+        if (dto.initial_weight_kg !== undefined && dto.initial_weight_kg.trim() !== '') {
+          const weightNum = Number(dto.initial_weight_kg);
+          if (!Number.isFinite(weightNum) || weightNum <= 0) {
+            throw new DomainException({
+              status: HttpStatus.UNPROCESSABLE_ENTITY,
+              code: 'BUSINESS_RULE_VIOLATION',
+              message: 'Berat badan awal (initial_weight_kg) harus lebih besar dari 0.',
+            });
+          }
+          await client.query(CREATE_WEIGHT_INSERT_PET_WEIGHT_RECORDS_SQL, [
+            orgId,
+            createdPetId,
+            null,
+            dto.initial_weight_kg.trim(),
+            'CLINICIAN_VERIFIED',
+            auth.userId,
+            null,
+          ]);
+        }
 
         await this.audit.recordInTx(client, {
           organizationId: orgId,
@@ -1177,33 +1204,44 @@ export class PatientsService {
     return updated;
   }
 
-  async listWeights(auth: AuthContext, petId: string): Promise<{ items: PetWeightView[] }> {
+  async listWeights(
+    auth: AuthContext,
+    petId: string,
+    query: ListPetSubResourceQueryDto = {},
+  ): Promise<{ items: PetWeightView[] } | EnvelopedPayload<{ items: PetWeightView[] }>> {
     const orgId = auth.organizationId as string;
-    const rows = await this.prisma.withTenantTransaction(orgId, async (client) => {
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const exists = await this.assertPetExistsInTx(client, orgId, petId, auth, 'pet.weight.read');
       if (!exists) return null;
-      const res = await client.query<GetByIdQueryRow5>(LIST_WEIGHTS_SELECT_PET_WEIGHT_RECORDS_SQL, [
-        orgId,
-        petId,
-      ]);
-      return res.rows.map((w) => ({
-        id: w.id,
-        encounter_id: w.encounter_id,
-        weight_kg: w.weight_kg,
-        provenance: w.provenance,
-        recorded_by_user_id: w.recorded_by_user_id,
-        recorded_by_name: w.recorded_by_name,
-        measured_at: w.measured_at.toISOString(),
-      }));
+      const { rows, meta } = await queryPaginatedRows<GetByIdQueryRow5>(
+        client,
+        LIST_WEIGHTS_SELECT_PET_WEIGHT_RECORDS_SQL,
+        [orgId, petId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 100 },
+      );
+      return {
+        items: rows.map((w) => ({
+          id: w.id,
+          encounter_id: w.encounter_id,
+          weight_kg: w.weight_kg,
+          provenance: w.provenance,
+          recorded_by_user_id: w.recorded_by_user_id,
+          recorded_by_name: w.recorded_by_name,
+          measured_at: w.measured_at.toISOString(),
+        })),
+        meta,
+      };
     });
-    if (!rows) {
+    if (!result) {
       throw new DomainException({
         status: HttpStatus.NOT_FOUND,
         code: 'RESOURCE_NOT_FOUND',
         message: 'Pasien hewan tidak ditemukan.',
       });
     }
-    return { items: rows };
+    return wrapOptionalPagination({ items: result.items }, result.meta);
   }
 
   async createWeight(
@@ -1350,7 +1388,31 @@ export class PatientsService {
       const exists = await this.assertPetExistsInTx(client, orgId, petId, auth, 'pet.photo.link');
       if (!exists) return null;
 
-      await this.files.assertReadyFileOwnedByOrg(client, orgId, dto.file_asset_id);
+      const file = await this.files.assertReadyFileOwnedByOrg(client, orgId, dto.file_asset_id);
+      const ownerType = file.owner_resource_type.trim().toUpperCase();
+      const lockRes = await client.query<{ is_locked_by_finalized_record: boolean }>(
+        SELECT_FILE_ASSET_LOCK_STATUS_SQL,
+        [dto.file_asset_id, orgId],
+      );
+      if (
+        CLINICAL_OWNER_RESOURCE_TYPES.has(ownerType) ||
+        lockRes.rows[0]?.is_locked_by_finalized_record === true
+      ) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+          message: 'Berkas rekam medis klinis tidak dapat ditautkan sebagai foto profil pasien.',
+        });
+      }
+      if (!ALLOWED_PET_PHOTO_MIMES.has(file.mime_type.trim().toLowerCase())) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'UNSUPPORTED_OR_UNSAFE_FILE',
+          message: 'Foto profil pasien harus berformat gambar JPEG, PNG, atau WEBP.',
+        });
+      }
 
       const isPrimary = dto.is_primary ?? false;
       if (isPrimary) {
@@ -1578,11 +1640,12 @@ export class PatientsService {
   async listVaccinations(
     auth: AuthContext,
     petId: string,
+    query: ListPetSubResourceQueryDto = {},
     meta?: { correlationId?: string; ipAddress?: string },
-  ): Promise<{ items: PetVaccinationView[] }> {
+  ): Promise<{ items: PetVaccinationView[] } | EnvelopedPayload<{ items: PetVaccinationView[] }>> {
     const orgId = auth.organizationId as string;
 
-    const rows = await this.prisma.withTenantTransaction(orgId, async (client) => {
+    const result = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const exists = await this.assertPetExistsInTx(
         client,
         orgId,
@@ -1605,37 +1668,44 @@ export class PatientsService {
         ipAddress: meta?.ipAddress,
       });
 
-      const res = await client.query<ListVaccinationsQueryRow>(
+      const { rows, meta: pagMeta } = await queryPaginatedRows<ListVaccinationsQueryRow>(
+        client,
         LIST_VACCINATIONS_SELECT_VACCINATION_RECORDS_SQL,
         [orgId, petId],
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
 
-      return res.rows.map((v) => ({
-        id: v.id,
-        branch_id: v.branch_id,
-        branch_name: v.branch_name,
-        encounter_id: v.encounter_id,
-        vaccine_name: v.vaccine_name,
-        manufacturer: v.manufacturer,
-        batch_number: v.batch_number,
-        dose_description: v.dose_description,
-        administered_at: v.administered_at.toISOString(),
-        next_due_date: formatDateOnly(v.next_due_date),
-        administered_by_user_id: v.administered_by_user_id,
-        administered_by_name: v.administered_by_name,
-        provenance: v.provenance,
-        notes: v.notes,
-      }));
+      return {
+        items: rows.map((v) => ({
+          id: v.id,
+          branch_id: v.branch_id,
+          branch_name: v.branch_name,
+          encounter_id: v.encounter_id,
+          vaccine_name: v.vaccine_name,
+          manufacturer: v.manufacturer,
+          batch_number: v.batch_number,
+          dose_description: v.dose_description,
+          administered_at: v.administered_at.toISOString(),
+          next_due_date: formatDateOnly(v.next_due_date),
+          administered_by_user_id: v.administered_by_user_id,
+          administered_by_name: v.administered_by_name,
+          provenance: v.provenance,
+          notes: v.notes,
+        })),
+        pagMeta,
+      };
     });
 
-    if (!rows) {
+    if (!result) {
       throw new DomainException({
         status: HttpStatus.NOT_FOUND,
         code: 'RESOURCE_NOT_FOUND',
         message: 'Pasien hewan tidak ditemukan.',
       });
     }
-    return { items: rows };
+    return wrapOptionalPagination({ items: result.items }, result.pagMeta);
   }
 
   private async assertPetExistsInTx(

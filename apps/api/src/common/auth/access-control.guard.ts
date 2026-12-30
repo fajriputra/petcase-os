@@ -8,6 +8,7 @@ import { parseCookieHeader, verifyAccessJwt } from '../security/crypto.util';
 import { AuthCacheService } from './auth-cache.service';
 import {
   type EntitlementRequirement,
+  META_ALLOW_INACTIVE_BRANCH,
   META_ENTITLEMENT,
   META_PERMISSION,
   META_PRINCIPAL_SURFACE,
@@ -37,6 +38,8 @@ import {
   RESOLVE_ORG_ENTITLEMENTS_SELECT_ORGANIZATION_ENTITLEMENTS_SQL,
   RESOLVE_ORG_ENTITLEMENTS_SELECT_SUBSCRIPTIONS_SQL,
   VERIFY_ACTIVE_ORG_BRANCH_SQL,
+  VERIFY_EXISTING_ORG_BRANCH_SQL,
+  VERIFY_EXPLICIT_MEMBER_BRANCH_ASSIGNMENT_SQL,
 } from './access-control.queries';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,10 +101,9 @@ export class AccessControlGuard implements CanActivate {
         context.getClass(),
       ]) ?? 'TENANT_STAFF';
 
-    const requiredPermission = this.reflector.getAllAndOverride<string | undefined>(
-      META_PERMISSION,
-      [context.getHandler(), context.getClass()],
-    );
+    const requiredPermission = this.reflector.getAllAndOverride<
+      string | readonly string[] | undefined
+    >(META_PERMISSION, [context.getHandler(), context.getClass()]);
 
     const requiredEntitlement = this.reflector.getAllAndOverride<
       EntitlementRequirement | undefined
@@ -362,11 +364,24 @@ export class AccessControlGuard implements CanActivate {
         });
       }
 
+      const allowInactiveBranch =
+        this.reflector.getAllAndOverride<boolean>(META_ALLOW_INACTIVE_BRANCH, [
+          context.getHandler(),
+          context.getClass(),
+        ]) ?? false;
+
       if (memberAuthz.branchScopeMode === 'EXPLICIT') {
-        if (
-          memberAuthz.allowedBranchIds.length === 0 ||
-          !memberAuthz.allowedBranchIds.includes(targetBranchId)
-        ) {
+        let hasBranchAccess =
+          memberAuthz.allowedBranchIds.length > 0 &&
+          memberAuthz.allowedBranchIds.includes(targetBranchId);
+        if (!hasBranchAccess && allowInactiveBranch) {
+          hasBranchAccess = await this.verifyExplicitMemberBranchAssignment(
+            orgId,
+            memberAuthz.membershipId,
+            targetBranchId,
+          );
+        }
+        if (!hasBranchAccess) {
           await this.audit.recordBestEffort({
             organizationId: orgId,
             branchId: targetBranchId,
@@ -387,15 +402,28 @@ export class AccessControlGuard implements CanActivate {
         }
       }
 
-      // Pastikan cabang benar-benar milik organisasi ini & masih aktif (tidak dinonaktifkan pasca-downgrade)
-      const branchActive = await this.verifyBranchActive(orgId, targetBranchId);
-      if (!branchActive) {
-        throw new DomainException({
-          status: HttpStatus.FORBIDDEN,
-          code: 'FORBIDDEN',
-          subCode: 'BRANCH_ACCESS_DENIED',
-          message: 'Cabang tidak ditemukan atau sedang nonaktif.',
-        });
+      if (allowInactiveBranch) {
+        // Rute manajemen cabang (mis. aktivasi kembali / atur jam operasional) tetap wajib
+        // memverifikasi cabang milik organisasi ini & tidak dihapus, tanpa mensyaratkan is_active = true.
+        const branchExists = await this.verifyBranchExists(orgId, targetBranchId);
+        if (!branchExists) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Cabang tidak ditemukan.',
+          });
+        }
+      } else {
+        // Pastikan cabang benar-benar milik organisasi ini & masih aktif (tidak dinonaktifkan pasca-downgrade)
+        const branchActive = await this.verifyBranchActive(orgId, targetBranchId);
+        if (!branchActive) {
+          throw new DomainException({
+            status: HttpStatus.FORBIDDEN,
+            code: 'FORBIDDEN',
+            subCode: 'BRANCH_ACCESS_DENIED',
+            message: 'Cabang tidak ditemukan atau sedang nonaktif.',
+          });
+        }
       }
       authContext.activeBranchId = targetBranchId;
     } else if (targetBranchId && UUID_REGEX.test(targetBranchId)) {
@@ -421,23 +449,30 @@ export class AccessControlGuard implements CanActivate {
 
     authContext.effectivePermissions = [...effectiveSet];
 
-    if (requiredPermission && !effectiveSet.has(requiredPermission)) {
-      await this.audit.recordBestEffort({
-        organizationId: orgId,
-        branchId: authContext.activeBranchId ?? null,
-        actorUserId: sessionRow.user_id,
-        action: 'AUTHZ_PERMISSION_DENIED',
-        resourceType: 'Permission',
-        resourceId: requiredPermission,
-        outcome: 'DENIED',
-        correlationId: req.correlationId,
-        ipAddress: req.ip,
-      });
-      throw new DomainException({
-        status: HttpStatus.FORBIDDEN,
-        code: 'FORBIDDEN',
-        message: `Izin '${requiredPermission}' diperlukan untuk aksi ini.`,
-      });
+    if (requiredPermission) {
+      const requiredList = Array.isArray(requiredPermission)
+        ? requiredPermission
+        : [requiredPermission];
+      const hasAny = requiredList.some((perm) => effectiveSet.has(perm));
+      if (!hasAny) {
+        const permLabel = requiredList.join(' / ');
+        await this.audit.recordBestEffort({
+          organizationId: orgId,
+          branchId: authContext.activeBranchId ?? null,
+          actorUserId: sessionRow.user_id,
+          action: 'AUTHZ_PERMISSION_DENIED',
+          resourceType: 'Permission',
+          resourceId: permLabel,
+          outcome: 'DENIED',
+          correlationId: req.correlationId,
+          ipAddress: req.ip,
+        });
+        throw new DomainException({
+          status: HttpStatus.FORBIDDEN,
+          code: 'FORBIDDEN',
+          message: `Izin '${permLabel}' diperlukan untuk aksi ini.`,
+        });
+      }
     }
 
     req.auth = authContext;
@@ -507,7 +542,11 @@ export class AccessControlGuard implements CanActivate {
 
     const cacheKey = `org:${organizationId}:authz:member:${membershipRow.id}`;
     const cached = await this.cache.getJson<CachedMemberAuthz>(cacheKey);
-    if (cached && cached.status === membershipRow.status) {
+    if (
+      cached &&
+      cached.status === membershipRow.status &&
+      cached.branchScopeMode === membershipRow.branch_scope_mode
+    ) {
       return cached;
     }
 
@@ -608,5 +647,29 @@ export class AccessControlGuard implements CanActivate {
 
     await this.cache.setJson(cacheKey, { active }, 30);
     return active;
+  }
+
+  private async verifyBranchExists(organizationId: string, branchId: string): Promise<boolean> {
+    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const res = await client.query<{ id: string }>(VERIFY_EXISTING_ORG_BRANCH_SQL, [
+        branchId,
+        organizationId,
+      ]);
+      return Boolean(res.rows[0]);
+    });
+  }
+
+  private async verifyExplicitMemberBranchAssignment(
+    organizationId: string,
+    membershipId: string,
+    branchId: string,
+  ): Promise<boolean> {
+    return this.prisma.withTenantTransaction(organizationId, async (client) => {
+      const res = await client.query<{ branch_id: string }>(
+        VERIFY_EXPLICIT_MEMBER_BRANCH_ASSIGNMENT_SQL,
+        [organizationId, membershipId, branchId],
+      );
+      return Boolean(res.rows[0]);
+    });
   }
 }

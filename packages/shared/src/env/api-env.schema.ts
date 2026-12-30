@@ -62,6 +62,7 @@ export const ApiEnvSchema = z.object({
   MIDTRANS_IS_PRODUCTION: booleanFromEnv.default(false),
   MIDTRANS_ENABLED_METHODS: optionalNonEmptyString,
   XENDIT_SECRET_KEY: optionalNonEmptyString,
+  XENDIT_API_URL: optionalUrl,
   XENDIT_WEBHOOK_TOKEN: optionalNonEmptyString,
   PAYMENT_WEBHOOK_SECRET: optionalNonEmptyString,
   ALLOW_DIRECT_PLAN_CHANGE: booleanFromEnv.default(false),
@@ -69,6 +70,7 @@ export const ApiEnvSchema = z.object({
   // Pemilik SaaS / Platform Admin kanonis (dipromosikan/dibuat aman lewat seed & skrip)
   PLATFORM_ADMIN_EMAIL: z.string().email().default('hellopawsnora@gmail.com'),
   PLATFORM_ADMIN_PASSWORD: optionalNonEmptyString,
+  ADMIN_WHATSAPP_NUMBER: optionalNonEmptyString,
 
   // Google OAuth 2.0 (otomatis LIVE bila CLIENT_ID & CLIENT_SECRET terisi)
   GOOGLE_CLIENT_ID: optionalNonEmptyString,
@@ -90,6 +92,8 @@ export const ApiEnvSchema = z.object({
   // Kurir Live Biteship (otomatis LIVE bila BITESHIP_API_KEY terisi; fallback formula tarif lokal)
   BITESHIP_API_KEY: optionalNonEmptyString,
   BITESHIP_WEBHOOK_SECRET: optionalNonEmptyString,
+  // Daftar kurir terpasang di akun Biteship (pisahkan koma, mis. gojek,grab,sicepat)
+  BITESHIP_ENABLED_COURIERS: optionalNonEmptyString,
 
   // Google Places API (New) untuk sinkronisasi Google Reviews per cabang (otomatis LIVE bila terisi)
   GOOGLE_PLACES_API_KEY: optionalNonEmptyString,

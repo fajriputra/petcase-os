@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Lock, Save, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Alert } from '@/components/ui/feedback';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
@@ -34,6 +35,8 @@ export function EncounterSoapEditor({
     encounter.status === 'FINALIZED' ||
     encounter.status === 'AMENDED' ||
     encounter.status === 'VOIDED';
+  const isSameBranch = Boolean(branchId) && encounter.branch_id === branchId;
+  const canEditInActiveBranch = !isLocked && isSameBranch;
 
   const soapForm = useZodForm(soapDraftSchema, {
     chief_complaint: encounter.chief_complaint ?? '',
@@ -118,7 +121,7 @@ export function EncounterSoapEditor({
           : `Versi draf saat ini: v${encounter.version}`
       }
       actions={
-        !isLocked && (
+        canEditInActiveBranch && (
           <div className="flex flex-wrap gap-2">
             {canDraft && (
               <Button
@@ -142,6 +145,15 @@ export function EncounterSoapEditor({
         )
       }
     >
+      {!isLocked && !isSameBranch && (
+        <div className="mb-4">
+          <Alert tone="info">
+            Kunjungan ini dicatat pada cabang lain. Pindahkan cabang aktif ke cabang kunjungan ini
+            untuk mengubah draf, observasi, diagnosis, prosedur, atau melakukan finalisasi.
+          </Alert>
+        </div>
+      )}
+
       {staleConflict && (
         <div className="mb-4">
           <Alert tone="danger">
@@ -161,7 +173,7 @@ export function EncounterSoapEditor({
         </div>
       )}
 
-      {finalizeOpen && !isLocked && (
+      {finalizeOpen && canEditInActiveBranch && (
         <form
           noValidate
           onSubmit={finalizeForm.handleSubmit((v) => finalizeMutation.mutate(v))}
@@ -180,22 +192,13 @@ export function EncounterSoapEditor({
               onChange={(e) => finalizeForm.setValue('finalization_note', e.target.value)}
             />
           </Field>
-          <div>
-            <label className="flex items-start gap-2.5 text-sm text-ink">
-              <input
-                type="checkbox"
-                checked={finalizeForm.values.attestation}
-                onChange={(e) => finalizeForm.setValue('attestation', e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-line text-forest-700"
-              />
-              <span>
-                Saya menyatakan bahwa seluruh catatan klinis di atas akurat dan siap difinalisasi.
-              </span>
-            </label>
-            {finalizeForm.errors.attestation && (
-              <p className="mt-1 text-xs text-danger-600">{finalizeForm.errors.attestation}</p>
-            )}
-          </div>
+          <CheckboxField
+            name="attestation"
+            label="Saya menyatakan bahwa seluruh catatan klinis di atas akurat dan siap difinalisasi."
+            checked={finalizeForm.values.attestation}
+            error={finalizeForm.errors.attestation}
+            onChange={(e) => finalizeForm.setValue('attestation', e.target.checked)}
+          />
           <div className="flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" onClick={() => setFinalizeOpen(false)}>
               Batal

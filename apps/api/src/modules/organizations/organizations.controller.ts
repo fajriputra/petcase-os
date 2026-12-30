@@ -8,8 +8,14 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
-import { CurrentAuth, RequirePermission, RouteScope } from '../../common/auth/auth.decorators';
+import {
+  AllowInactiveBranch,
+  CurrentAuth,
+  RequirePermission,
+  RouteScope,
+} from '../../common/auth/auth.decorators';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
@@ -23,6 +29,7 @@ import {
   UpdateBranchStaticQrisDto,
   UpdateDepartmentDto,
   UpdateOrganizationDto,
+  UpdateOrganizationLogoDto,
 } from './organizations.dto';
 import { OrganizationsService } from './organizations.service';
 
@@ -69,11 +76,37 @@ export class OrganizationsController {
     );
   }
 
+  @Put('organizations/current/logo')
+  @RouteScope('ORG_WIDE')
+  @RequirePermission('org.settings.update')
+  updateOrganizationLogo(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: UpdateOrganizationLogoDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.organizationsService.updateOrganizationLogo(
+      auth,
+      dto,
+      meta.correlationId || undefined,
+    );
+  }
+
   @Get('branches')
   @RouteScope('ORG_WIDE')
   @RequirePermission('org.branch.read')
-  listBranches(@CurrentAuth() auth: AuthContext) {
-    return this.organizationsService.listBranches(auth);
+  listBranches(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('is_active') isActive?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.organizationsService.listBranches(auth, {
+      q,
+      is_active: isActive,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('branches')
@@ -89,6 +122,7 @@ export class OrganizationsController {
 
   @Patch('branches/:branchId')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.manage')
   updateBranch(
     @CurrentAuth() auth: AuthContext,
@@ -106,6 +140,7 @@ export class OrganizationsController {
 
   @Get('branches/:branchId/operating-hours')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.read')
   getOperatingHours(
     @CurrentAuth() auth: AuthContext,
@@ -116,6 +151,7 @@ export class OrganizationsController {
 
   @Put('branches/:branchId/operating-hours')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.manage')
   replaceOperatingHours(
     @CurrentAuth() auth: AuthContext,
@@ -133,16 +169,25 @@ export class OrganizationsController {
 
   @Get('branches/:branchId/holidays')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.read')
   listHolidays(
     @CurrentAuth() auth: AuthContext,
     @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.organizationsService.listHolidays(auth.organizationId as string, branchId);
+    return this.organizationsService.listHolidays(auth.organizationId as string, branchId, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('branches/:branchId/holidays')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.manage')
   createHoliday(
     @CurrentAuth() auth: AuthContext,
@@ -160,6 +205,7 @@ export class OrganizationsController {
 
   @Delete('branches/:branchId/holidays/:holidayId')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.manage')
   deleteHoliday(
     @CurrentAuth() auth: AuthContext,
@@ -177,6 +223,7 @@ export class OrganizationsController {
 
   @Put('branches/:branchId/static-qris')
   @RouteScope('BRANCH_SCOPED')
+  @AllowInactiveBranch()
   @RequirePermission('org.branch.manage')
   updateBranchStaticQris(
     @CurrentAuth() auth: AuthContext,
@@ -198,8 +245,15 @@ export class OrganizationsController {
   listDepartments(
     @CurrentAuth() auth: AuthContext,
     @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
   ) {
-    return this.organizationsService.listDepartments(auth.organizationId as string, branchId);
+    return this.organizationsService.listDepartments(auth.organizationId as string, branchId, {
+      q,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('branches/:branchId/departments')

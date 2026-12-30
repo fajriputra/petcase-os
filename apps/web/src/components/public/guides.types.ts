@@ -31,6 +31,7 @@ export interface PetCareGuide {
   readonly summary: string;
   readonly category: string;
   readonly readingMinutes: number;
+  readonly coverImageUrl?: string | null;
   readonly publishedAt: string;
   readonly updatedAt: string;
   readonly targetDiscoverHref: string;
@@ -51,6 +52,7 @@ export function mapCmsArticleToGuide(art: {
   summary: string;
   category: string;
   reading_minutes: number;
+  cover_image_url?: string | null;
   published_at: string;
   updated_at: string;
   target_discover_href: string;
@@ -70,6 +72,7 @@ export function mapCmsArticleToGuide(art: {
     summary: art.summary,
     category: art.category,
     readingMinutes: art.reading_minutes,
+    coverImageUrl: art.cover_image_url ?? null,
     publishedAt: art.published_at.slice(0, 10),
     updatedAt: art.updated_at.slice(0, 10),
     targetDiscoverHref: art.target_discover_href,

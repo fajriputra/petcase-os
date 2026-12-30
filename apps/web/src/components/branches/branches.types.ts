@@ -4,6 +4,8 @@ export interface BranchRow {
   name: string;
   address?: string | null;
   phone: string | null;
+  emergency_phone?: string | null;
+  timezone?: string | null;
   latitude?: string | null;
   longitude?: string | null;
   province_code?: string | null;
@@ -14,6 +16,7 @@ export interface BranchRow {
   biteship_area_id?: string | null;
   is_24_hours: boolean;
   is_emergency_ready: boolean;
+  max_daily_grooming_bookings?: number | null;
   static_qris_file_asset_id: string | null;
   static_qris_merchant_name: string | null;
   is_active: boolean;
@@ -22,6 +25,15 @@ export interface BranchRow {
 
 export interface OperatingHourRow {
   day_of_week: number;
+  is_closed: boolean;
+  open_time: string | null;
+  close_time: string | null;
+}
+
+export interface BranchHolidayRow {
+  id: string;
+  holiday_date: string;
+  name: string;
   is_closed: boolean;
   open_time: string | null;
   close_time: string | null;

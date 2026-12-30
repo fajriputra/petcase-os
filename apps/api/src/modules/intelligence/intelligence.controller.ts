@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   CurrentAuth,
   RequireEntitlement,
@@ -14,6 +24,7 @@ import {
   CreateAiDraftDto,
   IngestSupplierEdiDto,
   ReviewAiDraftDto,
+  UpdateSupplierEdiDto,
 } from './intelligence.dto';
 import { IntelligenceService } from './intelligence.service';
 
@@ -32,8 +43,21 @@ export class IntelligenceController {
   @Get('ai/logs')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('intelligence.read')
-  listAiLogs(@CurrentAuth() auth: AuthContext) {
-    return this.service.listAiLogs(auth);
+  listAiLogs(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('assist_kind') assistKind?: string,
+    @Query('review_status') reviewStatus?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listAiLogs(auth, {
+      q,
+      assist_kind: assistKind,
+      review_status: reviewStatus,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('ai/draft')
@@ -53,18 +77,38 @@ export class IntelligenceController {
   @RequirePermission('intelligence.manage')
   reviewAiDraft(
     @CurrentAuth() auth: AuthContext,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReviewAiDraftDto,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.service.reviewAiDraft(auth, id, dto, meta.correlationId);
   }
 
+  @Get('forecasts/warehouses')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('intelligence.read')
+  listForecastWarehouses(@CurrentAuth() auth: AuthContext) {
+    return this.service.listForecastWarehouses(auth);
+  }
+
   @Get('forecasts')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('intelligence.read')
-  listForecasts(@CurrentAuth() auth: AuthContext) {
-    return this.service.listDemandForecasts(auth);
+  listForecasts(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('warehouse_id', new ParseUUIDPipe({ optional: true })) warehouseId?: string,
+    @Query('needs_reorder_only') needsReorderOnly?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listDemandForecasts(auth, {
+      q,
+      warehouse_id: warehouseId,
+      needs_reorder_only: needsReorderOnly,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('forecasts/compute')
@@ -78,11 +122,40 @@ export class IntelligenceController {
     return this.service.computeDemandForecasts(auth, dto, meta.correlationId);
   }
 
+  @Get('edi/eligible-purchase-orders')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('intelligence.read')
+  listEligibleEdiPurchaseOrders(@CurrentAuth() auth: AuthContext) {
+    return this.service.listEligibleEdiPurchaseOrders(auth);
+  }
+
+  @Get('edi/suppliers')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('intelligence.read')
+  listEdiSuppliers(@CurrentAuth() auth: AuthContext) {
+    return this.service.listEdiSuppliers(auth);
+  }
+
   @Get('edi/messages')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('intelligence.read')
-  listEdiMessages(@CurrentAuth() auth: AuthContext) {
-    return this.service.listEdiMessages(auth);
+  listEdiMessages(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('direction') direction?: string,
+    @Query('message_type') messageType?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.service.listEdiMessages(auth, {
+      q,
+      direction,
+      message_type: messageType,
+      status,
+      page,
+      page_size: pageSize,
+    });
   }
 
   @Post('edi/export-po/:poId')
@@ -90,7 +163,7 @@ export class IntelligenceController {
   @RequirePermission('intelligence.manage')
   exportPoEdi(
     @CurrentAuth() auth: AuthContext,
-    @Param('poId') poId: string,
+    @Param('poId', ParseUUIDPipe) poId: string,
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.service.exportPurchaseOrderEdi(auth, poId, meta.correlationId);
@@ -105,5 +178,28 @@ export class IntelligenceController {
     @RequestMeta() meta: RequestMetaContext,
   ) {
     return this.service.ingestSupplierEdi(auth, dto, meta.correlationId);
+  }
+
+  @Patch('edi/messages/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('intelligence.manage')
+  updateEdiMessage(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSupplierEdiDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.updateSupplierEdi(auth, id, dto, meta.correlationId);
+  }
+
+  @Delete('edi/messages/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('intelligence.manage')
+  deleteEdiMessage(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.service.deleteSupplierEdi(auth, id, meta.correlationId);
   }
 }

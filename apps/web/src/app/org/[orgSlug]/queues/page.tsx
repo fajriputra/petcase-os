@@ -8,6 +8,7 @@ export default function QueuesPage() {
   const params = useParams<{ orgSlug: string }>();
   return (
     <WorkspaceShell
+      wide
       orgSlug={params.orgSlug}
       title="Antrean cabang"
       permission="scheduling.appointment.read"

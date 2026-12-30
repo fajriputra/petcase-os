@@ -137,6 +137,7 @@ export function SelectOrgContent() {
             </Alert>
           ) : orgsQuery.data && orgsQuery.data.length === 0 ? (
             <EmptyState
+              framed
               icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
               title={canCreateOrg ? 'Belum ada bisnis' : 'Belum ada akses bisnis aktif'}
               description={

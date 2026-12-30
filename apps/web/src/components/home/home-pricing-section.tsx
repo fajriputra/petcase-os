@@ -40,9 +40,10 @@ export function HomePricingSection() {
       const annualTotal = Number(live.annual_price_amount);
       const annualMonthlyEq = Number(live.annual_monthly_equivalent);
       const annualSavings = Number(live.annual_savings_amount);
+      const resolvedName = live.name?.trim() || fallback.name;
       return {
         ...fallback,
-        name: live.name || fallback.name,
+        name: resolvedName,
         subtitle: live.description || fallback.subtitle,
         monthlyPrice: Number.isFinite(monthly) ? monthly : fallback.monthlyPrice,
         annualTotal: Number.isFinite(annualTotal) ? annualTotal : fallback.annualTotal,
@@ -51,13 +52,16 @@ export function HomePricingSection() {
           : fallback.annualMonthlyEquivalent,
         annualSavings: Number.isFinite(annualSavings) ? annualSavings : fallback.annualSavings,
         branchLimit:
-          live.max_branches !== null
-            ? live.max_branches === 1
+          live.max_branches === null
+            ? 'Cabang Tanpa Batas'
+            : live.max_branches === 1
               ? '1 Cabang Operasional'
-              : `Hingga ${live.max_branches} Cabang`
-            : fallback.branchLimit,
+              : `Hingga ${live.max_branches} Cabang`,
         staffLimit:
-          live.max_staff !== null ? `Hingga ${live.max_staff} Anggota Tim` : fallback.staffLimit,
+          live.max_staff === null
+            ? 'Staf Tanpa Batas'
+            : `Hingga ${live.max_staff} Anggota Tim`,
+        ctaLabel: live.name?.trim() ? `Coba Gratis 14 Hari — ${resolvedName}` : fallback.ctaLabel,
       };
     });
   }, [livePlans]);
@@ -75,23 +79,59 @@ export function HomePricingSection() {
     const pro = byCode.get('CLINIC_PRO');
     const enterprise = byCode.get('HOSPITAL_ENTERPRISE');
 
+    const formatBranchQuota = (
+      plan: (typeof livePlans)[number] | undefined,
+      fallbackVal: string | boolean,
+    ): string | boolean =>
+      plan
+        ? plan.max_branches === null
+          ? 'Cabang Tanpa Batas'
+          : `${plan.max_branches} Cabang`
+        : fallbackVal;
+
+    const formatStaffQuota = (
+      plan: (typeof livePlans)[number] | undefined,
+      fallbackVal: string | boolean,
+    ): string | boolean =>
+      plan
+        ? plan.max_staff === null
+          ? 'Staf Tanpa Batas'
+          : `${plan.max_staff} Orang`
+        : fallbackVal;
+
+    const hasRequiredModules = (
+      plan: (typeof livePlans)[number] | undefined,
+      requiredModules: readonly string[],
+      fallbackVal: string | boolean,
+    ): string | boolean => {
+      if (!plan || !Array.isArray(plan.enabled_modules)) return fallbackVal;
+      const enabledSet = new Set(plan.enabled_modules);
+      return requiredModules.every((mod) => enabledSet.has(mod));
+    };
+
     return HOME_PRICING_COMPARISON.map((row) => {
       if (row.feature === 'Batas Cabang Operasional') {
         return {
           ...row,
-          starter: starter?.max_branches != null ? `${starter.max_branches} Cabang` : row.starter,
-          professional: pro?.max_branches != null ? `${pro.max_branches} Cabang` : row.professional,
-          enterprise:
-            enterprise?.max_branches != null ? `${enterprise.max_branches} Cabang` : row.enterprise,
+          starter: formatBranchQuota(starter, row.starter),
+          professional: formatBranchQuota(pro, row.professional),
+          enterprise: formatBranchQuota(enterprise, row.enterprise),
         };
       }
       if (row.feature === 'Batas Anggota Tim & Dokter') {
         return {
           ...row,
-          starter: starter?.max_staff != null ? `${starter.max_staff} Orang` : row.starter,
-          professional: pro?.max_staff != null ? `${pro.max_staff} Orang` : row.professional,
-          enterprise:
-            enterprise?.max_staff != null ? `${enterprise.max_staff} Orang` : row.enterprise,
+          starter: formatStaffQuota(starter, row.starter),
+          professional: formatStaffQuota(pro, row.professional),
+          enterprise: formatStaffQuota(enterprise, row.enterprise),
+        };
+      }
+      if (row.requiredModules && row.requiredModules.length > 0) {
+        return {
+          ...row,
+          starter: hasRequiredModules(starter, row.requiredModules, row.starter),
+          professional: hasRequiredModules(pro, row.requiredModules, row.professional),
+          enterprise: hasRequiredModules(enterprise, row.requiredModules, row.enterprise),
         };
       }
       return row;

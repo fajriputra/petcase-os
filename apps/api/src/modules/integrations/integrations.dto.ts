@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -17,15 +18,25 @@ import {
   CHANNEL_CONNECTION_STATUSES,
   INTEGRATION_PROVIDERS,
   NOTIFICATION_CHANNELS,
+  REENGAGEMENT_SEGMENT_TYPES,
   WHATSAPP_ADAPTER_TYPES,
 } from './integrations.constants';
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+const trimUpper = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim().toUpperCase() : value;
+
+const emptyToNull = ({ value }: { value: unknown }) =>
+  typeof value === 'string' && value.trim() === '' ? null : value;
 
 export class CreateIntegrationCredentialDto {
   @IsIn(INTEGRATION_PROVIDERS)
   provider!: (typeof INTEGRATION_PROVIDERS)[number];
 
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
   @MaxLength(120)
   label!: string;
 
@@ -35,8 +46,8 @@ export class CreateIntegrationCredentialDto {
 
 export class UpdateIntegrationCredentialDto {
   @IsOptional()
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
   @MaxLength(120)
   label?: string;
 
@@ -51,26 +62,30 @@ export class UpdateIntegrationCredentialDto {
 
 export class CreateWhatsappChannelDto {
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID()
-  branch_id?: string;
+  branch_id?: string | null;
 
   @IsOptional()
   @IsIn(WHATSAPP_ADAPTER_TYPES)
   adapter_type?: (typeof WHATSAPP_ADAPTER_TYPES)[number];
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(40)
   phone_number_display!: string;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(160)
   sender_identifier!: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID()
-  credential_id?: string;
+  credential_id?: string | null;
 
   @IsOptional()
   @IsIn(CHANNEL_CONNECTION_STATUSES)
@@ -83,9 +98,20 @@ export class CreateWhatsappChannelDto {
 
 export class UpdateWhatsappChannelDto {
   @IsOptional()
+  @Transform(emptyToNull)
+  @IsUUID()
+  branch_id?: string | null;
+
+  @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(40)
   phone_number_display?: string;
+
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsUUID()
+  credential_id?: string | null;
 
   @IsOptional()
   @IsIn(CHANNEL_CONNECTION_STATUSES)
@@ -101,11 +127,13 @@ export class UpdateWhatsappChannelDto {
 }
 
 export class TestWhatsappSendDto {
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(30)
   recipient_phone!: string;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(500)
@@ -113,6 +141,7 @@ export class TestWhatsappSendDto {
 }
 
 export class CreateNotificationTemplateDto {
+  @Transform(trimUpper)
   @IsString()
   @IsNotEmpty()
   @MaxLength(80)
@@ -122,15 +151,18 @@ export class CreateNotificationTemplateDto {
   channel!: (typeof NOTIFICATION_CHANNELS)[number];
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(20)
   locale?: string;
 
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @MaxLength(200)
-  subject?: string;
+  subject?: string | null;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(4000)
@@ -139,11 +171,13 @@ export class CreateNotificationTemplateDto {
 
 export class UpdateNotificationTemplateDto {
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
   @MaxLength(200)
-  subject?: string;
+  subject?: string | null;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(4000)
   body_template?: string;
@@ -154,6 +188,7 @@ export class UpdateNotificationTemplateDto {
 }
 
 export class CreateWebhookEndpointDto {
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(500)
@@ -167,6 +202,7 @@ export class CreateWebhookEndpointDto {
 
 export class UpdateWebhookEndpointDto {
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(500)
   url?: string;
@@ -183,17 +219,18 @@ export class UpdateWebhookEndpointDto {
 }
 
 export class SendReengagementCampaignDto {
+  @Transform(trimUpper)
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(60)
-  segment_type!: string;
+  @IsIn(REENGAGEMENT_SEGMENT_TYPES)
+  segment_type!: (typeof REENGAGEMENT_SEGMENT_TYPES)[number];
 
   @IsOptional()
   @IsInt()
-  @Min(0)
+  @Min(7)
   @Max(3650)
   inactive_days_threshold?: number;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)
@@ -220,6 +257,7 @@ export class UpsertReengagementAutoScheduleDto {
   @Max(20)
   run_hour_wib?: number;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(2000)

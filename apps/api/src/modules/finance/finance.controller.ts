@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -20,6 +22,8 @@ import {
 import type { AuthContext } from '../../common/auth/auth.types';
 import { RequestMeta } from '../../common/http/request-meta.decorator';
 import type { RequestMetaContext } from '../../common/http/request-meta.types';
+import { BillingPreviewQueryDto, QuickBillInvoiceDto } from './billing-integration.dto';
+import { BillingIntegrationService } from './billing-integration.service';
 import {
   AddCashMovementDto,
   CloseCashSessionDto,
@@ -33,6 +37,8 @@ import {
   FinanceVersionDto,
   OpenCashSessionDto,
   RedeemLoyaltyPointsDto,
+  UpdateExpenseDto,
+  UpdateVoucherDto,
   UpsertLoyaltyProgramDto,
   ValidateVoucherDto,
   VoidInvoiceDto,
@@ -46,6 +52,7 @@ export class FinanceController {
   constructor(
     private readonly finance: FinanceService,
     private readonly loyalty: LoyaltyService,
+    private readonly billingIntegration: BillingIntegrationService,
   ) {}
 
   @Get('cash-sessions')
@@ -104,6 +111,27 @@ export class FinanceController {
     return this.finance.getPosCheckoutOptions(auth);
   }
 
+  @Get('sales')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.pos', { allowReadOnlyOnLapse: true })
+  @RequirePermission('pos.sale.execute')
+  listSales(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.finance.listSales(auth, { q, page, page_size: pageSize });
+  }
+
+  @Get('sales/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequireEntitlement('module.pos', { allowReadOnlyOnLapse: true })
+  @RequirePermission('pos.sale.execute')
+  getSale(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.finance.getSale(auth, id);
+  }
+
   @Post('sales/complete')
   @RouteScope('BRANCH_SCOPED')
   @RequireEntitlement('module.pos')
@@ -122,9 +150,44 @@ export class FinanceController {
     );
   }
 
+  @Get('finance/billing-preview')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission([
+    'finance.invoice.manage',
+    'finance.invoice.read',
+    'grooming.manage',
+    'hospital.admission.manage',
+    'clinical.encounter.write',
+    'clinical.encounter.draft',
+    'clinical.encounter.finalize',
+    'clinical.encounter.read',
+    'surgery.manage',
+    'laboratory.manage',
+  ])
+  getBillingPreview(@CurrentAuth() auth: AuthContext, @Query() query: BillingPreviewQueryDto) {
+    return this.billingIntegration.getBillingPreview(auth, query);
+  }
+
+  @Post('invoices/quick-bill')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('finance.invoice.manage')
+  @HttpCode(HttpStatus.CREATED)
+  quickBillInvoice(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: QuickBillInvoiceDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.billingIntegration.quickBillInvoice(
+      auth,
+      dto,
+      meta.idempotencyKey,
+      meta.correlationId || undefined,
+    );
+  }
+
   @Get('invoices')
   @RouteScope('BRANCH_SCOPED')
-  @RequirePermission('finance.invoice.read')
+  @RequirePermission(['finance.invoice.read', 'pos.sale.execute'])
   listInvoices(
     @CurrentAuth() auth: AuthContext,
     @Query('status') status?: string,
@@ -145,7 +208,7 @@ export class FinanceController {
 
   @Get('invoices/:id')
   @RouteScope('BRANCH_SCOPED')
-  @RequirePermission('finance.invoice.read')
+  @RequirePermission(['finance.invoice.read', 'finance.invoice.manage', 'pos.sale.execute'])
   getInvoice(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.finance.getInvoiceById(auth, id);
   }
@@ -267,8 +330,13 @@ export class FinanceController {
   @Get('expenses/categories')
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('finance.payment.record')
-  listExpenseCategories(@CurrentAuth() auth: AuthContext) {
-    return this.finance.listExpenseCategories(auth);
+  listExpenseCategories(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.finance.listExpenseCategories(auth, { q, page, page_size: pageSize });
   }
 
   @Get('expenses')
@@ -288,16 +356,48 @@ export class FinanceController {
   @RouteScope('BRANCH_SCOPED')
   @RequirePermission('finance.payment.record')
   @HttpCode(HttpStatus.CREATED)
-  createExpense(@CurrentAuth() auth: AuthContext, @Body() dto: CreateExpenseDto) {
-    return this.finance.createExpense(auth, dto);
+  createExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CreateExpenseDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.finance.createExpense(auth, dto, meta.correlationId || undefined);
+  }
+
+  @Patch('expenses/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('finance.payment.record')
+  updateExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateExpenseDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.finance.updateExpense(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('expenses/:id')
+  @RouteScope('BRANCH_SCOPED')
+  @RequirePermission('finance.payment.record')
+  deleteExpense(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.finance.deleteExpense(auth, id, meta.correlationId || undefined);
   }
 
   @Get('promos/vouchers')
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.loyalty', { allowReadOnlyOnLapse: true })
   @RequirePermission('promo.voucher.manage')
-  listVouchers(@CurrentAuth() auth: AuthContext) {
-    return this.loyalty.listVouchers(auth);
+  listVouchers(
+    @CurrentAuth() auth: AuthContext,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('page_size') pageSize?: string,
+  ) {
+    return this.loyalty.listVouchers(auth, { q, page, page_size: pageSize });
   }
 
   @Post('promos/vouchers')
@@ -305,17 +405,46 @@ export class FinanceController {
   @RequireEntitlement('module.loyalty')
   @RequirePermission('promo.voucher.manage')
   @HttpCode(HttpStatus.CREATED)
-  createVoucher(@CurrentAuth() auth: AuthContext, @Body() dto: CreateVoucherDto) {
-    return this.loyalty.createVoucher(auth, dto);
+  createVoucher(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CreateVoucherDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.loyalty.createVoucher(auth, dto, meta.correlationId || undefined);
   }
 
   @Post('promos/vouchers/validate')
   @RouteScope('ORG_WIDE')
   @RequireEntitlement('module.loyalty')
-  @RequirePermission('promo.voucher.manage')
+  @RequirePermission(['promo.voucher.manage', 'pos.sale.execute'])
   @HttpCode(HttpStatus.OK)
   validateVoucher(@CurrentAuth() auth: AuthContext, @Body() dto: ValidateVoucherDto) {
     return this.loyalty.validateVoucher(auth, dto);
+  }
+
+  @Patch('promos/vouchers/:id')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.loyalty')
+  @RequirePermission('promo.voucher.manage')
+  updateVoucher(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateVoucherDto,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.loyalty.updateVoucher(auth, id, dto, meta.correlationId || undefined);
+  }
+
+  @Delete('promos/vouchers/:id')
+  @RouteScope('ORG_WIDE')
+  @RequireEntitlement('module.loyalty')
+  @RequirePermission('promo.voucher.manage')
+  deleteVoucher(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @RequestMeta() meta: RequestMetaContext,
+  ) {
+    return this.loyalty.deleteVoucher(auth, id, meta.correlationId || undefined);
   }
 
   @Get('loyalty/program')

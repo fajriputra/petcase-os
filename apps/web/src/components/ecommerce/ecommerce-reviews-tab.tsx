@@ -1,7 +1,7 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquareHeart, Search, Send, Star } from 'lucide-react';
+import { MessageSquareHeart, RefreshCw, Search, Send, Star, X } from 'lucide-react';
 import { useState } from 'react';
 import type { BranchReviewItem } from '@/components/public/public.types';
 import { Button } from '@/components/ui/button';
@@ -28,6 +28,7 @@ export function EcommerceReviewsTab({
 }) {
   const queryClient = useQueryClient();
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
   const pagination = useServerPagination(5, debouncedSearch);
@@ -80,22 +81,41 @@ export function EcommerceReviewsTab({
 
   return (
     <div className="space-y-6">
-      <GoogleReviewsSyncPanel orgId={orgId} branchId={branchId} canManage={canManage} />
+      {syncPanelOpen && (
+        <GoogleReviewsSyncPanel orgId={orgId} branchId={branchId} canManage={canManage} />
+      )}
       <Panel
         title={`Ulasan Pelanggan (${meta.totalItems})`}
         description="Tanggapi ulasan pemilik hewan secara profesional untuk membangun kepercayaan publik."
         actions={
-          <div className="relative w-full sm:w-64">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
-              aria-hidden="true"
-            />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari pengulas atau komentar…"
-              className="pl-9"
-            />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
+                aria-hidden="true"
+              />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari pengulas atau komentar…"
+                className="h-9 pl-9"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={syncPanelOpen ? 'primary' : 'secondary'}
+              iconLeft={
+                syncPanelOpen ? (
+                  <X className="h-3.5 w-3.5" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )
+              }
+              onClick={() => setSyncPanelOpen((prev) => !prev)}
+            >
+              {syncPanelOpen ? 'Tutup Sinkron Google' : 'Sinkron Google Reviews'}
+            </Button>
           </div>
         }
       >

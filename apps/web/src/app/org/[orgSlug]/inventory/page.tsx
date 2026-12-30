@@ -1,16 +1,17 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { WorkspaceShell } from '@/components/workspace-shell';
 import { InventoryPageContent } from '@/components/inventory/inventory-page-content';
+import { WorkspaceShell } from '@/components/workspace-shell';
 
 export default function InventoryPage() {
   const params = useParams<{ orgSlug: string }>();
   return (
     <WorkspaceShell
       orgSlug={params.orgSlug}
-      title="Inventaris & pengadaan"
-      description="Pantau mutasi stok, opname berkala, transfer antar-gudang, dan pengadaan pemasok."
+      title="Inventaris & Pengadaan"
+      description="Pantau gudang & rak, produk & varian, pengadaan pemasok, mutasi stok, reservasi, transfer, dan stock opname."
+      entitlement="module.inventory"
     >
       {({ org, activeBranchId, can, hasEntitlement }) => (
         <InventoryPageContent

@@ -1,7 +1,7 @@
 export const COUNT_CMS_ARTICLES_SQL = `
   SELECT COUNT(*)::int AS total
   FROM platform_cms_articles
-  WHERE ($1::boolean = false OR is_published = true)
+  WHERE ($1::boolean IS NULL OR is_published = $1::boolean)
     AND ($2::text IS NULL OR lower(category) = lower($2::text))
     AND (
       $3::text IS NULL
@@ -20,7 +20,7 @@ export const LIST_CMS_ARTICLES_PAGED_SQL = `
          author_name, author_role, author_org_slug, author_branch_code,
          is_published, published_at, created_at, updated_at
   FROM platform_cms_articles
-  WHERE ($1::boolean = false OR is_published = true)
+  WHERE ($1::boolean IS NULL OR is_published = $1::boolean)
     AND ($2::text IS NULL OR lower(category) = lower($2::text))
     AND (
       $3::text IS NULL
@@ -32,25 +32,6 @@ export const LIST_CMS_ARTICLES_PAGED_SQL = `
     )
   ORDER BY published_at DESC, created_at DESC
   LIMIT $4 OFFSET $5
-`;
-
-export const LIST_CMS_ARTICLES_SQL = `
-  SELECT id, slug, title, summary, category, reading_minutes, cover_image_url,
-         target_discover_href, target_discover_label, recommended_business_type,
-         keywords_json, sections_json, faqs_json,
-         author_name, author_role, author_org_slug, author_branch_code,
-         is_published, published_at, created_at, updated_at
-  FROM platform_cms_articles
-  WHERE ($1::boolean = false OR is_published = true)
-    AND ($2::text IS NULL OR lower(category) = lower($2::text))
-    AND (
-      $3::text IS NULL
-      OR title ILIKE '%' || $3::text || '%'
-      OR summary ILIKE '%' || $3::text || '%'
-      OR category ILIKE '%' || $3::text || '%'
-    )
-  ORDER BY published_at DESC, created_at DESC
-  LIMIT 100
 `;
 
 export const FIND_CMS_ARTICLE_BY_SLUG_SQL = `
@@ -116,6 +97,10 @@ export const UPDATE_CMS_ARTICLE_SQL = `
       author_org_slug = $16,
       author_branch_code = $17,
       is_published = COALESCE($18, is_published),
+      published_at = CASE
+        WHEN is_published = false AND COALESCE($18, is_published) = true THEN NOW()
+        ELSE published_at
+      END,
       updated_at = NOW()
   WHERE id = $1::uuid
   RETURNING id, slug, title, summary, category, reading_minutes, cover_image_url,
@@ -154,18 +139,45 @@ export const PLATFORM_OVERVIEW_COUNTS_SQL = `
     (SELECT count(*)::text FROM platform_cms_articles WHERE is_published = false) AS draft_articles
 `;
 
+export const LIST_PLATFORM_ORGANIZATION_OPTIONS_SQL = `
+  SELECT id, name, slug, status::text AS status
+  FROM organizations
+  WHERE deleted_at IS NULL
+    AND (
+      $1::text IS NULL
+      OR name ILIKE '%' || $1::text || '%'
+      OR slug ILIKE '%' || $1::text || '%'
+    )
+  ORDER BY name ASC
+  LIMIT 200
+`;
+
 export const LIST_PLATFORM_TENANT_SUMMARIES_SQL = `
   SELECT
     o.id,
     o.slug,
     o.name,
     o.business_type,
-    o.status,
+    o.status::text AS status,
     o.created_at
   FROM organizations o
   WHERE o.deleted_at IS NULL
   ORDER BY o.created_at DESC
   LIMIT 200
+`;
+
+export const LIST_ALL_ACTIVE_ORG_IDS_SQL = `
+  SELECT id
+  FROM organizations
+  WHERE deleted_at IS NULL
+  ORDER BY created_at DESC
+`;
+
+export const FIND_ACTIVE_BRANCH_FOR_ORG_SQL = `
+  SELECT id, is_active
+  FROM branches
+  WHERE id = $1::uuid AND organization_id = $2::uuid AND deleted_at IS NULL
+  LIMIT 1
 `;
 
 export const FIND_TENANT_ORG_STATS_SQL = `
@@ -177,7 +189,7 @@ export const FIND_TENANT_ORG_STATS_SQL = `
 `;
 
 export const FIND_TENANT_LATEST_SUBSCRIPTION_WITH_PRICE_SQL = `
-  SELECT s.status, p.code AS plan_code, p.name AS plan_name, p.price_amount::text AS price_amount
+  SELECT s.status::text AS status, p.code AS plan_code, p.name AS plan_name, p.price_amount::text AS price_amount
   FROM subscriptions s
   JOIN plans p ON p.id = s.plan_id
   WHERE s.organization_id = $1::uuid
@@ -238,9 +250,49 @@ export const LIST_TENANT_AUDIT_LOGS_FOR_PLATFORM_SQL = `
       OR al.action ILIKE '%' || $4::text || '%'
       OR al.resource_type ILIKE '%' || $4::text || '%'
       OR COALESCE(u.email, '') ILIKE '%' || $4::text || '%'
+      OR COALESCE(u.full_name, '') ILIKE '%' || $4::text || '%'
     )
+    AND ($5::timestamptz IS NULL OR al.created_at >= $5::timestamptz)
+    AND ($6::timestamptz IS NULL OR al.created_at <= $6::timestamptz)
   ORDER BY al.created_at DESC
-  LIMIT $5
+  LIMIT $7
+`;
+
+export const LIST_SYSTEM_AUDIT_LOGS_FOR_PLATFORM_SQL = `
+  SELECT
+    al.id,
+    al.organization_id,
+    NULL::text AS organization_name,
+    NULL::text AS organization_slug,
+    al.branch_id,
+    al.actor_user_id,
+    u.email AS actor_email,
+    u.full_name AS actor_name,
+    al.actor_type::text AS actor_type,
+    al.action,
+    al.resource_type,
+    al.resource_id,
+    al.outcome::text AS outcome,
+    al.ip_address,
+    al.correlation_id,
+    al.metadata,
+    al.created_at
+  FROM audit_logs al
+  LEFT JOIN users u ON u.id = al.actor_user_id
+  WHERE al.organization_id IS NULL
+    AND ($1::text IS NULL OR al.action ILIKE '%' || $1::text || '%')
+    AND ($2::text IS NULL OR al.outcome::text = $2::text)
+    AND (
+      $3::text IS NULL
+      OR al.action ILIKE '%' || $3::text || '%'
+      OR al.resource_type ILIKE '%' || $3::text || '%'
+      OR COALESCE(u.email, '') ILIKE '%' || $3::text || '%'
+      OR COALESCE(u.full_name, '') ILIKE '%' || $3::text || '%'
+    )
+    AND ($4::timestamptz IS NULL OR al.created_at >= $4::timestamptz)
+    AND ($5::timestamptz IS NULL OR al.created_at <= $5::timestamptz)
+  ORDER BY al.created_at DESC
+  LIMIT $6
 `;
 
 export const UPDATE_PLATFORM_PLAN_SQL = `
@@ -253,9 +305,44 @@ export const UPDATE_PLATFORM_PLAN_SQL = `
   RETURNING id, code, name, description, price_amount::text AS price_amount
 `;
 
-export const UPDATE_PLATFORM_PLAN_LIMIT_SQL = `
-  UPDATE plan_entitlements
-  SET limit_value = $3,
-      updated_at = NOW()
-  WHERE plan_id = $1::uuid AND feature_code = $2
+export const UPSERT_PLATFORM_PLAN_LIMIT_SQL = `
+  INSERT INTO plan_entitlements (
+    id, plan_id, feature_code, entitlement_type,
+    is_enabled, limit_value, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1::uuid, $2, 'LIMIT'::"EntitlementType",
+    true, $3, NOW(), NOW()
+  )
+  ON CONFLICT (plan_id, feature_code) DO UPDATE SET
+    entitlement_type = 'LIMIT'::"EntitlementType",
+    is_enabled = true,
+    limit_value = EXCLUDED.limit_value,
+    updated_at = NOW()
+`;
+
+export const FIND_ORG_LATEST_SUBSCRIPTION_FOR_SYNC_SQL = `
+  SELECT plan_id, status::text AS status
+  FROM subscriptions
+  WHERE organization_id = $1::uuid
+  ORDER BY created_at DESC
+  LIMIT 1
+`;
+
+export const SYNC_ORG_PLAN_ENTITLEMENT_LIMIT_SQL = `
+  INSERT INTO organization_entitlements (
+    id, organization_id, feature_code, entitlement_type,
+    is_enabled, limit_value, source, effective_from, created_at, updated_at
+  )
+  VALUES (
+    gen_random_uuid(), $1::uuid, $2, 'LIMIT'::"EntitlementType",
+    true, $3, 'PLAN', NOW(), NOW(), NOW()
+  )
+  ON CONFLICT (organization_id, feature_code) DO UPDATE SET
+    entitlement_type = EXCLUDED.entitlement_type,
+    is_enabled = EXCLUDED.is_enabled,
+    limit_value = EXCLUDED.limit_value,
+    updated_at = NOW()
+  WHERE organization_entitlements.source = 'PLAN'
+  RETURNING id
 `;

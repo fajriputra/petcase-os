@@ -50,6 +50,44 @@ export class CreateSurgeryDto {
   notes?: string;
 }
 
+export class UpdateSurgeryDto {
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  procedure_name?: string;
+
+  @IsOptional()
+  @IsDateString()
+  scheduled_at?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  scheduled_start_at?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  scheduled_end_at?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  anesthesia_plan?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  operating_room_id?: string | null;
+}
+
 export class SurgeryTeamMemberInputDto {
   @IsUUID()
   user_id!: string;

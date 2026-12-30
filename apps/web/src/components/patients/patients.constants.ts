@@ -84,6 +84,7 @@ export const PET_CREATE_INITIAL: CreatePetValues = {
   birth_date: '',
   microchip_no: '',
   color: '',
+  initial_weight_kg: '',
 };
 
 export const PET_OWNER_TRANSFER_INITIAL: TransferOwnerValues = {

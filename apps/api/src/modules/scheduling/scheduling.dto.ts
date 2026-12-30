@@ -161,6 +161,19 @@ export class ListQueuesQueryDto {
   @IsOptional()
   @IsIn(QUEUE_STATUSES)
   status?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  page?: string;
+
+  @IsOptional()
+  @IsString()
+  page_size?: string;
 }
 
 export class CreateQueueTicketDto {
@@ -183,4 +196,16 @@ export class CreateQueueTicketDto {
   @IsOptional()
   @IsDateString()
   queue_date?: string;
+}
+
+export class UpdateQueueTicketDto {
+  @IsOptional()
+  @IsIn(QUEUE_SERVICE_TYPES)
+  service_type?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  priority?: number;
 }

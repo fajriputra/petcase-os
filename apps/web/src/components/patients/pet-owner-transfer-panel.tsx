@@ -5,6 +5,7 @@ import { ArrowRightLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CheckboxField } from '@/components/ui/checkbox-field';
 import { Field, Input, Select } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { useCustomerCombobox } from '@/hooks/use-entity-comboboxes';
@@ -118,15 +119,12 @@ export function PetOwnerTransferPanel({
               onChange={(e) => form.setValue('transfer_reason', e.target.value)}
             />
           </Field>
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              checked={form.values.is_primary}
-              onChange={(e) => form.setValue('is_primary', e.target.checked)}
-              className="h-4 w-4 rounded border-line text-forest-700"
-            />
-            Jadikan pemilik utama aktif (otomatis menutup pemilik utama sebelumnya)
-          </label>
+          <CheckboxField
+            name="tr-primary"
+            label="Jadikan pemilik utama aktif (otomatis menutup pemilik utama sebelumnya)"
+            checked={form.values.is_primary}
+            onChange={(e) => form.setValue('is_primary', e.target.checked)}
+          />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setOpenForm(false)}>
               Batal

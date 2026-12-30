@@ -1,4 +1,12 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import type { ChatSenderRole, ChatThreadStatus, ChatThreadType } from './chat.types';
 
 const CHAT_THREAD_TYPES: readonly ChatThreadType[] = ['GENERAL', 'TELE_TRIAGE', 'BOOKING', 'ORDER'];
@@ -44,6 +52,9 @@ export class SendPortalChatMessageDto {
   @IsOptional()
   @IsString()
   @MaxLength(1000)
+  @Matches(/^\/api\/v1\/chat\/media\/[A-Za-z0-9._-]+$/, {
+    message: 'URL lampiran chat tidak valid.',
+  })
   attachment_url?: string;
 }
 
@@ -56,6 +67,9 @@ export class SendStaffChatMessageDto {
   @IsOptional()
   @IsString()
   @MaxLength(1000)
+  @Matches(/^\/api\/v1\/chat\/media\/[A-Za-z0-9._-]+$/, {
+    message: 'URL lampiran chat tidak valid.',
+  })
   attachment_url?: string;
 
   @IsOptional()

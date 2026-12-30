@@ -176,6 +176,10 @@ export class ListCustomersQueryDto {
   is_active?: string;
 
   @IsOptional()
+  @IsString()
+  has_pets?: string;
+
+  @IsOptional()
   @IsIn(CUSTOMER_SORT_FIELDS)
   sort?: string;
 

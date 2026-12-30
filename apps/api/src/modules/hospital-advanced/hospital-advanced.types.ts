@@ -119,3 +119,7 @@ export interface CheckActiveAdmissionQueryRow {
   id: string;
   status: string;
 }
+
+export interface SelectEntityIdQueryRow {
+  id: string;
+}

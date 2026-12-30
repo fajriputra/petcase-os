@@ -75,4 +75,6 @@ export interface LoadUserContactQueryRow {
   email: string;
   full_name: string;
   phone: string | null;
+  email_verified_at: Date | null;
+  phone_verified_at: Date | null;
 }

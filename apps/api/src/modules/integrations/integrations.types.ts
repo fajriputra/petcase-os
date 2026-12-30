@@ -15,15 +15,32 @@ export interface TenantWhatsappChannelView {
   id: string;
   organization_id: string;
   branch_id: string | null;
+  branch_name?: string | null;
   adapter_type: string;
   phone_number_display: string;
   sender_identifier: string;
   credential_id: string | null;
+  credential_label?: string | null;
   connection_status: string;
   last_connected_at: string | null;
   last_error: string | null;
   opt_in_policy_accepted_at: string | null;
   is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WhatsappDeliveryLogView {
+  id: string;
+  destination: string | null;
+  recipient_customer_id: string | null;
+  recipient_name: string | null;
+  subject: string | null;
+  rendered_body: string;
+  status: string;
+  provider_message_id: string | null;
+  error_detail: string | null;
+  sent_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +71,16 @@ export interface WebhookEndpointView {
   updated_at: string;
 }
 
+export interface WebhookTestPingResultView {
+  delivery_id: string;
+  event_type: 'webhook.test';
+  ok: boolean;
+  status: 'DELIVERED' | 'FAILED';
+  http_status_code: number | null;
+  duration_ms: number;
+  response_excerpt: string;
+}
+
 export interface WebhookDeliveryView {
   id: string;
   webhook_endpoint_id: string;
@@ -82,6 +109,7 @@ export interface ReengagementCandidateView {
   upcoming_vaccine_name: string | null;
   upcoming_vaccine_due_date: string | null;
   reasons: string[];
+  has_valid_phone: boolean;
 }
 
 export interface ReengagementCampaignView {
@@ -118,14 +146,21 @@ export interface DeleteCredentialQueryRow {
   id: string;
 }
 
+export interface ActiveStatusRow {
+  id: string;
+  is_active: boolean;
+}
+
 export interface ListWhatsappChannelsQueryRow {
   id: string;
   organization_id: string;
   branch_id: string | null;
+  branch_name?: string | null;
   adapter_type: string;
   phone_number_display: string;
   sender_identifier: string;
   credential_id: string | null;
+  credential_label?: string | null;
   connection_status: string;
   last_connected_at: Date | null;
   last_error: string | null;
@@ -135,8 +170,24 @@ export interface ListWhatsappChannelsQueryRow {
   updated_at: Date;
 }
 
+export interface ListWhatsappDeliveriesQueryRow {
+  id: string;
+  destination: string | null;
+  recipient_customer_id: string | null;
+  recipient_name: string | null;
+  subject: string | null;
+  rendered_body: string;
+  status: string;
+  provider_message_id: string | null;
+  error_detail: string | null;
+  sent_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
 export interface TestWhatsappChannelQueryRow {
   id: string;
+  branch_id: string | null;
   adapter_type: string;
   sender_identifier: string;
   connection_status: string;
@@ -161,6 +212,11 @@ export interface UpdateNotificationTemplateQueryRow {
   channel: string;
 }
 
+export interface TemplateOwnerRow {
+  id: string;
+  organization_id: string | null;
+}
+
 export interface ListWebhookEndpointsQueryRow {
   id: string;
   organization_id: string;
@@ -171,6 +227,14 @@ export interface ListWebhookEndpointsQueryRow {
   disabled_at: Date | null;
   created_at: Date;
   updated_at: Date;
+}
+
+export interface WebhookEndpointForTestRow {
+  id: string;
+  organization_id: string;
+  url: string;
+  encrypted_signing_key: string;
+  is_active: boolean;
 }
 
 export interface ListWebhookDeliveriesQueryRow {
@@ -253,8 +317,13 @@ export interface ExternalRefMetadataRow {
 export interface WhatsappChannelLookupRow {
   id: string;
   branch_id: string | null;
+  credential_id: string | null;
   adapter_type: string;
   phone_number_display: string;
   sender_identifier: string;
   connection_status: string;
+}
+
+export interface UsageCheckRow {
+  used: number;
 }

@@ -26,6 +26,7 @@ import {
   CreatePublicReviewDto,
   CreatePublicStorefrontOrderDto,
   PublicBookingCreateDto,
+  UploadBookingDepositProofDto,
   UploadStorefrontPaymentProofDto,
   ValidatePublicStorefrontVoucherDto,
 } from './ecommerce.dto';
@@ -240,6 +241,7 @@ export class PublicDirectoryController {
   async getPublicMedia(@Param('token') token: string, @Res() res: Response) {
     const media = await this.showcase.readSignedPublicMedia(token);
     res.setHeader('Content-Type', media.mimeType);
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
     res.send(media.buffer);
   }
@@ -336,6 +338,16 @@ export class PublicDirectoryController {
   @PublicRateLimit({ keyPrefix: 'public-booking-lookup', limit: 30, windowSeconds: 60 })
   lookupBooking(@Param('bookingCode') bookingCode: string) {
     return this.ecommerce.lookupPublicBooking(bookingCode);
+  }
+
+  @Post('bookings/:bookingCode/deposit-proof')
+  @PublicEndpoint()
+  @PublicRateLimit({ keyPrefix: 'public-booking-dp-proof', limit: 10, windowSeconds: 60 })
+  uploadBookingDepositProof(
+    @Param('bookingCode') bookingCode: string,
+    @Body() dto: UploadBookingDepositProofDto,
+  ) {
+    return this.ecommerce.uploadBookingDepositProof(bookingCode, dto);
   }
 
   @Post('storefront/voucher/validate')

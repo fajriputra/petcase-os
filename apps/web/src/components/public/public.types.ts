@@ -22,6 +22,17 @@ export type StorefrontOrderStatus =
 
 export type PublicBookingStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CONVERTED';
 
+export type BookingDepositType = 'FIXED' | 'PERCENTAGE';
+
+export type PublicBookingDepositStatus = 'NOT_REQUIRED' | 'PENDING' | 'PAID';
+
+export type StorefrontSettlementPaymentMethod =
+  | 'CASH'
+  | 'QRIS'
+  | 'CARD'
+  | 'BANK_TRANSFER'
+  | 'EWALLET';
+
 export type BranchGalleryCategory =
   'EXTERIOR' | 'INTERIOR' | 'GROOMING' | 'CLINIC' | 'HOTEL' | 'PRODUCTS' | 'TEAM';
 
@@ -101,6 +112,9 @@ export interface PublicDirectoryBranch {
   description: string | null;
   accepts_online_booking: boolean;
   accepts_ecommerce: boolean;
+  require_booking_deposit?: boolean;
+  booking_deposit_type?: BookingDepositType;
+  booking_deposit_value?: string;
   delivery_radius_km: string | null;
   supported_couriers: string[];
   base_shipping_fee: string;
@@ -155,6 +169,8 @@ export interface PublicGlobalProductItem extends PublicProductItem {
   province: string | null;
   distance_km: number | null;
   base_shipping_fee: string;
+  has_qris?: boolean;
+  supported_couriers?: string[];
 }
 
 export interface PublicServiceItem {
@@ -186,6 +202,7 @@ export interface PublicCheckoutPaymentOption {
   label: string;
   description: string;
   provider_label: string | null;
+  allowed_delivery_methods?: DeliveryMethod[];
 }
 
 export interface PublicBranchCheckoutOptions {
@@ -211,12 +228,29 @@ export interface PublicBranchDetail {
   checkout_options?: PublicBranchCheckoutOptions;
 }
 
+export interface PublicBookingDepositQrisInstruction {
+  static_qris_url: string | null;
+  merchant_name: string | null;
+  amount: string;
+}
+
 export interface PublicBookingItem {
   id: string;
   branch_id: string;
   booking_code: string;
   service_id: string | null;
   service_name_snapshot: string;
+  service_price_snapshot?: string;
+  discount_amount?: string;
+  deposit_required_amount?: string;
+  deposit_paid_amount?: string;
+  deposit_status?: PublicBookingDepositStatus;
+  deposit_payment_proof_url?: string | null;
+  deposit_sender_note?: string | null;
+  deposit_verified_at?: string | null;
+  converted_appointment_id?: string | null;
+  converted_grooming_booking_id?: string | null;
+  deposit_qris_instruction?: PublicBookingDepositQrisInstruction | null;
   customer_name: string;
   customer_phone: string;
   customer_email: string | null;
@@ -263,6 +297,9 @@ export interface StorefrontOrderPaymentInstruction {
   payment_proof_url?: string | null;
   payment_proof_uploaded_at?: string | null;
   payment_proof_note?: string | null;
+  settlement_payment_method?: StorefrontSettlementPaymentMethod | null;
+  settlement_note?: string | null;
+  paid_at?: string | null;
 }
 
 export interface StorefrontOrder {
@@ -284,6 +321,10 @@ export interface StorefrontOrder {
   total_amount: string;
   tracking_number: string | null;
   notes: string | null;
+  destination_latitude?: string | null;
+  destination_longitude?: string | null;
+  invoice_id?: string | null;
+  invoice_number?: string | null;
   payment_instruction?: StorefrontOrderPaymentInstruction | null;
   created_at: string;
   updated_at: string;
@@ -397,6 +438,7 @@ export interface BranchStorefrontReviewsTabProps {
 
 export interface StorefrontPaymentProofUploaderProps {
   orderNumber: string;
+  customerPhone?: string | null;
   existingProofUrl?: string | null;
   existingProofUploadedAt?: string | null;
   existingProofNote?: string | null;

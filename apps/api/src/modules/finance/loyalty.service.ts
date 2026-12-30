@@ -3,10 +3,18 @@ import type { PoolClient } from 'pg';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
+import {
+  queryPaginatedRows,
+  wrapOptionalPagination,
+  type EnvelopedPayload,
+} from '../../common/http/pagination.util';
+import { isPgUniqueViolation } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import type {
   CreateVoucherDto,
   RedeemLoyaltyPointsDto,
+  UpdateVoucherDto,
   UpsertLoyaltyProgramDto,
   ValidateVoucherDto,
 } from './finance.dto';
@@ -23,21 +31,37 @@ import type {
   MemberCardLookupView,
   PromoVoucherView,
   RedeemPointsQueryRow,
+  VoucherDeleteResultView,
+  VoucherLockQueryRow,
+  VoucherUsageCheckRow,
 } from './finance.types';
 import {
+  assertValidVoucherPayload,
+  formatMoneyScaled,
+  normalizeAndValidateLoyaltyProgram,
+  parseMoneyScaled,
+} from './finance.validators';
+import {
+  CHECK_VOUCHER_USAGE_REFERENCES_SQL,
   COUNT_CUSTOMER_VOUCHER_REDEMPTIONS_SQL,
   CREATE_VOUCHER_INSERT_PROMO_VOUCHERS_SQL,
+  DEACTIVATE_VOUCHER_SQL,
+  DELETE_VOUCHER_SQL,
   EVALUATE_VOUCHER_IN_TX_SELECT_SQL,
   GET_CUSTOMER_LOYALTY_SELECT_CUSTOMERS_SQL,
   GET_CUSTOMER_LOYALTY_SELECT_LOYALTY_POINT_LEDGERS_SQL,
   GET_PROGRAM_SELECT_LOYALTY_PROGRAMS_SQL,
-  LIST_VOUCHERS_SELECT_PROMO_VOUCHERS_SQL,
+  LOAD_VOUCHER_BY_ID_SQL,
   LOOKUP_MEMBER_BY_QR_OR_CODE_SQL,
   REDEEM_POINTS_INSERT_LOYALTY_POINT_LEDGERS_SQL,
   REDEEM_POINTS_SELECT_CUSTOMERS_SQL,
   REDEEM_POINTS_UPDATE_CUSTOMERS_SQL,
+  SELECT_VOUCHER_FOR_UPDATE_SQL,
+  UPDATE_VOUCHER_SQL,
   UPSERT_PROGRAM_INSERT_LOYALTY_PROGRAMS_SQL,
+  VERIFY_ORG_BRANCH_EXISTS_SQL,
   buildEvaluateVoucherInTxSELECTPromoVouchersSql,
+  buildListVouchersSql,
 } from './loyalty.queries';
 
 const DEFAULT_LOYALTY_TIERS: readonly LoyaltyTierConfig[] = [
@@ -106,47 +130,130 @@ export class LoyaltyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: AuthCacheService,
+    private readonly audit: AuditService,
   ) {}
 
-  async listVouchers(auth: AuthContext): Promise<{ items: PromoVoucherView[] }> {
+  async listVouchers(
+    auth: AuthContext,
+    query: { q?: string; page?: string; page_size?: string } = {},
+  ): Promise<{ items: PromoVoucherView[] } | EnvelopedPayload<{ items: PromoVoucherView[] }>> {
     const orgId = auth.organizationId as string;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListVouchersQueryRow>(
-        LIST_VOUCHERS_SELECT_PROMO_VOUCHERS_SQL,
-        [orgId],
+      const conds = ['pv.organization_id = $1'];
+      const vals: unknown[] = [orgId];
+      let idx = 2;
+      if (query.q?.trim()) {
+        conds.push(
+          `(pv.code ILIKE $${idx} OR pv.name ILIKE $${idx} OR COALESCE(b.name, '') ILIKE $${idx})`,
+        );
+        vals.push(`%${query.q.trim()}%`);
+        idx++;
+      }
+      const { rows, meta } = await queryPaginatedRows<ListVouchersQueryRow>(
+        client,
+        buildListVouchersSql(conds.join(' AND ')),
+        vals,
+        query.page,
+        query.page_size,
+        { defaultPageSize: 10, maxPageSize: 100, legacyLimit: 200 },
       );
-      return {
-        items: res.rows.map((r) => ({
-          ...r,
-          starts_at: r.starts_at.toISOString(),
-          ends_at: r.ends_at.toISOString(),
-        })),
-      };
+      const items = rows.map((r) => ({
+        ...r,
+        starts_at: r.starts_at.toISOString(),
+        ends_at: r.ends_at.toISOString(),
+      }));
+      return wrapOptionalPagination({ items }, meta);
     });
   }
 
-  async createVoucher(auth: AuthContext, dto: CreateVoucherDto): Promise<PromoVoucherView> {
+  async createVoucher(
+    auth: AuthContext,
+    dto: CreateVoucherDto,
+    correlationId?: string,
+  ): Promise<PromoVoucherView> {
     const orgId = auth.organizationId as string;
+    const code = dto.code.trim();
+    const name = dto.name.trim();
+    const maxDiscountAmount = dto.max_discount_amount?.trim() || null;
+    const minOrderAmount = dto.min_order_amount?.trim() || null;
+
+    assertValidVoucherPayload({
+      code,
+      name,
+      discountType: dto.discount_type,
+      discountValue: dto.discount_value,
+      maxDiscountAmount,
+      minOrderAmount,
+      usageLimitTotal: dto.usage_limit_total ?? null,
+      usageLimitPerCustomer: dto.usage_limit_per_customer ?? null,
+      startsAt: dto.starts_at,
+      endsAt: dto.ends_at,
+    });
+
     const created = await this.prisma.withTenantTransaction(orgId, async (client) => {
-      const res = await client.query<ListVouchersQueryRow>(
-        CREATE_VOUCHER_INSERT_PROMO_VOUCHERS_SQL,
-        [
+      if (dto.branch_id) {
+        const bRes = await client.query<{ id: string }>(VERIFY_ORG_BRANCH_EXISTS_SQL, [
+          dto.branch_id,
           orgId,
-          dto.branch_id ?? null,
-          // Pertahankan huruf besar/kecil kode sesuai yang ditentukan pemilik bisnis
-          dto.code.trim(),
-          dto.name.trim(),
-          dto.discount_type,
-          dto.discount_value,
-          dto.max_discount_amount ?? null,
-          dto.min_order_amount ?? null,
-          dto.usage_limit_total ?? null,
-          dto.usage_limit_per_customer ?? null,
-          dto.starts_at,
-          dto.ends_at,
-        ],
-      );
-      const r = res.rows[0]!;
+        ]);
+        if (!bRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Cabang yang dipilih tidak ditemukan pada bisnis ini.',
+          });
+        }
+      }
+
+      let insertedId: string;
+      try {
+        const res = await client.query<ListVouchersQueryRow>(
+          CREATE_VOUCHER_INSERT_PROMO_VOUCHERS_SQL,
+          [
+            orgId,
+            dto.branch_id ?? null,
+            // Pertahankan huruf besar/kecil kode sesuai yang ditentukan pemilik bisnis
+            code,
+            name,
+            dto.discount_type,
+            dto.discount_value,
+            dto.discount_type === 'PERCENTAGE' ? maxDiscountAmount : null,
+            minOrderAmount,
+            dto.usage_limit_total ?? null,
+            dto.usage_limit_per_customer ?? null,
+            dto.starts_at,
+            dto.ends_at,
+          ],
+        );
+        insertedId = res.rows[0]!.id;
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: 'Kode voucher sudah digunakan.',
+          });
+        }
+        throw err;
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: dto.branch_id ?? auth.activeBranchId ?? undefined,
+        actorUserId: auth.userId,
+        action: 'voucher.created',
+        resourceType: 'PROMO_VOUCHER',
+        resourceId: insertedId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { code, discount_type: dto.discount_type, discount_value: dto.discount_value },
+      });
+
+      const loaded = await client.query<ListVouchersQueryRow>(LOAD_VOUCHER_BY_ID_SQL, [
+        insertedId,
+        orgId,
+      ]);
+      const r = loaded.rows[0]!;
       return {
         ...r,
         starts_at: r.starts_at.toISOString(),
@@ -157,11 +264,261 @@ export class LoyaltyService {
     return created;
   }
 
+  async updateVoucher(
+    auth: AuthContext,
+    voucherId: string,
+    dto: UpdateVoucherDto,
+    correlationId?: string,
+  ): Promise<PromoVoucherView> {
+    const orgId = auth.organizationId as string;
+
+    const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const existingRes = await client.query<VoucherLockQueryRow>(SELECT_VOUCHER_FOR_UPDATE_SQL, [
+        voucherId,
+        orgId,
+      ]);
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new DomainException({
+          status: HttpStatus.NOT_FOUND,
+          code: 'RESOURCE_NOT_FOUND',
+          message: 'Voucher promo tidak ditemukan.',
+        });
+      }
+
+      const nextCode = dto.code !== undefined ? dto.code.trim() : existing.code;
+      const nextDiscountType =
+        dto.discount_type !== undefined ? dto.discount_type : existing.discount_type;
+      const nextLimitTotal =
+        dto.usage_limit_total !== undefined ? dto.usage_limit_total : existing.usage_limit_total;
+
+      if (existing.usage_count > 0) {
+        if (dto.code !== undefined && nextCode !== existing.code) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Kode voucher yang sudah pernah digunakan tidak dapat diubah.',
+          });
+        }
+        if (dto.discount_type !== undefined && nextDiscountType !== existing.discount_type) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Tipe diskon voucher yang sudah pernah digunakan tidak dapat diubah.',
+          });
+        }
+        if (nextLimitTotal !== null && nextLimitTotal < existing.usage_count) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: `Kuota total tidak boleh lebih kecil dari jumlah pemakaian saat ini (${existing.usage_count}).`,
+          });
+        }
+      }
+
+      const nextBranchId = dto.branch_id !== undefined ? dto.branch_id : existing.branch_id;
+      const nextName = dto.name !== undefined ? dto.name.trim() : existing.name;
+      const nextDiscountValue =
+        dto.discount_value !== undefined ? dto.discount_value.trim() : existing.discount_value;
+      const rawMaxDiscount =
+        dto.max_discount_amount !== undefined
+          ? dto.max_discount_amount?.trim() || null
+          : existing.max_discount_amount;
+      const nextMaxDiscount = nextDiscountType === 'PERCENTAGE' ? rawMaxDiscount : null;
+      const nextMinOrder =
+        dto.min_order_amount !== undefined
+          ? dto.min_order_amount?.trim() || null
+          : existing.min_order_amount;
+      const nextLimitPerCustomer =
+        dto.usage_limit_per_customer !== undefined
+          ? dto.usage_limit_per_customer
+          : existing.usage_limit_per_customer;
+      const nextStartsAt =
+        dto.starts_at !== undefined ? dto.starts_at : existing.starts_at.toISOString();
+      const nextEndsAt = dto.ends_at !== undefined ? dto.ends_at : existing.ends_at.toISOString();
+      const nextIsActive = dto.is_active !== undefined ? dto.is_active : existing.is_active;
+
+      assertValidVoucherPayload({
+        code: nextCode,
+        name: nextName,
+        discountType: nextDiscountType,
+        discountValue: nextDiscountValue,
+        maxDiscountAmount: nextMaxDiscount,
+        minOrderAmount: nextMinOrder,
+        usageLimitTotal: nextLimitTotal,
+        usageLimitPerCustomer: nextLimitPerCustomer,
+        startsAt: nextStartsAt,
+        endsAt: nextEndsAt,
+      });
+
+      if (nextBranchId) {
+        const bRes = await client.query<{ id: string }>(VERIFY_ORG_BRANCH_EXISTS_SQL, [
+          nextBranchId,
+          orgId,
+        ]);
+        if (!bRes.rows[0]) {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            message: 'Cabang yang dipilih tidak ditemukan pada bisnis ini.',
+          });
+        }
+      }
+
+      try {
+        await client.query(UPDATE_VOUCHER_SQL, [
+          voucherId,
+          orgId,
+          nextBranchId,
+          nextCode,
+          nextName,
+          nextDiscountType,
+          nextDiscountValue,
+          nextMaxDiscount,
+          nextMinOrder,
+          nextLimitTotal,
+          nextLimitPerCustomer,
+          nextStartsAt,
+          nextEndsAt,
+          nextIsActive,
+        ]);
+      } catch (err) {
+        if (isPgUniqueViolation(err)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: 'Kode voucher sudah digunakan.',
+          });
+        }
+        throw err;
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId: nextBranchId ?? auth.activeBranchId ?? undefined,
+        actorUserId: auth.userId,
+        action: 'voucher.updated',
+        resourceType: 'PROMO_VOUCHER',
+        resourceId: voucherId,
+        outcome: 'SUCCESS',
+        correlationId,
+        metadata: { code: nextCode, is_active: nextIsActive },
+      });
+
+      const loaded = await client.query<ListVouchersQueryRow>(LOAD_VOUCHER_BY_ID_SQL, [
+        voucherId,
+        orgId,
+      ]);
+      const r = loaded.rows[0]!;
+      return {
+        ...r,
+        starts_at: r.starts_at.toISOString(),
+        ends_at: r.ends_at.toISOString(),
+      };
+    });
+
+    await this.cache.deleteKey('public:promos:all:v1');
+    return updated;
+  }
+
+  async deleteVoucher(
+    auth: AuthContext,
+    voucherId: string,
+    correlationId?: string,
+  ): Promise<VoucherDeleteResultView> {
+    const orgId = auth.organizationId as string;
+
+    const result = await this.prisma.withTenantTransaction<VoucherDeleteResultView>(
+      orgId,
+      async (client) => {
+        const existingRes = await client.query<VoucherLockQueryRow>(
+          SELECT_VOUCHER_FOR_UPDATE_SQL,
+          [voucherId, orgId],
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Voucher promo tidak ditemukan.',
+          });
+        }
+
+        const refRes = await client.query<VoucherUsageCheckRow>(
+          CHECK_VOUCHER_USAGE_REFERENCES_SQL,
+          [orgId, voucherId],
+        );
+        const refs = refRes.rows[0];
+        const isUsed =
+          existing.usage_count > 0 ||
+          Boolean(refs?.has_redemptions) ||
+          Boolean(refs?.has_storefront_orders);
+
+        if (!isUsed) {
+          await client.query(DELETE_VOUCHER_SQL, [voucherId, orgId]);
+          await this.audit.recordInTx(client, {
+            organizationId: orgId,
+            branchId: existing.branch_id ?? auth.activeBranchId ?? undefined,
+            actorUserId: auth.userId,
+            action: 'voucher.deleted',
+            resourceType: 'PROMO_VOUCHER',
+            resourceId: voucherId,
+            outcome: 'SUCCESS',
+            correlationId,
+            metadata: { code: existing.code },
+          });
+          return { id: voucherId, action: 'DELETED' };
+        }
+
+        await client.query(DEACTIVATE_VOUCHER_SQL, [voucherId, orgId]);
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId: existing.branch_id ?? auth.activeBranchId ?? undefined,
+          actorUserId: auth.userId,
+          action: 'voucher.deactivated',
+          resourceType: 'PROMO_VOUCHER',
+          resourceId: voucherId,
+          outcome: 'SUCCESS',
+          correlationId,
+          metadata: { code: existing.code, usage_count: existing.usage_count },
+        });
+        return {
+          id: voucherId,
+          action: 'DEACTIVATED',
+          message:
+            'Voucher sudah pernah digunakan dalam transaksi sehingga dinonaktifkan agar histori nota tetap aman dan tidak dapat digunakan lagi.',
+        };
+      },
+    );
+
+    await this.cache.deleteKey('public:promos:all:v1');
+    return result;
+  }
+
   async validateVoucher(
     auth: AuthContext,
     dto: ValidateVoucherDto,
-  ): Promise<{ voucher_id: string; code: string; discount_applied: string }> {
+  ): Promise<{
+    voucher_id: string;
+    code: string;
+    name: string;
+    discount_type: string;
+    discount_value: string;
+    discount_applied: string;
+  }> {
     const orgId = auth.organizationId as string;
+    if (
+      dto.branch_id &&
+      auth.branchScopeMode === 'EXPLICIT' &&
+      !auth.allowedBranchIds.includes(dto.branch_id)
+    ) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'BRANCH_SCOPE_MISMATCH',
+        message: 'Anda tidak memiliki akses ke cabang yang dipilih.',
+      });
+    }
     return this.prisma.withTenantTransaction(orgId, (client) =>
       this.evaluateVoucherInTx(
         client,
@@ -169,7 +526,8 @@ export class LoyaltyService {
         dto.code,
         dto.order_subtotal,
         false,
-        auth.activeBranchId ?? undefined,
+        dto.branch_id ?? auth.activeBranchId ?? undefined,
+        dto.customer_id,
       ),
     );
   }
@@ -182,7 +540,14 @@ export class LoyaltyService {
     lockForRedeem: boolean,
     branchId?: string,
     customerId?: string,
-  ): Promise<{ voucher_id: string; code: string; discount_applied: string }> {
+  ): Promise<{
+    voucher_id: string;
+    code: string;
+    name: string;
+    discount_type: string;
+    discount_value: string;
+    discount_applied: string;
+  }> {
     const lockClause = lockForRedeem ? 'FOR UPDATE' : '';
     const res = await client.query<EvaluateVoucherInTxQueryRow>(
       buildEvaluateVoucherInTxSELECTPromoVouchersSql(lockClause),
@@ -197,7 +562,7 @@ export class LoyaltyService {
         message: 'Kode voucher tidak ditemukan, nonaktif, atau sudah melewati masa berlaku.',
       });
     }
-    if (v.branch_id && branchId && v.branch_id !== branchId) {
+    if (v.branch_id && v.branch_id !== branchId) {
       throw new DomainException({
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         code: 'BUSINESS_RULE_VIOLATION',
@@ -213,7 +578,23 @@ export class LoyaltyService {
         message: 'Kuota penggunaan voucher promo sudah habis.',
       });
     }
-    if (v.usage_limit_per_customer !== null && customerId) {
+    if (v.usage_limit_per_customer !== null) {
+      if (!customerId) {
+        const message =
+          'Voucher ini memiliki batas pemakaian per pelanggan. Pilih pelanggan atau pindai kartu member terlebih dahulu.';
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message,
+          details: [
+            {
+              field: 'customer_id',
+              code: 'CUSTOMER_REQUIRED_FOR_VOUCHER',
+              message,
+            },
+          ],
+        });
+      }
       const usedRes = await client.query<CountCustomerVoucherRedemptionsRow>(
         COUNT_CUSTOMER_VOUCHER_REDEMPTIONS_SQL,
         [orgId, v.id, customerId],
@@ -242,7 +623,14 @@ export class LoyaltyService {
         message: `Belanja minimum untuk voucher ini adalah ${v.min_order_amount}.`,
       });
     }
-    return { voucher_id: v.id, code: v.code, discount_applied: calc.discount };
+    return {
+      voucher_id: v.id,
+      code: v.code,
+      name: v.name,
+      discount_type: v.discount_type,
+      discount_value: v.discount_value,
+      discount_applied: calc.discount,
+    };
   }
 
   async evaluateCustomerTierDiscountInTx(
@@ -267,10 +655,11 @@ export class LoyaltyService {
     if (tier.discount_percent <= 0) {
       return { discountAmount: '0.0000', tierName: tier.name, discountPercent: 0 };
     }
-    const base = Math.max(0, Number(subtotalAfterVoucher));
-    const disc = Math.round((base * tier.discount_percent) / 100);
+    const baseScaled = parseMoneyScaled(subtotalAfterVoucher) ?? 0n;
+    const discScaled =
+      baseScaled > 0n ? (baseScaled * BigInt(tier.discount_percent) + 50n) / 100n : 0n;
     return {
-      discountAmount: disc.toFixed(4),
+      discountAmount: formatMoneyScaled(discScaled),
       tierName: tier.name,
       discountPercent: tier.discount_percent,
     };
@@ -332,18 +721,26 @@ export class LoyaltyService {
     dto: UpsertLoyaltyProgramDto,
   ): Promise<LoyaltyProgramView> {
     const orgId = auth.organizationId as string;
-    const tiersPayload =
-      dto.tiers_json && dto.tiers_json.length > 0 ? dto.tiers_json : [...DEFAULT_LOYALTY_TIERS];
+    const rawTiers =
+      dto.tiers_json !== undefined ? dto.tiers_json : [...DEFAULT_LOYALTY_TIERS];
+    const validated = normalizeAndValidateLoyaltyProgram({
+      name: dto.name,
+      pointsPerCurrencyUnit: dto.points_per_currency_unit,
+      currencyUnitAmount: dto.currency_unit_amount,
+      pointRedemptionValue: dto.point_redemption_value,
+      tiers: rawTiers,
+    });
+
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const res = await client.query<LoyaltyProgramView>(
         UPSERT_PROGRAM_INSERT_LOYALTY_PROGRAMS_SQL,
         [
           orgId,
-          dto.name.trim(),
+          validated.name,
           dto.points_per_currency_unit,
           dto.currency_unit_amount,
           dto.point_redemption_value,
-          JSON.stringify(tiersPayload),
+          JSON.stringify(validated.tiers),
           dto.is_active ?? true,
         ],
       );

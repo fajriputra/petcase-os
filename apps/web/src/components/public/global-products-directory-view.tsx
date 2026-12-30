@@ -5,6 +5,7 @@ import { ArrowRight, Search, ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { HomeFooter } from '@/components/home/home-footer';
+import { CheckboxField } from '@/components/ui/checkbox-field';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/field';
 import { TablePagination } from '@/components/ui/pagination';
@@ -155,15 +156,14 @@ export function GlobalProductsDirectoryView() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink">
-              <input
-                type="checkbox"
+            <div className="rounded-lg border border-line bg-paper/50 px-3 py-1.5">
+              <CheckboxField
+                name="global-products-in-stock-only"
+                label="Hanya tampilkan produk yang stoknya tersedia"
                 checked={inStockOnly}
                 onChange={(e) => setInStockOnly(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-line-strong text-forest-700 focus:ring-forest-600"
               />
-              <span>Hanya tampilkan produk yang stoknya tersedia</span>
-            </label>
+            </div>
           </div>
         </section>
 
@@ -177,6 +177,7 @@ export function GlobalProductsDirectoryView() {
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : pagedItems.length === 0 ? (
           <EmptyState
+            framed
             icon={<ShoppingBag className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada produk yang cocok"
             description="Coba ubah kata kunci pencarian, perluas filter kota, atau jelajahi seluruh cabang di direktori."

@@ -27,6 +27,43 @@ export const POST_MOVEMENTS_IN_TX_SELECT_STOCK_BALANCES_SQL = `
   FOR UPDATE
 `;
 
+export const ADVISORY_LOCK_STOCK_RESERVATION_CHECK_SQL = `
+  SELECT pg_advisory_xact_lock(hashtext('stock-reservation:' || $1 || ':' || $2 || ':' || $3))
+`;
+
+export const LOCK_VARIANT_STOCK_BALANCES_FOR_RESERVATION_CHECK_SQL = `
+  SELECT id
+  FROM stock_balances
+  WHERE organization_id = $1
+    AND warehouse_id = $2
+    AND product_variant_id = $3
+  ORDER BY id ASC
+  FOR UPDATE
+`;
+
+export const CHECK_OUTBOUND_WITH_ACTIVE_RESERVATIONS_SQL = `
+  SELECT
+    (
+      COALESCE((
+        SELECT SUM(sb.quantity_on_hand)
+        FROM stock_balances sb
+        WHERE sb.organization_id = $1
+          AND sb.warehouse_id = $2
+          AND sb.product_variant_id = $3
+      ), 0)
+      - COALESCE((
+        SELECT SUM(sr.quantity)
+        FROM stock_reservations sr
+        WHERE sr.organization_id = $1
+          AND sr.warehouse_id = $2
+          AND sr.product_variant_id = $3
+          AND sr.status = 'ACTIVE'::"StockReservationStatus"
+          AND (sr.expires_at IS NULL OR sr.expires_at > NOW())
+      ), 0)
+      + $4::numeric(20,6)
+    ) < 0 AS exceeds_unreserved
+`;
+
 export const POST_MOVEMENTS_IN_TX_INSERT_STOCK_MOVEMENTS_SQL = `
   INSERT INTO stock_movements (
     id, organization_id, branch_id, warehouse_id, product_variant_id, batch_id,
@@ -149,13 +186,15 @@ export const CREATE_PRODUCT_INSERT_PRODUCTS_SQL = `
 
 export const ADD_PRODUCT_VARIANT_SELECT_PRODUCTS_SQL = `SELECT id FROM products WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
 
-export const LIST_WAREHOUSES_SELECT_WAREHOUSES_SQL = `
+export function buildListWarehousesSql(whereClause: string): string {
+  return `
   SELECT id, organization_id, branch_id, code, name, warehouse_type,
          blind_stock_opname, is_active, created_at
   FROM warehouses
-  WHERE organization_id = $1 AND deleted_at IS NULL
+  WHERE ${whereClause}
   ORDER BY branch_id NULLS FIRST, name ASC
 `;
+}
 
 export const CREATE_WAREHOUSE_INSERT_WAREHOUSES_SQL = `
   INSERT INTO warehouses (
@@ -168,6 +207,8 @@ export const CREATE_WAREHOUSE_INSERT_WAREHOUSES_SQL = `
 `;
 
 export const LIST_STOCK_COUNTS_SELECT_STOCK_COUNTS_SQL = `SELECT id FROM stock_counts WHERE organization_id = $1 ORDER BY created_at DESC LIMIT 50`;
+
+export const LIST_STOCK_COUNTS_SCOPED_SELECT_STOCK_COUNTS_SQL = `SELECT id FROM stock_counts WHERE organization_id = $1 AND (branch_id IS NULL OR branch_id = ANY($2::uuid[])) ORDER BY created_at DESC LIMIT 50`;
 
 export const CREATE_STOCK_COUNT_SELECT_ORGANIZATION_LOCALIZATIONS_SQL = `SELECT blind_stock_opname FROM organization_localizations WHERE organization_id = $1 LIMIT 1`;
 
@@ -197,7 +238,7 @@ export const CREATE_STOCK_COUNT_INSERT_STOCK_COUNT_LINES_SQL = `
   VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::numeric(20,6), NOW(), NOW())
 `;
 
-export const UPDATE_STOCK_COUNT_LINES_SELECT_STOCK_COUNTS_SQL = `SELECT status FROM stock_counts WHERE id = $1 AND organization_id = $2 FOR UPDATE`;
+export const UPDATE_STOCK_COUNT_LINES_SELECT_STOCK_COUNTS_SQL = `SELECT status, branch_id FROM stock_counts WHERE id = $1 AND organization_id = $2 FOR UPDATE`;
 
 export const UPDATE_STOCK_COUNT_LINES_UPDATE_STOCK_COUNT_LINES_SQL = `
   UPDATE stock_count_lines
@@ -208,7 +249,13 @@ export const UPDATE_STOCK_COUNT_LINES_UPDATE_STOCK_COUNT_LINES_SQL = `
   WHERE id = $1 AND stock_count_id = $2 AND organization_id = $3
 `;
 
-export const SUBMIT_STOCK_COUNT_SELECT_STOCK_COUNTS_SQL = `SELECT status, version FROM stock_counts WHERE id = $1 AND organization_id = $2 FOR UPDATE`;
+export const SUBMIT_STOCK_COUNT_SELECT_STOCK_COUNTS_SQL = `SELECT status, version, branch_id FROM stock_counts WHERE id = $1 AND organization_id = $2 FOR UPDATE`;
+
+export const SUBMIT_STOCK_COUNT_COUNT_UNCOUNTED_LINES_SQL = `
+  SELECT COUNT(*)::int AS uncounted
+  FROM stock_count_lines
+  WHERE organization_id = $1 AND stock_count_id = $2 AND counted_quantity IS NULL
+`;
 
 export const SUBMIT_STOCK_COUNT_UPDATE_STOCK_COUNTS_SQL = `
   UPDATE stock_counts
@@ -236,6 +283,23 @@ export const APPROVE_STOCK_COUNT_UPDATE_STOCK_COUNTS_SQL = `
 `;
 
 export const LIST_STOCK_TRANSFERS_SELECT_STOCK_TRANSFERS_SQL = `SELECT id FROM stock_transfers WHERE organization_id = $1 ORDER BY created_at DESC LIMIT 50`;
+
+export const LIST_STOCK_TRANSFERS_SCOPED_SELECT_STOCK_TRANSFERS_SQL = `
+  SELECT st.id
+  FROM stock_transfers st
+  JOIN warehouses ws
+    ON ws.id = st.source_warehouse_id AND ws.organization_id = st.organization_id
+  JOIN warehouses wd
+    ON wd.id = st.destination_warehouse_id AND wd.organization_id = st.organization_id
+  WHERE st.organization_id = $1
+    AND (
+      ws.branch_id = ANY($2::uuid[])
+      OR wd.branch_id = ANY($2::uuid[])
+      OR (ws.branch_id IS NULL AND wd.branch_id IS NULL)
+    )
+  ORDER BY st.created_at DESC
+  LIMIT 50
+`;
 
 export const CREATE_STOCK_TRANSFER_INSERT_STOCK_TRANSFERS_SQL = `
   INSERT INTO stock_transfers (
@@ -338,6 +402,29 @@ export const ASSERT_WAREHOUSE_ACCESSIBLE_IN_TX_SELECT_WAREHOUSES_SQL = `
   FROM warehouses WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1
 `;
 
+export const SELECT_WAREHOUSE_BRANCH_FOR_SCOPE_SQL = `
+  SELECT id, branch_id
+  FROM warehouses
+  WHERE id = $1 AND organization_id = $2
+  LIMIT 1
+`;
+
+export const SELECT_ORGANIZATION_TIMEZONE_SQL = `
+  SELECT timezone
+  FROM organization_localizations
+  WHERE organization_id = $1
+  LIMIT 1
+`;
+
+export const SELECT_BRANCH_OR_ORG_CURRENCY_CODE_SQL = `
+  SELECT COALESCE(b.currency_code, o.currency_code, 'IDR') AS currency_code
+  FROM organizations o
+  LEFT JOIN branches b
+    ON b.id = $2 AND b.organization_id = o.id AND b.deleted_at IS NULL
+  WHERE o.id = $1 AND o.deleted_at IS NULL
+  LIMIT 1
+`;
+
 export const LOAD_STOCK_COUNT_IN_TX_SELECT_STOCK_COUNTS_SQL = `
   SELECT sc.id, sc.organization_id, sc.branch_id, sc.warehouse_id, w.name AS warehouse_name,
          sc.count_number, sc.status, sc.is_blind_count, sc.notes, sc.version, sc.created_at
@@ -433,12 +520,14 @@ export const CONSUME_COST_LAYER_FIFO_SQL = `
     (GREATEST($3::numeric(20,4) - prev.prev_remaining_qty, 0) <= 0) AS is_done
 `;
 
-export const LIST_WAREHOUSE_LOCATIONS_SQL = `
+export function buildListWarehouseLocationsSql(whereClause: string): string {
+  return `
   SELECT id, warehouse_id, code, name, is_active, created_at
   FROM warehouse_locations
-  WHERE organization_id = $1 AND warehouse_id = $2 AND deleted_at IS NULL
+  WHERE ${whereClause}
   ORDER BY code ASC
 `;
+}
 
 export const INSERT_WAREHOUSE_LOCATION_SQL = `
   INSERT INTO warehouse_locations (
@@ -450,7 +539,10 @@ export const INSERT_WAREHOUSE_LOCATION_SQL = `
 
 export const POST_MOVEMENTS_IN_TX_SELECT_RECORDS_SQL = `SELECT ($1::numeric(20,4) >= 0) AS ok`;
 
-export function buildGetValuationFifoWacWITHStockBalancesSql(whereClause: string): string {
+export function buildGetValuationFifoWacWITHStockBalancesSql(
+  whereClause: string,
+  limitClause = 'LIMIT 500',
+): string {
   return `WITH bal AS (
            SELECT organization_id, warehouse_id, product_variant_id,
                   COALESCE(SUM(quantity_on_hand), 0)::numeric(20,4) AS stock_on_hand_qty
@@ -539,7 +631,7 @@ export function buildGetValuationFifoWacWITHStockBalancesSql(whereClause: string
            )::numeric(20,4)::text AS total_estimated_value
          FROM computed
          ORDER BY warehouse_name ASC, product_name ASC, variant_name ASC
-         LIMIT 500`;
+         ${limitClause}`;
 }
 
 export function buildGetValuationFifoWacWITHStockBalancesSql2(whereClause: string): string {
@@ -583,8 +675,12 @@ export function buildGetValuationFifoWacWITHStockBalancesSql2(whereClause: strin
                4
              )::numeric(20,4) AS legacy_estimated_value
            FROM keys
+           JOIN warehouses w
+             ON w.id = keys.warehouse_id AND w.organization_id = keys.organization_id
            JOIN product_variants pv
              ON pv.id = keys.product_variant_id AND pv.organization_id = keys.organization_id
+           JOIN products p
+             ON p.id = pv.product_id AND p.organization_id = pv.organization_id
            LEFT JOIN bal
              ON bal.organization_id = keys.organization_id
             AND bal.warehouse_id = keys.warehouse_id
@@ -620,7 +716,7 @@ export function buildListProductsSELECTProductsSql(
 }
 
 export function buildUpdateProductUPDATEProductsSql(setClause: string): string {
-  return `UPDATE products SET ${setClause} WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING id, sku, name, image_url, is_active`;
+  return `UPDATE products SET ${setClause} WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING id, organization_id, category_id, sku, name, kind, description, image_url, track_batch, track_expiry, is_active`;
 }
 
 export function buildUpdateProductVariantUPDATEProductVariantsSql(setClause: string): string {
@@ -632,11 +728,13 @@ export function buildUpdateProductVariantUPDATEProductVariantsSql(setClause: str
 }
 
 export function buildListBalancesSELECTStockBalancesSql(whereClause: string): string {
-  return `SELECT sb.id, sb.warehouse_id, w.name AS warehouse_name,
+  return `SELECT sb.id, sb.warehouse_id, w.branch_id AS warehouse_branch_id, w.name AS warehouse_name,
                 sb.product_variant_id, pv.sku AS variant_sku, pv.name AS variant_name,
                 p.name AS product_name, pv.base_unit,
                 sb.batch_id, pb.batch_number, pb.expires_at, pb.is_recalled,
-                sb.quantity_on_hand::text, sb.quantity_reserved::text, sb.updated_at
+                sb.quantity_on_hand::text, sb.quantity_reserved::text,
+                GREATEST(sb.quantity_on_hand - sb.quantity_reserved, 0)::text AS available_quantity,
+                sb.updated_at
          FROM stock_balances sb
          JOIN warehouses w ON w.id = sb.warehouse_id AND w.organization_id = sb.organization_id
          JOIN product_variants pv ON pv.id = sb.product_variant_id AND pv.organization_id = sb.organization_id
@@ -649,12 +747,22 @@ export function buildListBalancesSELECTStockBalancesSql(whereClause: string): st
 
 export function buildListMovementsSELECTStockMovementsSql(whereClause: string): string {
   return `SELECT sm.id, sm.warehouse_id, w.name AS warehouse_name,
-                sm.product_variant_id, pv.sku AS variant_sku, pv.name AS variant_name,
+                sm.product_variant_id, p.name AS product_name,
+                pv.sku AS variant_sku, pv.name AS variant_name, pv.base_unit,
                 sm.batch_id, pb.batch_number, sm.movement_type, sm.quantity_delta::text,
-                sm.unit_cost::text, sm.reference_type, sm.reference_id, sm.reason, sm.occurred_at
+                sm.unit_cost::text, sm.reference_type, sm.reference_id, sm.reason,
+                EXISTS (
+                  SELECT 1
+                  FROM stock_movements rev
+                  WHERE rev.organization_id = sm.organization_id
+                    AND rev.reference_type = 'MOVEMENT_REVERSAL'
+                    AND rev.reference_id = sm.id
+                ) AS is_reversed,
+                sm.occurred_at
          FROM stock_movements sm
          JOIN warehouses w ON w.id = sm.warehouse_id AND w.organization_id = sm.organization_id
          JOIN product_variants pv ON pv.id = sm.product_variant_id AND pv.organization_id = sm.organization_id
+         JOIN products p ON p.id = pv.product_id AND p.organization_id = sm.organization_id
          LEFT JOIN product_batches pb ON pb.id = sm.batch_id AND pb.organization_id = sm.organization_id
          WHERE ${whereClause}
          ORDER BY sm.occurred_at DESC

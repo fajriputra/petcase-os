@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, Building2, HeartHandshake, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
 import { RegisterVerificationSentCard } from '@/components/auth/register-verification-sent-card';
@@ -12,8 +12,10 @@ import { LegalConsentCheckbox } from '@/components/shared/legal-consent-checkbox
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { PasswordField, TextField } from '@/components/ui/field';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { formatIdr } from '@/lib/format';
 import { registerSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import {
@@ -35,7 +37,42 @@ export function RegisterFormContent() {
   const savedIntent = loadTrialIntent();
   const selectedPlanCode = urlPlan ?? savedIntent.planCode;
   const selectedBillingInterval = urlBilling ?? savedIntent.billingInterval;
-  const selectedPlanMeta = selectedPlanCode ? TRIAL_PLAN_LABELS[selectedPlanCode] : null;
+  const siteConfigQuery = usePublicSiteConfig(
+    accountType === 'business' && Boolean(selectedPlanCode),
+  );
+
+  const selectedPlanMeta = useMemo(() => {
+    if (!selectedPlanCode) return null;
+    const fallback = TRIAL_PLAN_LABELS[selectedPlanCode];
+    const live = siteConfigQuery.data?.plans?.find((p) => p.code === selectedPlanCode);
+    if (!live) return fallback;
+
+    const monthlyNum = Number(live.price_amount);
+    const annualEqNum = Number(live.annual_monthly_equivalent);
+    const priceLabel =
+      selectedBillingInterval === 'YEARLY' && Number.isFinite(annualEqNum) && annualEqNum > 0
+        ? `${formatIdr(annualEqNum)}/bln · Tahunan`
+        : Number.isFinite(monthlyNum) && monthlyNum > 0
+          ? `${formatIdr(monthlyNum)}/bln`
+          : fallback.monthlyPriceLabel;
+    const branchQuota =
+      live.max_branches === null
+        ? 'Cabang Tanpa Batas'
+        : live.max_branches === 1
+          ? '1 cabang'
+          : `Hingga ${live.max_branches} cabang`;
+    const staffQuota =
+      live.max_staff === null ? 'Staf Tanpa Batas' : `Hingga ${live.max_staff} staf`;
+    const liveSummary = [branchQuota, staffQuota, live.description?.trim() || null]
+      .filter(Boolean)
+      .join(' · ');
+
+    return {
+      name: live.name || fallback.name,
+      monthlyPriceLabel: priceLabel,
+      summary: liveSummary || fallback.summary,
+    };
+  }, [selectedPlanCode, selectedBillingInterval, siteConfigQuery.data?.plans]);
 
   useEffect(() => {
     if (accountType === 'business' && (urlPlan || urlBilling)) {

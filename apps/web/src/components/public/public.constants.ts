@@ -55,9 +55,9 @@ export const COURIER_LABELS: Readonly<Record<string, string>> = {
   SELF_PICKUP: 'Ambil di Toko',
   BRANCH_DRIVER: 'Kurir Cabang',
   GOSEND: 'GoSend',
-  GOJEK: 'GoSend',
+  GOJEK: 'Gojek',
   GRABEXPRESS: 'GrabExpress',
-  GRAB: 'GrabExpress',
+  GRAB: 'Grab',
   JNE: 'JNE',
   JNT: 'J&T Express',
   SICEPAT: 'SiCepat',
@@ -69,6 +69,34 @@ export const COURIER_LABELS: Readonly<Record<string, string>> = {
   LION: 'Lion Parcel',
   TIKI: 'TIKI',
 };
+
+const COURIER_SERVICE_LABELS: Readonly<Record<string, string>> = {
+  INSTANT: 'Instant',
+  SAME_DAY: 'Same Day',
+  INSTANT_CAR: 'Instant Car',
+  REG: 'Reguler',
+  BEST: 'Best',
+  GOKIL: 'GOKIL',
+  HALU: 'HALU',
+  YES: 'YES',
+  EZ: 'EZ',
+};
+
+export function formatCourierProviderLabel(rawProvider: string): string {
+  const upper = rawProvider.trim().toUpperCase();
+  if (!upper) return '-';
+  if (COURIER_LABELS[upper]) return COURIER_LABELS[upper];
+  const [company, service] = upper.split('__');
+  const companyLabel = (company && COURIER_LABELS[company]) || company || upper;
+  if (!service) return companyLabel;
+  const serviceLabel =
+    COURIER_SERVICE_LABELS[service] ||
+    service
+      .split('_')
+      .map((part) => (part ? part[0] + part.slice(1).toLowerCase() : ''))
+      .join(' ');
+  return `${companyLabel} — ${serviceLabel}`;
+}
 
 export const STOREFRONT_ORDER_STATUS_LABELS: Readonly<Record<StorefrontOrderStatus, string>> = {
   PENDING_PAYMENT: 'Menunggu Pembayaran',
@@ -213,8 +241,17 @@ export const FALLBACK_DELIVERY_OPTIONS: readonly PublicCheckoutDeliveryOption[] 
 export const FALLBACK_PAYMENT_OPTIONS: readonly PublicCheckoutPaymentOption[] = [
   {
     method: 'PAY_ON_DELIVERY',
-    label: 'Bayar di Lokasi / Saat Terima',
-    description: 'Bayar langsung di kasir saat ambil di toko atau saat kurir tiba.',
+    label: 'Bayar di Lokasi (Khusus Ambil di Toko)',
+    description: 'Bayar langsung di kasir saat mengambil pesanan di cabang.',
     provider_label: null,
+    allowed_delivery_methods: ['PICKUP'],
   },
 ];
+
+export const STOREFRONT_SETTLEMENT_METHOD_OPTIONS = [
+  { value: 'CASH', label: 'Tunai (Laci Kasir)', desc: 'Dicatat ke sesi kasir aktif' },
+  { value: 'QRIS', label: 'QRIS Cabang', desc: 'Scan QRIS di meja kasir' },
+  { value: 'CARD', label: 'Kartu / EDC', desc: 'Debit atau kredit mesin EDC' },
+  { value: 'BANK_TRANSFER', label: 'Transfer Bank', desc: 'Rekening resmi cabang' },
+  { value: 'EWALLET', label: 'E-Wallet', desc: 'GoPay, OVO, DANA, ShopeePay' },
+] as const;

@@ -42,7 +42,132 @@ export const addObservationSchema = z.object({
     .regex(/^-?\d+(\.\d{1,6})?$/, 'Gunakan angka desimal valid.')
     .or(z.literal(''))
     .optional(),
+  value_text: z.string().trim().max(500).optional(),
   unit: z.string().trim().max(32).optional(),
 });
 
 export type AddObservationValues = z.infer<typeof addObservationSchema>;
+
+export const updateObservationSchema = z.object({
+  display_name: z.string().trim().min(1, 'Nama observasi wajib diisi.').max(160),
+  value: z
+    .string()
+    .trim()
+    .regex(/^-?\d+(\.\d{1,6})?$/, 'Gunakan angka desimal valid.')
+    .or(z.literal(''))
+    .optional(),
+  value_text: z.string().trim().max(500).optional(),
+  unit: z.string().trim().max(32).optional(),
+});
+
+export type UpdateObservationValues = z.infer<typeof updateObservationSchema>;
+
+export const addEncounterDiagnosisSchema = z.object({
+  diagnosis_id: z.string().uuid('Pilih diagnosis dari katalog terlebih dahulu.'),
+  certainty: z.enum(['DIFFERENTIAL', 'WORKING', 'CONFIRMED', 'RULED_OUT']),
+  is_primary: z.boolean(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export type AddEncounterDiagnosisValues = z.infer<typeof addEncounterDiagnosisSchema>;
+
+export const addEncounterProcedureSchema = z.object({
+  procedure_id: z.string().optional(),
+  code: z.string().trim().max(64).optional(),
+  name: z.string().trim().min(2, 'Nama prosedur minimal 2 karakter.').max(200),
+  notes: z.string().trim().max(2000).optional(),
+});
+
+export type AddEncounterProcedureValues = z.infer<typeof addEncounterProcedureSchema>;
+
+export const createVaccinationSchema = z.object({
+  pet_id: z.string().uuid('Pilih pasien hewan terlebih dahulu.'),
+  vaccine_name: z.string().trim().min(2, 'Nama vaksin minimal 2 karakter.').max(160),
+  manufacturer: z.string().trim().max(160).optional(),
+  batch_number: z.string().trim().max(80).optional(),
+  dose_description: z.string().trim().max(160).optional(),
+  administered_at: z.string().optional(),
+  next_due_date: z.string().optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export type CreateVaccinationValues = z.infer<typeof createVaccinationSchema>;
+
+export const updateVaccinationSchema = z.object({
+  vaccine_name: z.string().trim().min(2, 'Nama vaksin minimal 2 karakter.').max(160),
+  manufacturer: z.string().trim().max(160).optional(),
+  batch_number: z.string().trim().max(80).optional(),
+  dose_description: z.string().trim().max(160).optional(),
+  administered_at: z.string().optional(),
+  next_due_date: z.string().optional(),
+  is_shared_with_customer: z.boolean(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export type UpdateVaccinationValues = z.infer<typeof updateVaccinationSchema>;
+
+export const createReferralSchema = z.object({
+  pet_id: z.string().uuid('Pilih pasien hewan terlebih dahulu.'),
+  encounter_id: z.string().optional(),
+  referred_to_name: z
+    .string()
+    .trim()
+    .min(2, 'Nama dokter / spesialis tujuan minimal 2 karakter.')
+    .max(160),
+  referred_to_clinic: z.string().trim().max(200).optional(),
+  reason: z.string().trim().min(4, 'Alasan rujukan minimal 4 karakter.').max(1000),
+  clinical_summary: z.string().trim().min(10, 'Ringkasan klinis minimal 10 karakter.').max(10000),
+});
+
+export type CreateReferralValues = z.infer<typeof createReferralSchema>;
+
+export const updateReferralSchema = z.object({
+  referred_to_name: z
+    .string()
+    .trim()
+    .min(2, 'Nama dokter / spesialis tujuan minimal 2 karakter.')
+    .max(160),
+  referred_to_clinic: z.string().trim().max(200).optional(),
+  reason: z.string().trim().min(4, 'Alasan rujukan minimal 4 karakter.').max(1000),
+  clinical_summary: z.string().trim().min(10, 'Ringkasan klinis minimal 10 karakter.').max(10000),
+  status: z.enum(['DRAFT', 'ISSUED', 'ACCEPTED', 'COMPLETED', 'CANCELLED']),
+});
+
+export type UpdateReferralValues = z.infer<typeof updateReferralSchema>;
+
+export const createDischargeSummarySchema = z.object({
+  pet_id: z.string().uuid('Pilih pasien hewan terlebih dahulu.'),
+  diagnosis_summary: z
+    .string()
+    .trim()
+    .min(4, 'Ringkasan diagnosis minimal 4 karakter.')
+    .max(5000),
+  home_care_instructions: z
+    .string()
+    .trim()
+    .min(4, 'Instruksi perawatan rumah minimal 4 karakter.')
+    .max(10000),
+  medication_summary: z.string().trim().max(5000).optional(),
+  follow_up_date: z.string().optional(),
+  is_shared_with_customer: z.boolean(),
+});
+
+export type CreateDischargeSummaryValues = z.infer<typeof createDischargeSummarySchema>;
+
+export const updateDischargeSummarySchema = z.object({
+  diagnosis_summary: z
+    .string()
+    .trim()
+    .min(4, 'Ringkasan diagnosis minimal 4 karakter.')
+    .max(5000),
+  home_care_instructions: z
+    .string()
+    .trim()
+    .min(4, 'Instruksi perawatan rumah minimal 4 karakter.')
+    .max(10000),
+  medication_summary: z.string().trim().max(5000).optional(),
+  follow_up_date: z.string().optional(),
+  is_shared_with_customer: z.boolean(),
+});
+
+export type UpdateDischargeSummaryValues = z.infer<typeof updateDischargeSummarySchema>;

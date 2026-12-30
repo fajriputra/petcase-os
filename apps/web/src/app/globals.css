@@ -246,7 +246,244 @@
   }
 }
 
+/* Animasi karakter anabul Pawsnora (halaman 404, 5xx & state aplikasi) */
+@keyframes pawsnora-pet-breath {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes pawsnora-tail-wag {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0deg);
+  }
+  12% {
+    transform: rotate(20deg);
+  }
+  24% {
+    transform: rotate(-16deg);
+  }
+  36% {
+    transform: rotate(18deg);
+  }
+  48% {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes pawsnora-ear-twitch {
+  0%,
+  82%,
+  100% {
+    transform: rotate(0deg);
+  }
+  87% {
+    transform: rotate(-7deg);
+  }
+  92% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes pawsnora-eye-blink {
+  0%,
+  88%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+  92% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes pawsnora-magnify-scan {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(-6deg);
+  }
+  35% {
+    transform: translate(6px, -4px) rotate(5deg);
+  }
+  70% {
+    transform: translate(-5px, -2px) rotate(-10deg);
+  }
+}
+
+@keyframes pawsnora-cat-head-yawn {
+  0%,
+  36%,
+  74%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  18% {
+    transform: translateY(-2.5px) rotate(0deg);
+  }
+  50%,
+  62% {
+    transform: translateY(-3.5px) rotate(-4deg);
+  }
+}
+
+@keyframes pawsnora-cat-eyes-open {
+  0%,
+  24%,
+  32%,
+  37%,
+  76%,
+  100% {
+    opacity: 1;
+  }
+  27%,
+  29%,
+  42%,
+  70% {
+    opacity: 0;
+  }
+}
+
+@keyframes pawsnora-cat-eyes-closed {
+  0%,
+  24%,
+  32%,
+  37%,
+  76%,
+  100% {
+    opacity: 0;
+  }
+  27%,
+  29%,
+  42%,
+  70% {
+    opacity: 1;
+  }
+}
+
+@keyframes pawsnora-cat-mouth-yawn {
+  0%,
+  38%,
+  74%,
+  100% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  48%,
+  64% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pawsnora-float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.85);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px) scale(1.05);
+  }
+}
+
+@keyframes pawsnora-heart-beat {
+  0%,
+  55%,
+  100% {
+    transform: scale(1);
+  }
+  12% {
+    transform: scale(1.13);
+  }
+  22% {
+    transform: scale(1);
+  }
+  32% {
+    transform: scale(1.09);
+  }
+  45% {
+    transform: scale(1);
+  }
+}
+
+.pawsnora-pet-breath {
+  animation: pawsnora-pet-breath 3s ease-in-out infinite;
+}
+
+.pawsnora-tail-wag {
+  transform-box: fill-box;
+  transform-origin: 18% 82%;
+  animation: pawsnora-tail-wag 2.8s ease-in-out infinite;
+}
+
+.pawsnora-ear-twitch {
+  transform-box: fill-box;
+  transform-origin: 50% 85%;
+  animation: pawsnora-ear-twitch 4.6s ease-in-out infinite;
+}
+
+.pawsnora-eye-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pawsnora-eye-blink 4.4s ease-in-out infinite;
+}
+
+.pawsnora-magnify-scan {
+  transform-box: fill-box;
+  transform-origin: 35% 75%;
+  animation: pawsnora-magnify-scan 4.2s ease-in-out infinite;
+}
+
+.pawsnora-cat-head-yawn {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+  animation: pawsnora-cat-head-yawn 5.6s ease-in-out infinite;
+}
+
+.pawsnora-cat-eyes-open {
+  animation: pawsnora-cat-eyes-open 5.6s linear infinite;
+}
+
+.pawsnora-cat-eyes-closed {
+  animation: pawsnora-cat-eyes-closed 5.6s linear infinite;
+}
+
+.pawsnora-cat-mouth-yawn {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pawsnora-cat-mouth-yawn 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.pawsnora-float-up {
+  animation: pawsnora-float-up 2.8s ease-out infinite;
+}
+
+.pawsnora-float-up-delayed {
+  animation: pawsnora-float-up 2.8s ease-out 1.2s infinite;
+}
+
+.pawsnora-heart-beat {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pawsnora-heart-beat 2.1s ease-in-out infinite;
+}
+
 @media print {
+  @page {
+    margin: 0;
+  }
   body {
     background: #ffffff !important;
     color: #111111 !important;

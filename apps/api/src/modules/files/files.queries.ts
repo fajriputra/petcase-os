@@ -1,5 +1,17 @@
 export const FIND_ENCOUNTER_STATUS_SQL = `
-  SELECT status FROM encounters WHERE id = $1 AND organization_id = $2 LIMIT 1`;
+  SELECT status, branch_id FROM encounters WHERE id = $1 AND organization_id = $2 LIMIT 1`;
+
+export const CHECK_MEMBERSHIP_BRANCH_PERMISSIONS_SQL = `
+  SELECT DISTINCT p.code
+  FROM membership_roles mr
+  JOIN role_permissions rp
+    ON rp.role_id = mr.role_id AND rp.organization_id = mr.organization_id
+  JOIN permissions p ON p.id = rp.permission_id
+  WHERE mr.organization_id = $1
+    AND mr.membership_id = $2
+    AND (mr.branch_id IS NULL OR mr.branch_id = $3)
+    AND p.code = ANY($4::text[])
+  LIMIT 1`;
 
 export const FIND_BRANCH_ACTIVE_SQL = `
   SELECT id FROM branches WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL LIMIT 1`;
@@ -81,7 +93,8 @@ export const SOFT_DELETE_FILE_ASSET_SQL = `
   WHERE id = $1 AND organization_id = $2`;
 
 export const FIND_READY_FILE_OWNED_SQL = `
-  SELECT id, upload_status, verified_mime_type, declared_mime_type
+  SELECT id, upload_status, verified_mime_type, declared_mime_type,
+         owner_resource_type, owner_resource_id
   FROM file_assets
   WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
   LIMIT 1`;

@@ -2,7 +2,7 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { Camera, CheckCircle2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { Field, Input, Textarea } from '@/components/ui/field';
@@ -40,6 +40,21 @@ export function BoardingDailyLogDrawer({
     activity_notes: '',
     medication_given_notes: '',
   });
+  const resetForm = form.reset;
+
+  useEffect(() => {
+    resetForm({
+      appetite_notes: '',
+      activity_notes: '',
+      medication_given_notes: '',
+    });
+    setPhotoAssetId(null);
+    setPhotoName('');
+    setPhotoCaption('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }, [stayId, resetForm]);
 
   async function handlePhotoUpload(file: File | undefined) {
     if (!file || !stayId) return;

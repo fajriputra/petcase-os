@@ -16,9 +16,12 @@ describe('whatsapp-floating-button.utils', () => {
     expect(normalizeIndonesianWhatsappNumber('')).toBeNull();
   });
 
-  it('memprioritaskan nomor dari env di atas konfigurasi CMS', () => {
+  it('memprioritaskan nomor dari env di atas konfigurasi CMS dan menolak nomor placeholder', () => {
     expect(resolveAdminWhatsappDigits('0811-9988-7766', '+62 812-0000-0000')).toBe('6281199887766');
     expect(resolveAdminWhatsappDigits('', '+62 813-2222-3333')).toBe('6281322223333');
+    expect(resolveAdminWhatsappDigits('', '+62 812-0000-0000')).toBeNull();
+    expect(resolveAdminWhatsappDigits(null, '6281200000000')).toBeNull();
+    expect(resolveAdminWhatsappDigits('', '0812-3456-7890')).toBeNull();
   });
 
   it('membuat tautan wa.me dengan pesan kontekstual & menyembunyikan pada rute non-publik', () => {

@@ -19,6 +19,7 @@ export default function OrgCatalogsSettingsPage() {
           orgId={org.organization_id}
           orgSlug={params.orgSlug}
           branchId={activeBranchId}
+          currencyCode={org.currency_code}
           can={can}
           hasEntitlement={hasEntitlement}
         />

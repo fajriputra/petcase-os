@@ -5,14 +5,18 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useMemo, useState } from 'react';
 import { LocationPinPicker } from '@/components/maps/location-pin-picker';
 import type { GeoPoint } from '@/components/maps/map.types';
+import { TIMEZONE_OPTIONS } from '@/components/settings/settings.constants';
+import {
+  type BranchCreateDrawerValues,
+  branchCreateDrawerSchema,
+} from '@/components/settings/settings.schemas';
 import { IndonesiaRegionFields } from '@/components/shared/indonesia-region-fields';
 import { EMPTY_INDONESIA_REGION } from '@/components/shared/indonesia-region-fields.constants';
 import type { IndonesiaRegionValue } from '@/components/shared/indonesia-region-fields.types';
-import { CheckboxField, TextField } from '@/components/ui/field';
+import { CheckboxField, SelectField, TextField } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
 import { FormPageLayout } from '@/components/ui/form-page-layout';
 import { apiRequest, describeApiError } from '@/lib/api-client';
-import { type BranchCreateValues, branchCreateSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
@@ -22,7 +26,7 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
   const queryClient = useQueryClient();
   const backHref = `/org/${orgSlug}/settings/branches`;
 
-  const form = useZodForm(branchCreateSchema, {
+  const form = useZodForm(branchCreateDrawerSchema, {
     code: '',
     name: '',
     is24Hours: false,
@@ -31,6 +35,10 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
   });
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
+  const [emergencyPhone, setEmergencyPhone] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Jakarta');
+  const [maxDailyGrooming, setMaxDailyGrooming] = useState('');
+  const [maxDailyGroomingError, setMaxDailyGroomingError] = useState<string | undefined>();
   const [region, setRegion] = useState<IndonesiaRegionValue>({ ...EMPTY_INDONESIA_REGION });
   const [coords, setCoords] = useState<GeoPoint | null>(null);
 
@@ -44,15 +52,17 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
   );
 
   const createMutation = useMutation({
-    mutationFn: (v: BranchCreateValues) =>
+    mutationFn: (v: BranchCreateDrawerValues) =>
       apiRequest('/branches', {
         method: 'POST',
         organizationId: orgId,
         body: {
-          code: v.code,
+          ...(v.code.trim() ? { code: v.code.trim().toUpperCase() } : {}),
           name: v.name,
           address: address.trim() || undefined,
           phone: phone.trim() || undefined,
+          emergency_phone: emergencyPhone.trim() || undefined,
+          timezone: timezone || undefined,
           latitude: coords ? coords.lat.toFixed(6) : undefined,
           longitude: coords ? coords.lng.toFixed(6) : undefined,
           province_code: region.province || undefined,
@@ -64,6 +74,8 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
           is_24_hours: v.is24Hours,
           is_emergency_ready: v.isEmergencyReady,
           is_primary: Boolean(v.isPrimary),
+          max_daily_grooming_bookings:
+            maxDailyGrooming.trim() === '' ? null : Number(maxDailyGrooming.trim()),
         },
       }),
     onSuccess: () => {
@@ -80,6 +92,20 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    const rawQuota = maxDailyGrooming.trim();
+    if (rawQuota !== '') {
+      const parsedQuota = Number(rawQuota);
+      if (
+        !/^\d+$/.test(rawQuota) ||
+        !Number.isInteger(parsedQuota) ||
+        parsedQuota < 1 ||
+        parsedQuota > 500
+      ) {
+        setMaxDailyGroomingError('Kuota harian harus berupa bilangan bulat antara 1 sampai 500.');
+        return;
+      }
+    }
+    setMaxDailyGroomingError(undefined);
     const parsed = form.validate();
     if (parsed) createMutation.mutate(parsed);
   }
@@ -95,8 +121,8 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             name="code"
-            label="Kode cabang"
-            placeholder="JKT-SEL"
+            label="Kode cabang (Opsional)"
+            placeholder="Kosongkan untuk otomatis (mis. CBG-MNT-001)"
             className="font-mono uppercase"
             value={form.values.code}
             error={form.errors.code}
@@ -122,12 +148,29 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
+          <SelectField
+            name="timezone"
+            label="Zona waktu cabang"
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            options={[...TIMEZONE_OPTIONS]}
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             name="phone"
             label="Nomor telepon / WhatsApp cabang"
             placeholder="0812xxxxxxxx"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
+          />
+          <TextField
+            name="emergencyPhone"
+            label="Nomor telepon darurat / IGD (Opsional)"
+            placeholder="0811xxxxxxxx"
+            value={emergencyPhone}
+            onChange={(e) => setEmergencyPhone(e.target.value)}
           />
         </div>
 
@@ -146,6 +189,22 @@ export function BranchCreateForm({ orgId, orgSlug }: { orgId: string; orgSlug: s
         />
 
         <div className="space-y-3 border-t border-line pt-4">
+          <TextField
+            type="number"
+            min={1}
+            max={500}
+            step={1}
+            name="maxDailyGrooming"
+            label="Kuota Maksimal Grooming / Hari (Opsional)"
+            placeholder="Kosong = tanpa batas"
+            hint="Batasi jumlah antrean grooming aktif per hari di cabang ini. Kosongkan jika tanpa batas."
+            value={maxDailyGrooming}
+            error={maxDailyGroomingError}
+            onChange={(e) => {
+              setMaxDailyGrooming(e.target.value);
+              if (maxDailyGroomingError) setMaxDailyGroomingError(undefined);
+            }}
+          />
           <CheckboxField
             name="is24Hours"
             label="Buka 24 jam"

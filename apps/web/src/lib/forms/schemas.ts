@@ -162,13 +162,32 @@ export const orgSettingsSchema = z
       .trim()
       .min(2, 'Nama bisnis minimal 2 karakter.')
       .max(150, 'Nama bisnis maksimal 150 karakter.'),
+    timezone: z.string().trim().min(1, 'Pilih zona waktu.').optional(),
+    locale: z.string().trim().min(1, 'Pilih bahasa / locale.').optional(),
+    currencyCode: z.string().trim().min(1, 'Pilih mata uang.').optional(),
     blindStockOpname: z.boolean(),
     isTaxRegistered: z.boolean(),
     taxRegistrationNo: z.string().trim().max(64, 'Nomor registrasi pajak maksimal 64 karakter.'),
   })
-  .refine((v) => !v.isTaxRegistered || v.taxRegistrationNo.length > 0, {
-    path: ['taxRegistrationNo'],
-    message: 'Isi nomor registrasi pajak bila terdaftar PKP.',
+  .superRefine((v, ctx) => {
+    if (!v.isTaxRegistered) return;
+    const trimmed = v.taxRegistrationNo.trim();
+    if (trimmed.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['taxRegistrationNo'],
+        message: 'Isi nomor registrasi pajak (NPWP / NIK) bila terdaftar PKP.',
+      });
+      return;
+    }
+    const stripped = trimmed.replace(/[\s.\-/]/g, '');
+    if (!/^\d{15,16}$/.test(stripped)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['taxRegistrationNo'],
+        message: 'NPWP / NIK harus terdiri dari 15 atau 16 digit angka.',
+      });
+    }
   });
 export type OrgSettingsValues = z.infer<typeof orgSettingsSchema>;
 
@@ -247,6 +266,14 @@ export const staffInviteSchema = z.object({
     .min(2, 'Nama staf minimal 2 karakter.')
     .max(150, 'Nama staf maksimal 150 karakter.'),
   email: emailField,
+  phone: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === '' || /^\d{6,20}$/.test(value.replace(/[\s\-+().]/g, '')),
+      'Nomor telepon harus terdiri dari 6–20 digit angka.',
+    )
+    .optional(),
   branchScopeMode: z.enum(['EXPLICIT', 'ALL_BRANCHES'], {
     errorMap: () => ({ message: 'Pilih cakupan cabang.' }),
   }),

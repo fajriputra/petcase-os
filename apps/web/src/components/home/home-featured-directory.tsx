@@ -5,7 +5,10 @@ import { ArrowRight, Compass, MapPin } from 'lucide-react';
 import Link from 'next/link';
 import { PublicBranchCard } from '@/components/public/public-branch-card';
 import { PublicLocationPill } from '@/components/public/public-location-pill';
-import type { PublicDirectoryBranch } from '@/components/public/public.types';
+import type {
+  DiscoverCityCountItem,
+  PublicDirectoryBranch,
+} from '@/components/public/public.types';
 import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
@@ -41,6 +44,7 @@ export function HomeFeaturedDirectory({
 
   const query = useQuery({
     queryKey: ['public', 'home-featured', activeFilter, coords],
+    staleTime: 10_000,
     queryFn: async () => {
       const qs = new URLSearchParams();
       if (activeFilter === 'emergency') qs.set('emergency_only', 'true');
@@ -55,7 +59,27 @@ export function HomeFeaturedDirectory({
     },
   });
 
+  const regionsQuery = useQuery({
+    queryKey: ['public', 'regions', 'home-cities'],
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    queryFn: async () =>
+      (await apiRequest<{ city_counts?: DiscoverCityCountItem[] }>('/public/regions')).data,
+  });
+
   const branches = (query.data ?? []).slice(0, 6);
+  const activeCityItems =
+    regionsQuery.data?.city_counts && regionsQuery.data.city_counts.length > 0
+      ? regionsQuery.data.city_counts.slice(0, 12).map((item) => ({
+          city: item.city,
+          slug: item.slug || slugifyCity(item.city),
+          count: item.count,
+        }))
+      : POPULAR_INDONESIAN_CITIES.slice(0, 12).map((cityName) => ({
+          city: cityName,
+          slug: slugifyCity(cityName),
+          count: null as number | null,
+        }));
 
   return (
     <section id="mitra-terdekat" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
@@ -124,6 +148,7 @@ export function HomeFeaturedDirectory({
           </div>
         ) : branches.length === 0 ? (
           <EmptyState
+            framed
             icon={<Compass className="h-5 w-5" aria-hidden="true" />}
             title="Belum ada mitra pada kategori ini"
             description="Coba pilih kategori lain atau buka halaman direktori lengkap untuk mencari di semua kota."
@@ -162,13 +187,18 @@ export function HomeFeaturedDirectory({
           </Link>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          {POPULAR_INDONESIAN_CITIES.slice(0, 12).map((cityName) => (
+          {activeCityItems.map((item) => (
             <Link
-              key={cityName}
-              href={`/discover/${slugifyCity(cityName)}`}
-              className="touch-press rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-forest-600 hover:bg-white hover:text-ink"
+              key={item.slug}
+              href={`/discover/${item.slug}`}
+              className="touch-press inline-flex items-center gap-1.5 rounded-lg border border-line bg-paper/50 px-3 py-1.5 text-xs font-medium text-ink-soft transition-colors hover:border-forest-600 hover:bg-white hover:text-ink"
             >
-              {cityName}
+              <span>{item.city}</span>
+              {typeof item.count === 'number' && item.count > 0 && (
+                <span className="rounded bg-white/90 px-1.5 py-0.5 font-mono text-[10px] text-forest-800">
+                  {item.count}
+                </span>
+              )}
             </Link>
           ))}
         </div>

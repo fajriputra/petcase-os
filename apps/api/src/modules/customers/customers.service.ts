@@ -100,6 +100,19 @@ export class CustomersService {
         params.push(query.is_active === 'true');
       }
 
+      if (query.has_pets === 'true' || query.has_pets === '1') {
+        conditions.push(
+          `EXISTS (
+            SELECT 1 FROM pet_owners po
+            JOIN pets p ON p.id = po.pet_id AND p.organization_id = po.organization_id
+            WHERE po.organization_id = c.organization_id
+              AND po.customer_id = c.id
+              AND po.valid_until IS NULL
+              AND p.deleted_at IS NULL
+          )`,
+        );
+      }
+
       if (query.search?.trim()) {
         const like = `%${query.search.trim()}%`;
         conditions.push(

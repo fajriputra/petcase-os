@@ -14,6 +14,7 @@ export interface RoomView {
   ward_id: string;
   code: string;
   name: string;
+  max_beds: number | null;
   is_active: boolean;
   beds: BedView[];
 }
@@ -25,6 +26,7 @@ export interface WardView {
   code: string;
   name: string;
   is_isolation: boolean;
+  max_rooms: number | null;
   is_active: boolean;
   rooms: RoomView[];
 }
@@ -119,6 +121,9 @@ export interface AdmissionView {
   active_bed_code?: string | null;
   active_ward_id?: string | null;
   active_ward_name?: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   created_at: string;
   updated_at: string;
   bed_assignments?: BedAssignmentView[];
@@ -151,6 +156,9 @@ export interface EmergencyCaseView {
   chief_complaint: string;
   acuity_level: string;
   status: string;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   created_at: string;
   updated_at: string;
   triages?: TriageAssessmentView[];
@@ -163,6 +171,7 @@ export interface ListWardsQueryRow {
   code: string;
   name: string;
   is_isolation: boolean;
+  max_rooms: number | null;
   is_active: boolean;
 }
 
@@ -171,6 +180,7 @@ export interface ListWardsQueryRow2 {
   ward_id: string;
   code: string;
   name: string;
+  max_beds: number | null;
   is_active: boolean;
 }
 
@@ -188,12 +198,87 @@ export interface CreateRoomQueryRow {
   id: string;
 }
 
+export interface ParentWardCapacityRow {
+  id: string;
+  code: string;
+  max_rooms: number | null;
+}
+
+export interface ParentRoomCapacityRow {
+  id: string;
+  code: string;
+  max_beds: number | null;
+}
+
+export interface FacilityCountRow {
+  count: number;
+}
+
+export interface ExistsFlagRow {
+  exists_flag: number;
+}
+
+export interface DuplicateFacilityNameCodeRow {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface DuplicateBedCodeRow {
+  id: string;
+  code: string;
+}
+
+export interface LockRoomForUpdateQueryRow {
+  id: string;
+  ward_id: string;
+}
+
+export interface LockBedForUpdateQueryRow {
+  id: string;
+  room_id: string;
+  has_active_assignment: boolean;
+}
+
+export interface LockAdmissionForMutationRow {
+  id: string;
+  pet_id: string;
+  status: string;
+  version: number;
+}
+
+export interface CheckAdmissionDependenciesRow {
+  has_clinical_dependencies: boolean;
+  has_monitorings: boolean;
+  has_handovers: boolean;
+  has_icu_logs: boolean;
+  has_active_invoice: boolean;
+}
+
+export interface LockEmergencyCaseRow {
+  id: string;
+  pet_id: string;
+  pet_name: string;
+  status: string;
+}
+
 export interface CreateBedQueryRow {
   id: string;
   room_id: string;
   code: string;
   daily_rate: string | null;
   is_active: boolean;
+}
+
+export interface FacilityOccupancyCheckRow {
+  has_active_occupancy: boolean;
+  has_any_assignment: boolean;
+}
+
+export interface LockBedForDeleteQueryRow {
+  id: string;
+  has_active_assignment: boolean;
+  has_any_assignment: boolean;
 }
 
 export interface ListAdmissionsQueryRow {
@@ -213,6 +298,9 @@ export interface ListAdmissionsQueryRow {
   active_bed_code: string | null;
   active_ward_id: string | null;
   active_ward_name: string | null;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -230,6 +318,9 @@ export interface GetAdmissionInTxQueryRow {
   discharged_at: Date | null;
   reason: string | null;
   version: number;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -343,6 +434,9 @@ export interface ListEmergencyCasesQueryRow {
   chief_complaint: string;
   acuity_level: string;
   status: string;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -374,4 +468,10 @@ export interface CreateEmergencyCaseQueryRow2 {
   status: string;
   created_at: Date;
   updated_at: Date;
+}
+
+export interface UpdateEmergencyCaseQueryRow extends CreateEmergencyCaseQueryRow2 {
+  invoice_id: string | null;
+  invoice_number: string | null;
+  invoice_status: string | null;
 }

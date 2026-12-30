@@ -96,6 +96,7 @@ export interface ReceivePurchaseOrderQueryRow {
 export interface ReceivePurchaseOrderQueryRow2 {
   id: string;
   branch_id: string | null;
+  warehouse_type?: string;
 }
 
 export interface ReceivePurchaseOrderQueryRow3 {
@@ -108,6 +109,9 @@ export interface ReceivePurchaseOrderQueryRow4 {
   product_variant_id: string;
   unit_cost: string;
   exceeds: boolean;
+  product_name: string;
+  track_batch: boolean;
+  track_expiry: boolean;
 }
 
 export interface ReceivePurchaseOrderQueryRow5 {

@@ -13,7 +13,9 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
+import { DEFAULT_HOME_HERO_CONTENT } from '@/components/platform/platform-console.constants';
 import { Button } from '@/components/ui/button';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { cn } from '@/lib/cn';
 import { HOME_CATEGORY_SHORTCUTS } from './home.constants';
 
@@ -31,6 +33,8 @@ export function HomeHeroSection({
   onRequestGps: () => void;
 }) {
   const router = useRouter();
+  const siteConfig = usePublicSiteConfig();
+  const hero = siteConfig.data?.home_hero ?? DEFAULT_HOME_HERO_CONTENT;
   const [searchQuery, setSearchQuery] = useState('');
   const [cityQuery, setCityQuery] = useState('');
 
@@ -52,17 +56,15 @@ export function HomeHeroSection({
             <div>
               <div className="inline-flex items-center gap-2 rounded-full border border-clay-500/30 bg-clay-50 px-3 py-1 text-[11px] font-semibold text-clay-600 sm:px-3.5 sm:text-xs">
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Pawsnora · Ekosistem Digital Perawatan Hewan Indonesia</span>
+                <span>{hero.eyebrow || DEFAULT_HOME_HERO_CONTENT.eyebrow}</span>
               </div>
 
               <h1 className="mt-4 font-display text-[30px] leading-[1.1] tracking-tight text-ink sm:mt-5 sm:text-[46px] lg:text-[52px]">
-                Temukan layanan hewan terpercaya, atau jalankan bisnis pet care lebih presisi.
+                {hero.headline || DEFAULT_HOME_HERO_CONTENT.headline}
               </h1>
 
               <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-ink-soft sm:text-base">
-                Menghubungkan pemilik hewan dengan klinik, IGD 24 jam, petshop, grooming, dan pet
-                hotel terdekat—sekaligus menghadirkan sistem operasional multi-cabang hingga rumah
-                sakit hewan.
+                {hero.subheadline || DEFAULT_HOME_HERO_CONTENT.subheadline}
               </p>
 
               {/* Bilah Pencarian Direktori */}
@@ -129,7 +131,9 @@ export function HomeHeroSection({
                     <HeartHandshake className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div>
-                    <p className="text-sm font-semibold text-ink">Pemilik Hewan</p>
+                    <p className="text-sm font-semibold text-ink">
+                      {hero.secondary_cta_label || DEFAULT_HOME_HERO_CONTENT.secondary_cta_label}
+                    </p>
                     <p className="text-xs text-ink-soft">Buku vaksin, booking &amp; belanja</p>
                   </div>
                 </div>
@@ -148,7 +152,9 @@ export function HomeHeroSection({
                     <Building2 className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div>
-                    <p className="text-sm font-semibold text-ink">Pelaku Usaha Pet Care</p>
+                    <p className="text-sm font-semibold text-ink">
+                      {hero.primary_cta_label || DEFAULT_HOME_HERO_CONTENT.primary_cta_label}
+                    </p>
                     <p className="text-xs text-ink-soft">Uji coba gratis 14 hari · Multi-cabang</p>
                   </div>
                 </div>
@@ -215,7 +221,7 @@ export function HomeHeroSection({
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-paper/15 pt-4 text-xs text-paper/75">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-forest-200" aria-hidden="true" />
-                <span>Isolasi Tenant & Kepatuhan UU PDP</span>
+                <span>{hero.trust_note || DEFAULT_HOME_HERO_CONTENT.trust_note}</span>
               </span>
               <span className="font-mono text-[11px] text-forest-200">WIB · WITA · WIT</span>
             </div>

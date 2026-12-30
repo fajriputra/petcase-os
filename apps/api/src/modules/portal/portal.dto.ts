@@ -4,11 +4,20 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+
+export class RequestPhoneLinkOtpDto {
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
+  @MaxLength(32)
+  phone!: string;
+}
 
 export class LinkPhoneDto {
   @IsString()
@@ -16,6 +25,11 @@ export class LinkPhoneDto {
   @MinLength(6)
   @MaxLength(32)
   phone!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{6}$/, { message: 'Kode OTP telepon harus terdiri dari 6 digit angka.' })
+  otp_code?: string;
 }
 
 export class CreatePortalReviewDto {

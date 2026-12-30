@@ -2,24 +2,34 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, MailCheck } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { AuthShell } from '@/components/auth/auth-shell';
 import { AuthSocialPasskeyPanel } from '@/components/auth/auth-social-passkey-panel';
 import type { LoginResponse } from '@/components/auth/auth.types';
-import { LoginDemoAccountsPanel } from '@/components/auth/login-demo-accounts-panel';
 import { LoginMfaForm } from '@/components/auth/login-mfa-form';
 import { LoginOtpSection } from '@/components/public/login-otp-section';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { PasswordField, TextField } from '@/components/ui/field';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
-import { DEV_DEMO_PASSWORD } from '@/lib/dev-demo-accounts';
 import { getWebEnv } from '@/lib/env';
 import { loginSchema, mfaSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
+
+const LoginDemoAccountsPanel =
+  process.env.NODE_ENV === 'development'
+    ? dynamic(
+        () =>
+          import('@/components/auth/login-demo-accounts-panel').then(
+            (mod) => mod.LoginDemoAccountsPanel,
+          ),
+        { ssr: false },
+      )
+    : null;
 
 export function LoginForm() {
   const router = useRouter();
@@ -43,7 +53,8 @@ export function LoginForm() {
     setIsHydrated(true);
   }, []);
 
-  const showDemo = getWebEnv().NEXT_PUBLIC_APP_ENV === 'development';
+  const showDemo =
+    process.env.NODE_ENV === 'development' && getWebEnv().NEXT_PUBLIC_APP_ENV === 'development';
 
   const loginMutation = useMutation({
     mutationFn: (input: { email: string; password: string }) =>
@@ -145,7 +156,9 @@ export function LoginForm() {
     }
   }
 
-  function fillDemo(email: string) {
+  async function fillDemo(email: string) {
+    if (process.env.NODE_ENV !== 'development') return;
+    const { DEV_DEMO_PASSWORD } = await import('@/lib/dev-demo-accounts');
     loginForm.setValue('email', email);
     loginForm.setValue('password', DEV_DEMO_PASSWORD);
     setFormError(null);
@@ -310,7 +323,9 @@ export function LoginForm() {
           </Link>
         </p>
 
-        {showDemo && <LoginDemoAccountsPanel onSelectEmail={fillDemo} />}
+        {showDemo && LoginDemoAccountsPanel && (
+          <LoginDemoAccountsPanel onSelectEmail={(email) => void fillDemo(email)} />
+        )}
       </div>
     </AuthShell>
   );

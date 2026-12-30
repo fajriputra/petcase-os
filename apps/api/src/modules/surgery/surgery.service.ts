@@ -10,10 +10,12 @@ import {
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { toIso, toIsoOrNull } from '../../common/utils/format.util';
+import { getPgErrorInfo } from '../../common/utils/pg-error.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CalendarSyncService } from '../calendar/calendar-sync.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { SURGERY_STATUSES } from './surgery.constants';
 import type {
   CreateAnesthesiaObservationDto,
   CreateAnesthesiaRecordDto,
@@ -24,6 +26,7 @@ import type {
   RecordSurgeryMaterialDto,
   SetSurgeryTeamDto,
   SurgeryVersionDto,
+  UpdateSurgeryDto,
 } from './surgery.dto';
 import type {
   AddAnesthesiaObservationQueryRow,
@@ -44,6 +47,7 @@ import type {
   SetTeamQueryRow,
   SurgeryBatchSafetyRow,
   SurgeryChecklistView,
+  SurgeryDeleteDependenciesRow,
   SurgeryMaterialUsageView,
   SurgeryTeamMemberView,
   SurgeryVariantPolicyRow,
@@ -61,12 +65,15 @@ import {
   ADD_RECOVERY_RECORD_UPDATE_SURGERIES_SQL,
   ADD_SURGICAL_NOTE_INSERT_SURGICAL_NOTES_SQL,
   CANCEL_SURGERY_UPDATE_SURGERIES_SQL,
+  CHECK_SURGERY_DELETE_DEPENDENCIES_SQL,
   COMPLETE_SURGERY_UPDATE_ANESTHESIA_RECORDS_SQL,
   COMPLETE_SURGERY_UPDATE_FILE_ASSETS_SQL,
   COMPLETE_SURGERY_UPDATE_SURGERIES_SQL,
   COMPLETE_SURGERY_UPDATE_SURGICAL_NOTES_SQL,
   CREATE_SURGERY_INSERT_SURGERIES_SQL,
   CREATE_SURGERY_SELECT_PETS_SQL,
+  DELETE_SURGERY_CHECKLISTS_SQL,
+  DELETE_SURGERY_SQL,
   GET_SURGERY_IN_TX_SELECT_ANESTHESIA_OBSERVATIONS_SQL,
   GET_SURGERY_IN_TX_SELECT_ANESTHESIA_RECORDS_SQL,
   GET_SURGERY_IN_TX_SELECT_CONSENTS_SQL,
@@ -86,7 +93,12 @@ import {
   SET_TEAM_INSERT_SURGERY_TEAM_MEMBERS_SQL,
   START_SURGERY_SELECT_SURGERY_CHECKLISTS_SQL,
   START_SURGERY_UPDATE_SURGERIES_SQL,
+  VALIDATE_ADMISSION_FOR_PET_IN_BRANCH_SQL,
+  VALIDATE_ENCOUNTER_FOR_PET_IN_BRANCH_SQL,
+  VALIDATE_OPERATING_ROOM_IN_BRANCH_SQL,
+  VALIDATE_ORG_ACTIVE_MEMBERS_BY_IDS_SQL,
   buildListSurgeriesSELECTSurgeriesSql,
+  buildUpdateSurgerySql,
 } from './surgery.queries';
 
 @Injectable()
@@ -127,11 +139,19 @@ export class SurgeryService {
     query: { status?: string; pet_id?: string; page?: string; page_size?: string },
   ): Promise<SurgeryView[] | EnvelopedPayload<SurgeryView[]>> {
     const { orgId, branchId } = this.requireOrgBranch(auth);
+    const status = query.status?.trim();
+    if (status && !(SURGERY_STATUSES as readonly string[]).includes(status)) {
+      throw new DomainException({
+        status: HttpStatus.BAD_REQUEST,
+        code: 'VALIDATION_ERROR',
+        message: 'Filter status pembedahan tidak valid.',
+      });
+    }
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const clauses = ['s.organization_id = $1', 's.branch_id = $2'];
       const params: unknown[] = [orgId, branchId];
-      if (query.status) {
-        params.push(query.status);
+      if (status) {
+        params.push(status);
         clauses.push(`s.status = $${params.length}::"SurgeryStatus"`);
       }
       if (query.pet_id) {
@@ -150,6 +170,9 @@ export class SurgeryService {
 
       const items = rows.map((r) => ({
         ...r,
+        invoice_id: r.invoice_id ?? null,
+        invoice_number: r.invoice_number ?? null,
+        invoice_status: r.invoice_status ?? null,
         scheduled_at: toIsoOrNull(r.scheduled_at),
         started_at: toIsoOrNull(r.started_at),
         completed_at: toIsoOrNull(r.completed_at),
@@ -158,6 +181,27 @@ export class SurgeryService {
       }));
       return wrapOptionalPagination(items, meta);
     });
+  }
+
+  private async validateOperatingRoomInBranch(
+    client: PoolClient,
+    orgId: string,
+    branchId: string,
+    operatingRoomId: string,
+  ): Promise<void> {
+    const roomRes = await client.query<{ id: string }>(VALIDATE_OPERATING_ROOM_IN_BRANCH_SQL, [
+      operatingRoomId,
+      orgId,
+      branchId,
+    ]);
+    if (roomRes.rows.length === 0) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'BUSINESS_RULE_VIOLATION',
+        subCode: 'INACTIVE_FACILITY_RESOURCE',
+        message: 'Ruang operasi tidak ditemukan, tidak aktif, atau bukan milik cabang ini.',
+      });
+    }
   }
 
   async createSurgery(
@@ -179,19 +223,67 @@ export class SurgeryService {
         });
       }
 
+      if (dto.operating_room_id) {
+        await this.validateOperatingRoomInBranch(client, orgId, branchId, dto.operating_room_id);
+      }
+
+      if (dto.encounter_id) {
+        const encRes = await client.query<CreateSurgeryQueryRow>(
+          VALIDATE_ENCOUNTER_FOR_PET_IN_BRANCH_SQL,
+          [dto.encounter_id, orgId, branchId, dto.pet_id],
+        );
+        if (encRes.rows.length === 0) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message:
+              'Kunjungan klinis tidak ditemukan atau tidak sesuai dengan pasien dan cabang aktif.',
+          });
+        }
+      }
+
+      if (dto.admission_id) {
+        const admRes = await client.query<CreateSurgeryQueryRow>(
+          VALIDATE_ADMISSION_FOR_PET_IN_BRANCH_SQL,
+          [dto.admission_id, orgId, branchId, dto.pet_id],
+        );
+        if (admRes.rows.length === 0) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message:
+              'Sesi rawat inap tidak ditemukan atau tidak sesuai dengan pasien dan cabang aktif.',
+          });
+        }
+      }
+
       const initialStatus = dto.scheduled_at ? 'SCHEDULED' : 'REQUESTED';
-      const ins = await client.query<CreateSurgeryQueryRow>(CREATE_SURGERY_INSERT_SURGERIES_SQL, [
-        orgId,
-        branchId,
-        dto.pet_id,
-        dto.encounter_id ?? null,
-        dto.admission_id ?? null,
-        dto.operating_room_id ?? null,
-        initialStatus,
-        dto.procedure_name.trim(),
-        dto.scheduled_at ?? null,
-        dto.notes ?? null,
-      ]);
+      let ins;
+      try {
+        ins = await client.query<CreateSurgeryQueryRow>(CREATE_SURGERY_INSERT_SURGERIES_SQL, [
+          orgId,
+          branchId,
+          dto.pet_id,
+          dto.encounter_id ?? null,
+          dto.admission_id ?? null,
+          dto.operating_room_id ?? null,
+          initialStatus,
+          dto.procedure_name.trim(),
+          dto.scheduled_at ?? null,
+          dto.notes ?? null,
+        ]);
+      } catch (err) {
+        if (getPgErrorInfo(err).code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'INACTIVE_FACILITY_RESOURCE',
+            message:
+              'Referensi ruang operasi, kunjungan, atau rawat inap tidak valid untuk cabang ini.',
+          });
+        }
+        throw err;
+      }
 
       const surgeryId = ins.rows[0]!.id;
       await this.audit.recordInTx(client, {
@@ -212,6 +304,202 @@ export class SurgeryService {
       this.calendarSync.dispatchSurgeryBestEffort(orgId, created.id, 'UPSERT');
     }
     return created;
+  }
+
+  async updateSurgery(
+    auth: AuthContext,
+    surgeryId: string,
+    dto: UpdateSurgeryDto,
+    correlationId: string,
+  ): Promise<SurgeryView> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+
+    const effectiveScheduledAt =
+      dto.scheduled_at !== undefined ? dto.scheduled_at : dto.scheduled_start_at;
+    const effectiveNotes = dto.notes !== undefined ? dto.notes : dto.anesthesia_plan;
+
+    if (effectiveScheduledAt && dto.scheduled_end_at) {
+      const startMs = new Date(effectiveScheduledAt).getTime();
+      const endMs = new Date(dto.scheduled_end_at).getTime();
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs <= startMs) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_TIME_RANGE',
+          message: 'Waktu selesai jadwal bedah harus lebih besar dari waktu mulai.',
+        });
+      }
+    }
+
+    const updated = await this.prisma.withTenantTransaction(orgId, async (client) => {
+      const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      if (!['REQUESTED', 'SCHEDULED', 'PREPARATION'].includes(cur.status)) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          subCode: 'INVALID_STATE_TRANSITION',
+          message: `Pembedahan berstatus ${cur.status} tidak dapat diubah setelah tindakan dimulai.`,
+        });
+      }
+      if (cur.version !== dto.version) {
+        throw new DomainException({
+          status: HttpStatus.CONFLICT,
+          code: 'OPTIMISTIC_LOCK_CONFLICT',
+          subCode: 'STALE_VERSION',
+          message: 'Data pembedahan telah berubah. Muat ulang terlebih dahulu.',
+        });
+      }
+
+      const sets = ['version = version + 1', 'updated_at = NOW()'];
+      const vals: unknown[] = [surgeryId, orgId, branchId];
+      let idx = 4;
+
+      if (dto.procedure_name !== undefined) {
+        sets.push(`procedure_name = $${idx++}`);
+        vals.push(dto.procedure_name.trim());
+      }
+      if (effectiveScheduledAt !== undefined) {
+        sets.push(`scheduled_at = $${idx++}::timestamptz`);
+        vals.push(effectiveScheduledAt);
+        if (cur.status === 'REQUESTED' && effectiveScheduledAt !== null) {
+          sets.push(`status = 'SCHEDULED'::"SurgeryStatus"`);
+        }
+      }
+      if (effectiveNotes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        vals.push(effectiveNotes?.trim() || null);
+      }
+      if (dto.operating_room_id !== undefined) {
+        if (dto.operating_room_id) {
+          await this.validateOperatingRoomInBranch(client, orgId, branchId, dto.operating_room_id);
+        }
+        sets.push(`operating_room_id = $${idx++}`);
+        vals.push(dto.operating_room_id);
+      }
+
+      try {
+        await client.query(buildUpdateSurgerySql(sets.join(', ')), vals);
+      } catch (err) {
+        if (getPgErrorInfo(err).code === '23503') {
+          throw new DomainException({
+            status: HttpStatus.UNPROCESSABLE_ENTITY,
+            code: 'BUSINESS_RULE_VIOLATION',
+            subCode: 'INACTIVE_FACILITY_RESOURCE',
+            message: 'Ruang operasi tidak ditemukan, tidak aktif, atau bukan milik cabang ini.',
+          });
+        }
+        throw err;
+      }
+
+      await this.audit.recordInTx(client, {
+        organizationId: orgId,
+        branchId,
+        actorUserId: auth.userId,
+        action: 'surgery.updated',
+        resourceType: 'Surgery',
+        resourceId: surgeryId,
+        correlationId,
+        metadata: {
+          procedure_name: dto.procedure_name?.trim() ?? undefined,
+          scheduled_end_at: dto.scheduled_end_at ?? undefined,
+        },
+      });
+
+      return this.getSurgeryInTx(client, orgId, surgeryId);
+    });
+
+    if (updated.scheduled_at) {
+      this.calendarSync.dispatchSurgeryBestEffort(orgId, updated.id, 'UPSERT');
+    }
+    return updated;
+  }
+
+  async deleteSurgery(
+    auth: AuthContext,
+    surgeryId: string,
+    correlationId: string,
+  ): Promise<{ deleted: true; id: string }> {
+    const { orgId, branchId } = this.requireOrgBranch(auth);
+    const { result, cancelCalendarPayload } = await this.prisma.withTenantTransaction(
+      orgId,
+      async (client) => {
+        const res = await client.query<LockMutableSurgeryQueryRow>(
+          LOCK_MUTABLE_SURGERY_SELECT_SURGERIES_SQL,
+          [surgeryId, orgId, branchId],
+        );
+        const cur = res.rows[0];
+        if (!cur) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Data pembedahan tidak ditemukan pada cabang ini.',
+          });
+        }
+
+        if (!['REQUESTED', 'SCHEDULED', 'PREPARATION'].includes(cur.status)) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message:
+              'Tindakan bedah yang sudah berjalan atau selesai tidak dapat dihapus karena merupakan bagian dari rekam medis permanen.',
+          });
+        }
+
+        const depRes = await client.query<SurgeryDeleteDependenciesRow>(
+          CHECK_SURGERY_DELETE_DEPENDENCIES_SQL,
+          [orgId, surgeryId],
+        );
+        const deps = depRes.rows[0];
+        if (deps?.has_anesthesia || deps?.has_notes || deps?.has_recovery) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message:
+              'Tindakan bedah yang sudah berjalan atau selesai tidak dapat dihapus karena merupakan bagian dari rekam medis permanen.',
+          });
+        }
+        if (deps?.has_materials || deps?.has_consents) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            subCode: 'INVALID_STATE_TRANSITION',
+            message:
+              'Tindakan bedah yang sudah memiliki catatan pemakaian material atau persetujuan tindakan tidak dapat dihapus karena merupakan bagian dari rekam medis permanen.',
+          });
+        }
+
+        const cancelPayload = await this.calendarSync
+          .prepareSurgeryCancelPayloadInTx(client, orgId, surgeryId)
+          .catch(() => null);
+
+        await client.query(SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL, [orgId, surgeryId]);
+        await client.query(DELETE_SURGERY_CHECKLISTS_SQL, [orgId, surgeryId]);
+        await client.query(DELETE_SURGERY_SQL, [orgId, surgeryId, branchId]);
+
+        await this.audit.recordInTx(client, {
+          organizationId: orgId,
+          branchId,
+          actorUserId: auth.userId,
+          action: 'surgery.deleted',
+          resourceType: 'Surgery',
+          resourceId: surgeryId,
+          correlationId,
+          metadata: { pet_id: cur.pet_id, previous_status: cur.status },
+        });
+
+        return {
+          result: { deleted: true as const, id: surgeryId },
+          cancelCalendarPayload: cancelPayload,
+        };
+      },
+    );
+
+    if (cancelCalendarPayload) {
+      this.calendarSync.dispatchPrebuiltEventBestEffort(cancelCalendarPayload);
+    }
+    return result;
   }
 
   async getSurgery(
@@ -303,6 +591,9 @@ export class SurgeryService {
 
     return {
       ...row,
+      invoice_id: row.invoice_id ?? null,
+      invoice_number: row.invoice_number ?? null,
+      invoice_status: row.invoice_status ?? null,
       scheduled_at: toIsoOrNull(row.scheduled_at),
       started_at: toIsoOrNull(row.started_at),
       completed_at: toIsoOrNull(row.completed_at),
@@ -374,6 +665,24 @@ export class SurgeryService {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     const teamMembers = await this.prisma.withTenantTransaction(orgId, async (client) => {
       await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+
+      const uniqueUserIds = [...new Set(dto.members.map((m) => m.user_id))];
+      const memberRes = await client.query<{ user_id: string }>(
+        VALIDATE_ORG_ACTIVE_MEMBERS_BY_IDS_SQL,
+        [orgId, uniqueUserIds],
+      );
+      const activeUserIds = new Set(memberRes.rows.map((r) => r.user_id));
+      for (const uid of uniqueUserIds) {
+        if (!activeUserIds.has(uid)) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message:
+              'Salah satu anggota tim bedah tidak ditemukan sebagai staf aktif pada organisasi ini.',
+          });
+        }
+      }
+
       await client.query(SET_TEAM_DELETE_SURGERY_TEAM_MEMBERS_SQL, [orgId, surgeryId]);
 
       const inserted: SurgeryTeamMemberView[] = [];
@@ -415,6 +724,21 @@ export class SurgeryService {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const cur = await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+
+      if (dto.phase === 'PRE_OP') {
+        const preOpRes = await client.query<GetSurgeryInTxQueryRow7>(
+          START_SURGERY_SELECT_SURGERY_CHECKLISTS_SQL,
+          [orgId, surgeryId],
+        );
+        if (Number(preOpRes.rows[0]?.cnt ?? 0) > 0) {
+          throw new DomainException({
+            status: HttpStatus.CONFLICT,
+            code: 'CONFLICT',
+            message: 'Daftar periksa Pra-Operasi sudah dilengkapi untuk tindakan ini.',
+          });
+        }
+      }
+
       const ins = await client.query<GetSurgeryInTxQueryRow2>(
         ADD_CHECKLIST_INSERT_SURGERY_CHECKLISTS_SQL,
         [orgId, surgeryId, dto.phase, JSON.stringify(dto.items_json), auth.userId],
@@ -514,6 +838,19 @@ export class SurgeryService {
     const { orgId, branchId } = this.requireOrgBranch(auth);
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       await this.lockMutableSurgery(client, orgId, branchId, surgeryId);
+      if (dto.clinician_user_id) {
+        const memberRes = await client.query<{ user_id: string }>(
+          VALIDATE_ORG_ACTIVE_MEMBERS_BY_IDS_SQL,
+          [orgId, [dto.clinician_user_id]],
+        );
+        if (memberRes.rows.length === 0) {
+          throw new DomainException({
+            status: HttpStatus.NOT_FOUND,
+            code: 'RESOURCE_NOT_FOUND',
+            message: 'Dokter anestesi tidak ditemukan sebagai staf aktif pada organisasi ini.',
+          });
+        }
+      }
       const ins = await client.query<GetSurgeryInTxQueryRow3>(
         ADD_ANESTHESIA_RECORD_INSERT_ANESTHESIA_RECORDS_SQL,
         [

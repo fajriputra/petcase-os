@@ -13,16 +13,38 @@ export interface CashSessionItem {
   version: number;
 }
 
+export interface InvoiceLineItem {
+  id: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  discount_amount: string;
+  tax_amount: string;
+  line_total: string;
+}
+
 export interface InvoiceListItem {
   id: string;
   invoice_number: string;
+  org_name?: string | null;
+  branch_name?: string | null;
+  branch_code?: string | null;
+  branch_address?: string | null;
+  branch_phone?: string | null;
   customer_name: string | null;
+  cashier_name?: string | null;
+  payment_method?: string | null;
+  voucher_code?: string | null;
   currency_code: string;
+  subtotal?: string;
+  tax_total?: string;
+  discount_total?: string;
   grand_total: string;
   amount_paid: string;
   amount_credited: string;
   status: string;
   version: number;
+  lines?: InvoiceLineItem[];
   created_at: string;
 }
 
@@ -37,6 +59,8 @@ export interface ExpenseListItem {
   amount: string;
   incurred_date: string;
   vendor_name: string | null;
+  journal_entry_number?: string | null;
+  is_posted_to_gl?: boolean;
 }
 
 export interface PromoVoucherItem {
@@ -47,6 +71,7 @@ export interface PromoVoucherItem {
   name: string;
   discount_type: string;
   discount_value: string;
+  max_discount_amount?: string | null;
   min_order_amount?: string | null;
   usage_limit_total: number | null;
   usage_limit_per_customer?: number | null;
@@ -81,14 +106,27 @@ export interface CartRow {
   price: string;
   qty: number;
   maxStock?: number | null;
+  taxRateId?: string | null;
 }
 
 export interface CompletedSaleReceipt {
   id: string;
   sale_number: string;
+  org_name?: string | null;
+  branch_name?: string | null;
+  branch_code?: string | null;
+  branch_address?: string | null;
+  branch_phone?: string | null;
+  cashier_name?: string | null;
+  customer_name?: string | null;
+  payment_method?: string | null;
+  voucher_code?: string | null;
   subtotal: string;
   discount_total: string;
+  tax_total?: string | null;
   grand_total: string;
+  cash_received?: string | null;
+  change_amount?: string | null;
   completed_at: string;
   lines: {
     id: string;
@@ -97,6 +135,15 @@ export interface CompletedSaleReceipt {
     unit_price: string;
     line_total: string;
   }[];
+}
+
+export interface AppliedVoucherInfo {
+  voucher_id: string;
+  code: string;
+  name?: string;
+  discount_type?: string;
+  discount_value?: string;
+  discount_applied: string;
 }
 
 export interface ExpenseCategoryOption {
@@ -118,6 +165,17 @@ export interface InvoicesPanelProps {
   branchId: string | undefined;
   canManage: boolean;
   canVoid: boolean;
+  canRecordPayment?: boolean;
+}
+
+export type InvoicePaymentMethod = 'CASH' | 'QRIS' | 'CARD' | 'BANK_TRANSFER' | 'EWALLET';
+
+export interface InvoicePaymentDrawerProps {
+  invoice: InvoiceListItem | null;
+  orgId: string;
+  branchId: string | undefined;
+  onClose: () => void;
+  onPaid: () => Promise<void>;
 }
 
 export interface PosPaymentOption {
@@ -150,6 +208,7 @@ export interface MemberQrLookup {
 export interface PosCheckoutPanelProps {
   orgId: string;
   branchId: string | undefined;
+  canUseLoyalty?: boolean;
 }
 
 export interface PosReceiptPanelProps {
