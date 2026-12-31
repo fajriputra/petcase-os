@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { PageTransition } from '@/components/motion/page-transition';
+import { GlobalNotificationsBell } from '@/components/notifications/global-notifications-bell';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/feedback';
 import { Wordmark } from '@/components/ui/logo';
@@ -325,19 +326,27 @@ export function PlatformShell({
         ref={contentScrollRef}
         className="flex min-w-0 flex-col lg:h-dvh lg:overflow-y-auto print:h-auto print:overflow-visible"
       >
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2.5 border-b border-line/80 bg-paper/90 px-3.5 backdrop-blur-md sm:px-8 lg:hidden print:hidden">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2.5 border-b border-line/80 bg-paper/90 px-3.5 backdrop-blur-md sm:px-7 lg:h-16 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Buka menu"
-              className="touch-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-soft shadow-xs hover:bg-paper-deep"
+              className="touch-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-soft shadow-xs hover:bg-paper-deep lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="truncate text-sm font-semibold text-ink">Konsol Pemilik SaaS</span>
+            <span className="truncate text-sm font-semibold text-ink lg:hidden">
+              Konsol Pemilik SaaS
+            </span>
+            <span className="hidden truncate text-xs font-medium text-ink-mute lg:inline">
+              Konsol Pemilik SaaS · {title}
+            </span>
           </div>
-          <Badge tone="forest">Platform Admin</Badge>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <GlobalNotificationsBell isAuthenticated />
+            <Badge tone="forest">Platform Admin</Badge>
+          </div>
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-3.5 py-5 pb-24 sm:px-7 sm:py-7 lg:pb-8">

@@ -242,7 +242,7 @@ export const LIST_PET_PARENT_ARTICLES_SQL = `
 `;
 
 export const FIND_USER_BASIC_AND_VERIFICATION_SQL = `
-  SELECT id, full_name, email, email_verified_at, principal_type::text AS principal_type
+  SELECT id, full_name, email, email_verified_at, community_handle, principal_type::text AS principal_type
   FROM users
   WHERE id = $1::uuid
   LIMIT 1

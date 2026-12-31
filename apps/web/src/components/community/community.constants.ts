@@ -1,3 +1,4 @@
+import { SOCIAL_NOTIFICATION_LABELS } from '@/lib/social-notifications.constants';
 import type {
   CommunityCaseStatus,
   CommunityCategory,
@@ -253,13 +254,7 @@ export const COMMUNITY_REPORT_REASONS: readonly CommunityReportReasonMeta[] = [
 ];
 
 export const COMMUNITY_NOTIFICATION_LABELS: Record<string, string> = {
-  MENTION: 'menyebut Anda',
-  REPLY: 'membalas komentar Anda',
-  COMMENT: 'mengomentari postingan Anda',
-  REACTION: 'memberikan reaksi pada postingan Anda',
-  FOLLOW: 'mulai mengikuti Anda',
-  REPOST: 'membagikan ulang postingan Anda',
-  VET_ANSWER: 'memberikan jawaban dokter pada postingan Anda',
+  ...SOCIAL_NOTIFICATION_LABELS,
 };
 
 export interface CommunityStickerPackMeta {

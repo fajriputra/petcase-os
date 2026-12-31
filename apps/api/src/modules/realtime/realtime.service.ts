@@ -24,6 +24,7 @@ import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
+import { ExpoPushService } from '../notifications/expo-push.service';
 import { VERIFY_BRANCH_STREAM_ACCESS_SQL } from './realtime.queries';
 import type {
   RealtimeEventPayload,
@@ -37,6 +38,12 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const PUBLIC_SSE_MAX_GLOBAL = 250;
 const PUBLIC_SSE_MAX_PER_IP = 5;
 const PUBLIC_SSE_TTL_MS = 30 * 60_000;
+const TRANSACTIONAL_PUSH_EVENT_TYPES = new Set<RealtimeEventType>([
+  'chat.reply.received',
+  'grooming.updated',
+  'boarding.updated',
+  'ecommerce.updated',
+]);
 
 @Injectable()
 export class RealtimeService implements OnModuleInit, OnModuleDestroy {
@@ -50,6 +57,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly config: AppConfigService,
     private readonly prisma: PrismaService,
+    private readonly expoPush: ExpoPushService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -130,6 +138,26 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       occurred_at: new Date().toISOString(),
     };
     this.dispatch(payload);
+
+    if (
+      TRANSACTIONAL_PUSH_EVENT_TYPES.has(params.eventType) &&
+      params.title &&
+      params.message
+    ) {
+      void this.expoPush
+        .sendToUsers({
+          userIds: [params.userId],
+          title: params.title,
+          body: params.message,
+          category: 'transactional',
+          data: {
+            event_type: params.eventType,
+            target_href:
+              params.eventType === 'chat.reply.received' ? '/(tabs)/chat' : '/(tabs)/portal',
+          },
+        })
+        .catch(() => undefined);
+    }
   }
 
   publishPublicOrderPaymentEvent(params: {

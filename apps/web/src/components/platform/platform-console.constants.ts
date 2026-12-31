@@ -263,5 +263,6 @@ export function createEmptyCmsArticleForm(): CmsArticleFormState {
     authorOrgSlug: '',
     authorBranchCode: '',
     isPublished: true,
+    notifyUsers: false,
   };
 }

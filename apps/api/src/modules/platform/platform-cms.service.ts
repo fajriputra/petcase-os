@@ -13,6 +13,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { BranchShowcaseService } from '../ecommerce/branch-showcase.service';
+import { SocialNotificationsService } from '../notifications/social-notifications.service';
 import { PaymentGatewayAdapterService } from '../subscriptions/payment-gateway-adapter.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import {
@@ -149,6 +150,7 @@ export class PlatformCmsService {
     private readonly subscriptions: SubscriptionsService,
     private readonly showcase: BranchShowcaseService,
     private readonly config: AppConfigService,
+    private readonly socialNotifications: SocialNotificationsService,
   ) {}
 
   private mapArticleRow(row: PlatformCmsArticleRow): PlatformCmsArticleView {
@@ -506,6 +508,19 @@ export class PlatformCmsService {
         correlationId,
         metadata: { slug: created.slug, is_published: created.is_published },
       });
+      if (created.is_published && dto.notify_users === true) {
+        await this.socialNotifications.dispatchPublishedArticleNotifications({
+          articleId: created.id,
+          slug: created.slug,
+          title: created.title,
+          summary: created.summary,
+          authorUserId: auth.userId,
+          authorName: created.author_name ?? 'Tim Editorial Pawsnora',
+          authorHandle: 'pawsnora',
+          authorType: 'PLATFORM',
+          notifyUsers: true,
+        });
+      }
       return this.mapArticleRow(created);
     } catch (err) {
       if (isPgUniqueViolation(err)) {
@@ -599,6 +614,19 @@ export class PlatformCmsService {
         correlationId,
         metadata: { slug: updated.slug, is_published: updated.is_published },
       });
+      if (updated.is_published && dto.notify_users === true) {
+        await this.socialNotifications.dispatchPublishedArticleNotifications({
+          articleId: updated.id,
+          slug: updated.slug,
+          title: updated.title,
+          summary: updated.summary,
+          authorUserId: auth.userId,
+          authorName: updated.author_name ?? 'Tim Editorial Pawsnora',
+          authorHandle: 'pawsnora',
+          authorType: 'PLATFORM',
+          notifyUsers: true,
+        });
+      }
       return this.mapArticleRow(updated);
     } catch (err) {
       if (isPgUniqueViolation(err)) {

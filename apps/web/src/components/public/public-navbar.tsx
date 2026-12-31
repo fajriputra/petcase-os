@@ -5,6 +5,7 @@ import { LayoutDashboard, LogOut, Menu } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { GlobalNotificationsBell } from '@/components/notifications/global-notifications-bell';
 import { Wordmark } from '@/components/ui/logo';
 import { useOptionalSession } from '@/hooks/use-optional-session';
 import { apiRequest, clearBrowserSessionHint } from '@/lib/api-client';
@@ -88,6 +89,7 @@ export function PublicNavbar() {
           <div className="flex shrink-0 items-center gap-2">
             {user ? (
               <>
+                <GlobalNotificationsBell isAuthenticated />
                 <Link
                   href={workspaceHref}
                   className="touch-press inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3 text-xs font-medium text-white transition-colors hover:bg-forest-800 sm:px-3.5 sm:text-sm"

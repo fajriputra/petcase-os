@@ -15,6 +15,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../queue/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { BranchShowcaseService } from '../ecommerce/branch-showcase.service';
+import { SocialNotificationsService } from '../notifications/social-notifications.service';
 import {
   assertPetParentCategoryAllowed,
   estimateReadingMinutes,
@@ -202,6 +203,7 @@ export class ArticlesEditorialService {
     private readonly config: AppConfigService,
     private readonly authCache: AuthCacheService,
     private readonly redis: RedisService,
+    private readonly socialNotifications: SocialNotificationsService,
   ) {}
 
   async tryResolveOptionalUserId(req: {
@@ -492,6 +494,26 @@ export class ArticlesEditorialService {
       SYNC_ARTICLE_LIKES_COUNT_SQL,
       [art.id],
     );
+    if (liked && art.author_user_id && art.author_user_id !== auth.userId) {
+      const actorHandleRes = await this.prisma
+        .queryGlobal<{ community_handle: string | null }>(
+          `SELECT community_handle FROM users WHERE id = $1::uuid LIMIT 1`,
+          [auth.userId],
+        )
+        .catch(() => ({ rows: [] as Array<{ community_handle: string | null }> }));
+      const actorHandle = actorHandleRes.rows[0]?.community_handle ?? 'pawrent';
+      await this.socialNotifications.notifyUser({
+        recipientUserId: art.author_user_id,
+        actorUserId: auth.userId,
+        actorName: auth.fullName,
+        actorHandle,
+        type: 'ARTICLE_LIKE',
+        articleId: art.id,
+        articleSlug: art.slug,
+        targetHref: `/guides/${art.slug}`,
+        excerpt: `Menyukai artikel Anda "${art.title}"`,
+      });
+    }
     return { liked, likes_count: Number(sync.rows[0]?.likes_count ?? 0) };
   }
 
@@ -738,6 +760,31 @@ export class ArticlesEditorialService {
       correlationId,
       metadata: { slug: created.slug, moderation_status: moderationStatus },
     });
+    if (created.moderation_status === 'PENDING_REVIEW') {
+      await this.socialNotifications.notifyArticleSubmittedForModeration({
+        articleId: created.id,
+        slug: created.slug,
+        title: created.title,
+        authorUserId: auth.userId,
+        authorName: created.author_name ?? user.full_name,
+        authorHandle: user.community_handle ?? org.slug,
+        authorType: 'BUSINESS',
+      });
+    } else if (created.moderation_status === 'PUBLISHED' && created.author_branch_id) {
+      await this.socialNotifications.dispatchPublishedArticleNotifications({
+        articleId: created.id,
+        slug: created.slug,
+        title: created.title,
+        summary: created.summary,
+        authorUserId: auth.userId,
+        authorName: created.author_branch_name
+          ? `${org.name} — ${created.author_branch_name}`
+          : (created.author_name ?? org.name),
+        authorHandle: org.slug,
+        authorType: 'BUSINESS',
+        authorBranchId: created.author_branch_id,
+      });
+    }
     const listedBranchIds = await this.resolveListedBranchIds([created]);
     return this.mapRow(created, listedBranchIds);
   }
@@ -785,7 +832,7 @@ export class ArticlesEditorialService {
       });
     }
 
-    const { org, branch } = await this.resolveBusinessAuthorContext(
+    const { org, user, branch } = await this.resolveBusinessAuthorContext(
       auth,
       dto.branch_id !== undefined ? dto.branch_id : existing.author_branch_id,
     );
@@ -897,6 +944,34 @@ export class ArticlesEditorialService {
             : {}),
         },
       });
+      if (
+        updated.moderation_status === 'PENDING_REVIEW' &&
+        (existing.moderation_status !== 'PENDING_REVIEW' || dto.submit_action === 'SUBMIT')
+      ) {
+        await this.socialNotifications.notifyArticleSubmittedForModeration({
+          articleId: updated.id,
+          slug: updated.slug,
+          title: updated.title,
+          authorUserId: auth.userId,
+          authorName: updated.author_name ?? user.full_name,
+          authorHandle: user.community_handle ?? org.slug,
+          authorType: 'BUSINESS',
+        });
+      } else if (updated.moderation_status === 'PUBLISHED' && updated.author_branch_id) {
+        await this.socialNotifications.dispatchPublishedArticleNotifications({
+          articleId: updated.id,
+          slug: updated.slug,
+          title: updated.title,
+          summary: updated.summary,
+          authorUserId: auth.userId,
+          authorName: updated.author_branch_name
+            ? `${org.name} — ${updated.author_branch_name}`
+            : (updated.author_name ?? org.name),
+          authorHandle: org.slug,
+          authorType: 'BUSINESS',
+          authorBranchId: updated.author_branch_id,
+        });
+      }
       const listedBranchIds = await this.resolveListedBranchIds([updated]);
       return this.mapRow(updated, listedBranchIds);
     } catch (err) {
@@ -1071,6 +1146,17 @@ export class ArticlesEditorialService {
       correlationId,
       metadata: { slug: created.slug, moderation_status: moderationStatus },
     });
+    if (created.moderation_status === 'PENDING_REVIEW') {
+      await this.socialNotifications.notifyArticleSubmittedForModeration({
+        articleId: created.id,
+        slug: created.slug,
+        title: created.title,
+        authorUserId: auth.userId,
+        authorName: created.author_name ?? user.full_name,
+        authorHandle: user.community_handle ?? 'pawrent',
+        authorType: 'PET_PARENT',
+      });
+    }
     return this.mapRow(created, new Set());
   }
 
@@ -1080,7 +1166,7 @@ export class ArticlesEditorialService {
     dto: UpdatePetParentArticleDto,
     correlationId?: string,
   ): Promise<EditorialArticleView> {
-    await this.assertEmailVerified(auth.userId);
+    const user = await this.assertEmailVerified(auth.userId);
     const existing = await this.requireArticleById(id);
     if (existing.author_user_id !== auth.userId || existing.author_type !== 'PET_PARENT') {
       throw new DomainException({
@@ -1170,6 +1256,20 @@ export class ArticlesEditorialService {
       correlationId,
       metadata: { slug: updated.slug, moderation_status: nextModStatus },
     });
+    if (
+      updated.moderation_status === 'PENDING_REVIEW' &&
+      (existing.moderation_status !== 'PENDING_REVIEW' || dto.submit_action === 'SUBMIT')
+    ) {
+      await this.socialNotifications.notifyArticleSubmittedForModeration({
+        articleId: updated.id,
+        slug: updated.slug,
+        title: updated.title,
+        authorUserId: auth.userId,
+        authorName: updated.author_name ?? user.full_name,
+        authorHandle: user.community_handle ?? 'pawrent',
+        authorType: 'PET_PARENT',
+      });
+    }
     return this.mapRow(updated, new Set());
   }
 
@@ -1237,6 +1337,37 @@ export class ArticlesEditorialService {
       correlationId,
       metadata: { slug: updated.slug, note: dto.note?.trim() || null },
     });
+    if (updated.author_user_id) {
+      await this.socialNotifications.notifyArticleModerationResult({
+        articleId: updated.id,
+        slug: updated.slug,
+        title: updated.title,
+        decision: dto.decision,
+        moderationNote: dto.note?.trim() || null,
+        authorUserId: updated.author_user_id,
+        authorType: updated.author_type,
+        authorOrgId: updated.author_organization_id,
+        authorOrgSlug: updated.author_org_slug,
+        authorBranchId: updated.author_branch_id,
+        actorUserId: auth.userId,
+      });
+    }
+    if (dto.decision === 'APPROVE' && updated.author_branch_id) {
+      await this.socialNotifications.dispatchPublishedArticleNotifications({
+        articleId: updated.id,
+        slug: updated.slug,
+        title: updated.title,
+        summary: updated.summary,
+        authorUserId: updated.author_user_id ?? auth.userId,
+        authorName:
+          updated.author_org_name && updated.author_branch_name
+            ? `${updated.author_org_name} — ${updated.author_branch_name}`
+            : (updated.author_name ?? 'Mitra Pawsnora'),
+        authorHandle: updated.author_org_slug ?? 'mitra',
+        authorType: 'BUSINESS',
+        authorBranchId: updated.author_branch_id,
+      });
+    }
     const listedBranchIds = await this.resolveListedBranchIds([updated]);
     return this.mapRow(updated, listedBranchIds);
   }
@@ -1412,6 +1543,7 @@ export class ArticlesEditorialService {
       full_name: string;
       email: string;
       email_verified_at: Date | null;
+      community_handle: string | null;
       principal_type: string;
     }>(FIND_USER_BASIC_AND_VERIFICATION_SQL, [userId]);
     const user = res.rows[0];
@@ -1465,6 +1597,7 @@ export class ArticlesEditorialService {
         full_name: string;
         email: string;
         email_verified_at: Date | null;
+        community_handle: string | null;
         principal_type: string;
       }>(FIND_USER_BASIC_AND_VERIFICATION_SQL, [auth.userId]),
       this.listAccessibleOrgBranches(auth),

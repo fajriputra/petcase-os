@@ -166,6 +166,10 @@ export class UpsertCmsArticleDto {
   @IsOptional()
   @IsBoolean()
   is_published?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  notify_users?: boolean;
 }
 
 export class UpdateCmsArticleDto {
@@ -282,6 +286,10 @@ export class UpdateCmsArticleDto {
   @IsOptional()
   @IsBoolean()
   is_published?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  notify_users?: boolean;
 }
 
 export class UpdatePlatformSiteSettingDto {

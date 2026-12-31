@@ -111,6 +111,7 @@ export function articleToFormState(article: PlatformCmsArticleItem): CmsArticleF
     authorOrgSlug: article.author_org_slug ?? '',
     authorBranchCode: article.author_branch_code ?? '',
     isPublished: article.is_published,
+    notifyUsers: false,
   };
 }
 

@@ -11,6 +11,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../queue/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { BranchShowcaseService } from '../ecommerce/branch-showcase.service';
+import { SocialNotificationsService } from '../notifications/social-notifications.service';
 import {
   assertCleanCommunityText,
   COMMUNITY_REACTIONS,
@@ -136,6 +137,7 @@ export class CommunityService {
     private readonly showcase: BranchShowcaseService,
     private readonly audit: AuditService,
     private readonly redis: RedisService,
+    private readonly socialNotifications: SocialNotificationsService,
   ) {}
 
   getStickersCatalog() {
@@ -802,25 +804,40 @@ export class CommunityService {
     });
 
     if (repostTarget && repostTarget.author_user_id !== auth.userId) {
-      await this.notifyUser({
+      await this.socialNotifications.notifyUser({
         recipientUserId: repostTarget.author_user_id,
         actorUserId: auth.userId,
         actorName: author.authorName,
         actorHandle: author.authorHandle,
         type: 'REPOST',
         postId: post.id,
+        targetHref: `/community/post/${post.id}`,
         excerpt: content.slice(0, 120) || 'Membagikan ulang postingan Anda',
       });
     }
 
-    // Notify @mentioned users
-    await this.dispatchMentionNotifications({
+    // Notify @mentioned users & official branches
+    const mentionedUserIds = await this.dispatchMentionNotifications({
       handles: extractMentions(content),
       actorUserId: auth.userId,
       actorName: author.authorName,
       actorHandle: author.authorHandle,
       postId: post.id,
       excerpt: content.slice(0, 140),
+    });
+
+    // Fan-out to followers (NEW_POST) & same-city opt-in Lost Pet Alerts (LOST_PET_ALERT)
+    await this.socialNotifications.dispatchNewPostNotifications({
+      postId: post.id,
+      category,
+      content,
+      cityLabel: post.city_label,
+      authorUserId: auth.userId,
+      authorIdentity: author.identity,
+      authorBranchId: author.branchId,
+      authorName: author.authorName,
+      authorHandle: author.authorHandle,
+      mentionedUserIds,
     });
 
     await this.audit.recordBestEffort({
@@ -1001,13 +1018,14 @@ export class CommunityService {
       );
       activeReaction = dto.reaction_type;
       if (post.author_user_id !== auth.userId && !existing.rows[0]) {
-        await this.notifyUser({
+        await this.socialNotifications.notifyUser({
           recipientUserId: post.author_user_id,
           actorUserId: auth.userId,
           actorName: actor.full_name,
           actorHandle: actor.community_handle,
           type: 'REACTION',
           postId,
+          targetHref: `/community/post/${postId}`,
           excerpt: `Memberikan reaksi ${dto.reaction_type} pada postingan Anda`,
         });
       }
@@ -1477,7 +1495,7 @@ export class CommunityService {
     const excerpt = content.slice(0, 140) || (stickerId ? 'Mengirim stiker hewan' : 'Mengirim foto');
     // Notify post author
     if (post.author_user_id !== auth.userId) {
-      await this.notifyUser({
+      await this.socialNotifications.notifyUser({
         recipientUserId: post.author_user_id,
         actorUserId: auth.userId,
         actorName: author.authorName,
@@ -1485,6 +1503,7 @@ export class CommunityService {
         type: isVetAnswer ? 'VET_ANSWER' : 'COMMENT',
         postId,
         commentId: comment.id,
+        targetHref: `/community/post/${postId}`,
         excerpt,
       });
     }
@@ -1494,7 +1513,7 @@ export class CommunityService {
       replyToUserId !== auth.userId &&
       replyToUserId !== post.author_user_id
     ) {
-      await this.notifyUser({
+      await this.socialNotifications.notifyUser({
         recipientUserId: replyToUserId,
         actorUserId: auth.userId,
         actorName: author.authorName,
@@ -1502,6 +1521,7 @@ export class CommunityService {
         type: 'REPLY',
         postId,
         commentId: comment.id,
+        targetHref: `/community/post/${postId}`,
         excerpt,
       });
     }
@@ -2097,20 +2117,26 @@ export class CommunityService {
         `INSERT INTO community_follows (id, follower_user_id, target_user_id) VALUES (gen_random_uuid(), $1::uuid, $2::uuid) ON CONFLICT DO NOTHING`,
         [auth.userId, dto.target_id],
       );
-      await this.notifyUser({
+      await this.socialNotifications.notifyUser({
         recipientUserId: dto.target_id,
         actorUserId: auth.userId,
         actorName: actor.full_name,
         actorHandle: actor.community_handle,
         type: 'FOLLOW',
+        targetHref: `/community/u/${actor.community_handle}`,
         excerpt: 'Mulai mengikuti profil komunitas Anda',
       });
       return { following: true };
     }
 
     const targetBranch = await this.prisma.withPublicDirectoryTransaction(async (client) => {
-      const r = await client.query<{ id: string }>(
-        `SELECT bpp.branch_id AS id
+      const r = await client.query<{
+        id: string;
+        organization_id: string;
+        branch_name: string;
+        org_name: string;
+      }>(
+        `SELECT bpp.branch_id AS id, bpp.organization_id, bpp.branch_name, bpp.org_name
          FROM branch_public_profiles bpp
          JOIN organizations o ON o.id = bpp.organization_id
          WHERE bpp.branch_id = $1::uuid
@@ -2144,6 +2170,16 @@ export class CommunityService {
       `INSERT INTO community_follows (id, follower_user_id, target_branch_id) VALUES (gen_random_uuid(), $1::uuid, $2::uuid) ON CONFLICT DO NOTHING`,
       [auth.userId, dto.target_id],
     );
+    await this.socialNotifications.notifyBranchStaff({
+      organizationId: targetBranch.organization_id,
+      branchId: targetBranch.id,
+      actorUserId: auth.userId,
+      subject: 'Pengikut Baru di Komunitas',
+      body: `${actor.full_name} (@${actor.community_handle}) mulai mengikuti akun resmi ${targetBranch.org_name} — ${targetBranch.branch_name}.`,
+      idempotencyKey: `community-follow:${targetBranch.id}:${auth.userId}`,
+      eventTitle: 'Pengikut Baru di Komunitas',
+      eventMessage: `${actor.full_name} mulai mengikuti ${targetBranch.branch_name}`,
+    });
     return { following: true };
   }
 
@@ -2191,68 +2227,15 @@ export class CommunityService {
     return { blocked: true };
   }
 
-  async listMyNotifications(auth: AuthContext, query: { page?: string; page_size?: string } = {}) {
-    const pag = parsePaginationQuery(query.page, query.page_size, {
-      defaultPageSize: 15,
-      maxPageSize: 50,
-    });
-    const [countRes, unreadRes] = await Promise.all([
-      this.prisma.queryGlobal<{ total: number }>(
-        `SELECT COUNT(*)::int AS total FROM community_notifications WHERE recipient_user_id = $1::uuid`,
-        [auth.userId],
-      ),
-      this.prisma.queryGlobal<{ unread: number }>(
-        `SELECT COUNT(*)::int AS unread FROM community_notifications WHERE recipient_user_id = $1::uuid AND is_read = false`,
-        [auth.userId],
-      ),
-    ]);
-    const total = Number(countRes.rows[0]?.total ?? 0);
-    const totalPages = Math.max(1, Math.ceil(total / pag.pageSize));
-    const safePage = Math.min(pag.page, totalPages);
-
-    const rowsRes = await this.prisma.queryGlobal<{
-      id: string;
-      actor_name_snapshot: string;
-      actor_handle_snapshot: string;
-      type: string;
-      post_id: string | null;
-      comment_id: string | null;
-      excerpt: string | null;
-      is_read: boolean;
-      created_at: Date;
-    }>(
-      `SELECT id, actor_name_snapshot, actor_handle_snapshot, type, post_id, comment_id, excerpt, is_read, created_at
-       FROM community_notifications
-       WHERE recipient_user_id = $1::uuid
-       ORDER BY created_at DESC
-       LIMIT $2 OFFSET $3`,
-      [auth.userId, pag.pageSize, (safePage - 1) * pag.pageSize],
-    );
-
-    const paged = envelopedPaginated(
-      rowsRes.rows.map((r) => ({
-        ...r,
-        created_at: r.created_at.toISOString(),
-      })),
-      safePage,
-      pag.pageSize,
-      total,
-    );
-    return {
-      data: paged.data,
-      meta: {
-        ...paged.meta,
-        unread_count: Number(unreadRes.rows[0]?.unread ?? 0),
-      },
-    };
+  async listMyNotifications(
+    auth: AuthContext,
+    query: { page?: string; page_size?: string; unread_only?: string } = {},
+  ) {
+    return this.socialNotifications.listMyNotifications(auth, query);
   }
 
   async markNotificationsRead(auth: AuthContext) {
-    await this.prisma.queryGlobal(
-      `UPDATE community_notifications SET is_read = true WHERE recipient_user_id = $1::uuid AND is_read = false`,
-      [auth.userId],
-    );
-    return { marked_read: true };
+    return this.socialNotifications.markAllRead(auth);
   }
 
   async reportContent(auth: AuthContext, dto: ReportCommunityContentDto) {
@@ -2943,39 +2926,6 @@ export class CommunityService {
     return Boolean(res.rows[0]?.blocked);
   }
 
-  private async notifyUser(params: {
-    recipientUserId: string;
-    actorUserId: string;
-    actorName: string;
-    actorHandle: string;
-    type: 'MENTION' | 'REPLY' | 'COMMENT' | 'REACTION' | 'FOLLOW' | 'REPOST' | 'VET_ANSWER';
-    postId?: string;
-    commentId?: string;
-    excerpt?: string;
-  }) {
-    if (params.recipientUserId === params.actorUserId) return;
-    if (await this.isBlockedBetween(params.recipientUserId, params.actorUserId)) return;
-    await this.prisma
-      .queryGlobal(
-        `INSERT INTO community_notifications (
-           id, recipient_user_id, actor_user_id, actor_name_snapshot, actor_handle_snapshot,
-           type, post_id, comment_id, excerpt, is_read, created_at
-         )
-         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, $6::uuid, $7::uuid, $8, false, NOW())`,
-        [
-          params.recipientUserId,
-          params.actorUserId,
-          params.actorName,
-          params.actorHandle,
-          params.type,
-          params.postId ?? null,
-          params.commentId ?? null,
-          params.excerpt?.slice(0, 180) ?? null,
-        ],
-      )
-      .catch(() => undefined);
-  }
-
   private async dispatchMentionNotifications(params: {
     handles: string[];
     actorUserId: string;
@@ -2984,14 +2934,21 @@ export class CommunityService {
     postId: string;
     commentId?: string;
     excerpt: string;
-  }) {
-    if (params.handles.length === 0) return;
+  }): Promise<string[]> {
+    if (params.handles.length === 0) return [];
+    const normalizedHandles = [
+      ...new Set(params.handles.map((h) => h.trim().toLowerCase()).filter(Boolean)),
+    ];
+    if (normalizedHandles.length === 0) return [];
+
+    const mentionedUserIds: string[] = [];
     const users = await this.prisma.queryGlobal<{ id: string }>(
       `SELECT id FROM users WHERE lower(community_handle) = ANY($1::text[]) AND is_active = true`,
-      [params.handles],
+      [normalizedHandles],
     );
     for (const u of users.rows) {
-      await this.notifyUser({
+      mentionedUserIds.push(u.id);
+      await this.socialNotifications.notifyUser({
         recipientUserId: u.id,
         actorUserId: params.actorUserId,
         actorName: params.actorName,
@@ -2999,8 +2956,44 @@ export class CommunityService {
         type: 'MENTION',
         postId: params.postId,
         commentId: params.commentId,
+        targetHref: `/community/post/${params.postId}`,
         excerpt: params.excerpt,
       });
     }
+
+    const mentionedBranches = await this.prisma.withPublicDirectoryTransaction(async (client) => {
+      const res = await client.query<{
+        organization_id: string;
+        branch_id: string;
+        branch_name: string;
+        org_name: string;
+        community_handle: string;
+      }>(
+        `SELECT bpp.organization_id, bpp.branch_id, bpp.branch_name, bpp.org_name, bpp.community_handle
+         FROM branch_public_profiles bpp
+         JOIN organizations o ON o.id = bpp.organization_id
+         WHERE lower(bpp.community_handle) = ANY($1::text[])
+           AND bpp.is_listed = true
+           AND o.status = 'ACTIVE'
+           AND o.deleted_at IS NULL`,
+        [normalizedHandles],
+      );
+      return res.rows;
+    });
+
+    for (const br of mentionedBranches) {
+      await this.socialNotifications.notifyBranchStaff({
+        organizationId: br.organization_id,
+        branchId: br.branch_id,
+        actorUserId: params.actorUserId,
+        subject: `@${params.actorHandle} menyebut cabang Anda di Komunitas`,
+        body: `${params.actorName} menyebut @${br.community_handle}: "${params.excerpt}"`,
+        idempotencyKey: `community-mention:${params.commentId ?? params.postId}:${br.branch_id}`,
+        eventTitle: 'Sebutan Baru di Komunitas',
+        eventMessage: `${params.actorName} menyebut @${br.community_handle}`,
+      });
+    }
+
+    return mentionedUserIds;
   }
 }

@@ -481,14 +481,32 @@ export function PlatformCmsArticleEditor({
         )}
       </div>
 
-      <div className="border-t border-line pt-4">
+      <div className="space-y-3 border-t border-line pt-4">
         <CheckboxField
           name="cms-pub"
           label="Publikasikan langsung di halaman /guides"
           description="Jika tidak dicentang, artikel akan tersimpan sebagai Draf internal."
           checked={form.isPublished}
-          onChange={(e) => onChange({ ...form, isPublished: e.target.checked })}
+          onChange={(e) => {
+            const nextPublished = e.target.checked;
+            onChange({
+              ...form,
+              isPublished: nextPublished,
+              notifyUsers: nextPublished ? form.notifyUsers : false,
+            });
+          }}
         />
+        {form.isPublished && (
+          <div className="rounded-xl border border-forest-200/80 bg-forest-50/45 p-3">
+            <CheckboxField
+              name="cms-art-notify-users"
+              label="Kirim notifikasi artikel pilihan ke pengguna aktif"
+              description="Mengirim pemberitahuan artikel baru ke pusat notifikasi dan push HP pengguna aktif yang menyalakan notifikasi panduan."
+              checked={form.notifyUsers}
+              onChange={(e) => onChange({ ...form, notifyUsers: e.target.checked })}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

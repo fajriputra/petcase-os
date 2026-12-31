@@ -1,3 +1,5 @@
+import type { SocialNotificationType } from '@/lib/social-notifications.types';
+
 export type CommunityCategory =
   | 'MOMEN_LUCU'
   | 'TANYA_DOKTER'
@@ -36,14 +38,7 @@ export type CommunityReportReason =
   | 'PELECEHAN'
   | 'LAINNYA';
 
-export type CommunityNotificationType =
-  | 'MENTION'
-  | 'REPLY'
-  | 'COMMENT'
-  | 'REACTION'
-  | 'FOLLOW'
-  | 'REPOST'
-  | 'VET_ANSWER';
+export type CommunityNotificationType = SocialNotificationType;
 
 export interface CommunityStickerDef {
   readonly id: string;
@@ -360,9 +355,14 @@ export interface CommunityNotificationItem {
   actor_name_snapshot: string;
   actor_handle_snapshot: string;
   type: CommunityNotificationType | string;
+  title?: string | null;
   post_id: string | null;
   comment_id: string | null;
+  article_id?: string | null;
+  article_slug?: string | null;
+  target_href?: string | null;
   excerpt: string | null;
+  metadata_json?: Record<string, unknown>;
   is_read: boolean;
   created_at: string;
 }

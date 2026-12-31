@@ -9,7 +9,9 @@ export type RealtimeEventType =
   | 'ecommerce.booking.created'
   | 'ecommerce.updated'
   | 'storefront.order.payment_updated'
-  | 'subscription.updated';
+  | 'subscription.updated'
+  | 'social.notification.received'
+  | 'community.branch.activity';
 
 export type RealtimeToastTone = 'ok' | 'danger' | 'info';
 

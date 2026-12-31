@@ -207,6 +207,7 @@ export function PlatformCmsArticlesTab() {
         author_org_slug: state.authorOrgSlug.trim() || null,
         author_branch_code: state.authorBranchCode.trim() || null,
         is_published: state.isPublished,
+        ...(state.isPublished && state.notifyUsers ? { notify_users: true } : {}),
       };
       if (state.id) {
         return apiRequest<PlatformCmsArticleItem>(`/platform/cms/articles/${state.id}`, {
@@ -219,8 +220,12 @@ export function PlatformCmsArticlesTab() {
         body: payload,
       });
     },
-    onSuccess: () => {
-      toast.success('Artikel panduan berhasil disimpan & otomatis tersinkron ke /guides.');
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.isPublished && vars.notifyUsers
+          ? 'Artikel panduan berhasil disimpan, tersinkron ke /guides, dan notifikasi dikirim ke pengguna aktif.'
+          : 'Artikel panduan berhasil disimpan & otomatis tersinkron ke /guides.',
+      );
       setForm(null);
       setInitialSnapshot('');
       setFormErrors({});

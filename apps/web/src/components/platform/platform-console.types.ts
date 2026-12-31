@@ -367,6 +367,7 @@ export interface CmsArticleFormState {
   authorOrgSlug: string;
   authorBranchCode: string;
   isPublished: boolean;
+  notifyUsers: boolean;
 }
 
 export interface PlatformCmsArticleEditorProps {

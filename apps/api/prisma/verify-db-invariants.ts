@@ -58,7 +58,7 @@ async function runVerification(): Promise<void> {
     const tablesRes = await ownerPool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations'`,
     );
-    assert.equal(Number(tablesRes.rows[0]?.count), 202, 'Harus ada tepat 202 tabel domain');
+    assert.equal(Number(tablesRes.rows[0]?.count), 225, 'Harus ada tepat 225 tabel domain');
 
     const nonSnakeTables = await ownerPool.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> '_prisma_migrations' AND table_name !~ '^[a-z0-9_]+$'`,
@@ -75,14 +75,14 @@ async function runVerification(): Promise<void> {
     );
     assert.equal(
       Number(rlsRes.rows[0]?.count),
-      180,
-      'Harus ada tepat 180 tabel dengan ENABLE + FORCE ROW LEVEL SECURITY',
+      184,
+      'Harus ada tepat 184 tabel dengan ENABLE + FORCE ROW LEVEL SECURITY',
     );
 
     const permCount = await ownerPool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM permissions`,
     );
-    assert.equal(Number(permCount.rows[0]?.count), 108, 'Seed permissions harus berjumlah 108');
+    assert.equal(Number(permCount.rows[0]?.count), 110, 'Seed permissions harus berjumlah 110');
 
     const planEntCount = await ownerPool.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM plan_entitlements`,
@@ -93,7 +93,7 @@ async function runVerification(): Promise<void> {
       'Seed plan_entitlements harus berjumlah 42 (3 plan x 14 feature)',
     );
     results.push(
-      'PASS [1/8] Katalog 161 tabel 100% snake_case, 148 tabel ENABLE+FORCE RLS, & seed M08 (92 izin, 42 entitlement)',
+      'PASS [1/8] Katalog 225 tabel 100% snake_case, 184 tabel ENABLE+FORCE RLS, & seed (110 izin, 42 entitlement)',
     );
 
     // Setup fixture sementara Org A, Org B, dan User A (sebagai owner)
