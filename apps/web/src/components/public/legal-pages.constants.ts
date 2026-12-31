@@ -14,6 +14,7 @@ export const PRIVACY_POLICY_SECTIONS: readonly LegalSectionItem[] = [
       'Data akun & kontak umum: nama lengkap, alamat email, nomor telepon/WhatsApp, dan alamat pengiriman pesanan.',
       'Data lokasi opsional: koordinat GPS atau wilayah pilihan saat Anda mencari cabang terdekat atau menghitung ongkos kirim (hanya digunakan saat Anda memberi izin).',
       'Data hewan peliharaan & layanan: nama hewan, spesies/ras, riwayat vaksinasi, kunjungan perawatan/klinis hewan, catatan grooming/pet hotel, dan transaksi operasional.',
+      'Konten Komunitas Anabul & Panduan Edukasi: nama pengguna (@handle), bio publik, postingan foto/video pendek, komentar, reaksi, polling, artikel panduan yang Anda tulis, serta catatan pelaporan/moderasi konten.',
       'Data teknis & keamanan: alamat IP untuk perlindungan anti-spam/rate-limit, log sesi perangkat, serta kredensial integrasi bisnis yang disimpan terenkripsi.',
     ],
   },
@@ -49,7 +50,7 @@ export const PRIVACY_POLICY_SECTIONS: readonly LegalSectionItem[] = [
       'Sebagian infrastruktur server dan penyimpanan terenkripsi Pawsnora beroperasi pada pusat data cloud bereputasi internasional di wilayah Asia-Pasifik yang menerapkan standar keamanan dan pelindungan data setara sesuai prinsip Pasal 56 UU PDP. Dengan menggunakan layanan Pawsnora, Anda menyetujui pemrosesan data pada infrastruktur tersebut.',
     ],
     bullets: [
-      'Pembayaran: penyedia gerbang pembayaran resmi berizin (hanya memproses data yang diperlukan untuk menerbitkan QRIS, Virtual Account, dompet digital, atau metode bayar lain).',
+      'Pembayaran: penyedia gerbang pembayaran resmi berizin (CoolPay — hanya memproses data yang diperlukan untuk menerbitkan QRIS Dinamis, Virtual Account, atau kode Gerai Ritel) serta QRIS Statis resmi cabang.',
       'Pengiriman kurir: penyedia agregator logistik beserta mitra kurir pengiriman yang Anda pilih saat checkout.',
       'Komunikasi & akses akun: penyedia layanan email transaksional, layanan akun Google (bila Anda memilih masuk atau sinkronisasi kalender dengan Google), serta kanal WhatsApp yang diaktifkan cabang.',
     ],
@@ -94,7 +95,7 @@ export const TERMS_OF_SERVICE_SECTIONS: readonly LegalSectionItem[] = [
     id: 'ruang-lingkup',
     title: '1. Ruang Lingkup Layanan',
     paragraphs: [
-      'Pawsnora menyediakan platform perangkat lunak operasional berbasis cloud (SaaS) bagi bisnis perawatan hewan — mencakup Kasir POS, inventaris, grooming, pet hotel, rekam medis hewan, laboratorium, farmasi, rawat inap, pembedahan, serta akuntansi — sekaligus layanan publik berupa direktori cabang terdekat, booking online, toko online cabang, dan Portal Anabul bagi pemilik hewan.',
+      'Pawsnora menyediakan platform perangkat lunak operasional berbasis cloud (SaaS) bagi bisnis perawatan hewan — mencakup Kasir POS, inventaris, grooming, pet hotel, rekam medis hewan, laboratorium, farmasi, rawat inap, pembedahan, integrasi perangkat cabang, serta akuntansi — sekaligus layanan publik berupa direktori cabang terdekat, booking online, toko online cabang, Portal Anabul, Panduan Perawatan (/guides), dan Komunitas Anabul (/community) bagi pemilik hewan.',
     ],
   },
   {
@@ -122,6 +123,7 @@ export const TERMS_OF_SERVICE_SECTIONS: readonly LegalSectionItem[] = [
     paragraphs: [
       'Seluruh keputusan medis veteriner, dosis obat, diagnosis, dan tindakan perawatan sepenuhnya menjadi tanggung jawab dokter hewan atau tenaga kompeten di masing-masing cabang mitra.',
       'Ketersediaan stok produk ritel, harga, pengiriman kurir, serta penyelesaian pesanan toko online merupakan perikatan langsung antara pelanggan dan mitra cabang yang dipilih.',
+      'Pengguna bertanggung jawab penuh atas foto, video, komentar, maupun artikel panduan yang diunggah ke Komunitas Anabul (/community) dan Panduan (/guides). Pawsnora berhak meninjau, menyembunyikan, atau menurunkan konten yang melanggar hukum, spam, ujaran kebencian, maupun klaim medis hewan yang membahayakan.',
     ],
   },
   {

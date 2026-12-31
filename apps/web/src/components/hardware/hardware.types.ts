@@ -81,6 +81,7 @@ export interface HardwareDevicesSummary {
 export interface HardwareDevicesListResponse {
   organization_id: string;
   branch_id: string;
+  allowed_categories?: HardwareDeviceCategory[];
   summary: HardwareDevicesSummary;
   devices: BranchHardwareDevice[];
   bridge_tokens: BranchBridgeToken[];

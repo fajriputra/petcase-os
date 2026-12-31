@@ -415,26 +415,26 @@ describe('Milestone M5 — POS, Sesi Kas, Keuangan, Anti-Double-Billing, QRIS We
 
     // Signature invalid -> 401
     await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('x-webhook-signature', 'deadbeef')
+      .set('X-CoolPay-Signature', 'sha256=deadbeef')
       .send(webhookPayload)
       .expect(401);
 
     // Signature valid -> PROCESSED
     const whOk = await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('x-webhook-signature', validSig)
+      .set('X-CoolPay-Signature', `sha256=${validSig}`)
       .send(webhookPayload)
       .expect(200);
     expect(whOk.body.data.status).toBe('PROCESSED');
 
     // Replay event yang sama -> IGNORED_DUPLICATE
     const whDup = await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('x-webhook-signature', validSig)
+      .set('X-CoolPay-Signature', `sha256=${validSig}`)
       .send(webhookPayload)
       .expect(200);
     expect(whDup.body.data.status).toBe('IGNORED_DUPLICATE');

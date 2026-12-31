@@ -40,8 +40,8 @@ export function SubscriptionAlertBanner({
             {isSuspended
               ? 'Mutasi modul dibatasi sementara; rekam medis & faktur tetap dapat dibaca dan diekspor 365 hari. Selesaikan pembayaran untuk membuka kembali seluruh modul.'
               : graceEndsAt
-                ? `Masa tenggang aktif hingga ${formatLongDate(new Date(graceEndsAt))}. Selesaikan pembayaran via Checkout Midtrans agar layanan tidak tertangguhkan.`
-                : 'Selesaikan pembayaran melalui Checkout Midtrans untuk mengaktifkan paket langganan bisnis ini.'}
+                ? `Masa tenggang aktif hingga ${formatLongDate(new Date(graceEndsAt))}. Selesaikan pembayaran via Checkout CoolPay agar layanan tidak tertangguhkan.`
+                : 'Selesaikan pembayaran melalui Checkout CoolPay untuk mengaktifkan paket langganan bisnis ini.'}
           </p>
         </div>
       </div>

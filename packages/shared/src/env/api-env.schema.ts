@@ -55,15 +55,11 @@ export const ApiEnvSchema = z.object({
     .min(32, 'CREDENTIAL_ENCRYPTION_KEY_BASE64 wajib kunci AES-256 base64 yang valid'),
   COOKIE_SECURE: booleanFromEnv.optional(),
 
-  // Payment Gateway Platform SaaS (Midtrans & Xendit — otomatis LIVE bila key terisi)
-  MIDTRANS_SERVER_KEY: optionalNonEmptyString,
-  MIDTRANS_CLIENT_KEY: optionalNonEmptyString,
-  MIDTRANS_SIGNATURE_KEY: optionalNonEmptyString,
-  MIDTRANS_IS_PRODUCTION: booleanFromEnv.default(false),
-  MIDTRANS_ENABLED_METHODS: optionalNonEmptyString,
-  XENDIT_SECRET_KEY: optionalNonEmptyString,
-  XENDIT_API_URL: optionalUrl,
-  XENDIT_WEBHOOK_TOKEN: optionalNonEmptyString,
+  // Payment Gateway Platform SaaS (CoolPay — otomatis aktif ke API CoolPay bila COOLPAY_API_KEY terisi)
+  COOLPAY_API_KEY: optionalNonEmptyString,
+  COOLPAY_WEBHOOK_SECRET: optionalNonEmptyString,
+  COOLPAY_BASE_URL: optionalUrl,
+  COOLPAY_ENABLED_METHODS: optionalNonEmptyString,
   PAYMENT_WEBHOOK_SECRET: optionalNonEmptyString,
   ALLOW_DIRECT_PLAN_CHANGE: booleanFromEnv.default(false),
 

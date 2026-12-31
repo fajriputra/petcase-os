@@ -620,25 +620,25 @@ export interface StorefrontOrderWebhookMatchRow {
 }
 
 export interface InboundPaymentWebhookPayload {
+  // CoolPay native webhook fields
+  event?: string;
+  reference?: string;
+  merchant_code?: string;
+  merchant_ref?: string;
+  amount?: string | number;
+  fee?: string | number;
+  total_paid?: string | number;
+  method?: string;
+  status?: string;
+  paid_at?: string | null;
+  sandbox?: boolean;
+  checkout_session_id?: string | null;
+  payment_link_id?: string | null;
+  parent_reference?: string | null;
+  // Generic fields untuk pengujian internal
   event_id?: string;
   event_type?: string;
   provider_ref?: string;
-  status?: string;
-  // Midtrans Core API native fields
-  order_id?: string;
-  transaction_id?: string;
-  transaction_status?: string;
-  fraud_status?: string;
-  status_code?: string;
-  gross_amount?: string;
-  signature_key?: string;
-  // Xendit native fields
-  id?: string;
-  external_id?: string;
-  payment_id?: string;
-  reference_id?: string;
-  amount?: string | number;
-  paid_amount?: string | number;
 }
 
 export interface PosBranchStaticQrisRow {

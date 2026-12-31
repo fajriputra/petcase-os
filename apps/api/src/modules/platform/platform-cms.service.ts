@@ -255,9 +255,9 @@ export class PlatformCmsService {
   }
 
   async getPublicSiteConfig(): Promise<PublicSiteConfigView> {
-    const [settingsRes, midtransMethods, plans] = await Promise.all([
+    const [settingsRes, coolpayMethods, plans] = await Promise.all([
       this.prisma.queryGlobal<PlatformSiteSettingRow>(LIST_PLATFORM_SITE_SETTINGS_SQL),
-      this.paymentGateway.listMidtransPaymentMethodsAsync(),
+      this.paymentGateway.listCoolpayPaymentMethodsAsync(),
       this.subscriptions.listAvailablePlans(),
     ]);
 
@@ -284,7 +284,7 @@ export class PlatformCmsService {
         pawrent_guides: Array.isArray(rawHelp.pawrent_guides) ? rawHelp.pawrent_guides : [],
       },
       home_faqs: Array.isArray(rawFaqs) ? (rawFaqs as PlatformHomeFaqItem[]) : [],
-      midtrans_enabled_methods: midtransMethods,
+      coolpay_enabled_methods: coolpayMethods,
       plans: plans.map((p) => ({
         id: p.id,
         code: p.code,
@@ -527,17 +527,16 @@ export class PlatformCmsService {
   // ==================== PLATFORM ADMIN: SETTINGS & PLANS ====================
 
   async getAdminCmsSettings() {
-    const [publicConfig, allMidtransCatalog, runtime] = await Promise.all([
+    const [publicConfig, allCoolpayCatalog, runtime] = await Promise.all([
       this.getPublicSiteConfig(),
-      Promise.resolve(this.paymentGateway.getAllMidtransPaymentMethodsCatalog()),
-      Promise.resolve(this.paymentGateway.getMidtransRuntimeStatus()),
+      Promise.resolve(this.paymentGateway.getAllCoolpayPaymentMethodsCatalog()),
+      Promise.resolve(this.paymentGateway.getCoolpayRuntimeStatus()),
     ]);
     return {
       ...publicConfig,
-      midtrans_catalog: allMidtransCatalog,
-      midtrans_runtime: runtime,
+      coolpay_catalog: allCoolpayCatalog,
+      coolpay_runtime: runtime,
       whatsapp_env_override_active: Boolean(this.config.get('ADMIN_WHATSAPP_NUMBER')?.trim()),
-      xendit_configured: Boolean(this.config.get('XENDIT_SECRET_KEY')?.trim()),
     };
   }
 
@@ -563,18 +562,18 @@ export class PlatformCmsService {
       });
     }
 
-    const validMidtransCodes = new Set(
-      this.paymentGateway.getAllMidtransPaymentMethodsCatalog().map((m) => m.code.toUpperCase()),
+    const validCoolpayCodes = new Set(
+      this.paymentGateway.getAllCoolpayPaymentMethodsCatalog().map((m) => m.code.toUpperCase()),
     );
-    const sanitizedValue = validateSiteSettingPayload(cleanKey, dto.value, validMidtransCodes);
+    const sanitizedValue = validateSiteSettingPayload(cleanKey, dto.value, validCoolpayCodes);
 
     const res = await this.prisma.queryGlobal<PlatformSiteSettingRow>(
       UPSERT_PLATFORM_SITE_SETTING_SQL,
       [cleanKey, JSON.stringify(sanitizedValue), auth.userId],
     );
 
-    if (cleanKey === 'midtrans_payment_methods') {
-      this.paymentGateway.invalidateMidtransMethodsCache();
+    if (cleanKey === 'coolpay_payment_methods') {
+      this.paymentGateway.invalidateCoolpayMethodsCache();
     }
 
     await this.audit.recordBestEffort({

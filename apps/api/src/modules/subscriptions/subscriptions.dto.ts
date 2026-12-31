@@ -10,18 +10,20 @@ const BILLING_INTERVALS: readonly CheckoutBillingInterval[] = ['MONTHLY', 'YEARL
 const DOWNGRADE_MODES: readonly DowngradeMode[] = ['IMMEDIATE', 'END_OF_PERIOD'];
 const PAYMENT_METHODS: readonly SubscriptionPaymentMethod[] = [
   'QRIS',
-  'GOPAY',
-  'SHOPEEPAY',
   'VA_BCA',
   'VA_MANDIRI',
   'VA_BNI',
   'VA_BRI',
-  'VA_PERMATA',
   'VA_CIMB',
-  'CSTORE_ALFAMART',
-  'CSTORE_INDOMARET',
+  'VA_BSS',
+  'VA_SINARMAS',
+  'RETAIL_ALFAMART',
+  'RETAIL_ALFAMIDI',
+  'RETAIL_POS_INDONESIA',
+  'RETAIL_PEGADAIAN',
+  'RETAIL_DANDAN',
 ];
-const PROVIDERS: readonly PaymentGatewayProvider[] = ['MIDTRANS', 'XENDIT'];
+const PROVIDERS: readonly PaymentGatewayProvider[] = ['COOLPAY'];
 
 export class ChangePlanDto {
   @IsString()

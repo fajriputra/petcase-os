@@ -12,6 +12,24 @@ import { cn } from '@/lib/cn';
 import { formatDateTime, formatEnumLabel, formatIdr } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 
+const VA_BANK_LABELS: Readonly<Record<string, string>> = {
+  VA_BCA: 'BCA',
+  VA_MANDIRI: 'Mandiri',
+  VA_BNI: 'BNI',
+  VA_BRI: 'BRI (BRIVA)',
+  VA_CIMB: 'CIMB Niaga',
+  VA_BSS: 'Bank Sahabat Sampoerna',
+  VA_SINARMAS: 'Bank Sinarmas',
+};
+
+const RETAIL_STORE_LABELS: Readonly<Record<string, string>> = {
+  RETAIL_ALFAMART: 'Alfamart',
+  RETAIL_ALFAMIDI: 'Alfamidi',
+  RETAIL_POS_INDONESIA: 'Pos Indonesia',
+  RETAIL_PEGADAIAN: 'Pegadaian',
+  RETAIL_DANDAN: 'Dan+Dan',
+};
+
 export function SubscriptionCheckoutInstructionCard({
   result,
   methodLabel,
@@ -56,19 +74,23 @@ export function SubscriptionCheckoutInstructionCard({
   }, [result.payment_reference, result.expires_at]);
 
   const isUrgent = remainingMs > 0 && remainingMs <= 2 * 60 * 1000;
-  const isQrMethod = result.payment_method === 'QRIS' || result.payment_method === 'GOPAY';
-  const isRetailStore =
-    result.payment_method === 'CSTORE_ALFAMART' || result.payment_method === 'CSTORE_INDOMARET';
-  const isShopeePay = result.payment_method === 'SHOPEEPAY';
-  const isMandiriBill =
-    result.payment_method === 'VA_MANDIRI' || Boolean(result.biller_code && result.bill_key);
+  const isQrMethod = result.payment_method === 'QRIS';
+  const isRetailStore = result.payment_method.startsWith('RETAIL_');
+  const isMandiriBill = Boolean(result.biller_code && result.bill_key);
+
+  const vaBankLabel =
+    VA_BANK_LABELS[result.payment_method] ??
+    result.bank_code ??
+    formatEnumLabel(result.payment_method);
+  const retailStoreLabel =
+    RETAIL_STORE_LABELS[result.payment_method] ?? formatEnumLabel(result.payment_method);
 
   const envBadgeLabel =
     result.mode === 'LIVE'
       ? isProduction
-        ? 'Midtrans Produksi'
-        : 'Midtrans Sandbox'
-      : 'Midtrans Simulasi';
+        ? 'CoolPay Produksi'
+        : 'CoolPay Sandbox'
+      : 'CoolPay Simulasi';
 
   const instructions =
     result.instructions && result.instructions.length > 0
@@ -149,18 +171,18 @@ export function SubscriptionCheckoutInstructionCard({
       <div className="space-y-3">
         {isQrMethod && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-line bg-white p-4 text-center">
-            {result.qr_image_url && !qrImgFailed ? (
+            {result.qr_string ? (
+              <QrCodeImage value={result.qr_string} size={208} alt="Kode QR Pembayaran CoolPay" />
+            ) : result.qr_image_url && !qrImgFailed ? (
               <img
                 src={result.qr_image_url}
-                alt="Kode QR Pembayaran Midtrans"
+                alt="Kode QR Pembayaran CoolPay"
                 className="h-52 w-52 rounded-xl border border-line bg-white object-contain p-2"
                 onError={() => setQrImgFailed(true)}
               />
-            ) : result.qr_string ? (
-              <QrCodeImage value={result.qr_string} size={208} alt="Kode QR Pembayaran Midtrans" />
             ) : (
               <p className="text-xs text-ink-soft">
-                Kode QR belum tersedia dari respons Midtrans. Coba terbitkan ulang tagihan.
+                Kode QR belum tersedia dari respons CoolPay. Coba terbitkan ulang tagihan.
               </p>
             )}
             <p className="max-w-md text-xs text-ink-soft">
@@ -174,39 +196,15 @@ export function SubscriptionCheckoutInstructionCard({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-forest-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-forest-800"
               >
-                <span>Buka Aplikasi GoPay</span>
+                <span>Buka Halaman Pembayaran CoolPay</span>
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
           </div>
         )}
 
-        {isShopeePay && (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-line bg-white p-4 text-center">
-            <p className="max-w-md text-xs text-ink-soft">
-              Lanjutkan pembayaran langsung di aplikasi Shopee / ShopeePay Anda melalui tautan resmi
-              Midtrans di bawah ini.
-            </p>
-            {result.payment_url ? (
-              <a
-                href={result.payment_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-forest-700 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-forest-800"
-              >
-                <span>Buka Aplikasi ShopeePay</span>
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            ) : (
-              <p className="text-xs text-ink-mute">
-                Tautan aplikasi ShopeePay belum dikembalikan oleh Midtrans.
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* VA Mandiri Bill Payment: tampilkan Kode Perusahaan (biller_code) & Kode Bayar (bill_key) terpisah */}
-        {!isQrMethod && !isRetailStore && !isShopeePay && isMandiriBill && (
+        {/* Bill Payment dengan Kode Perusahaan (biller_code) & Kode Bayar (bill_key) terpisah jika tersedia */}
+        {!isQrMethod && !isRetailStore && isMandiriBill && (
           <div className="space-y-2.5 rounded-xl border border-line bg-white p-4">
             <p className="text-xs font-semibold text-ink">
               Mandiri Bill Payment (Livin&apos; by Mandiri / ATM Mandiri)
@@ -274,11 +272,11 @@ export function SubscriptionCheckoutInstructionCard({
           </div>
         )}
 
-        {!isQrMethod && !isRetailStore && !isShopeePay && !isMandiriBill && result.va_number && (
+        {!isQrMethod && !isRetailStore && !isMandiriBill && result.va_number && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3.5">
             <div>
               <p className="text-xs font-medium text-ink-mute">
-                Nomor Virtual Account {result.bank_code || formatEnumLabel(result.payment_method)}
+                Nomor Virtual Account {vaBankLabel}
               </p>
               <p className="mt-0.5 break-all font-mono text-base font-bold tracking-wider text-ink select-all sm:text-lg">
                 {result.va_number}
@@ -306,8 +304,7 @@ export function SubscriptionCheckoutInstructionCard({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3.5">
             <div>
               <p className="text-xs font-medium text-ink-mute">
-                Kode Pembayaran{' '}
-                {result.payment_method === 'CSTORE_ALFAMART' ? 'Alfamart' : 'Indomaret'}
+                Kode Pembayaran {retailStoreLabel}
               </p>
               <p className="mt-0.5 break-all font-mono text-base font-bold tracking-wider text-ink select-all sm:text-lg">
                 {result.payment_code}
@@ -318,13 +315,13 @@ export function SubscriptionCheckoutInstructionCard({
               size="sm"
               variant="secondary"
               iconLeft={
-                copiedKey === 'cstore' ? (
+                copiedKey === 'retail' ? (
                   <Check className="h-3.5 w-3.5 text-forest-700" />
                 ) : (
                   <Copy className="h-3.5 w-3.5" />
                 )
               }
-              onClick={() => void handleCopy('cstore', result.payment_code!, 'Kode Pembayaran')}
+              onClick={() => void handleCopy('retail', result.payment_code!, 'Kode Pembayaran')}
             >
               Salin Kode
             </Button>
@@ -382,7 +379,7 @@ export function SubscriptionCheckoutInstructionCard({
         open={confirmCancel}
         tone="danger"
         title="Batalkan tagihan pembayaran ini?"
-        description="Tagihan yang sedang menunggu pembayaran akan dibatalkan di Midtrans. Anda dapat menerbitkan tagihan baru kapan saja."
+        description="Tagihan yang sedang menunggu pembayaran akan dibatalkan di CoolPay. Anda dapat menerbitkan tagihan baru kapan saja."
         confirmLabel="Ya, batalkan tagihan"
         loading={cancelling}
         onCancel={() => setConfirmCancel(false)}

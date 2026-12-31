@@ -124,7 +124,7 @@ export function PosPaymentPanel({
           <div className="flex items-start gap-2 rounded-lg border border-line bg-paper/55 px-3 py-2 text-[11px] text-ink-soft">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-forest-700" aria-hidden="true" />
             <span>
-              Opsi QRIS otomatis muncul setelah Anda menghubungkan Midtrans/Xendit di menu{' '}
+              Opsi QRIS otomatis muncul setelah Anda menghubungkan CoolPay di menu{' '}
               <strong>Integrasi</strong> atau mengunggah QRIS Statis di menu{' '}
               <strong>Cabang</strong>.
             </span>

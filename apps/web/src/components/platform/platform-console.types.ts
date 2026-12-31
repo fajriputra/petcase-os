@@ -237,11 +237,15 @@ export interface PlatformHomeFaqEntry {
   answer: string;
 }
 
-export interface MidtransMethodCatalogEntry {
+export interface CoolpayPaymentMethodOption {
   code: string;
   label: string;
   group: string;
   description: string;
+  fee_label?: string;
+  min_amount?: number;
+  max_amount?: number;
+  expires_in_seconds?: number;
 }
 
 export interface PlatformPlanEntry {
@@ -273,20 +277,19 @@ export interface PublicSiteConfigResponse {
   home_hero?: PlatformHomeHeroContent;
   help_guides: PlatformHelpGuidesContent;
   home_faqs: PlatformHomeFaqEntry[];
-  midtrans_enabled_methods: MidtransMethodCatalogEntry[];
+  coolpay_enabled_methods: CoolpayPaymentMethodOption[];
   plans: PlatformPlanEntry[];
 }
 
 export interface AdminCmsSettingsResponse extends PublicSiteConfigResponse {
   home_hero: PlatformHomeHeroContent;
-  midtrans_catalog: MidtransMethodCatalogEntry[];
-  midtrans_runtime: {
+  coolpay_catalog: CoolpayPaymentMethodOption[];
+  coolpay_runtime: {
     configured: boolean;
     isProduction: boolean;
     mode: 'LIVE' | 'SANDBOX';
   };
   whatsapp_env_override_active?: boolean;
-  xendit_configured?: boolean;
 }
 
 export type PlatformCmsTabId = 'articles' | 'site' | 'plans';
@@ -379,7 +382,7 @@ export interface PlatformPlanDraft {
   unlimitedStaff: boolean;
 }
 
-export interface PlatformCmsMidtransPanelProps {
+export interface PlatformCmsCoolpayPanelProps {
   settings: AdminCmsSettingsResponse;
   enabledCodes: string[];
   saving: boolean;

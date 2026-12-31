@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, RefreshCw } from 'lucide-react';
+import { Check, Copy, Info, KeyRound, RefreshCw } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -29,10 +29,12 @@ function resolveProviderCode(raw: string): IntegrationProviderCode {
 
 export function CredentialEditDrawer({
   orgId,
+  orgSlug,
   credential,
   onClose,
 }: {
   orgId: string;
+  orgSlug?: string;
   credential: IntegrationCredentialItem | null;
   onClose: () => void;
 }) {
@@ -43,6 +45,7 @@ export function CredentialEditDrawer({
   const [configValues, setConfigValues] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [copiedCallback, setCopiedCallback] = useState(false);
   const [pendingRotatePayload, setPendingRotatePayload] = useState<{
     label: string;
     is_active: boolean;
@@ -51,6 +54,19 @@ export function CredentialEditDrawer({
 
   const providerCode = resolveProviderCode(credential?.provider ?? 'ACCOUNTING');
   const specs = PROVIDER_CONFIG_SPECS[providerCode];
+  const coolpayCallbackPath = orgSlug ? `/api/v1/webhooks/payments/coolpay/${orgSlug}` : null;
+
+  async function handleCopyCoolpayCallback() {
+    if (!coolpayCallbackPath) return;
+    try {
+      await navigator.clipboard.writeText(coolpayCallbackPath);
+      setCopiedCallback(true);
+      toast.success('URL Callback CoolPay berhasil disalin.');
+      window.setTimeout(() => setCopiedCallback(false), 2000);
+    } catch {
+      toast.error('Gagal menyalin otomatis. Silakan salin path secara manual.');
+    }
+  }
 
   useEffect(() => {
     if (!credential) return;
@@ -189,6 +205,38 @@ export function CredentialEditDrawer({
                 placeholder="Nama label kredensial"
               />
             </Field>
+
+            {providerCode === 'COOLPAY' && coolpayCallbackPath && (
+              <div className="space-y-2 rounded-xl border border-forest-200 bg-forest-50/45 p-3 text-xs text-forest-950">
+                <div className="flex items-start gap-2">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden="true" />
+                  <p className="leading-relaxed text-ink-soft">
+                    Path Callback CoolPay (tempel pada{' '}
+                    <strong className="text-ink">Dashboard CoolPay › Integrasi › Callback</strong>):
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-white px-2.5 py-1.5">
+                  <code className="break-all font-mono text-[11px] font-semibold text-ink select-all">
+                    {coolpayCallbackPath}
+                  </code>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    iconLeft={
+                      copiedCallback ? (
+                        <Check className="h-3.5 w-3.5 text-forest-700" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )
+                    }
+                    onClick={() => void handleCopyCoolpayCallback()}
+                  >
+                    {copiedCallback ? 'Tersalin' : 'Salin'}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <CheckboxField
               name="cred-edit-active"

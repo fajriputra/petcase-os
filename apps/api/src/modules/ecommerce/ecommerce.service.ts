@@ -1679,7 +1679,7 @@ export class EcommerceService {
             status: HttpStatus.UNPROCESSABLE_ENTITY,
             code: 'VALIDATION_ERROR',
             message:
-              'QRIS Dinamis belum tersedia di cabang ini karena gateway pembayaran (Midtrans/Xendit) belum diaktifkan.',
+              'QRIS Dinamis belum tersedia di cabang ini karena integrasi CoolPay belum diaktifkan.',
           });
         }
         if (payMethod === 'QRIS_STATIC' && !hasStaticQris) {
@@ -1970,6 +1970,7 @@ export class EcommerceService {
               customerEmail: customerEmailForGateway,
               tenantCredential: tenantGateway,
               merchantName: profile.branch_name,
+              orgSlug: profile.org_slug,
               chargeContext: 'STOREFRONT',
             });
             await client.query(UPSERT_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
@@ -2201,7 +2202,191 @@ export class EcommerceService {
   }
 
   async getPublicOrderPaymentStatus(orderNumber: string) {
-    const order = await this.lookupPublicOrder(orderNumber);
+    const cleanNo = orderNumber.trim();
+    const orderRow = await this.prisma.withPublicLookupTransaction(cleanNo, async (client) => {
+      const res = await client.query<Record<string, unknown>>(
+        SELECT_STOREFRONT_ORDER_BY_NUMBER_SQL,
+        [cleanNo],
+      );
+      return res.rows[0] ?? null;
+    });
+    if (!orderRow) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        message: 'Nomor pesanan tidak ditemukan.',
+      });
+    }
+
+    const orgId = String(orderRow.organization_id);
+    const orderId = String(orderRow.id);
+    const branchId = String(orderRow.branch_id);
+
+    // Best-effort rekonsiliasi status live CoolPay bila pesanan masih PENDING_PAYMENT dengan QRIS Dinamis non-lokal
+    if (
+      String(orderRow.status) === 'PENDING_PAYMENT' &&
+      typeof this.paymentGateway.fetchCoolpayTransactionStatus === 'function'
+    ) {
+      try {
+        const reconcileMeta = await this.prisma.withTenantTransaction(orgId, async (client) => {
+          const [payRefRes, tenantGateway] = await Promise.all([
+            client.query<StorefrontOrderPaymentRefRow>(FIND_STOREFRONT_ORDER_PAYMENT_REF_SQL, [
+              orgId,
+              orderId,
+            ]),
+            this.resolveTenantPaymentGatewayInTx(client, orgId),
+          ]);
+          const payRef = payRefRes.rows[0];
+          const payMethodMeta = String(payRef?.metadata?.payment_method ?? '');
+          if (
+            !payRef ||
+            payRef.provider !== 'COOLPAY' ||
+            payRef.external_id.startsWith('CP-SBX-') ||
+            payMethodMeta !== 'QRIS_DYNAMIC' ||
+            !tenantGateway?.apiKey
+          ) {
+            return null;
+          }
+          return {
+            reference: payRef.external_id,
+            apiKey: tenantGateway.apiKey,
+          };
+        });
+
+        if (reconcileMeta) {
+          const liveStatus = await this.paymentGateway.fetchCoolpayTransactionStatus(
+            reconcileMeta.reference,
+            reconcileMeta.apiKey,
+          );
+          if (liveStatus.found && liveStatus.status) {
+            const rawUpper = liveStatus.status.trim().toUpperCase();
+            const isPaid = rawUpper === 'PAID';
+            const isFailed = ['FAILED', 'EXPIRED', 'CANCELED', 'CANCELLED'].includes(rawUpper);
+
+            if (isPaid || isFailed) {
+              let publishedEvent: {
+                orderNumber: string;
+                orderStatus: string;
+                paymentStatus: string;
+                message: string;
+              } | null = null;
+
+              await this.prisma.withTenantTransaction(orgId, async (client) => {
+                const lockedRes = await client.query<Record<string, unknown>>(
+                  SELECT_STOREFRONT_ORDER_BY_ID_FOR_UPDATE_SQL,
+                  [orgId, orderId],
+                );
+                const locked = lockedRes.rows[0];
+                if (!locked || String(locked.status) !== 'PENDING_PAYMENT') {
+                  return;
+                }
+
+                if (isPaid) {
+                  const expectedAmt = Number(locked.total_amount);
+                  if (
+                    liveStatus.amount !== undefined &&
+                    (!Number.isFinite(liveStatus.amount) ||
+                      !Number.isFinite(expectedAmt) ||
+                      Math.abs(liveStatus.amount - expectedAmt) > 1)
+                  ) {
+                    return;
+                  }
+
+                  await client.query(ADVANCE_STOREFRONT_ORDER_UPDATE_STOREFRONT_ORDERS_SQL, [
+                    orgId,
+                    orderId,
+                    'PAID',
+                    null,
+                  ]);
+                  await client.query(MERGE_STOREFRONT_ORDER_PAYMENT_PROOF_SQL, [
+                    orgId,
+                    orderId,
+                    JSON.stringify({
+                      payment_status: 'PAID',
+                      paid_at: liveStatus.paidAt ?? new Date().toISOString(),
+                    }),
+                  ]);
+                  await client.query(CLEAR_STOREFRONT_STOCK_RESERVATION_EXPIRY_SQL, [
+                    orgId,
+                    orderId,
+                  ]);
+                  if (!locked.invoice_id) {
+                    const actorRes = await client.query<{ user_id: string }>(
+                      FIND_ORG_FALLBACK_ACTOR_USER_SQL,
+                      [orgId],
+                    );
+                    const fallbackActorId = actorRes.rows[0]?.user_id;
+                    if (fallbackActorId) {
+                      await this.issueStorefrontSettlementInvoiceInTx(client, {
+                        orgId,
+                        branchId,
+                        actorUserId: fallbackActorId,
+                        correlationId: `coolpay-sync-${reconcileMeta.reference}`,
+                        orderRow: locked,
+                        settlementMethod: 'QRIS',
+                        qrisMode: 'DYNAMIC',
+                        settlementNote: `CoolPay ${reconcileMeta.reference}`,
+                      });
+                    }
+                  }
+                  await client.query(INSERT_SHIPMENT_TRACKING_SQL, [
+                    orgId,
+                    orderId,
+                    'PAID',
+                    'Pembayaran QRIS',
+                    `Pembayaran QRIS CoolPay untuk pesanan ${cleanNo} berhasil diverifikasi otomatis.`,
+                  ]);
+                  publishedEvent = {
+                    orderNumber: cleanNo,
+                    orderStatus: 'PAID',
+                    paymentStatus: 'PAID',
+                    message: `Pembayaran QRIS untuk pesanan ${cleanNo} berhasil diverifikasi otomatis.`,
+                  };
+                } else if (isFailed) {
+                  await client.query(ADVANCE_STOREFRONT_ORDER_UPDATE_STOREFRONT_ORDERS_SQL, [
+                    orgId,
+                    orderId,
+                    'CANCELLED',
+                    null,
+                  ]);
+                  await client.query(ADVANCE_STOREFRONT_ORDER_UPDATE_STOCK_RESERVATIONS_SQL, [
+                    orgId,
+                    orderId,
+                  ]);
+                  if (locked.voucher_id) {
+                    await client.query(DECREMENT_PROMO_VOUCHER_USAGE_SQL, [
+                      orgId,
+                      String(locked.voucher_id),
+                    ]);
+                  }
+                  await client.query(INSERT_SHIPMENT_TRACKING_SQL, [
+                    orgId,
+                    orderId,
+                    'CANCELLED',
+                    'Pembayaran QRIS',
+                    `Pembayaran QRIS CoolPay pesanan ${cleanNo} kedaluwarsa atau dibatalkan; reservasi stok dilepaskan otomatis.`,
+                  ]);
+                  publishedEvent = {
+                    orderNumber: cleanNo,
+                    orderStatus: 'CANCELLED',
+                    paymentStatus: 'FAILED',
+                    message: `Pembayaran QRIS pesanan ${cleanNo} kedaluwarsa atau dibatalkan.`,
+                  };
+                }
+              });
+
+              if (publishedEvent) {
+                this.realtime.publishPublicOrderPaymentEvent(publishedEvent);
+              }
+            }
+          }
+        }
+      } catch {
+        // Best-effort: jangan blokir pembacaan status pesanan bila rekonsiliasi CoolPay gagal
+      }
+    }
+
+    const order = await this.lookupPublicOrder(cleanNo);
     return {
       order_number: order.order_number,
       order_status: order.status,
@@ -5803,23 +5988,25 @@ export class EcommerceService {
 
     const masterKey = this.config.get('CREDENTIAL_ENCRYPTION_KEY_BASE64');
     for (const row of res.rows) {
-      const provider = row.provider === 'XENDIT' ? 'XENDIT' : 'MIDTRANS';
+      if (row.provider.trim().toUpperCase() !== 'COOLPAY') continue;
       try {
         const plain = decryptAesGcm(row.encrypted_config, masterKey);
         const parsed = JSON.parse(plain) as Record<string, unknown>;
         const rawKey =
-          (typeof parsed.server_key === 'string' && parsed.server_key.trim()) ||
-          (typeof parsed.secret_key === 'string' && parsed.secret_key.trim()) ||
           (typeof parsed.api_key === 'string' && parsed.api_key.trim()) ||
+          (typeof parsed.secret_key === 'string' && parsed.secret_key.trim()) ||
+          (typeof parsed.server_key === 'string' && parsed.server_key.trim()) ||
           '';
         if (!rawKey) continue;
-        const isProd =
-          typeof parsed.is_production === 'boolean'
-            ? parsed.is_production
-            : String(parsed.environment ?? '').toLowerCase() === 'production';
+        const webhookSecret =
+          (typeof parsed.webhook_secret === 'string' && parsed.webhook_secret.trim()) ||
+          (typeof parsed.callback_secret === 'string' && parsed.callback_secret.trim()) ||
+          undefined;
+        const isProd = rawKey.startsWith('cp_live_');
         return {
-          provider,
-          serverKey: rawKey,
+          provider: 'COOLPAY',
+          apiKey: rawKey,
+          webhookSecret,
           isProduction: isProd,
         };
       } catch {
@@ -5934,12 +6121,11 @@ export class EcommerceService {
 
     const paymentMethods: PublicCheckoutPaymentOption[] = [];
     if (tenantGateway) {
-      const providerName = tenantGateway.provider === 'XENDIT' ? 'Xendit' : 'Midtrans';
       paymentMethods.push({
         method: 'QRIS_DYNAMIC',
-        label: `QRIS Dinamis (${providerName} — Otomatis Terverifikasi)`,
+        label: 'QRIS Dinamis (CoolPay — Otomatis Terverifikasi)',
         description: 'Nominal otomatis sesuai tagihan dan status pesanan langsung lunas real-time.',
-        provider_label: providerName,
+        provider_label: 'CoolPay',
       });
     }
     if (hasStaticQris) {

@@ -16,4 +16,15 @@ describe('formatEnumLabel & formatEnumStringIfCode', () => {
     expect(formatEnumStringIfCode('IGD Siaga')).toBe('IGD Siaga');
     expect(formatEnumStringIfCode('SKU-100')).toBe('SKU-100');
   });
+
+  it('memformat kode provider dan metode pembayaran CoolPay secara ramah Bahasa Indonesia', () => {
+    expect(formatEnumLabel('COOLPAY')).toBe('CoolPay');
+    expect(formatEnumLabel('VA_BSS')).toBe('VA Bank Sahabat Sampoerna');
+    expect(formatEnumLabel('VA_SINARMAS')).toBe('VA Bank Sinarmas');
+    expect(formatEnumLabel('RETAIL_ALFAMART')).toBe('Alfamart');
+    expect(formatEnumLabel('RETAIL_ALFAMIDI')).toBe('Alfamidi');
+    expect(formatEnumLabel('RETAIL_POS_INDONESIA')).toBe('Pos Indonesia');
+    expect(formatEnumLabel('RETAIL_PEGADAIAN')).toBe('Pegadaian');
+    expect(formatEnumLabel('RETAIL_DANDAN')).toBe('Dan+Dan');
+  });
 });

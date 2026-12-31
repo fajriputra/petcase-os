@@ -1,6 +1,6 @@
 /**
  * Data bawaan awal CMS Pemilik SaaS (artikel panduan, profil situs, FAQ, Pusat Bantuan, Tentang,
- * presentasi paket, dan kanal Midtrans). Disemai idempoten via `ON CONFLICT DO NOTHING`
+ * presentasi paket, dan kanal CoolPay). Disemai idempoten via `ON CONFLICT DO NOTHING`
  * sehingga perubahan konten oleh Pemilik SaaS di Konsol /platform tidak pernah tertimpa.
  */
 
@@ -399,7 +399,7 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
       id: 'billing',
       question: 'Metode pembayaran apa saja yang didukung untuk langganan paket bisnis?',
       answer:
-        'Kami mendukung QRIS Dinamis, GoPay, ShopeePay, Virtual Account 6 bank (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga), serta Alfamart dan Indomaret. Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis tanpa denda.',
+        'Kami mendukung QRIS Dinamis, Virtual Account 7 bank (BCA, Mandiri, BNI, BRI, CIMB Niaga, Bank Sahabat Sampoerna, Sinarmas), serta Gerai Ritel (Alfamart, Alfamidi, Pos Indonesia, Pegadaian, Dan+Dan) melalui CoolPay. Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis tanpa denda.',
     },
     {
       id: 'security',
@@ -408,19 +408,21 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
         'Pawsnora menerapkan isolasi data yang ketat antar organisasi bisnis, pengaturan hak akses 9 peran staf per cabang, verifikasi dua langkah (MFA) & Passkey, rekam medis terkunci pasca-finalisasi, serta fitur penghapusan akun mandiri sesuai UU PDP.',
     },
   ],
-  midtrans_payment_methods: {
+  coolpay_payment_methods: {
     enabled_codes: [
       'QRIS',
-      'GOPAY',
-      'SHOPEEPAY',
       'VA_BCA',
       'VA_MANDIRI',
       'VA_BNI',
       'VA_BRI',
-      'VA_PERMATA',
       'VA_CIMB',
-      'CSTORE_ALFAMART',
-      'CSTORE_INDOMARET',
+      'VA_BSS',
+      'VA_SINARMAS',
+      'RETAIL_ALFAMART',
+      'RETAIL_ALFAMIDI',
+      'RETAIL_POS_INDONESIA',
+      'RETAIL_PEGADAIAN',
+      'RETAIL_DANDAN',
     ],
   },
 };

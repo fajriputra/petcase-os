@@ -45,7 +45,7 @@ export function SubscriptionTrialBanner({
           <p className="mt-0.5 text-xs opacity-90">
             Seluruh modul paket ini terbuka penuh
             {trialEndsAt ? ` hingga ${formatLongDate(new Date(trialEndsAt))}` : ''}. Aktifkan
-            melalui Checkout Midtrans kapan saja agar operasional tetap berjalan tanpa jeda.
+            melalui Checkout CoolPay kapan saja agar operasional tetap berjalan tanpa jeda.
           </p>
         </div>
       </div>

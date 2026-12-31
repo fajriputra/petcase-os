@@ -230,7 +230,7 @@ test.describe('Batch 8 — Pengaturan, Tata Kelola, Notifikasi, Laporan BI & Kon
       });
       await humanPause(page, 800);
 
-      // Kembali ke CMS: hapus artikel uji sementara & audit 2 tab CMS lainnya (Profil Situs + Paket & Midtrans)
+      // Kembali ke CMS: hapus artikel uji sementara & audit 2 tab CMS lainnya (Profil Situs + Paket & CoolPay)
       await visitAndAuditPage(page, '/platform/cms', telemetry);
       const tempRow = page.locator('div.rounded-xl').filter({ hasText: articleTitle }).first();
       await tempRow.getByRole('button', { name: /Hapus/i }).click();

@@ -690,6 +690,7 @@ export function printSubscriptionReceiptDocument(inv: {
   invoice_number: string;
   order_id: string;
   payment_reference: string;
+  provider?: string | null;
   plan_name: string;
   billing_interval: 'MONTHLY' | 'YEARLY';
   payment_method: string;
@@ -717,6 +718,7 @@ export function printSubscriptionReceiptDocument(inv: {
     DENY: 'DITOLAK',
   };
   const statusLabel = statusMap[inv.status] ?? formatEnumLabel(inv.status);
+  const providerLabel = inv.provider ? formatEnumLabel(inv.provider) : 'CoolPay';
   const methodLabel = formatEnumLabel(inv.payment_method);
   const money = (val: string | number | null | undefined) =>
     formatPrintMoney(val, inv.currency_code);
@@ -756,7 +758,7 @@ export function printSubscriptionReceiptDocument(inv: {
         <div style="text-align:right;">
           <p class="muted" style="margin:0 0 3px;">Tanggal Terbit: <strong style="color:#14241B;">${escapeHtml(new Date(inv.issued_at).toLocaleString('id-ID'))}</strong></p>
           ${inv.settled_at ? `<p class="muted" style="margin:2px 0;">Tanggal Lunas: <strong style="color:#14241B;">${escapeHtml(new Date(inv.settled_at).toLocaleString('id-ID'))}</strong></p>` : ''}
-          <p class="muted" style="margin:2px 0;">Metode: <strong style="color:#14241B;">Midtrans · ${escapeHtml(methodLabel)}</strong></p>
+          <p class="muted" style="margin:2px 0;">Metode: <strong style="color:#14241B;">${escapeHtml(providerLabel)} · ${escapeHtml(methodLabel)}</strong></p>
           <p class="muted" style="margin:2px 0;font-family:ui-monospace,Menlo,monospace;">Ref: ${escapeHtml(inv.payment_reference)}</p>
         </div>
       </div>

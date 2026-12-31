@@ -1139,7 +1139,7 @@ export class BillingIntegrationService {
         periodKey,
         prefix: 'PAY',
       });
-      const payProvider = params.provider?.trim().toUpperCase() || 'MIDTRANS';
+      const payProvider = params.provider?.trim().toUpperCase() || 'COOLPAY';
       const rawRef = params.providerRef?.trim() || `PCORD-${order.order_number}`;
       const uniqueRef = `${paySeq.formattedCode}:${rawRef}`.slice(0, 160);
       const grandStr = formatMoneyScaled(grandTotalScaled);

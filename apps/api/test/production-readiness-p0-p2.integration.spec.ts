@@ -241,14 +241,14 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .expect(402);
     expect(blockedRes.body.error.sub_code).toBe('PAYMENT_REQUIRED_FOR_UPGRADE');
 
-    // 2a. Ambil opsi metode pembayaran Midtrans dinamis
+    // 2a. Ambil opsi metode pembayaran CoolPay dinamis
     const optionsInitial = await request(httpServer())
       .get('/api/v1/subscription/checkout-options')
       .set('Authorization', `Bearer ${accessToken}`)
       .set('X-Organization-Id', orgId)
       .expect(200);
-    expect(optionsInitial.body.data.provider).toBe('MIDTRANS');
-    expect(optionsInitial.body.data.payment_methods.length).toBeGreaterThanOrEqual(11);
+    expect(optionsInitial.body.data.provider).toBe('COOLPAY');
+    expect(optionsInitial.body.data.payment_methods.length).toBeGreaterThanOrEqual(13);
     expect(optionsInitial.body.data.active_pending_checkout).toBeNull();
 
     // 2b. Terbitkan checkout pertama (VA_BCA), lalu ganti metode ke QRIS -> checkout pertama wajib auto-EXPIRED
@@ -291,7 +291,7 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
 
     const paymentRef = checkoutRes.body.data.payment_reference as string;
     expect(paymentRef).toBeTruthy();
-    expect(checkoutRes.body.data.provider).toBe('MIDTRANS');
+    expect(checkoutRes.body.data.provider).toBe('COOLPAY');
     expect(checkoutRes.body.data.cancelled_previous_orders?.length).toBeGreaterThanOrEqual(1);
 
     const firstStatusAfterReplace = await request(httpServer())
@@ -309,38 +309,40 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .expect(200);
     expect(statusBefore.body.data.settlement_status).toBe('PENDING');
 
-    // 3. Simulasikan urutan webhook Midtrans nyata: `pending` lalu `settlement` dengan `transaction_id` SAMA (tanpa `event_id`)
-    const sharedMidtransTxId = `tx-midtrans-${runSuffix}`;
-    const secret = process.env['PAYMENT_WEBHOOK_SECRET'] || WEBHOOK_DEFAULT_SECRET;
+    // 3. Simulasikan urutan callback CoolPay nyata: `PENDING` lalu `payment.succeeded` (`PAID`) dengan `reference` SAMA
+    const secret =
+      process.env['COOLPAY_WEBHOOK_SECRET'] ||
+      process.env['PAYMENT_WEBHOOK_SECRET'] ||
+      WEBHOOK_DEFAULT_SECRET;
 
     const pendingWebhookBody = JSON.stringify({
-      transaction_id: sharedMidtransTxId,
-      order_id: paymentRef,
-      provider_ref: paymentRef,
-      transaction_status: 'pending',
+      event: 'payment.pending',
+      reference: paymentRef,
+      merchant_ref: paymentRef,
+      status: 'PENDING',
     });
     const pendingSig = crypto.createHmac('sha256', secret).update(pendingWebhookBody).digest('hex');
     const whPendingRes = await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('X-Webhook-Signature', pendingSig)
+      .set('X-CoolPay-Signature', `sha256=${pendingSig}`)
       .send(pendingWebhookBody)
       .expect(200);
     expect(whPendingRes.body.data.status).toBe('PROCESSED');
     expect(whPendingRes.body.data.activated).toBe(false);
 
     const webhookBody = JSON.stringify({
-      transaction_id: sharedMidtransTxId,
-      order_id: paymentRef,
-      provider_ref: paymentRef,
-      transaction_status: 'settlement',
+      event: 'payment.succeeded',
+      reference: paymentRef,
+      merchant_ref: paymentRef,
+      status: 'PAID',
     });
     const sig = crypto.createHmac('sha256', secret).update(webhookBody).digest('hex');
 
     const whRes = await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('X-Webhook-Signature', sig)
+      .set('X-CoolPay-Signature', `sha256=${sig}`)
       .send(webhookBody)
       .expect(200);
     expect(whRes.body.data.status).toBe('PROCESSED');
@@ -349,9 +351,9 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
 
     // Replay webhook settlement sama wajib idempoten (IGNORED_DUPLICATE)
     const whReplay = await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('X-Webhook-Signature', sig)
+      .set('X-CoolPay-Signature', `sha256=${sig}`)
       .send(webhookBody)
       .expect(200);
     expect(whReplay.body.data.status).toBe('IGNORED_DUPLICATE');
@@ -401,7 +403,7 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .expect(200);
     expect(mandiriStatus.body.data.settlement_status).toBe('EXPIRED');
 
-    // 3c. Uji webhook Midtrans DENY
+    // 3c. Uji callback CoolPay payment.failed (DENY)
     const denyCheckoutRes = await request(httpServer())
       .post('/api/v1/subscription/checkout')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -409,20 +411,21 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .send({
         plan_code: 'HOSPITAL_ENTERPRISE',
         billing_interval: 'MONTHLY',
-        payment_method: 'GOPAY',
+        payment_method: 'VA_BNI',
       })
       .expect(200);
     const denyRef = denyCheckoutRes.body.data.payment_reference as string;
     const denyWebhookBody = JSON.stringify({
       event_id: `evt-deny-${runSuffix}`,
-      provider_ref: denyRef,
-      transaction_status: 'deny',
+      event: 'payment.failed',
+      reference: denyRef,
+      status: 'FAILED',
     });
     const denySig = crypto.createHmac('sha256', secret).update(denyWebhookBody).digest('hex');
     await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('X-Webhook-Signature', denySig)
+      .set('X-CoolPay-Signature', `sha256=${denySig}`)
       .send(denyWebhookBody)
       .expect(200);
     const denyStatus = await request(httpServer())
@@ -573,16 +576,16 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .expect(200);
     const reUpgradeRef = reUpgradeCheckout.body.data.payment_reference as string;
     const reUpgradeWh = JSON.stringify({
-      transaction_id: `tx-reup-${runSuffix}`,
-      order_id: reUpgradeRef,
-      provider_ref: reUpgradeRef,
-      transaction_status: 'settlement',
+      event: 'payment.succeeded',
+      reference: reUpgradeRef,
+      merchant_ref: reUpgradeRef,
+      status: 'PAID',
     });
     const reUpgradeSig = crypto.createHmac('sha256', secret).update(reUpgradeWh).digest('hex');
     await request(httpServer())
-      .post('/api/v1/webhooks/payments/midtrans')
+      .post('/api/v1/webhooks/payments/coolpay')
       .set('Content-Type', 'application/json')
-      .set('X-Webhook-Signature', reUpgradeSig)
+      .set('X-CoolPay-Signature', `sha256=${reUpgradeSig}`)
       .send(reUpgradeWh)
       .expect(200);
 
@@ -647,7 +650,7 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
       .get('/api/v1/public/cms/site-config')
       .expect(200);
     expect(siteCfgRes.body.data.site_profile.brand_name).toBeTruthy();
-    expect(siteCfgRes.body.data.midtrans_enabled_methods.length).toBeGreaterThanOrEqual(1);
+    expect(siteCfgRes.body.data.coolpay_enabled_methods.length).toBeGreaterThanOrEqual(1);
     expect(siteCfgRes.body.data.plans.length).toBeGreaterThanOrEqual(3);
 
     const indoProvRes = await request(httpServer())
@@ -676,7 +679,7 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
     expect(storeProfileRes.body.data.is_featured).toBe(false);
     expect(storeProfileRes.body.data.supported_couriers).toContain('PAXEL');
 
-    // POS checkout options dinamis: cabang belum pasang Midtrans & belum unggah QRIS statis -> tidak ada QRIS
+    // POS checkout options dinamis: cabang belum pasang CoolPay & belum unggah QRIS statis -> tidak ada QRIS
     const posOptRes = await request(httpServer())
       .get('/api/v1/sales/checkout-options')
       .set('Authorization', `Bearer ${accessToken}`)

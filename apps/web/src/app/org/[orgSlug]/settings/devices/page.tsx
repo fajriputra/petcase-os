@@ -13,7 +13,7 @@ export default function BranchHardwareDevicesSettingsPage() {
       permission="org.branch.read"
       description="Konfigurasi scanner barcode, printer struk thermal, printer etiket obat, timbangan digital, lab analyzer HL7, dan radiologi DICOM cabang."
     >
-      {({ org, activeBranchId, can }) => {
+      {({ org, activeBranchId, can, hasEntitlement }) => {
         const activeBranch = org.branches.find((b) => b.id === activeBranchId);
         return (
           <HardwareDevicesView
@@ -22,6 +22,8 @@ export default function BranchHardwareDevicesSettingsPage() {
             orgName={org.name}
             branchName={activeBranch?.name}
             canManage={can('org.branch.manage')}
+            hasClinicalModule={hasEntitlement('module.clinical')}
+            hasHospitalModule={hasEntitlement('module.hospital')}
           />
         );
       }}

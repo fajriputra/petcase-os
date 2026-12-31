@@ -139,11 +139,15 @@ export interface PublicSiteConfigView {
   home_hero: PlatformHomeHeroConfig;
   help_guides: PlatformHelpGuidesConfig;
   home_faqs: PlatformHomeFaqItem[];
-  midtrans_enabled_methods: Array<{
+  coolpay_enabled_methods: Array<{
     code: string;
     label: string;
     group: string;
     description: string;
+    fee_label?: string;
+    min_amount?: number;
+    max_amount?: number;
+    expires_in_seconds?: number;
   }>;
   plans: Array<{
     id: string;

@@ -67,7 +67,7 @@ test.describe('Batch 5 — Registrasi, Onboarding Trial, Downgrade, QRIS Statis,
     await expect(page.getByText(`Cabang QA Kedua ${ts}`).first()).toBeVisible({ timeout: 15_000 });
     await humanPause(page, 600);
 
-    // 4. Cek halaman Langganan & Checkout Midtrans (termasuk kuota 2/3 cabang)
+    // 4. Cek halaman Langganan & Checkout CoolPay (termasuk kuota 2/3 cabang)
     await visitAndAuditPage(page, `/org/${orgSlug}/settings/subscription`, telemetry, {
       expectedText: /Checkout Langganan Pawsnora/i,
     });

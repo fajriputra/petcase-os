@@ -417,7 +417,7 @@ export const SELECT_ORG_BRANCHES_QRIS_AVAILABILITY_SQL = `
         SELECT 1
         FROM integration_credentials ic
         WHERE ic.organization_id = $1
-          AND ic.provider IN ('MIDTRANS', 'XENDIT')
+          AND ic.provider = 'COOLPAY'
           AND ic.is_active = true
       )
       OR (
@@ -731,7 +731,7 @@ export const SELECT_ORG_PAYMENT_CREDENTIALS_SQL = `
   SELECT id, provider, encrypted_config
   FROM integration_credentials
   WHERE organization_id = $1
-    AND provider IN ('MIDTRANS', 'XENDIT')
+    AND provider = 'COOLPAY'
     AND is_active = true
   ORDER BY updated_at DESC
   LIMIT 5

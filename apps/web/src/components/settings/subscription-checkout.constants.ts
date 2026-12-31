@@ -6,18 +6,22 @@ export const SUBSCRIPTION_INTERVAL_OPTIONS: readonly SelectOption[] = [
   { value: 'YEARLY', label: 'Tahunan (Hemat 2 Bulan)' },
 ];
 
+export const COOLPAY_RETAIL_MAX_AMOUNT = 2_500_000;
+
 export const SUBSCRIPTION_PAYMENT_METHOD_OPTIONS: readonly SelectOption[] = [
   { value: 'QRIS', label: 'QRIS Dinamis (Semua Bank & E-Wallet)' },
-  { value: 'GOPAY', label: 'GoPay (QR / Aplikasi Gojek)' },
-  { value: 'SHOPEEPAY', label: 'ShopeePay (Aplikasi Shopee)' },
   { value: 'VA_BCA', label: 'Virtual Account BCA' },
   { value: 'VA_MANDIRI', label: 'Virtual Account Mandiri' },
   { value: 'VA_BNI', label: 'Virtual Account BNI' },
   { value: 'VA_BRI', label: 'Virtual Account BRI (BRIVA)' },
-  { value: 'VA_PERMATA', label: 'Virtual Account PermataBank' },
   { value: 'VA_CIMB', label: 'Virtual Account CIMB Niaga' },
-  { value: 'CSTORE_ALFAMART', label: 'Alfamart / Alfamidi / Dan+Dan' },
-  { value: 'CSTORE_INDOMARET', label: 'Indomaret / i.Saku' },
+  { value: 'VA_BSS', label: 'Virtual Account Bank Sahabat Sampoerna' },
+  { value: 'VA_SINARMAS', label: 'Virtual Account Bank Sinarmas' },
+  { value: 'RETAIL_ALFAMART', label: 'Alfamart' },
+  { value: 'RETAIL_ALFAMIDI', label: 'Alfamidi' },
+  { value: 'RETAIL_POS_INDONESIA', label: 'Pos Indonesia' },
+  { value: 'RETAIL_PEGADAIAN', label: 'Pegadaian' },
+  { value: 'RETAIL_DANDAN', label: 'Dan+Dan' },
 ];
 
 export const INVOICE_STATUS_BADGE_MAP: Readonly<

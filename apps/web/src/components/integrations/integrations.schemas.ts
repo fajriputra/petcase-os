@@ -4,8 +4,7 @@ const PHONE_COMPACT_REGEX = /^\+?[0-9]{9,15}$/;
 
 export const createCredentialSchema = z.object({
   provider: z.enum([
-    'MIDTRANS',
-    'XENDIT',
+    'COOLPAY',
     'WHATSAPP_CLOUD',
     'SMTP',
     'BITESHIP',

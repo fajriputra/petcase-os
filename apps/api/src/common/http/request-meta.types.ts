@@ -7,7 +7,7 @@ export interface RequestMetaContext {
   cookieHeader?: string;
   csrfToken?: string;
   webhookSignature?: string;
-  xenditCallbackToken?: string;
+  coolpaySignature?: string;
   biteshipSignature?: string;
   rawBody?: Buffer;
 }

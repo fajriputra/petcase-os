@@ -1,10 +1,47 @@
 import {
   buildTestSimulationPayload,
+  HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT,
   HARDWARE_COMPATIBLE_MODES,
+  resolveAllowedHardwareCategories,
   sanitizeHardwareConfig,
 } from './hardware.constants';
 
 describe('hardware.constants', () => {
+  it('enforces plan tier entitlements per hardware category matching pricing table', () => {
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.BARCODE_SCANNER.featureCode).toBeNull();
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.THERMAL_PRINTER.featureCode).toBeNull();
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.LABEL_PRINTER.featureCode).toBeNull();
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.PET_SCALE.featureCode).toBe('module.clinical');
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.LAB_ANALYZER_HL7.featureCode).toBe(
+      'module.clinical',
+    );
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.RADIOLOGY_DICOM.featureCode).toBe(
+      'module.hospital',
+    );
+    expect(HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT.ICU_MONITOR.featureCode).toBe('module.hospital');
+
+    // Starter: Thermal, Barcode & Label only
+    expect(resolveAllowedHardwareCategories(new Set(['module.pos']))).toEqual([
+      'BARCODE_SCANNER',
+      'THERMAL_PRINTER',
+      'LABEL_PRINTER',
+    ]);
+    // Klinik Pro: + Timbangan & Lab HL7
+    expect(resolveAllowedHardwareCategories(new Set(['module.pos', 'module.clinical']))).toEqual([
+      'BARCODE_SCANNER',
+      'THERMAL_PRINTER',
+      'LABEL_PRINTER',
+      'PET_SCALE',
+      'LAB_ANALYZER_HL7',
+    ]);
+    // RS & Jaringan: all 7 categories
+    expect(
+      resolveAllowedHardwareCategories(
+        new Set(['module.pos', 'module.clinical', 'module.hospital']),
+      ),
+    ).toHaveLength(7);
+  });
+
   it('enforces valid connection modes per hardware category', () => {
     expect(HARDWARE_COMPATIBLE_MODES.THERMAL_PRINTER).toContain('LOCAL_BRIDGE_LAN');
     expect(HARDWARE_COMPATIBLE_MODES.THERMAL_PRINTER).toContain('WEB_USB');

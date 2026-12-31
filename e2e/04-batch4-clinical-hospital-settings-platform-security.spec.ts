@@ -382,14 +382,17 @@ test.describe('Batch 4 — Klinis/Lab/RS/Bedah CRUD, Peran Kustom, Anti-SSRF, Pl
 
     // 4. WC-02 Cross-Webhook Tenant -> SaaS escalation -> 401/403
     const fakeSubHook = await request.post(
-      `${API_BASE_URL}/webhooks/payments/midtrans/klinik-nusantara`,
+      `${API_BASE_URL}/webhooks/payments/coolpay/klinik-nusantara`,
       {
+        headers: {
+          'X-CoolPay-Signature': `sha256=${'0'.repeat(64)}`,
+        },
         data: {
-          order_id: 'PCSUB-FAKE-999999',
-          status_code: '200',
-          gross_amount: '799000.00',
-          transaction_status: 'settlement',
-          signature_key: '0'.repeat(128),
+          event: 'payment.succeeded',
+          reference: 'TEST-FAKE-999999',
+          merchant_ref: 'PCSUB-FAKE-999999',
+          amount: 799000,
+          status: 'PAID',
         },
       },
     );

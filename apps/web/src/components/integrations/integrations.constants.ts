@@ -19,8 +19,7 @@ export const INTEGRATIONS_TABS = [
 export type IntegrationsTabId = (typeof INTEGRATIONS_TABS)[number]['id'];
 
 export const PROVIDER_OPTIONS = [
-  'MIDTRANS',
-  'XENDIT',
+  'COOLPAY',
   'WHATSAPP_CLOUD',
   'SMTP',
   'BITESHIP',
@@ -31,8 +30,7 @@ export const PROVIDER_OPTIONS = [
 export type IntegrationProviderCode = (typeof PROVIDER_OPTIONS)[number];
 
 export const PROVIDER_SELECT_OPTIONS: readonly SelectOption<IntegrationProviderCode>[] = [
-  { value: 'MIDTRANS', label: 'Midtrans (Pembayaran)' },
-  { value: 'XENDIT', label: 'Xendit (Pembayaran)' },
+  { value: 'COOLPAY', label: 'CoolPay (Payment Gateway — Opsional)' },
   { value: 'WHATSAPP_CLOUD', label: 'WhatsApp Cloud Resmi (Meta)' },
   { value: 'SMTP', label: 'Layanan Email (SMTP)' },
   { value: 'BITESHIP', label: 'Biteship (Pengiriman Kurir)' },
@@ -53,44 +51,22 @@ export interface ProviderFieldSpec {
 export const PROVIDER_CONFIG_SPECS: Readonly<
   Record<IntegrationProviderCode, readonly ProviderFieldSpec[]>
 > = {
-  MIDTRANS: [
+  COOLPAY: [
     {
-      key: 'server_key',
-      label: 'Server Key',
-      placeholder: 'SB-Mid-server-... atau Mid-server-...',
+      key: 'api_key',
+      label: 'Kunci API CoolPay',
+      placeholder: 'cp_test_sk_... atau cp_live_sk_...',
       type: 'password',
       required: true,
+      hint: 'Ambil dari Dashboard CoolPay › Integrasi › Mode integrasi (Sandbox/Live).',
     },
     {
-      key: 'client_key',
-      label: 'Client Key',
-      placeholder: 'SB-Mid-client-... (opsional)',
-      type: 'text',
-    },
-    {
-      key: 'environment',
-      label: 'Lingkungan',
-      placeholder: 'Pilih lingkungan…',
-      type: 'select',
-      options: [
-        { value: 'SANDBOX', label: 'Sandbox (Uji Coba)' },
-        { value: 'PRODUCTION', label: 'Produksi (Live)' },
-      ],
-    },
-  ],
-  XENDIT: [
-    {
-      key: 'secret_key',
-      label: 'Secret API Key',
-      placeholder: 'xnd_development_... atau xnd_production_...',
+      key: 'webhook_secret',
+      label: 'Rahasia Callback CoolPay',
+      placeholder: 'cp_test_whsec_... atau cp_live_whsec_...',
       type: 'password',
       required: true,
-    },
-    {
-      key: 'webhook_token',
-      label: 'Callback Verification Token',
-      placeholder: 'Token verifikasi webhook Xendit (opsional)',
-      type: 'password',
+      hint: 'Ambil dari Dashboard CoolPay › Integrasi › Callback untuk verifikasi pelunasan otomatis.',
     },
   ],
   WHATSAPP_CLOUD: [

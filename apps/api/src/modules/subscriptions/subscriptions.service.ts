@@ -18,6 +18,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { COOLPAY_RETAIL_MAX_AMOUNT } from './coolpay-gateway.constants';
 import { PaymentGatewayAdapterService } from './payment-gateway-adapter.service';
 import type { ChangePlanDto, CheckoutSubscriptionDto } from './subscriptions.dto';
 import {
@@ -94,6 +95,7 @@ import type {
   SubscriptionCheckoutStatusView,
   SubscriptionInvoiceHistoryItem,
   SubscriptionInvoiceHistoryRow,
+  SubscriptionLatePaymentAlert,
   SubscriptionPaymentMethod,
   SubscriptionWithPlanRow,
 } from './subscriptions.types';
@@ -542,25 +544,25 @@ export class SubscriptionsService {
               });
             }
 
-            // 1. Upgrade ke paket lebih mahal wajib melalui Checkout Midtrans
+            // 1. Upgrade ke paket lebih mahal wajib melalui Checkout CoolPay
             if (targetPrice > currentPrice) {
               throw new DomainException({
                 status: HttpStatus.PAYMENT_REQUIRED,
                 code: 'BUSINESS_RULE_VIOLATION',
                 subCode: 'PAYMENT_REQUIRED_FOR_UPGRADE',
                 message:
-                  'Upgrade ke paket berbayar yang lebih tinggi wajib melalui Checkout Pembayaran Midtrans. Paket akan aktif otomatis setelah pelunasan terkonfirmasi.',
+                  'Upgrade ke paket berbayar yang lebih tinggi wajib melalui Checkout Pembayaran CoolPay. Paket akan aktif otomatis setelah pelunasan terkonfirmasi.',
               });
             }
 
-            // 2. Jika belum ACTIVE (masih TRIALING / PAST_DUE / SUSPENDED), aktivasi paket mana pun wajib lewat Checkout Midtrans
+            // 2. Jika belum ACTIVE (masih TRIALING / PAST_DUE / SUSPENDED), aktivasi paket mana pun wajib lewat Checkout CoolPay
             if (currentSub.status !== 'ACTIVE') {
               throw new DomainException({
                 status: HttpStatus.PAYMENT_REQUIRED,
                 code: 'BUSINESS_RULE_VIOLATION',
                 subCode: 'PAYMENT_REQUIRED_FOR_ACTIVATION',
                 message:
-                  'Langganan Anda belum berstatus Aktif berbayar. Selesaikan pembayaran melalui Checkout Midtrans di bawah untuk mengaktifkan paket ini.',
+                  'Langganan Anda belum berstatus Aktif berbayar. Selesaikan pembayaran melalui Checkout CoolPay di bawah untuk mengaktifkan paket ini.',
               });
             }
 
@@ -852,7 +854,7 @@ export class SubscriptionsService {
       billing_interval: billingInterval,
       order_id: typeof meta['order_id'] === 'string' ? meta['order_id'] : row.external_id,
       payment_reference: row.external_id,
-      provider: (row.provider === 'XENDIT' ? 'XENDIT' : 'MIDTRANS') as PaymentGatewayProvider,
+      provider: 'COOLPAY' as PaymentGatewayProvider,
       payment_method: paymentMethod,
       qr_string: typeof meta['qr_string'] === 'string' ? meta['qr_string'] : null,
       qr_image_url: typeof meta['qr_image_url'] === 'string' ? meta['qr_image_url'] : null,
@@ -881,8 +883,8 @@ export class SubscriptionsService {
   }
 
   async getCheckoutOptions(organizationId: string): Promise<SubscriptionCheckoutOptionsView> {
-    const runtime = this.paymentGateway.getMidtransRuntimeStatus();
-    const paymentMethods = await this.paymentGateway.listMidtransPaymentMethodsAsync();
+    const runtime = this.paymentGateway.getCoolpayRuntimeStatus();
+    const paymentMethods = await this.paymentGateway.listCoolpayPaymentMethodsAsync();
 
     let activePending = await this.prisma.withTenantTransaction(organizationId, async (client) => {
       const res = await client.query<PendingSubscriptionCheckoutRow>(
@@ -897,10 +899,6 @@ export class SubscriptionsService {
         if (!mapped) continue;
         const expiresMs = Date.parse(mapped.expires_at);
         if (Number.isFinite(expiresMs) && expiresMs <= now) {
-          const orderId = mapped.order_id || row.external_id;
-          if (row.provider === 'MIDTRANS') {
-            await this.paymentGateway.expireMidtransTransaction(orderId);
-          }
           await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
             row.id,
             organizationId,
@@ -919,46 +917,39 @@ export class SubscriptionsService {
 
     let lastReconciledEvent: ReconciledCheckoutEvent | null = null;
 
-    // Rekonsiliasi live ke Midtrans Core API (`GET /v2/{order_id}/status`) saat ada tagihan PENDING aktif.
-    // Menjamin status langsung berubah ke Settlement/Expired/Cancelled/Deny saat kembali dari GoPay/ShopeePay atau refresh,
-    // termasuk pada pengujian lokal (localhost) ketika webhook Midtrans tidak dapat mencapai mesin lokal.
+    // Rekonsiliasi live ke CoolPay API (`GET /v1/transactions/{reference}`) saat ada tagihan PENDING aktif.
+    // Menjamin status langsung tersinkron saat refresh atau pada pengujian lokal ketika webhook tertunda.
     if (
       activePending &&
-      activePending.provider === 'MIDTRANS' &&
-      activePending.mode === 'LIVE' &&
-      runtime.configured
+      activePending.provider === 'COOLPAY' &&
+      runtime.configured &&
+      !activePending.payment_reference.startsWith('CP-SBX-')
     ) {
-      const lookupRef = activePending.order_id || activePending.payment_reference;
-      const liveStatus = await this.paymentGateway.fetchMidtransTransactionStatus(lookupRef);
-      if (liveStatus.found && liveStatus.transactionStatus) {
-        const rawUpper = liveStatus.transactionStatus.trim().toUpperCase();
-        const fraudUpper = (liveStatus.fraudStatus ?? '').trim().toUpperCase();
-        const isSettled =
-          rawUpper === 'SETTLEMENT' ||
-          (rawUpper === 'CAPTURE' && fraudUpper !== 'DENY' && fraudUpper !== 'CHALLENGE');
-        const isFailed = ['EXPIRE', 'EXPIRED', 'CANCEL', 'CANCELLED', 'DENY', 'FAILURE'].includes(
-          rawUpper,
-        );
+      const pendingRef = activePending.payment_reference;
+      const pendingOrderId = activePending.order_id;
+      const liveStatus = await this.paymentGateway.fetchCoolpayTransactionStatus(pendingRef);
+      if (liveStatus.found && liveStatus.status) {
+        const rawUpper = liveStatus.status.trim().toUpperCase();
+        const isSettled = rawUpper === 'PAID';
+        const isFailed = ['FAILED', 'EXPIRED', 'CANCELED', 'CANCELLED'].includes(rawUpper);
 
         if (isSettled || isFailed) {
-          const pendingRef = activePending.payment_reference;
-          const eventId = liveStatus.transactionId
-            ? `${liveStatus.transactionId}:${rawUpper.toLowerCase()}`
-            : `midtrans-sync-${lookupRef}-${rawUpper.toLowerCase()}`;
+          const eventId = `${pendingRef}:${rawUpper.toLowerCase()}`;
 
           const subOutcome = await this.prisma.withTenantTransaction(organizationId, (client) =>
             this.trySettleSubscriptionWebhookInTx(client, {
               organizationId,
-              provider: 'MIDTRANS',
+              provider: 'COOLPAY',
               providerRef: pendingRef,
+              fallbackRef: pendingOrderId,
               eventId,
               normalizedStatus: isSettled ? 'SUCCEEDED' : 'FAILED',
               rawTransactionStatus: rawUpper,
-              grossAmount: liveStatus.grossAmount,
+              grossAmount: liveStatus.amount !== undefined ? String(liveStatus.amount) : undefined,
             }),
           );
 
-          if (subOutcome.matched && subOutcome.terminalStatus) {
+          if (subOutcome.matched && (subOutcome.terminalStatus || subOutcome.latePaymentAlert)) {
             await this.finalizeSettledSubscriptionPostCommit({
               organizationId,
               terminalStatus: subOutcome.terminalStatus,
@@ -968,12 +959,15 @@ export class SubscriptionsService {
               billingInterval: subOutcome.billingInterval,
               amount: subOutcome.amount,
               paymentMethod: subOutcome.paymentMethod,
+              latePaymentAlert: subOutcome.latePaymentAlert,
             });
-            lastReconciledEvent = {
-              status: subOutcome.terminalStatus,
-              plan_code: subOutcome.planCode,
-              plan_name: subOutcome.planName,
-            };
+            if (subOutcome.terminalStatus) {
+              lastReconciledEvent = {
+                status: subOutcome.terminalStatus,
+                plan_code: subOutcome.planCode,
+                plan_name: subOutcome.planName,
+              };
+            }
             activePending = null;
           }
         }
@@ -981,7 +975,7 @@ export class SubscriptionsService {
     }
 
     return {
-      provider: 'MIDTRANS',
+      provider: 'COOLPAY',
       mode: runtime.mode,
       is_production: runtime.isProduction,
       payment_methods: paymentMethods,
@@ -1057,7 +1051,8 @@ export class SubscriptionsService {
         });
       }
 
-      // Batalkan / expire transaksi PENDING lama di Midtrans sebelum menerbitkan tagihan baru
+      // Tandai tagihan PENDING lama sebagai CANCELLED secara lokal sebelum menerbitkan tagihan baru
+      // (Transaksi CoolPay bertipe `closed` tidak mendukung cancel API; guard late-payment menangani dana terlambat)
       const pendingRes = await client.query<PendingSubscriptionCheckoutRow>(
         FIND_PENDING_SUBSCRIPTION_CHECKOUTS_SQL,
         [organizationId],
@@ -1067,9 +1062,6 @@ export class SubscriptionsService {
         const prevMeta = prev.metadata ?? {};
         const prevOrderId =
           typeof prevMeta['order_id'] === 'string' ? prevMeta['order_id'] : prev.external_id;
-        if (prev.provider === 'MIDTRANS') {
-          await this.paymentGateway.expireMidtransTransaction(prevOrderId);
-        }
         await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
           prev.id,
           organizationId,
@@ -1126,13 +1118,22 @@ export class SubscriptionsService {
           billingInterval: existingSub.latest_settled_billing_interval,
           planBillingInterval: existingSub.current_billing_interval,
         });
-        // Pastikan nominal tagihan bersih tetap >= Rp 10.000 (batas minimum aman VA & gerai retail Midtrans)
+        // Pastikan nominal tagihan bersih tetap >= Rp 10.000 (batas minimum CoolPay)
         const maxAllowedCredit = Math.max(0, baseNumeric - 10_000);
         prorationCreditNumeric = Math.min(proration.creditNumeric, maxAllowedCredit);
         remainingDays = proration.remainingDays;
       }
 
       const netNumeric = Math.max(0, baseNumeric - prorationCreditNumeric);
+      if (dto.payment_method.startsWith('RETAIL_') && netNumeric > COOLPAY_RETAIL_MAX_AMOUNT) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'BUSINESS_RULE_VIOLATION',
+          message:
+            'Metode Gerai Ritel CoolPay hanya mendukung nominal maksimal Rp 2.500.000. Silakan pilih QRIS atau Virtual Account.',
+        });
+      }
+
       const baseAmountStr = Math.max(0, baseNumeric).toFixed(4);
       const prorationCreditStr = Math.max(0, prorationCreditNumeric).toFixed(4);
       const checkoutAmount = netNumeric.toFixed(4);
@@ -1142,16 +1143,16 @@ export class SubscriptionsService {
         : crypto.randomBytes(6).toString('hex');
       const orderId = `PCSUB-${organizationId.slice(0, 8)}-${orderSuffix}`.toUpperCase();
 
-      const enabledMethods = await this.paymentGateway.listMidtransPaymentMethodsAsync();
+      const enabledMethods = await this.paymentGateway.listCoolpayPaymentMethodsAsync();
       if (!enabledMethods.some((m) => m.code === dto.payment_method)) {
         throw new DomainException({
           status: HttpStatus.BAD_REQUEST,
           code: 'VALIDATION_ERROR',
-          message: `Metode pembayaran '${dto.payment_method}' sedang tidak diaktifkan pada kanal Midtrans Pawsnora.`,
+          message: `Metode pembayaran '${dto.payment_method}' sedang tidak diaktifkan pada kanal CoolPay Pawsnora.`,
         });
       }
 
-      // Pembayaran langganan SaaS Pawsnora selalu diproses melalui Midtrans milik platform
+      // Pembayaran langganan SaaS Pawsnora selalu diproses melalui CoolPay milik platform
       const charge = await this.paymentGateway.createCharge({
         orderId,
         organizationId,
@@ -1163,7 +1164,7 @@ export class SubscriptionsService {
         currencyCode: targetPlan.currency_code || 'IDR',
         customerName: auth.fullName || 'Pawsnora Owner',
         customerEmail: auth.email,
-        preferredProvider: 'MIDTRANS',
+        preferredProvider: 'COOLPAY',
       });
 
       await client.query(UPDATE_SUBSCRIPTION_CHECKOUT_REF_SQL, [
@@ -1350,7 +1351,7 @@ export class SubscriptionsService {
             title: 'Aktivasi Otomatis',
             text:
               created.instructions[0] ||
-              'Setelah pembayaran terkonfirmasi oleh Midtrans, paket dan kuota organisasi Anda akan langsung aktif secara otomatis.',
+              'Setelah pembayaran terkonfirmasi oleh CoolPay, paket dan kuota organisasi Anda akan langsung aktif secara otomatis.',
           },
           actionLabel: created.payment_url ? 'Bayar Tagihan Sekarang' : 'Buka Halaman Langganan',
           actionUrl: created.payment_url ?? `${this.mail.webBaseUrl}/select-org`,
@@ -1405,9 +1406,6 @@ export class SubscriptionsService {
       const orderId = typeof meta['order_id'] === 'string' ? meta['order_id'] : ext.external_id;
 
       if (currentStatus === 'PENDING') {
-        if (ext.provider === 'MIDTRANS') {
-          await this.paymentGateway.expireMidtransTransaction(orderId);
-        }
         await client.query(MARK_SUBSCRIPTION_CHECKOUT_TERMINAL_SQL, [
           ext.id,
           organizationId,
@@ -1567,14 +1565,18 @@ export class SubscriptionsService {
 
   private classifyWebhookFailureStatus(rawStatus?: string): 'EXPIRED' | 'CANCELLED' | 'DENY' {
     const upper = (rawStatus ?? '').trim().toUpperCase();
-    if (upper === 'DENY' || upper === 'FAILURE' || upper === 'FAILED') return 'DENY';
-    if (upper === 'CANCEL' || upper === 'CANCELLED' || upper === 'VOID') return 'CANCELLED';
+    if (upper === 'DENY' || upper === 'FAILURE' || upper === 'FAILED' || upper === 'PAYMENT.FAILED') {
+      return 'DENY';
+    }
+    if (upper === 'CANCEL' || upper === 'CANCELED' || upper === 'CANCELLED' || upper === 'VOID') {
+      return 'CANCELLED';
+    }
     return 'EXPIRED';
   }
 
   /**
    * Menyelesaikan pelunasan / terminal status checkout langganan SaaS (`PCSUB-*`) di dalam transaksi tenant RLS
-   * saat webhook pembayaran masuk (Midtrans) mengonfirmasi `settlement`, `expire`, `cancel`, atau `deny`.
+   * saat webhook pembayaran masuk (CoolPay) mengonfirmasi `PAID`, `EXPIRED`, `CANCELED`, atau `FAILED`.
    */
   async trySettleSubscriptionWebhookInTx(
     client: PoolClient,
@@ -1582,6 +1584,7 @@ export class SubscriptionsService {
       organizationId: string;
       provider: string;
       providerRef: string;
+      fallbackRef?: string;
       eventId: string;
       normalizedStatus: 'SUCCEEDED' | 'FAILED' | 'PENDING';
       rawTransactionStatus?: string;
@@ -1599,11 +1602,18 @@ export class SubscriptionsService {
     billingInterval?: string;
     amount?: string;
     paymentMethod?: string;
+    latePaymentAlert?: SubscriptionLatePaymentAlert | null;
   }> {
-    const extRes = await client.query<SubscriptionCheckoutExtRefRow>(
+    let extRes = await client.query<SubscriptionCheckoutExtRefRow>(
       FIND_SUBSCRIPTION_CHECKOUT_EXT_REF_SQL,
       [params.organizationId, params.providerRef],
     );
+    if (!extRes.rows[0] && params.fallbackRef && params.fallbackRef !== params.providerRef) {
+      extRes = await client.query<SubscriptionCheckoutExtRefRow>(
+        FIND_SUBSCRIPTION_CHECKOUT_EXT_REF_SQL,
+        [params.organizationId, params.fallbackRef],
+      );
+    }
     const ext = extRes.rows[0];
     if (!ext) {
       return { matched: false };
@@ -1639,7 +1649,7 @@ export class SubscriptionsService {
           ext.id,
           params.organizationId,
           terminalStatus,
-          `MIDTRANS_WEBHOOK_${terminalStatus}`,
+          `COOLPAY_WEBHOOK_${terminalStatus}`,
         ]);
       }
       const ownerRes = await client.query<OrgOwnerContactRow>(FIND_ORG_OWNER_CONTACT_SQL, [
@@ -1719,22 +1729,37 @@ export class SubscriptionsService {
         resourceType: 'Subscription',
         resourceId: ext.subscription_id,
         outcome: 'DENIED',
-        reason: `Webhook pelunasan terlambat (${params.provider}) diterima untuk checkout berstatus ${currentStatus}; langganan aktif tidak diubah dan memerlukan verifikasi manual.`,
+        reason: `Webhook pelunasan terlambat (${params.provider}) diterima untuk checkout berstatus ${currentStatus}; langganan aktif tidak diubah dan memerlukan refund manual.`,
         metadata: {
           provider: params.provider,
           provider_event_id: params.eventId,
           payment_reference: ext.external_id,
+          order_id: metaOrderId,
           previous_settlement_status: currentStatus,
           plan_code: metaPlanCode ?? null,
           requires_manual_review: true,
+          requires_manual_refund: true,
         },
       });
+      const ownerRes = await client.query<OrgOwnerContactRow>(FIND_ORG_OWNER_CONTACT_SQL, [
+        params.organizationId,
+      ]);
+      const ownerContact = ownerRes.rows[0] ?? null;
       return {
         matched: true,
         subscriptionId: ext.subscription_id,
         planCode: metaPlanCode,
         planName: metaPlanName,
         activated: false,
+        ownerContact,
+        latePaymentAlert: {
+          ownerContact,
+          paymentReference: ext.external_id,
+          orderId: metaOrderId,
+          amount: params.grossAmount ?? metaAmount ?? null,
+          previousStatus: currentStatus,
+          planName: metaPlanName ?? metaPlanCode ?? null,
+        },
       };
     }
 
@@ -1845,7 +1870,63 @@ export class SubscriptionsService {
     billingInterval?: string;
     amount?: string;
     paymentMethod?: string;
+    latePaymentAlert?: SubscriptionLatePaymentAlert | null;
   }): Promise<void> {
+    if (params.latePaymentAlert) {
+      const alert = params.latePaymentAlert;
+      const recipients = new Set<string>();
+      const ownerEmail = alert.ownerContact?.email?.trim().toLowerCase();
+      if (ownerEmail && ownerEmail.includes('@')) {
+        recipients.add(ownerEmail);
+      }
+      const platformAdminEmail = this.config.get('PLATFORM_ADMIN_EMAIL')?.trim().toLowerCase();
+      if (platformAdminEmail && platformAdminEmail.includes('@')) {
+        recipients.add(platformAdminEmail);
+      }
+
+      const orgLabel = alert.ownerContact?.organization_name || params.organizationId;
+      for (const to of recipients) {
+        void this.mail
+          .sendActionEmail({
+            to,
+            subject: `Dana Terlambat Masuk — Perlu Refund Manual (${alert.orderId})`,
+            brandName: 'Pawsnora',
+            brandSubtitle: 'Peringatan Rekonsiliasi Pembayaran CoolPay',
+            badge: { text: 'PERLU REFUND MANUAL', tone: 'danger' },
+            heading: 'Dana Terlambat Masuk — Perlu Refund Manual',
+            body: `Sistem menerima notifikasi pelunasan CoolPay untuk tagihan langganan ${orgLabel} yang sebelumnya sudah berstatus ${alert.previousStatus}. Demi keamanan, status langganan aktif saat ini tidak diubah secara otomatis dan dana ini memerlukan verifikasi serta proses refund manual.`,
+            highlightBox: {
+              label: 'Referensi CoolPay',
+              value: alert.paymentReference,
+              hint: `Order ID: ${alert.orderId} · Status Sebelumnya: ${alert.previousStatus}`,
+            },
+            details: [
+              { label: 'Organisasi', value: orgLabel },
+              ...(alert.planName ? [{ label: 'Paket Tagihan', value: alert.planName }] : []),
+              { label: 'Nomor Order', value: alert.orderId },
+              { label: 'Referensi CoolPay', value: alert.paymentReference },
+              ...(alert.amount
+                ? [{ label: 'Nominal Masuk', value: formatEmailIdr(alert.amount), emphasize: true }]
+                : []),
+              { label: 'Status Tagihan Sebelumnya', value: alert.previousStatus, emphasize: true },
+            ],
+            noticeBox: {
+              tone: 'warning',
+              title: 'Tindakan yang Diperlukan',
+              text: 'Periksa mutasi pada Dashboard CoolPay menggunakan referensi di atas dan lakukan proses refund manual atau rekonsiliasi bersama tim administrasi Pawsnora.',
+            },
+            actionLabel: 'Buka Halaman Langganan',
+            actionUrl: `${this.mail.webBaseUrl}/select-org`,
+            footnote: 'Peringatan keamanan penagihan otomatis dari Pawsnora.',
+          })
+          .catch(() => undefined);
+      }
+
+      if (!params.terminalStatus) {
+        return;
+      }
+    }
+
     const status = params.terminalStatus ?? 'SETTLEMENT';
     const cycleLabel =
       params.billingInterval === 'YEARLY'

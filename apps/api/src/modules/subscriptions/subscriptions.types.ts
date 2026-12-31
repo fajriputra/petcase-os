@@ -62,29 +62,38 @@ export type CheckoutBillingInterval = 'MONTHLY' | 'YEARLY';
 
 export type SubscriptionPaymentMethod =
   | 'QRIS'
-  | 'GOPAY'
-  | 'SHOPEEPAY'
   | 'VA_BCA'
   | 'VA_MANDIRI'
   | 'VA_BNI'
   | 'VA_BRI'
-  | 'VA_PERMATA'
   | 'VA_CIMB'
-  | 'CSTORE_ALFAMART'
-  | 'CSTORE_INDOMARET';
+  | 'VA_BSS'
+  | 'VA_SINARMAS'
+  | 'RETAIL_ALFAMART'
+  | 'RETAIL_ALFAMIDI'
+  | 'RETAIL_POS_INDONESIA'
+  | 'RETAIL_PEGADAIAN'
+  | 'RETAIL_DANDAN';
 
-export type PaymentGatewayProvider = 'MIDTRANS' | 'XENDIT';
+export type PaymentGatewayProvider = 'COOLPAY';
 
-export interface MidtransPaymentMethodOption {
+export type CoolpayPaymentMethodGroup = 'QRIS' | 'Virtual Account Bank' | 'Gerai Retail';
+
+export interface CoolpayPaymentMethodOption {
   code: SubscriptionPaymentMethod;
   label: string;
-  group: 'QRIS & Dompet Digital' | 'Virtual Account Bank' | 'Gerai Retail';
+  group: CoolpayPaymentMethodGroup;
   description: string;
+  fee_label?: string;
+  min_amount?: number;
+  max_amount?: number;
+  expires_in_seconds?: number;
 }
 
 export interface TenantGatewayCredential {
-  provider: PaymentGatewayProvider;
-  serverKey: string;
+  provider: 'COOLPAY';
+  apiKey: string;
+  webhookSecret?: string;
   isProduction?: boolean;
 }
 
@@ -102,6 +111,7 @@ export interface PaymentGatewayChargeInput {
   preferredProvider?: PaymentGatewayProvider;
   tenantCredential?: TenantGatewayCredential;
   merchantName?: string;
+  orgSlug?: string;
   chargeContext?: 'SUBSCRIPTION' | 'STOREFRONT';
 }
 
@@ -160,10 +170,10 @@ export interface ReconciledCheckoutEvent {
 }
 
 export interface SubscriptionCheckoutOptionsView {
-  provider: 'MIDTRANS';
+  provider: 'COOLPAY';
   mode: 'LIVE' | 'SANDBOX';
   is_production: boolean;
-  payment_methods: MidtransPaymentMethodOption[];
+  payment_methods: CoolpayPaymentMethodOption[];
   active_pending_checkout: SubscriptionCheckoutResponse | null;
   last_reconciled_event?: ReconciledCheckoutEvent | null;
 }
@@ -330,4 +340,13 @@ export interface OrgOwnerContactRow {
   email: string;
   full_name: string;
   organization_name: string;
+}
+
+export interface SubscriptionLatePaymentAlert {
+  ownerContact: OrgOwnerContactRow | null;
+  paymentReference: string;
+  orderId: string;
+  amount: string | null;
+  previousStatus: string;
+  planName: string | null;
 }

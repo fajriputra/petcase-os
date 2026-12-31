@@ -44,6 +44,33 @@ export const HARDWARE_CATEGORY_LABELS_ID: Record<HardwareDeviceCategory, string>
   ICU_MONITOR: 'Monitor Tanda Vital ICU',
 };
 
+export interface HardwareCategoryEntitlementRule {
+  readonly featureCode: 'module.clinical' | 'module.hospital' | null;
+  readonly requiredPlanLabel: string;
+}
+
+export const HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT: Record<
+  HardwareDeviceCategory,
+  HardwareCategoryEntitlementRule
+> = {
+  BARCODE_SCANNER: { featureCode: null, requiredPlanLabel: 'Petshop & Grooming Starter' },
+  THERMAL_PRINTER: { featureCode: null, requiredPlanLabel: 'Petshop & Grooming Starter' },
+  LABEL_PRINTER: { featureCode: null, requiredPlanLabel: 'Petshop & Grooming Starter' },
+  PET_SCALE: { featureCode: 'module.clinical', requiredPlanLabel: 'Klinik Hewan Pro' },
+  LAB_ANALYZER_HL7: { featureCode: 'module.clinical', requiredPlanLabel: 'Klinik Hewan Pro' },
+  RADIOLOGY_DICOM: { featureCode: 'module.hospital', requiredPlanLabel: 'Rumah Sakit & Jaringan' },
+  ICU_MONITOR: { featureCode: 'module.hospital', requiredPlanLabel: 'Rumah Sakit & Jaringan' },
+};
+
+export function resolveAllowedHardwareCategories(
+  enabledFeatureCodes: ReadonlySet<string>,
+): HardwareDeviceCategory[] {
+  return HARDWARE_DEVICE_CATEGORIES.filter((category) => {
+    const req = HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT[category].featureCode;
+    return req === null || enabledFeatureCodes.has(req);
+  });
+}
+
 export const HARDWARE_COMPATIBLE_MODES: Record<
   HardwareDeviceCategory,
   readonly HardwareConnectionMode[]

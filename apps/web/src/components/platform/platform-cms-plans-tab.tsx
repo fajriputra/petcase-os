@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
-import { PlatformCmsMidtransPanel } from './platform-cms-midtrans-panel';
+import { PlatformCmsCoolpayPanel } from './platform-cms-coolpay-panel';
 import { PlatformCmsPlanPricingPanel } from './platform-cms-plan-pricing-panel';
 import type {
   PlatformCmsTabProps,
@@ -20,8 +20,8 @@ export function PlatformCmsPlansTab({
   mode = 'all',
 }: PlatformCmsTabProps & { mode?: 'payments' | 'plans' | 'all' }) {
   const queryClient = useQueryClient();
-  const [enabledMidtrans, setEnabledMidtrans] = useState<string[]>(() =>
-    settings.midtrans_enabled_methods.map((m) => m.code),
+  const [enabledCoolpay, setEnabledCoolpay] = useState<string[]>(() =>
+    settings.coolpay_enabled_methods.map((m) => m.code),
   );
   const [plansDraft, setPlansDraft] = useState<Record<string, PlatformPlanDraft>>(() =>
     buildInitialPlansDraft(settings.plans),
@@ -29,22 +29,22 @@ export function PlatformCmsPlansTab({
   const [savingPlanCode, setSavingPlanCode] = useState<string | null>(null);
 
   useEffect(() => {
-    setEnabledMidtrans(settings.midtrans_enabled_methods.map((m) => m.code));
-  }, [settings.midtrans_enabled_methods]);
+    setEnabledCoolpay(settings.coolpay_enabled_methods.map((m) => m.code));
+  }, [settings.coolpay_enabled_methods]);
 
   useEffect(() => {
     setPlansDraft(buildInitialPlansDraft(settings.plans));
   }, [settings.plans]);
 
-  const saveMidtransMutation = useMutation({
+  const saveCoolpayMutation = useMutation({
     mutationFn: () =>
-      apiRequest('/platform/cms/settings/midtrans_payment_methods', {
+      apiRequest('/platform/cms/settings/coolpay_payment_methods', {
         method: 'PUT',
-        body: { value: { enabled_codes: enabledMidtrans } },
+        body: { value: { enabled_codes: enabledCoolpay } },
       }),
     onSuccess: () => {
       toast.success(
-        'Channel pembayaran Midtrans berhasil diperbarui & otomatis sinkron ke Checkout SaaS dan Beranda.',
+        'Channel pembayaran CoolPay berhasil diperbarui & otomatis sinkron ke Checkout SaaS dan Beranda.',
       );
       void queryClient.invalidateQueries({ queryKey: ['platform', 'cms', 'settings'] });
       void queryClient.invalidateQueries({ queryKey: ['public', 'site-config'] });
@@ -92,7 +92,7 @@ export function PlatformCmsPlansTab({
   });
 
   function toggleMethod(code: string) {
-    setEnabledMidtrans((prev) =>
+    setEnabledCoolpay((prev) =>
       prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code],
     );
   }
@@ -100,13 +100,13 @@ export function PlatformCmsPlansTab({
   return (
     <div className="space-y-6">
       {(mode === 'all' || mode === 'payments') && (
-        <PlatformCmsMidtransPanel
+        <PlatformCmsCoolpayPanel
           settings={settings}
-          enabledCodes={enabledMidtrans}
-          saving={saveMidtransMutation.isPending}
+          enabledCodes={enabledCoolpay}
+          saving={saveCoolpayMutation.isPending}
           onToggle={toggleMethod}
-          onSetCodes={setEnabledMidtrans}
-          onSave={() => saveMidtransMutation.mutate()}
+          onSetCodes={setEnabledCoolpay}
+          onSave={() => saveCoolpayMutation.mutate()}
         />
       )}
       {(mode === 'all' || mode === 'plans') && (

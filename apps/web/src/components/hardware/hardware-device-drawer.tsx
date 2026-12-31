@@ -41,6 +41,7 @@ interface HardwareDeviceDrawerProps {
   branchId: string;
   editingDevice: BranchHardwareDevice | null;
   defaultCategory?: HardwareDeviceCategory;
+  allowedCategories?: readonly HardwareDeviceCategory[];
   onClose: () => void;
   onSaved?: (device: BranchHardwareDevice) => void;
 }
@@ -211,33 +212,58 @@ export function HardwareDeviceDrawer({
   branchId,
   editingDevice,
   defaultCategory,
+  allowedCategories,
   onClose,
   onSaved,
 }: HardwareDeviceDrawerProps) {
   const queryClient = useQueryClient();
   const isEditing = Boolean(editingDevice);
 
+  const allowedSet = useMemo(
+    () =>
+      new Set<HardwareDeviceCategory>(
+        allowedCategories && allowedCategories.length > 0
+          ? allowedCategories
+          : HARDWARE_DEVICE_CATEGORIES,
+      ),
+    [allowedCategories],
+  );
+
+  const safeDefaultCategory: HardwareDeviceCategory =
+    defaultCategory && allowedSet.has(defaultCategory)
+      ? defaultCategory
+      : allowedSet.has('THERMAL_PRINTER')
+        ? 'THERMAL_PRINTER'
+        : (Array.from(allowedSet)[0] ?? 'THERMAL_PRINTER');
+
   const [form, setForm] = useState<DeviceFormState>(() =>
-    createInitialFormState(editingDevice, defaultCategory),
+    createInitialFormState(editingDevice, safeDefaultCategory),
   );
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
 
   useEffect(() => {
     if (!open) return;
-    setForm(createInitialFormState(editingDevice, defaultCategory));
+    setForm(createInitialFormState(editingDevice, safeDefaultCategory));
     setErrors({});
-  }, [open, editingDevice, defaultCategory]);
+  }, [open, editingDevice, safeDefaultCategory]);
 
   const categoryMeta = HARDWARE_CATEGORY_META[form.category];
   const modeMeta = HARDWARE_CONNECTION_MODE_META[form.connection_mode];
 
   const categoryOptions = useMemo(
     () =>
-      HARDWARE_DEVICE_CATEGORIES.map((cat) => ({
-        value: cat,
-        label: HARDWARE_CATEGORY_META[cat].label,
-      })),
-    [],
+      HARDWARE_DEVICE_CATEGORIES.map((cat) => {
+        const meta = HARDWARE_CATEGORY_META[cat];
+        const unlocked = isEditing || allowedSet.has(cat);
+        return {
+          value: cat,
+          label: unlocked
+            ? meta.label
+            : `${meta.label} (Paket ${meta.requiredPlanLabel ?? 'Lanjutan'})`,
+          disabled: !unlocked,
+        };
+      }),
+    [allowedSet, isEditing],
   );
 
   const compatibleModeOptions = useMemo(

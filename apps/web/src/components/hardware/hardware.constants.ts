@@ -38,6 +38,8 @@ export interface HardwareCategoryMeta {
   readonly icon: LucideIcon;
   readonly compatibleModes: readonly HardwareConnectionMode[];
   readonly defaultMode: HardwareConnectionMode;
+  readonly requiredEntitlement?: 'module.clinical' | 'module.hospital';
+  readonly requiredPlanLabel?: string;
 }
 
 export const HARDWARE_CATEGORY_META: Record<HardwareDeviceCategory, HardwareCategoryMeta> = {
@@ -96,6 +98,8 @@ export const HARDWARE_CATEGORY_META: Record<HardwareDeviceCategory, HardwareCate
     icon: Scale,
     compatibleModes: ['WEB_SERIAL', 'LOCAL_BRIDGE_LAN'],
     defaultMode: 'WEB_SERIAL',
+    requiredEntitlement: 'module.clinical',
+    requiredPlanLabel: 'Klinik Hewan Pro',
   },
   LAB_ANALYZER_HL7: {
     label: 'Analyzer Laboratorium (HL7)',
@@ -110,6 +114,8 @@ export const HARDWARE_CATEGORY_META: Record<HardwareDeviceCategory, HardwareCate
     icon: FlaskConical,
     compatibleModes: ['HL7_TCP', 'LOCAL_BRIDGE_LAN'],
     defaultMode: 'HL7_TCP',
+    requiredEntitlement: 'module.clinical',
+    requiredPlanLabel: 'Klinik Hewan Pro',
   },
   RADIOLOGY_DICOM: {
     label: 'USG / X-Ray Radiologi (DICOM)',
@@ -124,6 +130,8 @@ export const HARDWARE_CATEGORY_META: Record<HardwareDeviceCategory, HardwareCate
     icon: Radio,
     compatibleModes: ['DICOM_CSTORE', 'LOCAL_BRIDGE_LAN'],
     defaultMode: 'DICOM_CSTORE',
+    requiredEntitlement: 'module.hospital',
+    requiredPlanLabel: 'Rumah Sakit & Jaringan',
   },
   ICU_MONITOR: {
     label: 'Monitor Tanda Vital ICU',
@@ -138,6 +146,8 @@ export const HARDWARE_CATEGORY_META: Record<HardwareDeviceCategory, HardwareCate
     icon: Activity,
     compatibleModes: ['HL7_TCP', 'LOCAL_BRIDGE_LAN', 'WEB_SERIAL'],
     defaultMode: 'LOCAL_BRIDGE_LAN',
+    requiredEntitlement: 'module.hospital',
+    requiredPlanLabel: 'Rumah Sakit & Jaringan',
   },
 };
 

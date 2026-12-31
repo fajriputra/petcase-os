@@ -12,6 +12,7 @@ import {
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
+import { formatEmailIdr } from '../../common/mail/mail-template.builder';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { decryptAesGcm, sha256Hex } from '../../common/security/crypto.util';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
@@ -26,7 +27,9 @@ import { InventoryService } from '../inventory/inventory.service';
 import type { StockMovementLineInput } from '../inventory/inventory.types';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { verifyCoolpayHmacSignature } from '../subscriptions/coolpay-gateway.helpers';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import type { SubscriptionLatePaymentAlert } from '../subscriptions/subscriptions.types';
 import { BillingIntegrationService } from './billing-integration.service';
 import {
   CASH_SESSION_DOC_TYPE,
@@ -1088,7 +1091,7 @@ export class FinanceService {
                 cashSessionId,
                 dto.payment_method,
                 dto.qris_mode ?? null,
-                dto.provider ?? (isAsyncDynamicQris ? 'MIDTRANS' : 'MANUAL'),
+                dto.provider ?? (isAsyncDynamicQris ? 'COOLPAY' : 'MANUAL'),
                 providerRef,
                 qrString,
                 dto.proof_file_asset_id ?? null,
@@ -1156,7 +1159,7 @@ export class FinanceService {
   async handlePaymentWebhookFromRequest(
     provider: string,
     payload: InboundPaymentWebhookPayload,
-    meta: { rawBody?: Buffer; webhookSignature?: string; xenditCallbackToken?: string },
+    meta: { rawBody?: Buffer; webhookSignature?: string; coolpaySignature?: string },
     orgSlug?: string,
   ) {
     const rawBody = meta.rawBody ? meta.rawBody.toString('utf8') : JSON.stringify(payload ?? {});
@@ -1164,137 +1167,50 @@ export class FinanceService {
       provider,
       rawBody,
       signatureHeader: meta.webhookSignature,
-      xenditCallbackToken: meta.xenditCallbackToken,
+      coolpaySignature: meta.coolpaySignature,
       payload: payload ?? {},
       orgSlug,
     });
-  }
-
-  private verifySignatureWithKeySet(params: {
-    provider: string;
-    rawBody: string;
-    signatureHeader?: string;
-    xenditCallbackToken?: string;
-    payload: InboundPaymentWebhookPayload;
-    midtransKeys: string[];
-    xenditTokens: string[];
-    hmacSecrets: string[];
-  }): boolean {
-    const {
-      provider,
-      rawBody,
-      signatureHeader,
-      xenditCallbackToken,
-      payload,
-      midtransKeys,
-      xenditTokens,
-      hmacSecrets,
-    } = params;
-
-    if (
-      provider === 'MIDTRANS' &&
-      midtransKeys.length > 0 &&
-      payload.signature_key &&
-      payload.order_id &&
-      payload.status_code &&
-      payload.gross_amount
-    ) {
-      const providedMidtrans = payload.signature_key.trim().toLowerCase();
-      for (const candidateKey of midtransKeys) {
-        const expectedMidtrans = crypto
-          .createHash('sha512')
-          .update(`${payload.order_id}${payload.status_code}${payload.gross_amount}${candidateKey}`)
-          .digest('hex');
-        if (
-          providedMidtrans.length === expectedMidtrans.length &&
-          crypto.timingSafeEqual(
-            Buffer.from(providedMidtrans, 'utf8'),
-            Buffer.from(expectedMidtrans, 'utf8'),
-          )
-        ) {
-          return true;
-        }
-      }
-    }
-
-    if (provider === 'XENDIT' && xenditTokens.length > 0 && xenditCallbackToken) {
-      const providedXendit = xenditCallbackToken.trim();
-      for (const token of xenditTokens) {
-        if (
-          providedXendit.length === token.length &&
-          crypto.timingSafeEqual(Buffer.from(providedXendit, 'utf8'), Buffer.from(token, 'utf8'))
-        ) {
-          return true;
-        }
-      }
-    }
-
-    if (provider === 'MIDTRANS') {
-      return false;
-    }
-    if (provider === 'XENDIT') {
-      return false;
-    }
-
-    const provided = (signatureHeader ?? '').trim();
-    if (provided) {
-      for (const secret of hmacSecrets) {
-        const expectedSig = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-        if (
-          provided.length === expectedSig.length &&
-          crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expectedSig, 'utf8'))
-        ) {
-          return true;
-        }
-      }
-    }
-
-    return false;
   }
 
   private verifyGlobalPaymentWebhookAuth(params: {
     provider: string;
     rawBody: string;
     signatureHeader?: string;
-    xenditCallbackToken?: string;
-    payload: InboundPaymentWebhookPayload;
+    coolpaySignature?: string;
   }): boolean {
-    const midtransKeys = [
-      this.config.get('MIDTRANS_SIGNATURE_KEY')?.trim(),
-      this.config.get('MIDTRANS_SERVER_KEY')?.trim(),
+    if (params.provider !== 'COOLPAY') {
+      return false;
+    }
+    const candidateSecrets = [
+      this.config.get('COOLPAY_WEBHOOK_SECRET')?.trim(),
       this.config.get('PAYMENT_WEBHOOK_SECRET')?.trim(),
+      ...(this.config.get('NODE_ENV') === 'test' ? [WEBHOOK_DEFAULT_SECRET] : []),
     ].filter((k): k is string => Boolean(k));
-    const xenditTokens = [this.config.get('XENDIT_WEBHOOK_TOKEN')?.trim()].filter(
-      (k): k is string => Boolean(k),
-    );
-    const configuredSecret = this.config.get('PAYMENT_WEBHOOK_SECRET')?.trim();
-    // Jangan pernah pakai fallback rahasia hardcoded di luar environment test Jest!
-    const hmacSecrets = configuredSecret
-      ? [configuredSecret]
-      : this.config.get('NODE_ENV') === 'test'
-        ? [WEBHOOK_DEFAULT_SECRET]
-        : [];
 
-    return this.verifySignatureWithKeySet({
-      ...params,
-      midtransKeys,
-      xenditTokens,
-      hmacSecrets,
-    });
+    return verifyCoolpayHmacSignature(
+      params.rawBody,
+      params.coolpaySignature ?? params.signatureHeader,
+      candidateSecrets,
+    );
   }
 
   /**
-   * Memverifikasi signature webhook menggunakan kredensial Midtrans/Xendit milik organisasi tenant
+   * Memverifikasi signature webhook menggunakan kredensial CoolPay milik organisasi tenant
    * sendiri (dari tabel `integration_credentials`) untuk pelunasan transaksi POS / Toko Online cabang.
    */
   private async verifyTenantPaymentWebhookAuth(params: {
     provider: string;
     rawBody: string;
     signatureHeader?: string;
-    xenditCallbackToken?: string;
+    coolpaySignature?: string;
     payload: InboundPaymentWebhookPayload;
     orgSlug?: string;
   }): Promise<string | null> {
+    if (params.provider !== 'COOLPAY') {
+      return null;
+    }
+
     let candidateOrgId: string | null = null;
 
     if (params.orgSlug?.trim()) {
@@ -1305,8 +1221,8 @@ export class FinanceService {
       candidateOrgId = slugRes.rows[0]?.id ?? null;
     }
 
-    if (!candidateOrgId && params.payload.order_id?.startsWith('PCORD-')) {
-      const orderNumber = params.payload.order_id.slice('PCORD-'.length).trim();
+    if (!candidateOrgId && params.payload.merchant_ref?.startsWith('PCORD-')) {
+      const orderNumber = params.payload.merchant_ref.slice('PCORD-'.length).trim();
       if (orderNumber) {
         candidateOrgId = await this.prisma.withPublicLookupTransaction(
           orderNumber,
@@ -1329,67 +1245,54 @@ export class FinanceService {
         id: string;
         provider: string;
         encrypted_config: string | null;
-      }>(FIND_ORG_ACTIVE_GATEWAY_CREDENTIALS_SQL, [candidateOrgId, params.provider]);
+      }>(FIND_ORG_ACTIVE_GATEWAY_CREDENTIALS_SQL, [candidateOrgId, 'COOLPAY']);
       return r.rows;
     });
 
-    const midtransKeys: string[] = [];
-    const xenditTokens: string[] = [];
-    const hmacSecrets: string[] = [];
+    const tenantSecrets: string[] = [];
 
     for (const row of creds) {
       if (!row.encrypted_config) continue;
       try {
         const plain = decryptAesGcm(row.encrypted_config, encKey);
         const cfg = JSON.parse(plain) as Record<string, unknown>;
-        for (const field of ['signature_key', 'server_key', 'api_key', 'secret_key']) {
+        for (const field of ['webhook_secret', 'callback_secret', 'signing_secret']) {
           const val = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
-          if (val) midtransKeys.push(val);
-        }
-        for (const field of ['webhook_token', 'callback_token', 'xendit_webhook_token']) {
-          const val = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
-          if (val) xenditTokens.push(val);
-        }
-        for (const field of ['webhook_secret', 'signing_secret', 'server_key']) {
-          const val = typeof cfg[field] === 'string' ? cfg[field].trim() : '';
-          if (val) hmacSecrets.push(val);
+          if (val) tenantSecrets.push(val);
         }
       } catch {
         // lewati kredensial yang format enkripsinya tidak cocok
       }
     }
 
-    if (midtransKeys.length === 0 && xenditTokens.length === 0 && hmacSecrets.length === 0) {
+    if (tenantSecrets.length === 0) {
       return null;
     }
 
-    const ok = this.verifySignatureWithKeySet({
-      provider: params.provider,
-      rawBody: params.rawBody,
-      signatureHeader: params.signatureHeader,
-      xenditCallbackToken: params.xenditCallbackToken,
-      payload: params.payload,
-      midtransKeys,
-      xenditTokens,
-      hmacSecrets,
-    });
+    const ok = verifyCoolpayHmacSignature(
+      params.rawBody,
+      params.coolpaySignature ?? params.signatureHeader,
+      tenantSecrets,
+    );
     return ok ? candidateOrgId : null;
   }
 
   private normalizeWebhookStatus(
     payload: InboundPaymentWebhookPayload,
   ): 'SUCCEEDED' | 'FAILED' | 'PENDING' {
-    const raw = (payload.status ?? payload.transaction_status ?? 'SUCCEEDED').trim().toUpperCase();
-    const fraud = (payload.fraud_status ?? '').trim().toUpperCase();
-    if (raw === 'CAPTURE') {
-      if (fraud === 'DENY') return 'FAILED';
-      if (fraud === 'CHALLENGE') return 'PENDING';
+    const eventLower = (payload.event ?? '').trim().toLowerCase();
+    const raw = (payload.status ?? '').trim().toUpperCase();
+    if (
+      eventLower === 'payment.succeeded' ||
+      ['PAID', 'SUCCEEDED', 'SETTLEMENT'].includes(raw)
+    ) {
       return 'SUCCEEDED';
     }
-    if (['SUCCEEDED', 'SETTLEMENT', 'PAID', 'COMPLETED', 'ACTIVE'].includes(raw)) {
-      return 'SUCCEEDED';
-    }
-    if (['FAILED', 'EXPIRE', 'EXPIRED', 'DENY', 'CANCEL', 'CANCELLED', 'VOID'].includes(raw)) {
+    if (
+      eventLower === 'payment.failed' ||
+      eventLower === 'payment.expired' ||
+      ['FAILED', 'EXPIRED', 'CANCELED', 'CANCELLED', 'DENY'].includes(raw)
+    ) {
       return 'FAILED';
     }
     return 'PENDING';
@@ -1399,7 +1302,7 @@ export class FinanceService {
     provider: string;
     rawBody: string;
     signatureHeader: string | undefined;
-    xenditCallbackToken?: string;
+    coolpaySignature?: string;
     payload: InboundPaymentWebhookPayload;
     orgSlug?: string;
   }) {
@@ -1408,8 +1311,7 @@ export class FinanceService {
       provider,
       rawBody: params.rawBody,
       signatureHeader: params.signatureHeader,
-      xenditCallbackToken: params.xenditCallbackToken,
-      payload: params.payload,
+      coolpaySignature: params.coolpaySignature,
     });
 
     let scopedTenantOrgId: string | null = null;
@@ -1418,7 +1320,7 @@ export class FinanceService {
         provider,
         rawBody: params.rawBody,
         signatureHeader: params.signatureHeader,
-        xenditCallbackToken: params.xenditCallbackToken,
+        coolpaySignature: params.coolpaySignature,
         payload: params.payload,
         orgSlug: params.orgSlug,
       });
@@ -1432,29 +1334,27 @@ export class FinanceService {
       });
     }
 
-    const rawTxStatus = (params.payload.transaction_status ?? params.payload.status ?? '')
-      .trim()
-      .toLowerCase();
-    // Di Midtrans, `transaction_id` sama untuk transisi pending -> settlement / expire / cancel / deny.
-    // Gabungkan dengan status transaksi agar webhook `settlement` tidak ditolak sebagai duplikat dari `pending`.
+    const coolpayEventLower = (params.payload.event ?? '').trim().toLowerCase();
+    if (coolpayEventLower === 'withdrawal.completed') {
+      return { status: 'IGNORED_NON_PAYMENT_EVENT' as const, event: 'withdrawal.completed' };
+    }
+
+    const eventSuffix = (params.payload.event ?? params.payload.status ?? '').trim().toLowerCase();
     const eventId =
       params.payload.event_id ??
-      (params.payload.transaction_id
-        ? rawTxStatus
-          ? `${params.payload.transaction_id}:${rawTxStatus}`
-          : params.payload.transaction_id
-        : undefined) ??
-      params.payload.id ??
-      sha256Hex(params.rawBody);
+      (params.payload.reference
+        ? eventSuffix
+          ? `${params.payload.reference}:${eventSuffix}`
+          : params.payload.reference
+        : sha256Hex(params.rawBody));
+
     const providerRef =
-      params.payload.provider_ref ??
-      params.payload.transaction_id ??
-      params.payload.order_id ??
-      params.payload.external_id ??
-      params.payload.reference_id ??
-      params.payload.payment_id;
-    const rawIncomingAmount =
-      params.payload.gross_amount ?? params.payload.paid_amount ?? params.payload.amount;
+      params.payload.provider_ref ?? params.payload.reference ?? params.payload.merchant_ref;
+    const fallbackRef =
+      params.payload.merchant_ref && params.payload.merchant_ref !== providerRef
+        ? params.payload.merchant_ref
+        : undefined;
+    const rawIncomingAmount = params.payload.amount;
     const incomingGrossAmount =
       rawIncomingAmount !== undefined && rawIncomingAmount !== null
         ? String(rawIncomingAmount)
@@ -1477,12 +1377,26 @@ export class FinanceService {
         terminalStatus?: 'SETTLEMENT' | 'EXPIRED' | 'CANCELLED' | 'DENY';
         planName?: string;
         ownerContact?: { email: string; full_name: string; organization_name: string } | null;
+        invoiceNumber?: string;
+        billingInterval?: string;
+        amount?: string;
+        paymentMethod?: string;
+        latePaymentAlert?: SubscriptionLatePaymentAlert | null;
       } | null = null;
       let postCommitOrderPaymentEvent: {
         orderNumber: string;
         orderStatus: string;
         paymentStatus: string;
         message: string;
+      } | null = null;
+      let postCommitLateStorefrontAlert: {
+        to: string;
+        orgName: string;
+        orgSlug: string;
+        branchName: string;
+        orderNumber: string;
+        providerRef: string;
+        amount: string;
       } | null = null;
 
       const outcome = await this.prisma.withTenantTransaction(org.id, async (client) => {
@@ -1497,17 +1411,23 @@ export class FinanceService {
         if (!providerRef) return null;
 
         // A. Cek pembayaran faktur POS / Toko cabang
-        const pRes = await client.query<HandleInboundPaymentWebhookQueryRow>(
+        let pRes = await client.query<HandleInboundPaymentWebhookQueryRow>(
           HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENTS_SQL,
           [org.id, providerRef],
         );
+        if (!pRes.rows[0] && fallbackRef) {
+          pRes = await client.query<HandleInboundPaymentWebhookQueryRow>(
+            HANDLE_INBOUND_PAYMENT_WEBHOOK_SELECT_PAYMENTS_SQL,
+            [org.id, fallbackRef],
+          );
+        }
         const pay = pRes.rows[0];
         if (pay) {
           await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL, [
             org.id,
             provider,
             eventId,
-            params.payload.event_type ?? 'payment.settled',
+            params.payload.event_type ?? params.payload.event ?? 'payment.settled',
             sha256Hex(params.rawBody),
             JSON.stringify({
               event_id: eventId,
@@ -1582,18 +1502,25 @@ export class FinanceService {
               organizationId: org.id,
               provider,
               providerRef,
+              fallbackRef,
               eventId,
               normalizedStatus,
-              rawTransactionStatus: params.payload.transaction_status ?? params.payload.status,
+              rawTransactionStatus: params.payload.status ?? params.payload.event,
               grossAmount: incomingGrossAmount,
             })
           : { matched: false as const };
         if (!subOutcome.matched) {
           // C. Cek pelunasan QRIS Dinamis Pesanan Toko Online Publik (PCORD-*)
-          const ordRes = await client.query<StorefrontOrderWebhookMatchRow>(
+          let ordRes = await client.query<StorefrontOrderWebhookMatchRow>(
             FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL,
             [org.id, providerRef],
           );
+          if (!ordRes.rows[0] && fallbackRef) {
+            ordRes = await client.query<StorefrontOrderWebhookMatchRow>(
+              FIND_STOREFRONT_ORDER_PAYMENT_BY_REF_SQL,
+              [org.id, fallbackRef],
+            );
+          }
           const ord = ordRes.rows[0];
           if (!ord) {
             return null;
@@ -1639,7 +1566,7 @@ export class FinanceService {
             org.id,
             provider,
             eventId,
-            params.payload.event_type ?? 'storefront.order.payment.settled',
+            params.payload.event_type ?? params.payload.event ?? 'storefront.order.payment.settled',
             sha256Hex(params.rawBody),
             JSON.stringify({
               event_id: eventId,
@@ -1675,6 +1602,31 @@ export class FinanceService {
                 ord.order_id,
                 `Pembayaran terlambat dari payment gateway (${provider}, ref: ${providerRef}) diterima setelah pesanan ${ord.order_number} dibatalkan — memerlukan refund manual.`,
               ]);
+              const branchTarget = await this.autoNotify.findBranchNotifyTargetInTx(
+                client,
+                org.id,
+                ord.branch_id,
+              );
+              if (branchTarget?.admin_user_id) {
+                await this.autoNotify.enqueueInAppInTx(client, {
+                  organizationId: org.id,
+                  recipientUserId: branchTarget.admin_user_id,
+                  subject: `Dana Terlambat Masuk — Perlu Refund Manual (${ord.order_number})`,
+                  body: `Pembayaran CoolPay (ref: ${providerRef}) sebesar ${formatEmailIdr(incomingGrossAmount ?? ord.total_amount)} diterima untuk pesanan ${ord.order_number} yang sudah berstatus CANCELLED. Segera lakukan refund manual kepada pembeli.`,
+                  idempotencyKey: `late-pay:storefront:${ord.order_id}:${eventId}`,
+                });
+              }
+              if (branchTarget?.admin_email) {
+                postCommitLateStorefrontAlert = {
+                  to: branchTarget.admin_email,
+                  orgName: branchTarget.organization_name,
+                  orgSlug: branchTarget.organization_slug,
+                  branchName: branchTarget.branch_name,
+                  orderNumber: ord.order_number,
+                  providerRef,
+                  amount: incomingGrossAmount ?? ord.total_amount,
+                };
+              }
               return {
                 status: 'PROCESSED' as const,
                 order_id: ord.order_id,
@@ -1752,7 +1704,7 @@ export class FinanceService {
           org.id,
           provider,
           eventId,
-          params.payload.event_type ?? 'subscription.payment.settled',
+          params.payload.event_type ?? params.payload.event ?? 'subscription.payment.settled',
           sha256Hex(params.rawBody),
           JSON.stringify({
             event_id: eventId,
@@ -1763,12 +1715,17 @@ export class FinanceService {
           }),
         ]);
 
-        if (subOutcome.terminalStatus) {
+        if (subOutcome.terminalStatus || subOutcome.latePaymentAlert) {
           postCommitSub = {
             organizationId: org.id,
             terminalStatus: subOutcome.terminalStatus,
             planName: subOutcome.planName,
             ownerContact: subOutcome.ownerContact,
+            invoiceNumber: subOutcome.invoiceNumber,
+            billingInterval: subOutcome.billingInterval,
+            amount: subOutcome.amount,
+            paymentMethod: subOutcome.paymentMethod,
+            latePaymentAlert: subOutcome.latePaymentAlert,
           };
         }
 
@@ -1781,6 +1738,46 @@ export class FinanceService {
           provider_event_id: eventId,
         };
       });
+
+      if (postCommitLateStorefrontAlert) {
+        const late = postCommitLateStorefrontAlert as {
+          to: string;
+          orgName: string;
+          orgSlug: string;
+          branchName: string;
+          orderNumber: string;
+          providerRef: string;
+          amount: string;
+        };
+        this.autoNotify.sendBusinessEmailBestEffort({
+          to: late.to,
+          brandName: late.orgName,
+          brandSubtitle: late.branchName,
+          badge: { text: 'PERLU REFUND MANUAL', tone: 'danger' },
+          subject: `Dana Terlambat Masuk — Perlu Refund Manual (${late.orderNumber})`,
+          heading: 'Dana Terlambat Masuk — Perlu Refund Manual',
+          body: `Sistem menerima pembayaran CoolPay untuk pesanan toko online ${late.orderNumber} di ${late.branchName} yang sebelumnya sudah berstatus CANCELLED. Pesanan tidak diubah menjadi aktif dan dana ini memerlukan proses refund manual kepada pembeli.`,
+          highlightBox: {
+            label: 'Referensi CoolPay',
+            value: late.providerRef,
+            hint: `Nomor Pesanan: ${late.orderNumber} · Status: CANCELLED`,
+          },
+          details: [
+            { label: 'Cabang', value: late.branchName },
+            { label: 'Nomor Pesanan', value: late.orderNumber, emphasize: true },
+            { label: 'Referensi CoolPay', value: late.providerRef },
+            { label: 'Nominal Masuk', value: formatEmailIdr(late.amount), emphasize: true },
+            { label: 'Status Pesanan', value: 'CANCELLED (Dibatalkan)' },
+          ],
+          noticeBox: {
+            tone: 'warning',
+            title: 'Tindakan Refund Manual Diperlukan',
+            text: 'Verifikasi mutasi masuk pada Dashboard CoolPay Anda lalu hubungi pembeli untuk pengembalian dana secara manual.',
+          },
+          actionLabel: 'Buka Pesanan Toko Online',
+          actionUrl: `${this.autoNotify.webBaseUrl}/org/${late.orgSlug}/ecommerce`,
+        });
+      }
 
       if (postCommitOrderPaymentEvent) {
         this.realtime.publishPublicOrderPaymentEvent(postCommitOrderPaymentEvent);

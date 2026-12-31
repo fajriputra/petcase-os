@@ -121,8 +121,8 @@ Begitu Anda memasukkan produk ke keranjang, **Bar Keranjang Melayang (*floating 
    - **Kurir Ekspedisi Pihak Ketiga:** Pilih layanan instan, *same-day*, atau reguler (seperti GoSend, GrabExpress, JNE, J&T, SiCepat, dll. sesuai pilihan cabang). Isi alamat lengkap beserta **Wilayah Indonesia Berjenjang** hingga kelurahan & kode pos agar estimasi ongkir tampil akurat.
 3. **Langkah 3 — Promo, Metode Pembayaran & Konfirmasi:**
    - **Kode Promo / Voucher (Opsional):** Pilih dari tiket promo cabang atau ketik kode voucher lalu klik **Terapkan**. *(Ingat: penulisan kode promo **peka terhadap huruf besar dan kecil**, misalnya `PROMO15` berbeda dengan `promo15`, serta pastikan minimal belanja terpenuhi).*
-   - **Pilih Pembayaran lewat Kartu Berikon:** Pilihan tampil otomatis mengikuti layanan aktif di cabang:
-     - **QRIS Dinamis:** Kode QRIS otomatis muncul dengan nominal pas dan langsung terverifikasi otomatis begitu Anda menyelesaikan pembayaran di aplikasi bank/e-wallet.
+   - **Pilih Pembayaran lewat Kartu Berikon:** Pilihan tampil otomatis mengikuti layanan aktif di cabang (**QRIS Statis Cabang** dan **Bayar di Lokasi** tersedia sebagai standar cabang; sebagian cabang juga menyediakan **QRIS Dinamis**):
+     - **QRIS Dinamis *(pada cabang yang mengaktifkannya)*:** Kode QRIS otomatis muncul dengan nominal pas (berlaku selama **30 menit**) dan langsung terverifikasi otomatis begitu Anda menyelesaikan pembayaran di aplikasi bank atau dompet digital.
      - **QRIS Statis Cabang:** Pindai gambar QRIS milik cabang sesuai total tagihan, lalu **unggah foto bukti transfer** (JPG, PNG, atau WebP maksimal 5 MB) beserta catatan nama pengirim agar segera dikonfirmasi staf cabang.
      - **Bayar di Lokasi *(Khusus Ambil Sendiri di Toko)*:** Pesan dulu secara online agar stok diamankan, lalu bayar langsung di cabang saat Anda mengambil pesanan.
    - Centang kotak persetujuan **Kebijakan Privasi & Syarat Ketentuan**, lalu tekan tombol **Buat Pesanan** yang selalu siap di bagian bawah panel.
@@ -130,7 +130,7 @@ Begitu Anda memasukkan produk ke keranjang, **Bar Keranjang Melayang (*floating 
 ### 3.4 Memantau Pembayaran QRIS Realtime & Melacak Pengiriman
 - Setelah pesanan dibuat, layar membuka jendela pembayaran fokus yang menampilkan kode pesanan Anda (contoh: `ORD-...`), rincian nominal, serta kode QRIS atau kolom unggah bukti bayar secara rapi dan tidak bertumpuk.
 - **Status Lunas Otomatis (Realtime):** Untuk pembayaran QRIS, Anda tidak perlu me-refresh halaman berulang kali. Begitu pembayaran diterima (atau dikonfirmasi staf untuk QRIS Statis), layar langsung berubah otomatis menjadi **Dibayar / Lunas**!
-  - *Catatan:* Untuk pesanan QRIS Dinamis yang belum dibayar dalam 60 menit, pesanan otomatis dibatalkan agar stok kembali tersedia bagi pembeli lain.
+  - *Catatan:* Untuk pesanan QRIS Dinamis, selesaikan pembayaran dalam batas waktu **30 menit**. Jika melewati batas waktu tersebut, pesanan otomatis dibatalkan agar stok kembali tersedia bagi pembeli lain. Apabila dana telanjur masuk setelah batas waktu berakhir, status pesanan tetap terjaga aman dan dana dapat diproses melalui **pengembalian dana (*refund*) manual** dengan menghubungi cabang atau tim dukungan Pawsnora.
 - Anda dapat memantau seluruh tahapan pesanan (**Menunggu Pembayaran → Dibayar → Sedang Dikemas → Siap Diambil / Dalam Pengiriman → Selesai**) beserta **nomor resi & jejak perjalanan kurir** langsung dari kartu pesanan atau di **Portal Anabul** (`/portal`).
 
 ---
@@ -352,7 +352,7 @@ Ada 2 kemungkinan umum:
 - Pastikan nomor HP yang ditautkan di tab **Ringkasan & Tautkan HP** sama persis dengan nomor yang terdaftar di resepsionis cabang. Anda bisa langsung bertanya ke resepsionis cabang untuk mencocokkan nomor HP Anda.
 
 ### 4. Bagaimana cara membatalkan pesanan toko online atau booking layanan?
-- **Pesanan QRIS Dinamis yang belum dibayar:** Cukup biarkan tanpa dibayar — pesanan otomatis dibatalkan dalam 60 menit dan stok dikembalikan.
+- **Pesanan QRIS Dinamis yang belum dibayar:** Cukup biarkan tanpa dibayar — pesanan otomatis dibatalkan setelah batas waktu **30 menit** dan stok dikembalikan. *(Hindari membayar kode QRIS yang sudah kedaluwarsa; jika terlanjur terkirim, hubungi cabang atau tim dukungan Pawsnora untuk proses pengembalian dana manual).*
 - **Pesanan yang sudah dibayar / Booking yang sudah dikonfirmasi:** Hubungi langsung cabang melalui fitur **Chat & Tele-Triage Cabang** di `/portal` atau nomor telepon yang tertera di halaman etalase cabang dengan menyebutkan kode `ORD-...` atau `BKG-...` agar staf dapat memproses pembatalan atau penjadwalan ulang (*reschedule*) sesuai kebijakan cabang.
 
 ### 5. Bagaimana cara melacak paket pengiriman kurir?

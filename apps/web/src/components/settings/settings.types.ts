@@ -66,11 +66,15 @@ export interface MembershipRow {
   role_assignments: RoleAssignmentItem[];
 }
 
-export interface MidtransPaymentMethodOption {
+export interface CoolpayPaymentMethodOption {
   code: string;
   label: string;
   group: string;
   description: string;
+  fee_label?: string;
+  min_amount?: number;
+  max_amount?: number;
+  expires_in_seconds?: number;
 }
 
 export interface SubscriptionCheckoutResult {
@@ -106,10 +110,10 @@ export interface ReconciledCheckoutEvent {
 }
 
 export interface SubscriptionCheckoutOptions {
-  provider: 'MIDTRANS';
+  provider: 'COOLPAY';
   mode: 'LIVE' | 'SANDBOX';
   is_production: boolean;
-  payment_methods: MidtransPaymentMethodOption[];
+  payment_methods: CoolpayPaymentMethodOption[];
   active_pending_checkout: SubscriptionCheckoutResult | null;
   last_reconciled_event?: ReconciledCheckoutEvent | null;
 }

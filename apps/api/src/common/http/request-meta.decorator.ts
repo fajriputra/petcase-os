@@ -18,7 +18,7 @@ export const RequestMeta = createParamDecorator(
       cookieHeader: req.header('cookie') ?? undefined,
       csrfToken: req.header('x-csrf-token') ?? undefined,
       webhookSignature: req.header('x-webhook-signature') ?? undefined,
-      xenditCallbackToken: req.header('x-callback-token') ?? undefined,
+      coolpaySignature: req.header('x-coolpay-signature') ?? undefined,
       biteshipSignature: req.header('x-biteship-signature') ?? undefined,
       rawBody: req.rawBody,
     };

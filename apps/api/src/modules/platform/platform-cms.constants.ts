@@ -11,7 +11,7 @@ export const ALLOWED_SETTING_KEYS = new Set([
   'home_hero',
   'help_guides',
   'home_faqs',
-  'midtrans_payment_methods',
+  'coolpay_payment_methods',
 ]);
 
 export const PLATFORM_ORG_SCAN_LIMIT = 200;

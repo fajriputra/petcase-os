@@ -11,7 +11,7 @@ import { formatIdr } from '@/lib/format';
 import { saveTrialIntent, type TrialPlanCode } from '@/lib/trial-intent';
 import { usePublicPreferencesStore } from '@/stores/public-preferences.store';
 import {
-  HOME_DEFAULT_MIDTRANS_BADGES,
+  HOME_DEFAULT_COOLPAY_BADGES,
   HOME_PRICING_COMPARISON,
   HOME_PRICING_TIERS,
 } from './home.constants';
@@ -67,10 +67,10 @@ export function HomePricingSection() {
   }, [livePlans]);
 
   const paymentMethodBadges = useMemo<readonly string[]>(() => {
-    const enabled = siteConfigQuery.data?.midtrans_enabled_methods;
-    if (!enabled || enabled.length === 0) return HOME_DEFAULT_MIDTRANS_BADGES;
+    const enabled = siteConfigQuery.data?.coolpay_enabled_methods;
+    if (!enabled || enabled.length === 0) return HOME_DEFAULT_COOLPAY_BADGES;
     return enabled.map((m) => m.label);
-  }, [siteConfigQuery.data?.midtrans_enabled_methods]);
+  }, [siteConfigQuery.data?.coolpay_enabled_methods]);
 
   const comparisonRows = useMemo<readonly HomePricingComparisonRow[]>(() => {
     if (!livePlans || livePlans.length === 0) return HOME_PRICING_COMPARISON;

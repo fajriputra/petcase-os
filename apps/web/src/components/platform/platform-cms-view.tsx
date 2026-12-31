@@ -37,9 +37,9 @@ const CMS_SECTION_HEADER: Record<
       'Kelola daftar pertanyaan umum (FAQ) beranda serta panduan Pusat Bantuan untuk bisnis dan pemilik hewan.',
   },
   payments: {
-    title: 'Channel Pembayaran Midtrans',
+    title: 'Channel Pembayaran CoolPay',
     description:
-      'Aktifkan atau nonaktifkan metode pembayaran Midtrans yang tampil pada Checkout SaaS dan Beranda.',
+      'Aktifkan atau nonaktifkan metode pembayaran CoolPay yang tampil pada Checkout SaaS dan Beranda.',
   },
   plans: {
     title: 'Harga & Kuota Paket',

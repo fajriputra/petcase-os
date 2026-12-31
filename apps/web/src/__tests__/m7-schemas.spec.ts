@@ -21,9 +21,9 @@ describe('Validasi Skema Zod Milestone M7 (Tata Kelola & Integrasi)', () => {
   it('menerima kredensial, kanal WA, protokol klinis, insiden, dan webhook HTTPS valid', () => {
     expect(
       createCredentialSchema.safeParse({
-        provider: 'MIDTRANS',
-        label: 'Midtrans Live',
-        api_key: 'SB-Mid-server-1234',
+        provider: 'COOLPAY',
+        label: 'CoolPay Live',
+        api_key: 'cp_test_sk_123456',
       }).success,
     ).toBe(true);
     expect(

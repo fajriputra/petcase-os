@@ -31,7 +31,7 @@ test.describe('Batch 2 — Auth/RBAC Multi-Bisnis, CRM CRUD+Edit, Pasien 360, Ja
     });
     await visitAndAuditPage(page, '/auth/register', telemetry, { expectedText: /Daftar/i });
 
-    // 2. OWNER_PRO: 3 cabang, Guest Guard, Langganan Midtrans (zero CLINIC_PRO), audit-logs & platform blocked
+    // 2. OWNER_PRO: 3 cabang, Guest Guard, Langganan CoolPay (zero CLINIC_PRO), audit-logs & platform blocked
     await loginViaUi(page, 'pemilik@demo.petcare.test', undefined, /\/org\/klinik-nusantara/);
     await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
     await page.waitForURL((u) => !u.pathname.startsWith('/auth/login'), {

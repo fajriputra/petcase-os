@@ -556,10 +556,10 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
     branchLimit: '1 Cabang Operasional',
     staffLimit: 'Hingga 5 Anggota Tim',
     features: [
-      'Kasir POS ritel/jasa lengkap dengan shift kasir & mode siaga offline',
-      'Salon grooming anti-bentrok, Pet Hotel (kamar live & foto harian)',
-      'Buku besar stok FEFO, opname buta & etalase toko online + kurir',
-      'WhatsApp nomor bisnis sendiri, poin loyalitas member & voucher promo',
+      'Kasir POS ritel/jasa lengkap dengan shift kasir, mode siaga offline & printer thermal/label',
+      'Salon grooming anti-bentrok, Pet Hotel (kamar live & foto harian) & buku besar stok FEFO',
+      'Booking online 24/7, toko online + kurir, QRIS cabang & chat pelanggan realtime',
+      'WhatsApp nomor bisnis sendiri, poin loyalitas member, voucher promo & akun resmi komunitas',
     ],
     ctaLabel: 'Coba Gratis 14 Hari — Starter',
   },
@@ -578,7 +578,7 @@ export const HOME_PRICING_TIERS: readonly HomePricingTier[] = [
       'Seluruh fitur Starter + Rekam Medis SOAP terkunci, Buku Vaksin & Order Laboratorium',
       'Farmasi FEFO, obat racikan, kontrol kedaluwarsa & buku besar narkotika',
       'Pengadaan pemasok (PO, GRN, retur), transfer antar-cabang & webhook API',
-      'Booking online 24/7, QRIS dinamis, chat cabang realtime & laporan BI',
+      'Integrasi Timbangan Digital & Lab Analyzer (HL7), laporan BI serta valuasi stok FIFO/WAC',
     ],
     ctaLabel: 'Coba Gratis 14 Hari — Klinik Pro',
   },
@@ -748,7 +748,7 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
     id: 'billing',
     question: 'Metode pembayaran apa saja yang didukung untuk langganan paket bisnis?',
     answer:
-      'Kami mendukung QRIS Dinamis, GoPay, ShopeePay, Virtual Account 6 bank (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga), serta Alfamart dan Indomaret. Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis tanpa denda.',
+      'Kami mendukung QRIS Dinamis (semua bank & e-wallet), Virtual Account 7 bank (BCA, Mandiri, BNI, BRI, CIMB Niaga, Bank Sahabat Sampoerna, Sinarmas), serta Gerai Retail (Alfamart, Alfamidi, Pos Indonesia, Pegadaian, Dan+Dan). Upgrade paket di tengah periode berjalan mendapat kredit prorata otomatis tanpa denda.',
   },
   {
     id: 'security',
@@ -761,16 +761,16 @@ export const HOME_FAQ_ITEMS: readonly HomeFaqItem[] = [
 export const HOME_PET_PARENT_BENEFITS: readonly string[] = [
   'Booking grooming, pet hotel & kunjungan dokter hewan 24/7 tanpa antre telepon',
   'Belanja pakan & kebutuhan anabul lintas cabang dengan QRIS & pilihan kurir cepat',
-  'Buku Vaksin Digital (Health Passport), progres grooming live & foto harian pet hotel',
+  'Buku Vaksin Digital (Health Passport), progres grooming live, foto harian pet hotel & riwayat nota cabang terpadu',
+  'Sinkronisasi Kalender Privat (.ics & Google Calendar) untuk pengingat booster vaksin & jadwal kunjungan otomatis',
   'Pencari Klinik Darurat IGD 24 Jam + Chat cabang & Tele-Triage dokter hewan',
   'Komunitas Anabul — berbagi momen foto/video, tanya dokter hewan, info hewan hilang & adopsi',
   'Panduan & Artikel Komunitas — baca, simpan favorit & tulis pengalaman merawat anabul di /guides',
 ];
 
-export const HOME_DEFAULT_MIDTRANS_BADGES: readonly string[] = [
+export const HOME_DEFAULT_COOLPAY_BADGES: readonly string[] = [
   'QRIS Dinamis',
-  'GoPay',
-  'ShopeePay',
-  'Virtual Account (BCA, Mandiri, BNI, BRI, Permata, CIMB Niaga)',
-  'Alfamart & Indomaret',
+  'Virtual Account (BCA, Mandiri, BNI, BRI, CIMB Niaga, Sampoerna, Sinarmas)',
+  'Alfamart & Alfamidi',
+  'Pos Indonesia, Pegadaian & Dan+Dan',
 ];

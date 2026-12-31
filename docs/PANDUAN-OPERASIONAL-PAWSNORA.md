@@ -191,7 +191,12 @@ Buka menu **Katalog Master** yang terdiri dari **8 sub-menu**. Siapkan data mast
    - Untuk mengubah peran/cabang atau menonaktifkan staf yang *resign*, klik **Atur Akses** pada baris staf lalu pilih **Tangguhkan** atau **Aktifkan** (selama kuota staf paket masih tersedia).
 2. **Mengelola Langganan & Modul (`Penagihan → Langganan & Modul` / `settings/subscription`):**
    - Pantau sisa hari uji coba atau masa aktif paket, serta indikator pemakaian kuota **Cabang** dan **Staf**.
-   - **Checkout Pembayaran Langganan:** Pilih paket, pilih siklus **Bulanan** atau **Tahunan**, lalu pilih channel pembayaran (**QRIS**, **GoPay**, **ShopeePay**, **Virtual Account** BCA/Mandiri/BNI/BRI/Permata/CIMB Niaga, atau **Gerai Retail** Alfamart/Indomaret). Jika Anda berubah pikiran saat tagihan masih *Pending*, klik **Batalkan Tagihan Lama & Terbitkan Baru**.
+   - **Checkout Pembayaran Langganan (via CoolPay):** Pilih paket, pilih siklus **Bulanan** atau **Tahunan**, lalu pilih salah satu dari **13 metode pembayaran CoolPay aktif**:
+     - **QRIS Dinamis** *(batas waktu bayar bawaan **30 menit**)* — pindai langsung dari aplikasi bank atau dompet digital mana pun.
+     - **7 Virtual Account Bank** *(batas waktu bayar bawaan **2 jam**)* — **BCA**, **Mandiri**, **BNI**, **BRI**, **CIMB Niaga**, **Bank Sahabat Sampoerna**, dan **Sinarmas**.
+     - **5 Gerai Ritel** *(batas waktu bayar bawaan **3 jam**, khusus tagihan maksimal **Rp 2.500.000**)* — **Alfamart**, **Alfamidi**, **Pos Indonesia**, **Pegadaian**, dan **Dan+Dan**.
+     - Jika Anda berubah pikiran saat tagihan masih *Menunggu Pembayaran*, klik **Batalkan Tagihan Lama & Terbitkan Baru**.
+     - **Proteksi Pembayaran Terlambat:** Apabila pembayaran baru masuk setelah batas waktu tagihan berakhir, sistem menjaga status langganan Anda tetap aman tanpa tertimpa; dana yang terlanjur masuk akan ditangani melalui proses **pengembalian dana (*refund*) manual** oleh tim dukungan Pawsnora.
    - **Upgrade Paket (Kredit Prorata Otomatis):** Saat menaikkan paket di tengah periode aktif (misalnya *Starter* → *Klinik Pro*), sistem otomatis menghitung **potongan kredit prorata** dari sisa hari paket lama Anda. Begitu lunas, kuota cabang/staf dan modul baru langsung terbuka secara realtime.
    - **Downgrade Paket (2 Pilihan Waktu):**
      - **Jadwalkan di Akhir Periode:** Paket baru baru berlaku saat masa berbayar berjalan berakhir (Anda tetap bisa klik **Batalkan Jadwal Downgrade** sebelum hari pergantian).
@@ -405,7 +410,7 @@ Seluruh kendali obat, resep, gudang, stok, dan pembelian ke pemasok berada di gr
 | 6 | **Retur Pemasok** *(Pro+)* | `inventory/supplier-returns` | Buat dokumen **RTV (*Return to Vendor*)** untuk barang rusak/salah kirim/mendekati kedaluwarsa; stok batch terkait langsung berkurang tercatat. |
 | 7 | **Saldo Stok** | `inventory/stock` | Lihat saldo stok real-time per gudang & batch. Gunakan tombol **Penyesuaian Stok** untuk mencatat stok awal, barang rusak (*write-off*), atau pemakaian internal (sistem **anti-stok-negatif**). |
 | 8 | **Kartu Mutasi Stok** | `inventory/movements` | Riwayat kronologis seluruh pergerakan masuk/keluar stok (*append-only*, tidak bisa dihapus) untuk melacak asal-usul setiap selisih. |
-| 9 | **Reservasi Stok** | `inventory/reservations` | Pantau stok yang sedang terkunci sementara oleh pesanan Toko Online menunggu pembayaran; dilepas otomatis bila pesanan dibatalkan atau melewati batas waktu 60 menit. |
+| 9 | **Reservasi Stok** | `inventory/reservations` | Pantau stok yang sedang terkunci sementara oleh pesanan Toko Online menunggu pembayaran; dilepas otomatis bila pesanan dibatalkan atau melewati batas waktu pembayaran (30 menit untuk QRIS Dinamis). |
 | 10 | **Transfer Antar Gudang** | `inventory/transfers` | Pindahkan stok antar rak atau antar cabang: buat dokumen Transfer → klik **Kirim (*Transfer Out*)** → klik **Terima (*Transfer In*)**. Nilai **HPP FIFO** otomatis terbawa akurat ke gudang tujuan. |
 | 11 | **Stock Opname** | `inventory/stock-count` | Klik **Buat Opname** → pilih gudang cabang → staf penghitung memasukkan angka fisik aktual. Pada **Mode Blind Opname**, angka saldo sistem disembunyikan hingga status **Diajukan**. Pejabat penyetuju (dengan izin berbeda — **pemisahan tugas penghitung vs penyetuju**) meninjau selisih lalu klik **Setujui & Posting** untuk menyesuaikan saldo secara resmi. |
 
@@ -472,7 +477,7 @@ Penitipan hewan (*Pet Hotel*) dipisahkan secara ketat dari bangsal rawat inap kl
    - **Perhitungan PPN Real-Time & Tombol Uang Pas:** Sistem otomatis menghitung pajak (Eksklusif maupun Inklusif) secara real-time di **Keranjang** dan **Pembayaran Kasir POS** berdasarkan **Tarif Pajak** aktif yang terpasang pada tiap produk, sehingga tombol **Uang Pas** selalu menampilkan nominal akhir yang presisi inklusif pajak.
    - **Kartu Member QR (`PCO-MBR-...`):** Pindai atau ketik kode kartu member pelanggan (`PCO-MBR-...`) atau pilih pelanggan dari daftar untuk memasang **diskon otomatis sesuai tier loyalitas**, mengumpulkan poin, atau menukarkan poin belanja.
    - **Voucher Promo:** Masukkan kode voucher promo lalu terapkan. **Perhatikan huruf besar dan huruf kecil** karena validasi voucher bersifat peka huruf (*strict case-sensitive*, mis. `PROMO15` berbeda dengan `promo15`).
-   - **Metode Pembayaran:** Pilih metode yang tersedia di cabang: **Tunai**, **QRIS Dinamis** (terhubung payment gateway), **QRIS Statis Cabang**, **Kartu Debit/Kredit EDC**, **Transfer Bank**, atau **E-Wallet**.
+   - **Metode Pembayaran:** Pilih metode yang tersedia di cabang: **Tunai**, **QRIS Statis Cabang** *(tersedia standar cukup dengan mengunggah gambar QRIS cabang)*, **QRIS Dinamis** *(opsional bagi cabang yang menghubungkan **CoolPay** di menu Kunci Integrasi untuk verifikasi lunas otomatis, batas bayar 30 menit)*, **Kartu Debit/Kredit EDC**, **Transfer Bank**, atau **E-Wallet**.
    - **Cetak Struk Termal 58mm / 80mm:** Setelah pembayaran berhasil, klik **Cetak Struk 58mm** atau **Cetak Struk 80mm**. Struk otomatis mencantumkan logo bisnis, nama & alamat cabang, rincian item, diskon, PPN, dan poin member.
 3. **Mode Siaga Offline POS:**
    - Jika koneksi internet cabang terputus mendadak, indikator **Mode Offline** aktif otomatis. Kasir tetap dapat mencatat transaksi tunai (non-gateway) ke **penyimpanan lokal peramban yang terisolasi per cabang** sehingga antrean offline antar-cabang atau antar-bisnis tidak pernah tercampur (sedangkan pembayaran **QRIS Dinamis** tetap memerlukan jaringan aktif).
@@ -566,7 +571,8 @@ Terdiri dari **4 sub-menu** pembukuan *double-entry*:
 ### 8.3 Integrasi & Otomasi (`settings/integrations`) — 4 Sub-Menu
 
 1. **Kunci Integrasi (`settings/integrations/credentials`):**
-   - Simpan kunci kredensial pihak ketiga milik bisnis/cabang (seperti **Midtrans** untuk QRIS Dinamis & **Biteship** untuk ongkir/booking kurir otomatis). Seluruh kunci disimpan terenkripsi dan tidak pernah ditampilkan kembali secara terbuka di layar.
+   - Simpan kunci kredensial pihak ketiga milik bisnis/cabang (seperti **CoolPay** *(opsional)* untuk mengaktifkan **QRIS Dinamis** lunas otomatis & **Biteship** untuk ongkir/booking kurir otomatis). Seluruh kunci disimpan terenkripsi dan tidak pernah ditampilkan kembali secara terbuka di layar.
+   - **Catatan untuk Cabang:** **QRIS Statis Cabang** dan **Bayar di Lokasi** tetap tersedia sebagai standar tanpa perlu menghubungkan CoolPay. Bagi cabang yang ingin mengaktifkan QRIS Dinamis lunas otomatis, atur kunci dan tautan callback melalui **Dashboard CoolPay › Integrasi › Callback**.
 2. **WhatsApp Bisnis (`settings/integrations/whatsapp`):**
    - Hubungkan nomor WhatsApp cabang sendiri melalui **Evolution API** (pindai QR Code WhatsApp di menu ini).
    - Atur **Kebijakan Anti-Blokir** (termasuk **Jam Tenang 21.00–08.00 WIB** dan pembatasan jeda pengiriman), kelola **Template Pesan**, pantau riwayat pengiriman, dan gunakan fitur **Uji Kirim Pesan**.
@@ -664,7 +670,7 @@ Sebelum dapat membuka menu apa pun di `/platform`, akun Admin SaaS **wajib menga
 
 1. **Ringkasan Platform (`/platform`):**
    - Memantau 4 KPI utama ekosistem: **Organisasi Bisnis**, **Cabang & Direktori**, **Estimasi MRR Aktif**, dan **Pengguna & Artikel CMS**, ditambah sebaran status langganan (*Aktif Berbayar*, *Uji Coba 14 Hari*, *Jatuh Tempo*, *Masa Tenggang*, *Ditangguhkan*, *Dibatalkan*) serta kesehatan antrean Outbox.
-   - **Jalankan Siklus Worker:** Klik tombol **Jalankan Siklus Worker** di pojok kanan atas untuk mengeksekusi pemeliharaan manual (penerbitan outbox, pengiriman webhook/WA tertunda, pengingat langganan, pembatalan otomatis pesanan kadaluarsa >60 menit, dan pembersihan berkas yatim) lengkap dengan laporan ringkas hasilnya.
+   - **Jalankan Siklus Worker:** Klik tombol **Jalankan Siklus Worker** di pojok kanan atas untuk mengeksekusi pemeliharaan manual (penerbitan outbox, pengiriman webhook/WA tertunda, pengingat langganan, pembatalan otomatis pesanan yang melewati batas waktu pembayaran, dan pembersihan berkas yatim) lengkap dengan laporan ringkas hasilnya.
 
 2. **Tenant & Mitra Unggulan (`/platform/tenants`):**
    - Cari dan filter seluruh organisasi bisnis beserta cabang-cabangnya (berdasarkan tipe bisnis, kota, atau status langganan).
@@ -679,7 +685,7 @@ Sebelum dapat membuka menu apa pun di `/platform`, akun Admin SaaS **wajib menga
      - **Tab Laporan Pembaca:** Tinjau seluruh laporan pembaca terhadap artikel (Misinformasi Medis, Spam/Promosi, Konten Tidak Pantas, Plagiarisme, Lainnya) lengkap dengan penanda jumlah laporan terbuka, lalu selesaikan (termasuk menarik artikel dari penayangan bila terbukti melanggar) atau abaikan dengan catatan resolusi.
    - **Profil, Tentang & Hero (`/platform/cms/profile`):** Kelola teks Hero Beranda, informasi kontak Footer (email dukungan, WhatsApp, jam layanan), serta konten halaman `/about`.
    - **FAQ & Panduan Bantuan (`/platform/cms/faqs`):** Kelola daftar pertanyaan umum (FAQ) Beranda serta artikel pusat bantuan di `/help`.
-   - **Channel Pembayaran (`/platform/cms/payments`):** Aktifkan atau nonaktifkan metode pembayaran langganan Midtrans (QRIS & E-Wallet, Virtual Account 6 Bank, Gerai Retail). *(Minimal 1 channel wajib tetap aktif agar checkout langganan tidak terputus).*
+   - **Channel Pembayaran (`/platform/cms/payments`):** Aktifkan atau nonaktifkan **13 metode pembayaran langganan CoolPay** (**QRIS Dinamis**, **7 Virtual Account Bank** [BCA, Mandiri, BNI, BRI, CIMB Niaga, Bank Sahabat Sampoerna, Sinarmas], dan **5 Gerai Ritel** [Alfamart, Alfamidi, Pos Indonesia, Pegadaian, Dan+Dan] maksimal Rp 2.500.000). *(Minimal 1 metode wajib tetap aktif agar checkout langganan tidak terputus).*
    - **Harga & Kuota Paket (`/platform/cms/plans`):** Ubah nama, deskripsi, harga bulanan (harga tahunan & hemat 2 bulan dihitung otomatis), serta kuota maksimal cabang & staf untuk ke-3 paket.
      - **Auto-Sync Kuota:** Perubahan kuota cabang/staf otomatis disinkronkan ke seluruh organisasi aktif pada paket tersebut tanpa menimpa pengaturan khusus (*override* kustom).
 

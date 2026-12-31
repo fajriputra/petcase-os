@@ -266,7 +266,7 @@ function requireStringField(
 export function validateSiteSettingPayload(
   key: string,
   value: unknown,
-  validMidtransCodes: ReadonlySet<string>,
+  validCoolpayCodes: ReadonlySet<string>,
 ): Record<string, unknown> | unknown[] {
   switch (key) {
     case 'site_profile': {
@@ -415,19 +415,19 @@ export function validateSiteSettingPayload(
       return sanitized as unknown as Record<string, unknown>;
     }
 
-    case 'midtrans_payment_methods': {
+    case 'coolpay_payment_methods': {
       if (!isPlainObject(value) || !Array.isArray(value.enabled_codes)) {
-        fail422('Pengaturan midtrans_payment_methods wajib memiliki array enabled_codes.');
+        fail422('Pengaturan coolpay_payment_methods wajib memiliki array enabled_codes.');
       }
       const cleaned: string[] = [];
       const seen = new Set<string>();
       for (const raw of value.enabled_codes) {
         if (typeof raw !== 'string') {
-          fail422('Setiap kode channel Midtrans harus berupa teks.');
+          fail422('Setiap kode channel CoolPay harus berupa teks.');
         }
         const code = raw.trim().toUpperCase();
-        if (!validMidtransCodes.has(code)) {
-          fail422(`Kode channel Midtrans '${code}' tidak dikenal pada katalog resmi.`);
+        if (!validCoolpayCodes.has(code)) {
+          fail422(`Kode channel CoolPay '${code}' tidak dikenal pada katalog resmi.`);
         }
         if (!seen.has(code)) {
           seen.add(code);
@@ -435,7 +435,7 @@ export function validateSiteSettingPayload(
         }
       }
       if (cleaned.length === 0) {
-        fail422('Minimal 1 channel pembayaran Midtrans harus diaktifkan.');
+        fail422('Minimal 1 channel pembayaran CoolPay harus diaktifkan.');
       }
       return { enabled_codes: cleaned };
     }

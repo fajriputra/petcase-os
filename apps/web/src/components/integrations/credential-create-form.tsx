@@ -1,9 +1,10 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Lock } from 'lucide-react';
+import { Check, Copy, Info, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { Field, Input, Select } from '@/components/ui/field';
 import { FormPageActions } from '@/components/ui/form-page-actions';
@@ -47,15 +48,28 @@ export function CredentialCreateForm({
   const router = useRouter();
   const qc = useQueryClient();
   const backHref = `/org/${orgSlug}/settings/integrations/credentials`;
-  const [provider, setProvider] = useState<IntegrationProviderCode>('MIDTRANS');
+  const [provider, setProvider] = useState<IntegrationProviderCode>('COOLPAY');
   const [label, setLabel] = useState('');
   const [configValues, setConfigValues] = useState<Record<string, string>>(() =>
-    buildDefaultConfig('MIDTRANS'),
+    buildDefaultConfig('COOLPAY'),
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [copiedCallback, setCopiedCallback] = useState(false);
 
   const specs = PROVIDER_CONFIG_SPECS[provider];
+  const coolpayCallbackPath = `/api/v1/webhooks/payments/coolpay/${orgSlug}`;
+
+  async function handleCopyCoolpayCallback() {
+    try {
+      await navigator.clipboard.writeText(coolpayCallbackPath);
+      setCopiedCallback(true);
+      toast.success('URL Callback CoolPay berhasil disalin.');
+      window.setTimeout(() => setCopiedCallback(false), 2000);
+    } catch {
+      toast.error('Gagal menyalin otomatis. Silakan salin path secara manual.');
+    }
+  }
 
   const createMut = useMutation({
     mutationFn: async (payload: {
@@ -199,6 +213,49 @@ export function CredentialCreateForm({
           </Field>
         ))}
       </div>
+
+      {provider === 'COOLPAY' && (
+        <div className="space-y-2.5 rounded-xl border border-forest-200 bg-forest-50/45 p-3.5 text-xs text-forest-950">
+          <div className="flex items-start gap-2">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-forest-700" aria-hidden="true" />
+            <div className="space-y-1 leading-relaxed">
+              <p className="font-semibold text-ink">
+                URL Callback CoolPay (Pelunasan Otomatis POS &amp; Toko Online)
+              </p>
+              <p className="text-ink-soft">
+                Daftarkan path callback berikut di{' '}
+                <strong className="text-ink">Dashboard CoolPay › Integrasi › Callback</strong>{' '}
+                (tambahkan domain API Pawsnora di depannya):
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-white px-3 py-2">
+            <code className="break-all font-mono text-[11px] font-semibold text-ink select-all">
+              {coolpayCallbackPath}
+            </code>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              iconLeft={
+                copiedCallback ? (
+                  <Check className="h-3.5 w-3.5 text-forest-700" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )
+              }
+              onClick={() => void handleCopyCoolpayCallback()}
+            >
+              {copiedCallback ? 'Tersalin' : 'Salin'}
+            </Button>
+          </div>
+          <p className="leading-relaxed text-[11px] text-ink-soft">
+            <strong>Opsional:</strong> Tanpa akun CoolPay, cabang Anda tetap dapat menggunakan{' '}
+            <strong>QRIS Statis Cabang</strong> (atur di menu{' '}
+            <strong>Pengaturan › Cabang</strong>) dan <strong>Bayar di Lokasi</strong>.
+          </p>
+        </div>
+      )}
 
       {!hideFooter && (
         <FormPageActions

@@ -4480,7 +4480,7 @@ model NotificationDelivery {
 model IntegrationCredential {
   id                 String    @id @default(uuid()) @db.Uuid
   organizationId     String    @db.Uuid @map("organization_id")
-  provider           String // MIDTRANS, XENDIT, WHATSAPP_CLOUD, SMTP, ACCOUNTING
+  provider           String // COOLPAY, WHATSAPP_CLOUD, SMTP, BITESHIP, ACCOUNTING, CUSTOM_WHATSAPP
   label              String
   encryptedConfig    String @map("encrypted_config") // Envelope-encrypted AES-256-GCM JSON payload (never plaintext)
   keyVersion         String @map("key_version")

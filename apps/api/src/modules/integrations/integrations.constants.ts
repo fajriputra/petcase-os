@@ -1,6 +1,5 @@
 export const INTEGRATION_PROVIDERS = [
-  'MIDTRANS',
-  'XENDIT',
+  'COOLPAY',
   'WHATSAPP_CLOUD',
   'SMTP',
   'BITESHIP',

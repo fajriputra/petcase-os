@@ -5,7 +5,7 @@ import { Building2, CheckCircle2, CreditCard, Info, QrCode, Store } from 'lucide
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AvailablePlan,
-  MidtransPaymentMethodOption,
+  CoolpayPaymentMethodOption,
   SubscriptionCheckoutOptions,
   SubscriptionCheckoutResult,
 } from '@/components/settings/settings.types';
@@ -19,13 +19,16 @@ import { cn } from '@/lib/cn';
 import { formatIdr } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
-import { SUBSCRIPTION_INTERVAL_OPTIONS } from './subscription-checkout.constants';
+import {
+  COOLPAY_RETAIL_MAX_AMOUNT,
+  SUBSCRIPTION_INTERVAL_OPTIONS,
+} from './subscription-checkout.constants';
 
-const FALLBACK_PAYMENT_METHODS: readonly MidtransPaymentMethodOption[] = [
+const FALLBACK_PAYMENT_METHODS: readonly CoolpayPaymentMethodOption[] = [
   {
     code: 'QRIS',
     label: 'QRIS Dinamis',
-    group: 'QRIS & Dompet Digital',
+    group: 'QRIS',
     description: 'Semua Bank & E-Wallet',
   },
   {
@@ -41,6 +44,27 @@ const FALLBACK_PAYMENT_METHODS: readonly MidtransPaymentMethodOption[] = [
     description: "Livin' by Mandiri & ATM Mandiri",
   },
 ];
+
+function getMethodMaxAmount(opt: CoolpayPaymentMethodOption): number | null {
+  if (typeof opt.max_amount === 'number' && opt.max_amount > 0) {
+    return opt.max_amount;
+  }
+  if (opt.code.startsWith('RETAIL_')) {
+    return COOLPAY_RETAIL_MAX_AMOUNT;
+  }
+  return null;
+}
+
+function isMethodEligible(opt: CoolpayPaymentMethodOption, netAmount: number): boolean {
+  const maxAmount = getMethodMaxAmount(opt);
+  if (maxAmount !== null && netAmount > maxAmount) {
+    return false;
+  }
+  if (typeof opt.min_amount === 'number' && opt.min_amount > 0 && netAmount < opt.min_amount) {
+    return false;
+  }
+  return true;
+}
 
 function groupIcon(groupName: string) {
   if (groupName.toLowerCase().includes('qris') || groupName.toLowerCase().includes('dompet')) {
@@ -204,142 +228,9 @@ export function SubscriptionCheckoutPanel({
     }
   }, [optionsQuery.data?.last_reconciled_event, optionsQuery.dataUpdatedAt, orgId, queryClient]);
 
-  const availableMethods = useMemo<readonly MidtransPaymentMethodOption[]>(() => {
-    const dynamic = optionsQuery.data?.payment_methods;
-    if (dynamic && dynamic.length > 0) return dynamic;
-    return FALLBACK_PAYMENT_METHODS;
-  }, [optionsQuery.data?.payment_methods]);
-
-  // Auto-select metode pembayaran pertama yang diaktifkan (tidak hardcode QRIS)
-  useEffect(() => {
-    if (!optionsQuery.data) return;
-    const enabledList = optionsQuery.data.payment_methods;
-    const pending = optionsQuery.data.active_pending_checkout;
-
-    if (!hydratedFormRef.current) {
-      hydratedFormRef.current = true;
-      if (pending) {
-        if (
-          !selectedPlanCode &&
-          pending.plan_code &&
-          checkoutEligiblePlans.some((p) => p.code === pending.plan_code)
-        ) {
-          setPlanCode(pending.plan_code);
-        }
-        if (!defaultBillingInterval && pending.billing_interval) {
-          setInterval(pending.billing_interval);
-        }
-        if (pending.payment_method && enabledList.some((m) => m.code === pending.payment_method)) {
-          setMethod(pending.payment_method);
-          return;
-        }
-      }
-    }
-
-    if (enabledList.length > 0 && !enabledList.some((m) => m.code === method)) {
-      setMethod(enabledList[0]!.code);
-    }
-  }, [optionsQuery.data, selectedPlanCode, defaultBillingInterval, checkoutEligiblePlans, method]);
-
-  const groupedPaymentMethods = useMemo(() => {
-    const order = ['QRIS & Dompet Digital', 'Virtual Account Bank', 'Gerai Retail'];
-    const map = new Map<string, MidtransPaymentMethodOption[]>();
-    for (const item of availableMethods) {
-      const list = map.get(item.group) ?? [];
-      list.push(item);
-      map.set(item.group, list);
-    }
-    const orderedKeys = [
-      ...order.filter((k) => map.has(k)),
-      ...[...map.keys()].filter((k) => !order.includes(k)),
-    ];
-    return orderedKeys.map((group) => ({ group, items: map.get(group)! }));
-  }, [availableMethods]);
-
-  const effectiveMethod =
-    method && availableMethods.some((m) => m.code === method)
-      ? method
-      : (availableMethods[0]?.code ?? 'QRIS');
-
-  const checkoutMutation = useMutation({
-    mutationFn: () => {
-      const chosenPlan = planCode || resolvedDefaultPlan;
-      return apiRequest<SubscriptionCheckoutResult>('/subscription/checkout', {
-        method: 'POST',
-        organizationId: orgId,
-        idempotencyKey: `sub-checkout-${orgId}-${chosenPlan}-${interval}-${effectiveMethod}-${attemptNonce}`,
-        body: {
-          plan_code: chosenPlan,
-          billing_interval: interval,
-          payment_method: effectiveMethod,
-        },
-      });
-    },
-    onSuccess: (res) => {
-      setAttemptNonce(Date.now());
-      queryClient.setQueryData<SubscriptionCheckoutOptions>(optionsQueryKey, (prev) => ({
-        provider: prev?.provider ?? 'MIDTRANS',
-        mode: prev?.mode ?? res.data.mode,
-        is_production: prev?.is_production ?? false,
-        payment_methods: prev?.payment_methods ?? [],
-        active_pending_checkout: res.data,
-      }));
-      const replacedCount = res.data.cancelled_previous_orders?.length ?? 0;
-      toast.success(
-        replacedCount > 0
-          ? 'Tagihan lama otomatis dibatalkan di Midtrans & instruksi pembayaran baru telah diterbitkan.'
-          : 'Instruksi pembayaran langganan berhasil diterbitkan. Paket aktif otomatis setelah Settlement.',
-      );
-      void queryClient.invalidateQueries({
-        queryKey: tenantQueryKey(orgId, null, 'subscription-invoices'),
-      });
-    },
-    onError: (e: unknown) =>
-      toast.error(describeApiError(e, 'Gagal menerbitkan instruksi pembayaran Midtrans.')),
-  });
-
-  const terminateMutation = useMutation({
-    mutationFn: (params: { paymentReference: string; reason: 'USER_CANCELLED' | 'TTL_EXPIRED' }) =>
-      apiRequest<{ cancelled: boolean; status: string; payment_reference: string }>(
-        `/subscription/checkout/${encodeURIComponent(params.paymentReference)}/cancel`,
-        {
-          method: 'POST',
-          organizationId: orgId,
-          body: { reason: params.reason },
-        },
-      ),
-    onSuccess: (_res, vars) => {
-      setAttemptNonce(Date.now());
-      queryClient.setQueryData<SubscriptionCheckoutOptions | undefined>(optionsQueryKey, (prev) =>
-        prev ? { ...prev, active_pending_checkout: null } : prev,
-      );
-      if (vars.reason === 'TTL_EXPIRED') {
-        toast.info(
-          'Waktu pembayaran habis. Tagihan otomatis kedaluwarsa (Expired) dan dibatalkan di Midtrans.',
-        );
-      } else {
-        toast.success('Tagihan sebelumnya telah dibatalkan (Cancelled) di Midtrans.');
-      }
-      void queryClient.invalidateQueries({ queryKey: optionsQueryKey });
-      void queryClient.invalidateQueries({
-        queryKey: tenantQueryKey(orgId, null, 'subscription-invoices'),
-      });
-    },
-    onError: (e: unknown) =>
-      toast.error(describeApiError(e, 'Gagal memperbarui status pembatalan tagihan.')),
-  });
-
-  const isPendingBill = Boolean(activeCheckout);
   const effectivePlanCode = checkoutEligiblePlans.some((p) => p.code === planCode)
     ? planCode
     : resolvedDefaultPlan;
-  const hasSelectionChanged = Boolean(
-    activeCheckout &&
-      ((activeCheckout.plan_code && effectivePlanCode !== activeCheckout.plan_code) ||
-        (activeCheckout.billing_interval && interval !== activeCheckout.billing_interval) ||
-        effectiveMethod !== activeCheckout.payment_method),
-  );
-
   const planOptions = checkoutEligiblePlans.map((p) => ({ value: p.code, label: p.name }));
   const activePlan = checkoutEligiblePlans.find((p) => p.code === effectivePlanCode);
   const monthlyNumeric = Number(activePlan?.price_amount ?? 0);
@@ -374,6 +265,163 @@ export function SubscriptionCheckoutPanel({
   const appliedProrationCredit =
     rawProration > 0 ? Math.min(rawProration, Math.max(0, baseEstimatedTotal - 10_000)) : 0;
   const estimatedTotal = Math.max(0, baseEstimatedTotal - appliedProrationCredit);
+
+  const availableMethods = useMemo<readonly CoolpayPaymentMethodOption[]>(() => {
+    const dynamic = optionsQuery.data?.payment_methods;
+    if (dynamic && dynamic.length > 0) return dynamic;
+    return FALLBACK_PAYMENT_METHODS;
+  }, [optionsQuery.data?.payment_methods]);
+
+  // Auto-select metode pembayaran eligible (fallback otomatis ke QRIS atau opsi eligible pertama jika melebihi batas nominal)
+  useEffect(() => {
+    if (!optionsQuery.data) return;
+    const enabledList = optionsQuery.data.payment_methods;
+    const pending = optionsQuery.data.active_pending_checkout;
+
+    if (!hydratedFormRef.current) {
+      hydratedFormRef.current = true;
+      if (pending) {
+        if (
+          !selectedPlanCode &&
+          pending.plan_code &&
+          checkoutEligiblePlans.some((p) => p.code === pending.plan_code)
+        ) {
+          setPlanCode(pending.plan_code);
+        }
+        if (!defaultBillingInterval && pending.billing_interval) {
+          setInterval(pending.billing_interval);
+        }
+        if (pending.payment_method && enabledList.some((m) => m.code === pending.payment_method)) {
+          setMethod(pending.payment_method);
+          return;
+        }
+      }
+    }
+
+    const currentOpt = availableMethods.find((m) => m.code === method);
+    if (currentOpt && isMethodEligible(currentOpt, estimatedTotal)) {
+      return;
+    }
+
+    const eligibleList = availableMethods.filter((m) => isMethodEligible(m, estimatedTotal));
+    const fallback = eligibleList.find((m) => m.code === 'QRIS') ?? eligibleList[0];
+    if (fallback && fallback.code !== method) {
+      setMethod(fallback.code);
+    }
+  }, [
+    optionsQuery.data,
+    selectedPlanCode,
+    defaultBillingInterval,
+    checkoutEligiblePlans,
+    availableMethods,
+    estimatedTotal,
+    method,
+  ]);
+
+  const groupedPaymentMethods = useMemo(() => {
+    const order = ['QRIS', 'Virtual Account Bank', 'Gerai Retail'];
+    const map = new Map<string, CoolpayPaymentMethodOption[]>();
+    for (const item of availableMethods) {
+      const list = map.get(item.group) ?? [];
+      list.push(item);
+      map.set(item.group, list);
+    }
+    const orderedKeys = [
+      ...order.filter((k) => map.has(k)),
+      ...[...map.keys()].filter((k) => !order.includes(k)),
+    ];
+    return orderedKeys.map((group) => ({ group, items: map.get(group)! }));
+  }, [availableMethods]);
+
+  const effectiveMethod = useMemo(() => {
+    const currentOpt = availableMethods.find((m) => m.code === method);
+    if (currentOpt && isMethodEligible(currentOpt, estimatedTotal)) {
+      return currentOpt.code;
+    }
+    const eligibleList = availableMethods.filter((m) => isMethodEligible(m, estimatedTotal));
+    return (
+      eligibleList.find((m) => m.code === 'QRIS')?.code ??
+      eligibleList[0]?.code ??
+      availableMethods[0]?.code ??
+      'QRIS'
+    );
+  }, [availableMethods, estimatedTotal, method]);
+
+  const checkoutMutation = useMutation({
+    mutationFn: () => {
+      const chosenPlan = planCode || resolvedDefaultPlan;
+      return apiRequest<SubscriptionCheckoutResult>('/subscription/checkout', {
+        method: 'POST',
+        organizationId: orgId,
+        idempotencyKey: `sub-checkout-${orgId}-${chosenPlan}-${interval}-${effectiveMethod}-${attemptNonce}`,
+        body: {
+          plan_code: chosenPlan,
+          billing_interval: interval,
+          payment_method: effectiveMethod,
+        },
+      });
+    },
+    onSuccess: (res) => {
+      setAttemptNonce(Date.now());
+      queryClient.setQueryData<SubscriptionCheckoutOptions>(optionsQueryKey, (prev) => ({
+        provider: prev?.provider ?? 'COOLPAY',
+        mode: prev?.mode ?? res.data.mode,
+        is_production: prev?.is_production ?? false,
+        payment_methods: prev?.payment_methods ?? [],
+        active_pending_checkout: res.data,
+      }));
+      const replacedCount = res.data.cancelled_previous_orders?.length ?? 0;
+      toast.success(
+        replacedCount > 0
+          ? 'Tagihan lama otomatis dibatalkan di CoolPay & instruksi pembayaran baru telah diterbitkan.'
+          : 'Instruksi pembayaran langganan berhasil diterbitkan. Paket aktif otomatis setelah Settlement.',
+      );
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, null, 'subscription-invoices'),
+      });
+    },
+    onError: (e: unknown) =>
+      toast.error(describeApiError(e, 'Gagal menerbitkan instruksi pembayaran CoolPay.')),
+  });
+
+  const terminateMutation = useMutation({
+    mutationFn: (params: { paymentReference: string; reason: 'USER_CANCELLED' | 'TTL_EXPIRED' }) =>
+      apiRequest<{ cancelled: boolean; status: string; payment_reference: string }>(
+        `/subscription/checkout/${encodeURIComponent(params.paymentReference)}/cancel`,
+        {
+          method: 'POST',
+          organizationId: orgId,
+          body: { reason: params.reason },
+        },
+      ),
+    onSuccess: (_res, vars) => {
+      setAttemptNonce(Date.now());
+      queryClient.setQueryData<SubscriptionCheckoutOptions | undefined>(optionsQueryKey, (prev) =>
+        prev ? { ...prev, active_pending_checkout: null } : prev,
+      );
+      if (vars.reason === 'TTL_EXPIRED') {
+        toast.info(
+          'Waktu pembayaran habis. Tagihan otomatis kedaluwarsa (Expired) dan dibatalkan di CoolPay.',
+        );
+      } else {
+        toast.success('Tagihan sebelumnya telah dibatalkan (Cancelled) di CoolPay.');
+      }
+      void queryClient.invalidateQueries({ queryKey: optionsQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, null, 'subscription-invoices'),
+      });
+    },
+    onError: (e: unknown) =>
+      toast.error(describeApiError(e, 'Gagal memperbarui status pembatalan tagihan.')),
+  });
+
+  const isPendingBill = Boolean(activeCheckout);
+  const hasSelectionChanged = Boolean(
+    activeCheckout &&
+      ((activeCheckout.plan_code && effectivePlanCode !== activeCheckout.plan_code) ||
+        (activeCheckout.billing_interval && interval !== activeCheckout.billing_interval) ||
+        effectiveMethod !== activeCheckout.payment_method),
+  );
 
   const resultMethodLabel = useMemo(() => {
     if (!activeCheckout) return '';
@@ -453,21 +501,37 @@ export function SubscriptionCheckoutPanel({
                   </div>
                   <div className="space-y-1.5">
                     {items.map((opt) => {
-                      const selected = effectiveMethod === opt.code;
+                      const eligible = isMethodEligible(opt, estimatedTotal);
+                      const maxAmount = getMethodMaxAmount(opt);
+                      const selected = eligible && effectiveMethod === opt.code;
                       return (
                         <button
                           key={opt.code}
                           type="button"
-                          onClick={() => setMethod(opt.code)}
+                          disabled={!eligible}
+                          onClick={() => {
+                            if (eligible) setMethod(opt.code);
+                          }}
                           className={cn(
                             'flex w-full items-start justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors',
-                            selected
-                              ? 'border-forest-700 bg-forest-50/70 text-forest-900 shadow-2xs'
-                              : 'border-line/80 bg-white text-ink hover:border-line-strong hover:bg-paper/40',
+                            !eligible
+                              ? 'cursor-not-allowed border-line/60 bg-paper/45 text-ink-mute opacity-70'
+                              : selected
+                                ? 'border-forest-700 bg-forest-50/70 text-forest-900 shadow-2xs'
+                                : 'border-line/80 bg-white text-ink hover:border-line-strong hover:bg-paper/40',
                           )}
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold leading-snug">{opt.label}</p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-xs font-semibold leading-snug">{opt.label}</p>
+                              {!eligible && maxAmount !== null && (
+                                <span className="rounded bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                  {maxAmount === COOLPAY_RETAIL_MAX_AMOUNT
+                                    ? 'Maks. Rp 2.500.000'
+                                    : `Maks. ${formatIdr(maxAmount)}`}
+                                </span>
+                              )}
+                            </div>
                             <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-mute">
                               {opt.description}
                             </p>

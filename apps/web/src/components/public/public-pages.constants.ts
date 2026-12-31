@@ -58,16 +58,16 @@ export const APP_PAWRENT_FEATURES: readonly HomeAdvantageCard[] = [
   },
   {
     badge: 'Loyalitas',
-    title: 'Poin Member, Promo & Struk Digital',
+    title: 'Poin Member, Promo & Riwayat Nota Cabang',
     description:
-      'Kumpulkan poin setiap transaksi, tukarkan voucher cabang, dan simpan seluruh riwayat nota maupun kode pelacakan pesanan.',
+      'Kumpulkan poin setiap transaksi, tukarkan voucher cabang, dan pantau gabungan riwayat booking, pesanan online, serta transaksi langsung di kasir cabang.',
     icon: QrCode,
   },
   {
-    badge: 'Notifikasi',
-    title: 'Pengingat Vaksin & Ulasan Terverifikasi',
+    badge: 'Kalender',
+    title: 'Kalender Anabul, Pengingat Vaksin & Ulasan',
     description:
-      'Terima pengingat booster vaksin & jadwal kunjungan otomatis serta bantu pemilik hewan lain lewat ulasan terverifikasi.',
+      'Sinkronkan jadwal vaksin & kunjungan ke Kalender Privat (.ics) atau Google Calendar otomatis, serta bantu pemilik lain lewat ulasan terverifikasi.',
     icon: BellRing,
   },
   {
@@ -120,7 +120,7 @@ export const HELP_BUSINESS_GUIDES: readonly { readonly title: string; readonly d
     {
       title: 'Menghubungkan WA Gateway & Payment Gateway (QRIS)',
       detail:
-        'Masuk ke Pengaturan → Integrasi untuk mendaftarkan nomor WhatsApp cabang, kredensial payment gateway (Midtrans/Xendit), serta menguji kirim pesan.',
+        'Masuk ke Pengaturan → Integrasi untuk mendaftarkan nomor WhatsApp cabang, kredensial payment gateway (CoolPay), serta menguji kirim pesan.',
     },
     {
       title: 'Mengelola Langganan & Upgrade Paket',

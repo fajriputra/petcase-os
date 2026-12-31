@@ -49,6 +49,8 @@ interface HardwareDevicesViewProps {
   orgName?: string;
   branchName?: string;
   canManage: boolean;
+  hasClinicalModule?: boolean;
+  hasHospitalModule?: boolean;
 }
 
 type HardwareSubTab = 'devices' | 'pov';
@@ -64,6 +66,8 @@ export function HardwareDevicesView({
   orgName,
   branchName,
   canManage,
+  hasClinicalModule = true,
+  hasHospitalModule = true,
 }: HardwareDevicesViewProps) {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<HardwareSubTab>('devices');
@@ -167,7 +171,31 @@ export function HardwareDevicesView({
     return devices.filter((d) => d.category === categoryFilter);
   }, [devices, categoryFilter]);
 
+  const allowedCategories = useMemo<HardwareDeviceCategory[]>(() => {
+    if (
+      Array.isArray(devicesQuery.data?.allowed_categories) &&
+      devicesQuery.data.allowed_categories.length > 0
+    ) {
+      return devicesQuery.data.allowed_categories;
+    }
+    return HARDWARE_DEVICE_CATEGORIES.filter((cat) => {
+      const req = HARDWARE_CATEGORY_META[cat].requiredEntitlement;
+      if (req === 'module.clinical') return hasClinicalModule;
+      if (req === 'module.hospital') return hasHospitalModule;
+      return true;
+    });
+  }, [devicesQuery.data?.allowed_categories, hasClinicalModule, hasHospitalModule]);
+
+  const allowedCategorySet = useMemo(() => new Set(allowedCategories), [allowedCategories]);
+
   function openCreateDrawer(presetCategory?: HardwareDeviceCategory) {
+    if (presetCategory && !allowedCategorySet.has(presetCategory)) {
+      const meta = HARDWARE_CATEGORY_META[presetCategory];
+      toast.info(
+        `Kategori "${meta.shortLabel}" tersedia mulai paket ${meta.requiredPlanLabel ?? 'lebih tinggi'}. Silakan upgrade paket langganan terlebih dahulu.`,
+      );
+      return;
+    }
     setEditingDevice(null);
     setDefaultCategory(presetCategory);
     setDeviceDrawerOpen(true);
@@ -564,6 +592,7 @@ export function HardwareDevicesView({
         branchId={branchId}
         editingDevice={editingDevice}
         defaultCategory={defaultCategory}
+        allowedCategories={allowedCategories}
         onClose={() => {
           setDeviceDrawerOpen(false);
           setEditingDevice(null);

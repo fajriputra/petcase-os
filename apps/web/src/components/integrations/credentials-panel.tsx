@@ -273,7 +273,12 @@ export function CredentialsPanel({ orgId, orgSlug }: { orgId: string; orgSlug: s
         />
       </Drawer>
 
-      <CredentialEditDrawer orgId={orgId} credential={editing} onClose={() => setEditing(null)} />
+      <CredentialEditDrawer
+        orgId={orgId}
+        orgSlug={orgSlug}
+        credential={editing}
+        onClose={() => setEditing(null)}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingToggle)}

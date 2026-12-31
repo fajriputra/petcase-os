@@ -180,9 +180,9 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
       .post('/api/v1/integrations/credentials')
       .set(headersA)
       .send({
-        provider: 'MIDTRANS',
-        label: 'Midtrans Utama',
-        config: { server_key: rawSecret },
+        provider: 'COOLPAY',
+        label: 'CoolPay Utama',
+        config: { api_key: rawSecret, webhook_secret: `cp_test_whsec_${runSuffix}` },
       })
       .expect(201);
     const credId = credRes.body.data.id as string;

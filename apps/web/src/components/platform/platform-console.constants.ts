@@ -211,21 +211,23 @@ export const DEFAULT_HOME_HERO_CONTENT: PlatformHomeHeroContent = {
   trust_note: 'Isolasi Tenant & Kepatuhan UU PDP',
 };
 
-export const MIDTRANS_CHANNEL_CATEGORY_META = [
+export const COOLPAY_CHANNEL_CATEGORY_META = [
   {
-    groupKey: 'QRIS & Dompet Digital',
-    title: 'QRIS & E-Wallet',
-    description: 'Pembayaran instan melalui QRIS dan dompet digital populer.',
+    groupKey: 'QRIS',
+    title: 'QRIS Dinamis',
+    description: 'Pembayaran instan melalui QRIS untuk seluruh aplikasi mobile banking & e-wallet.',
   },
   {
     groupKey: 'Virtual Account Bank',
     title: 'Virtual Account Bank',
-    description: 'Transfer otomatis terverifikasi ke 6 bank utama Indonesia.',
+    description:
+      'Transfer otomatis terverifikasi ke 7 bank utama Indonesia (BCA, Mandiri, BNI, BRI, CIMB Niaga, Bank Sahabat Sampoerna, Sinarmas).',
   },
   {
     groupKey: 'Gerai Retail',
     title: 'Gerai Retail',
-    description: 'Pembayaran tunai lewat kasir minimarket Alfamart & Indomaret.',
+    description:
+      'Pembayaran tunai lewat kasir Alfamart, Alfamidi, Pos Indonesia, Pegadaian & Dan+Dan (maks. Rp 2.500.000 per tagihan).',
   },
 ] as const;
 

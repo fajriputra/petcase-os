@@ -740,9 +740,9 @@ export const FIND_ORG_ACTIVE_PAYMENT_GATEWAY_SQL = `
   SELECT provider
   FROM integration_credentials
   WHERE organization_id = $1::uuid
-    AND provider IN ('MIDTRANS', 'XENDIT')
+    AND provider = 'COOLPAY'
     AND is_active = true
-  ORDER BY CASE WHEN provider = 'MIDTRANS' THEN 0 ELSE 1 END ASC, updated_at DESC
+  ORDER BY updated_at DESC
   LIMIT 1
 `;
 

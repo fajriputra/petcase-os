@@ -855,7 +855,7 @@ export class QueueWorkersService {
                   timeZone: this.resolveSafeTimeZone(cand.timezone),
                 }).format(targetExpiry);
                 const subject = `Pengingat ${milestoneLabel}: ${periodLabel} ${cand.plan_name} Pawsnora`;
-                const body = `Halo ${cand.owner_name}, masa ${periodLabel.toLowerCase()} paket ${cand.plan_name} untuk ${cand.organization_name} akan berakhir pada ${expiryDateLabel}. Lakukan aktivasi atau perpanjangan melalui Checkout Midtrans agar operasional bisnis tetap berjalan lancar.`;
+                const body = `Halo ${cand.owner_name}, masa ${periodLabel.toLowerCase()} paket ${cand.plan_name} untuk ${cand.organization_name} akan berakhir pada ${expiryDateLabel}. Lakukan aktivasi atau perpanjangan melalui Checkout CoolPay agar operasional bisnis tetap berjalan lancar.`;
 
                 await client.query(ENQUEUE_IN_APP_DELIVERY_SQL, [
                   orgId,

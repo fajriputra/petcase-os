@@ -10,12 +10,16 @@ import { AuditService } from '../audit/audit.service';
 import {
   BROWSER_DIRECT_MODES,
   buildTestSimulationPayload,
+  HARDWARE_CATEGORY_LABELS_ID,
   HARDWARE_CATEGORY_PREFIX,
+  HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT,
   HARDWARE_COMPATIBLE_MODES,
+  resolveAllowedHardwareCategories,
   sanitizeHardwareConfig,
   type HardwareConnectionMode,
   type HardwareDeviceCategory,
 } from './hardware.constants';
+import type { PoolClient } from 'pg';
 import type {
   BridgeEventLogDto,
   BridgeHeartbeatDto,
@@ -104,6 +108,43 @@ export class HardwareService {
     };
   }
 
+  private async getEnabledOrgFeatureCodesInTx(
+    client: PoolClient,
+    orgId: string,
+  ): Promise<Set<string>> {
+    const res = await client.query<{ feature_code: string }>(
+      `SELECT feature_code
+       FROM organization_entitlements
+       WHERE organization_id = $1::uuid AND is_enabled = true`,
+      [orgId],
+    );
+    return new Set(res.rows.map((r) => r.feature_code));
+  }
+
+  private async assertCategoryEntitlementInTx(
+    client: PoolClient,
+    orgId: string,
+    category: HardwareDeviceCategory,
+  ): Promise<void> {
+    const rule = HARDWARE_CATEGORY_REQUIRED_ENTITLEMENT[category];
+    if (!rule.featureCode) return;
+    const res = await client.query<{ is_enabled: boolean }>(
+      `SELECT is_enabled
+       FROM organization_entitlements
+       WHERE organization_id = $1::uuid AND feature_code = $2
+       LIMIT 1`,
+      [orgId, rule.featureCode],
+    );
+    if (!res.rows[0]?.is_enabled) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'ENTITLEMENT_REQUIRED',
+        message: `Kategori perangkat '${HARDWARE_CATEGORY_LABELS_ID[category]}' tersedia mulai paket ${rule.requiredPlanLabel}. Silakan upgrade paket langganan untuk mengaktifkannya.`,
+      });
+    }
+  }
+
   async listBranchDevices(
     auth: AuthContext,
     query: { category?: string; active_only?: string } = {},
@@ -113,7 +154,7 @@ export class HardwareService {
     const activeOnly = query.active_only === 'true' || query.active_only === '1';
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
-      const [devRes, tokenRes] = await Promise.all([
+      const [devRes, tokenRes, enabledFeatures] = await Promise.all([
         client.query<HardwareDeviceRow>(
           `SELECT id, organization_id, branch_id, code, name, category, connection_mode,
                   station_label, vendor_model, config_json, is_default_for_category, is_active,
@@ -141,9 +182,11 @@ export class HardwareService {
            ORDER BY created_at DESC`,
           [orgId, branchId],
         ),
+        this.getEnabledOrgFeatureCodesInTx(client, orgId),
       ]);
 
       const devices = devRes.rows.map((r) => this.mapDeviceRow(r));
+      const allowedCategories = resolveAllowedHardwareCategories(enabledFeatures);
       const bridgeTokens = tokenRes.rows.map((t) => ({
         ...t,
         online:
@@ -157,6 +200,7 @@ export class HardwareService {
       return {
         organization_id: orgId,
         branch_id: branchId,
+        allowed_categories: allowedCategories,
         summary: {
           total: devices.length,
           online_or_ready: devices.filter(
@@ -184,6 +228,7 @@ export class HardwareService {
     const config = sanitizeHardwareConfig(dto.config);
 
     return this.prisma.withTenantTransaction(orgId, async (client) => {
+      await this.assertCategoryEntitlementInTx(client, orgId, dto.category);
       const prefix = HARDWARE_CATEGORY_PREFIX[dto.category];
       const hasExplicitCode = Boolean(dto.code?.trim());
       let code = dto.code ? sanitizeDeviceCode(dto.code) : '';
@@ -330,6 +375,10 @@ export class HardwareService {
         });
       }
 
+      if (dto.is_active !== false) {
+        await this.assertCategoryEntitlementInTx(client, orgId, existing.category);
+      }
+
       if (dto.connection_mode !== undefined) {
         const allowedModes = HARDWARE_COMPATIBLE_MODES[existing.category];
         if (!allowedModes.includes(dto.connection_mode)) {
@@ -442,6 +491,8 @@ export class HardwareService {
           message: 'Perangkat tidak ditemukan.',
         });
       }
+
+      await this.assertCategoryEntitlementInTx(client, orgId, dev.category);
 
       const nowStr = new Date().toISOString();
       const simulated = buildTestSimulationPayload({

@@ -41,7 +41,7 @@ export function AboutPetCareView() {
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
                 {about?.b2c_description ??
-                  'Direktori berbasis lokasi GPS, pencari klinik darurat IGD 24 jam, belanja toko online cabang dengan kurir, buku vaksin digital, foto harian pet hotel, dan chat cabang gratis selamanya.'}
+                  'Direktori berbasis lokasi GPS, pencari klinik darurat IGD 24 jam, belanja toko online cabang dengan kurir, buku vaksin digital, foto harian pet hotel, Komunitas Anabul, panduan terkurasi, dan chat cabang gratis selamanya.'}
               </p>
             </div>
           </div>
