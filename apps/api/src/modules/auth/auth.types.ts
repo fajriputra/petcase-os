@@ -243,6 +243,7 @@ export interface RefreshQueryRow {
 export interface ForgotPasswordQueryRow {
   id: string;
   email: string;
+  is_active: boolean;
 }
 
 export interface ResetPasswordQueryRow2 {

@@ -67,7 +67,10 @@ export function PortalAuthenticatedDashboard() {
   const [tab, setTab] = useState<PortalTabId>(() => resolvePortalTabFromParam(tabParam));
   const [phoneInput, setPhoneInput] = useState('');
   const [otpCode, setOtpCode] = useState('');
-  const [otpSentForPhone, setOtpSentForPhone] = useState<string | null>(null);
+  const [otpSentInfo, setOtpSentInfo] = useState<{
+    phone: string;
+    targetLabel: string;
+  } | null>(null);
   const [selectedPetId, setSelectedPetId] = useState<string>('');
   const [petDrawerOpen, setPetDrawerOpen] = useState(false);
   const [editingPet, setEditingPet] = useState<PortalUnifiedPetItem | null>(null);
@@ -137,10 +140,11 @@ export function PortalAuthenticatedDashboard() {
         body: { phone: phoneInput.trim() },
       }),
     onSuccess: (res) => {
-      setOtpSentForPhone(res.data.phone);
+      const targetLabel = res.data.delivery_target_label || `email ${dashQuery.data?.profile.email ?? 'akun Anda'}`;
+      setOtpSentInfo({ phone: res.data.phone, targetLabel });
       const mins = Math.max(1, Math.round(res.data.expires_in_seconds / 60));
       toast.success(
-        `Kode OTP 6 digit telah dikirim untuk verifikasi ${res.data.phone} (berlaku ${mins} menit).`,
+        `Kode OTP 6 digit telah dikirim ke ${targetLabel} untuk verifikasi ${res.data.phone} (berlaku ${mins} menit).`,
       );
     },
     onError: (e) => toast.error(describeApiError(e, 'Gagal meminta kode OTP verifikasi telepon.')),
@@ -165,7 +169,7 @@ export function PortalAuthenticatedDashboard() {
       );
       setPhoneInput('');
       setOtpCode('');
-      setOtpSentForPhone(null);
+      setOtpSentInfo(null);
       void qc.invalidateQueries({ queryKey: ['portal', 'me'] });
     },
     onError: (e) => toast.error(describeApiError(e, 'Gagal menautkan nomor telepon.')),
@@ -271,7 +275,7 @@ export function PortalAuthenticatedDashboard() {
                 setPetDrawerOpen(true);
               }}
             >
-              + Tambah Anabul
+              Tambah Anabul
             </Button>
           </div>
         </div>
@@ -384,8 +388,8 @@ export function PortalAuthenticatedDashboard() {
                     value={phoneInput}
                     onValueChange={(next) => {
                       setPhoneInput(next);
-                      if (otpSentForPhone && next.trim() !== otpSentForPhone) {
-                        setOtpSentForPhone(null);
+                      if (otpSentInfo && next.trim() !== otpSentInfo.phone) {
+                        setOtpSentInfo(null);
                       }
                     }}
                     placeholder={dash.profile.phone || 'Contoh: 081234567890'}
@@ -403,11 +407,12 @@ export function PortalAuthenticatedDashboard() {
                   </Button>
                 </div>
 
-                {otpSentForPhone && (
+                {otpSentInfo && (
                   <p className="rounded-lg border border-forest-200 bg-forest-50/70 px-3 py-2 text-xs text-forest-900">
-                    Kode OTP telah dikirim untuk{' '}
-                    <strong className="font-mono">{otpSentForPhone}</strong>. Masukkan 6 digit kode
-                    di bawah untuk memverifikasi kepemilikan nomor.
+                    Kode OTP 6 digit telah dikirim ke{' '}
+                    <strong className="font-mono">{otpSentInfo.targetLabel}</strong> untuk
+                    verifikasi nomor <strong className="font-mono">{otpSentInfo.phone}</strong>.
+                    Masukkan 6 digit kode di bawah untuk memverifikasi kepemilikan nomor.
                   </p>
                 )}
 
@@ -418,7 +423,7 @@ export function PortalAuthenticatedDashboard() {
                     value={otpCode}
                     invalid={isOtpInvalidLength}
                     onValueChange={setOtpCode}
-                    placeholder="Kode OTP 6 digit (opsional, untuk data klinik tanpa email)"
+                    placeholder="Kode OTP 6 digit (opsional)"
                     className="text-left placeholder:tracking-normal"
                   />
                   <Button

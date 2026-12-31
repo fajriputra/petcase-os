@@ -92,7 +92,7 @@ export const LOGOUT_UPDATE_USER_SESSIONS_SQL = `
   WHERE id = $1
 `;
 
-export const FORGOT_PASSWORD_SELECT_USERS_SQL = `SELECT id, email FROM users WHERE LOWER(email) = $1 AND is_active = true LIMIT 1`;
+export const FORGOT_PASSWORD_SELECT_USERS_SQL = `SELECT id, email, is_active FROM users WHERE LOWER(email) = $1 LIMIT 1`;
 
 export const RESET_PASSWORD_SELECT_PASSWORD_RESET_TOKENS_SQL = `SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = $1 LIMIT 1`;
 

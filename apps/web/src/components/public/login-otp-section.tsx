@@ -44,7 +44,16 @@ export function LoginOtpSection({ onSwitchToPassword }: { onSwitchToPassword: ()
         return;
       }
       setUnverifiedEmail(null);
-      setErrorText(describeApiError(err, 'Gagal mengirim kode OTP.'));
+      const msg = describeApiError(err, 'Gagal mengirim kode OTP.');
+      if (
+        err instanceof ApiClientError &&
+        (err.status === 404 || err.subCode === 'EMAIL_NOT_REGISTERED')
+      ) {
+        reqForm.setFieldError('email', msg);
+        setErrorText(null);
+        return;
+      }
+      setErrorText(msg);
     },
   });
 

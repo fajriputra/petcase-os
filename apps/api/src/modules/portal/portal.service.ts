@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { AuthCacheService } from '../../common/auth/auth-cache.service';
 import type { AuthContext } from '../../common/auth/auth.types';
 import { DomainException } from '../../common/exceptions/domain.exception';
@@ -11,6 +11,8 @@ import {
   wrapOptionalPagination,
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
+import { formatEmailDateTime } from '../../common/mail/mail-template.builder';
+import { MailService } from '../../common/mail/mail.service';
 import { sha256Hex } from '../../common/security/crypto.util';
 import { normalizeIndonesianPhone } from '../../common/utils/phone-normalize.util';
 import { AppConfigService } from '../../config/app-config.service';
@@ -79,6 +81,7 @@ import type {
   PortalOrderTrackingEventView,
   PortalOrderView,
   PortalPetSummaryView,
+  PortalPhoneOtpChannel,
   PortalPhoneOtpRequestResult,
   PortalPosSaleLineView,
   PortalPosSaleView,
@@ -106,6 +109,7 @@ interface OrgCustomerGroup {
 
 @Injectable()
 export class PortalService {
+  private readonly logger = new Logger(PortalService.name);
   private readonly phoneOtpMemoryFallback = new Map<
     string,
     { value: PortalPhoneOtpRecord; expiresAt: number }
@@ -118,6 +122,7 @@ export class PortalService {
     private readonly cache: AuthCacheService,
     private readonly config: AppConfigService,
     private readonly personalPets: PortalPersonalPetsService,
+    private readonly mail: MailService,
   ) {}
 
   async getDashboard(auth: AuthContext): Promise<PortalDashboardView> {
@@ -212,6 +217,81 @@ export class PortalService {
 
     await this.setPhoneOtpEphemeral(otpKey, record, PHONE_OTP_TTL_SECONDS);
 
+    const isTestOnly = this.config.get('NODE_ENV') === 'test';
+    const channels: PortalPhoneOtpChannel[] = [];
+    const expiresAt = new Date(record.expiresAt);
+    const ttlMinutes = Math.max(1, Math.round(PHONE_OTP_TTL_SECONDS / 60));
+
+    // 1. Kirim via WhatsApp Cloud API level platform jika dikonfigurasi (non-test)
+    const waToken = this.config.get('WHATSAPP_CLOUD_ACCESS_TOKEN')?.trim() || null;
+    const waPhoneNumberId = this.config.get('WHATSAPP_PHONE_NUMBER_ID')?.trim() || null;
+    if (!isTestOnly && waToken && waPhoneNumberId) {
+      const waTargetDigits = otpPhoneKey.replace(/\D/g, '');
+      if (waTargetDigits.length >= 9) {
+        const waSent = await this.sendPhoneOtpViaWhatsappCloud({
+          accessToken: waToken,
+          phoneNumberId: waPhoneNumberId,
+          recipientDigits: waTargetDigits,
+          otpCode,
+          ttlMinutes,
+        });
+        if (waSent) {
+          channels.push('WHATSAPP');
+        }
+      }
+    }
+
+    // 2. Selalu kirim salinan kode OTP 6 digit ke email terverifikasi pemilik akun (Mailpit/SMTP)
+    const emailSent = await this.mail.sendActionEmail({
+      to: profile.email,
+      subject: `Kode Verifikasi Nomor HP Pawsnora: ${otpCode}`,
+      brandName: 'Pawsnora',
+      brandSubtitle: 'Verifikasi Nomor Telepon Portal Anabul',
+      badge: { text: 'VERIFIKASI NOMOR HP', tone: 'forest' },
+      heading: 'Kode verifikasi penautan nomor telepon Anda',
+      body: `Halo ${profile.full_name}, gunakan kode OTP 6 digit di bawah ini pada Portal Anabul untuk memverifikasi dan menautkan nomor telepon Anda dengan riwayat klinik mitra.`,
+      highlightBox: {
+        label: 'Kode Verifikasi (OTP)',
+        value: otpCode,
+        hint: `Berlaku selama ${ttlMinutes} menit · Jangan bagikan ke siapa pun`,
+      },
+      details: [
+        { label: 'Nama Akun', value: profile.full_name },
+        { label: 'Nomor HP Ditautkan', value: rawPhone, emphasize: true },
+        { label: 'Email Akun', value: profile.email },
+        {
+          label: 'Berlaku Hingga',
+          value: formatEmailDateTime(expiresAt, 'Asia/Jakarta'),
+        },
+      ],
+      noticeBox: {
+        tone: 'warning',
+        title: 'Peringatan Keamanan',
+        text: 'Pawsnora tidak pernah meminta kode OTP Anda melalui telepon, WhatsApp, atau email. Jika Anda tidak mengajukan penautan nomor ini, segera abaikan pesan ini.',
+      },
+      footnote: 'Email keamanan otomatis dari Pawsnora. Kode OTP hanya berlaku untuk satu kali pakai.',
+    });
+    if (emailSent) {
+      channels.push('EMAIL');
+    }
+
+    if (!isTestOnly && channels.length === 0) {
+      await this.consumePhoneOtpEphemeral(otpKey);
+      throw new DomainException({
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        code: 'DEPENDENCY_UNAVAILABLE',
+        message:
+          'Gagal mengirim kode OTP verifikasi saat ini. Periksa konfigurasi email/WhatsApp server atau coba lagi beberapa saat lagi.',
+      });
+    }
+
+    const deliveryTargetLabel =
+      channels.includes('WHATSAPP') && channels.includes('EMAIL')
+        ? `WhatsApp ${rawPhone} & email ${profile.email}`
+        : channels.includes('WHATSAPP')
+          ? `WhatsApp ${rawPhone}`
+          : `email ${profile.email}`;
+
     await this.audit.recordBestEffort({
       actorUserId: auth.userId,
       action: 'PORTAL_PHONE_OTP_REQUESTED',
@@ -219,15 +299,61 @@ export class PortalService {
       resourceId: auth.userId,
       outcome: 'SUCCESS',
       correlationId,
+      metadata: {
+        channels,
+      },
     });
 
-    const isTestOnly = this.config.get('NODE_ENV') === 'test';
     return {
       sent: true,
       phone: rawPhone,
       expires_in_seconds: PHONE_OTP_TTL_SECONDS,
+      channels,
+      delivery_target_label: deliveryTargetLabel,
       ...(isTestOnly ? { dev_otp_code: otpCode } : {}),
     };
+  }
+
+  private async sendPhoneOtpViaWhatsappCloud(params: {
+    accessToken: string;
+    phoneNumberId: string;
+    recipientDigits: string;
+    otpCode: string;
+    ttlMinutes: number;
+  }): Promise<boolean> {
+    try {
+      const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(params.phoneNumberId)}/messages`;
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.accessToken}`,
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: params.recipientDigits,
+          type: 'text',
+          text: {
+            body: `Kode OTP verifikasi nomor HP Pawsnora Anda: ${params.otpCode}\n\nBerlaku selama ${params.ttlMinutes} menit. Jangan bagikan kode ini kepada siapa pun.`,
+          },
+        }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!resp.ok) {
+        this.logger.warn(
+          { status: resp.status },
+          'Pengiriman OTP via WhatsApp Cloud API gagal; melanjutkan fallback email.',
+        );
+        return false;
+      }
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Timeout/galat jaringan WhatsApp Cloud API saat kirim OTP; melanjutkan fallback email.',
+      );
+      return false;
+    }
   }
 
   async linkPhone(

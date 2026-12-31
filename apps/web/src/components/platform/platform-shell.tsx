@@ -326,7 +326,7 @@ export function PlatformShell({
         ref={contentScrollRef}
         className="flex min-w-0 flex-col lg:h-dvh lg:overflow-y-auto print:h-auto print:overflow-visible"
       >
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2.5 border-b border-line/80 bg-paper/90 px-3.5 backdrop-blur-md sm:px-7 lg:h-16 print:hidden">
+        <header className="sticky top-0 z-20 flex h-14 items-center py-4 justify-between gap-2.5 border-b border-line/80 bg-paper/90 px-3.5 backdrop-blur-md sm:px-7 lg:h-16 print:hidden">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"

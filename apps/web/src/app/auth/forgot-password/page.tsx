@@ -8,7 +8,7 @@ import { AuthShell } from '@/components/auth/auth-shell';
 import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/ui/feedback';
 import { TextField } from '@/components/ui/field';
-import { apiRequest, describeApiError } from '@/lib/api-client';
+import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { forgotPasswordSchema } from '@/lib/forms/schemas';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 
@@ -24,7 +24,18 @@ export default function ForgotPasswordPage() {
         body: { email },
       }),
     onSuccess: () => setSubmitted(true),
-    onError: (err) => setFormError(describeApiError(err, 'Permintaan gagal. Silakan coba lagi.')),
+    onError: (err) => {
+      const msg = describeApiError(err, 'Permintaan gagal. Silakan coba lagi.');
+      if (
+        err instanceof ApiClientError &&
+        (err.status === 404 || err.subCode === 'EMAIL_NOT_REGISTERED')
+      ) {
+        form.setFieldError('email', msg);
+        setFormError(null);
+        return;
+      }
+      setFormError(msg);
+    },
   });
 
   function handleSubmit(e: FormEvent) {

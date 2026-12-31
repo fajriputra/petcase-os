@@ -146,10 +146,14 @@ export interface PortalDashboardView {
   recent_orders: PortalOrderView[];
 }
 
+export type PortalPhoneOtpChannel = 'WHATSAPP' | 'EMAIL';
+
 export interface PortalPhoneOtpRequestResult {
   sent: boolean;
   phone: string;
   expires_in_seconds: number;
+  channels: PortalPhoneOtpChannel[];
+  delivery_target_label: string;
   dev_otp_code?: string;
 }
 

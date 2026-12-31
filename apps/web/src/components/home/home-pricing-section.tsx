@@ -74,7 +74,7 @@ export function HomePricingSection() {
             ? 'Staf Tanpa Batas'
             : `Hingga ${live.max_staff} Anggota Tim`,
         features: Array.isArray(pres?.features) ? pres.features : [],
-        ctaLabel: `Coba Gratis 14 Hari — ${resolvedName}`,
+        ctaLabel: "Coba Gratis 14 Hari",
       });
     }
 

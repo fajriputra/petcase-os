@@ -332,28 +332,53 @@ export class AuthService {
   }
 
   async resendVerificationPublic(dto: ResendVerificationPublicDto) {
-    const genericResponse = {
-      sent: true,
-      message:
-        'Jika email terdaftar dan belum terverifikasi, kami telah mengirimkan tautan verifikasi ke alamat email tersebut.',
-    };
     const email = dto.email.trim().toLowerCase();
     const res = await this.prisma.queryGlobal<ResendVerificationPublicQueryRow>(
       RESEND_VERIFICATION_PUBLIC_SELECT_USERS_SQL,
       [email],
     );
     const u = res.rows[0];
-    if (!u || !u.is_active || u.email_verified_at) {
-      return genericResponse;
+    if (!u) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        subCode: 'EMAIL_NOT_REGISTERED',
+        message:
+          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
+      });
     }
-    await this.accountEmail
-      .sendVerification(u.id, u.email, u.full_name, {
-        planCode: dto.plan_code,
-        billingInterval: dto.billing_interval,
-        accountType: u.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'business',
-      })
-      .catch(() => undefined);
-    return genericResponse;
+    if (!u.is_active) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
+      });
+    }
+    if (u.email_verified_at) {
+      return {
+        already_verified: true,
+        sent: false,
+        message: 'Email Anda sudah terverifikasi. Silakan langsung masuk ke akun Anda.',
+      };
+    }
+    const result = await this.accountEmail.sendVerification(u.id, u.email, u.full_name, {
+      planCode: dto.plan_code,
+      billingInterval: dto.billing_interval,
+      accountType: u.principal_type === 'PORTAL_CUSTOMER' ? 'pet_parent' : 'business',
+    });
+    if (result.cooldown) {
+      throw new DomainException({
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        code: 'RATE_LIMITED',
+        message:
+          'Email verifikasi baru saja dikirim. Tunggu sekitar 1 menit sebelum mengirim ulang.',
+      });
+    }
+    return {
+      already_verified: false,
+      sent: result.sent,
+      message: 'Tautan verifikasi email baru telah dikirim ke alamat email Anda.',
+    };
   }
 
   async resendVerification(auth: AuthContext) {
@@ -760,14 +785,28 @@ export class AuthService {
       [email],
     );
     const user = userRes.rows[0];
-    if (user) {
-      void this.accountEmail.sendPasswordReset(user.id, user.email).catch(() => undefined);
+    if (!user) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        subCode: 'EMAIL_NOT_REGISTERED',
+        message:
+          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
+      });
     }
+    if (!user.is_active) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
+      });
+    }
+
+    void this.accountEmail.sendPasswordReset(user.id, user.email).catch(() => undefined);
 
     return {
       accepted: true,
-      message:
-        'Jika email tersebut terdaftar dan aktif, tautan pengaturan ulang kata sandi telah dikirim ke email Anda.',
+      message: 'Tautan pengaturan ulang kata sandi telah dikirim ke email Anda.',
     };
   }
 

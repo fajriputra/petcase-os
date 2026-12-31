@@ -159,6 +159,8 @@ export interface PortalPhoneOtpRequestResponse {
   sent: boolean;
   phone: string;
   expires_in_seconds: number;
+  channels?: Array<'WHATSAPP' | 'EMAIL'>;
+  delivery_target_label?: string;
   dev_otp_code?: string;
 }
 

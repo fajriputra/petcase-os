@@ -58,12 +58,6 @@ export class PrivacyAccountService {
     message: string;
     dev_otp_code?: string;
   }> {
-    const genericResponse = {
-      sent: true,
-      expires_in_seconds: OTP_TTL_MINUTES * 60,
-      message:
-        'Jika email terdaftar dan memenuhi syarat masuk tanpa kata sandi, kode OTP 6 digit telah dikirim ke email Anda.',
-    };
     const email = dto.email.trim().toLowerCase();
     const userRes = await this.prisma.queryGlobal<RequestEmailOtpQueryRow>(
       REQUEST_EMAIL_OTP_SELECT_USERS_SQL,
@@ -71,21 +65,46 @@ export class PrivacyAccountService {
     );
     const user = userRes.rows[0];
 
-    if (
-      !user ||
-      !user.is_active ||
-      !user.email_verified_at ||
-      user.principal_type === 'PLATFORM_ADMIN'
-    ) {
-      return genericResponse;
+    if (!user) {
+      throw new DomainException({
+        status: HttpStatus.NOT_FOUND,
+        code: 'RESOURCE_NOT_FOUND',
+        subCode: 'EMAIL_NOT_REGISTERED',
+        message:
+          'Email tidak terdaftar di Pawsnora. Periksa kembali alamat email Anda atau daftar akun terlebih dahulu.',
+      });
+    }
+
+    if (!user.is_active) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        message: 'Akun dengan email ini sedang tidak aktif. Hubungi admin Pawsnora untuk bantuan.',
+      });
+    }
+
+    if (!user.email_verified_at) {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'EMAIL_VERIFICATION_REQUIRED',
+        message:
+          'Email Anda belum diverifikasi. Silakan klik tautan verifikasi yang telah kami kirim ke email Anda terlebih dahulu.',
+      });
     }
 
     const mfaCheck = await this.prisma.queryGlobal<{ id: string }>(
       `SELECT id FROM mfa_factors WHERE user_id = $1 AND is_verified = true LIMIT 1`,
       [user.id],
     );
-    if (mfaCheck.rows[0]) {
-      return genericResponse;
+    if (mfaCheck.rows[0] || user.principal_type === 'PLATFORM_ADMIN') {
+      throw new DomainException({
+        status: HttpStatus.FORBIDDEN,
+        code: 'FORBIDDEN',
+        subCode: 'MFA_REQUIRED',
+        message:
+          'Akun ini dilindungi verifikasi dua langkah (MFA). Silakan masuk menggunakan kata sandi dan kode aplikasi autentikator.',
+      });
     }
 
     const code = String(crypto.randomInt(100_000, 1_000_000));
@@ -131,7 +150,9 @@ export class PrivacyAccountService {
 
     const isTestOnly = this.config.get('NODE_ENV') === 'test';
     return {
-      ...genericResponse,
+      sent: true,
+      expires_in_seconds: OTP_TTL_MINUTES * 60,
+      message: 'Kode OTP 6 digit telah dikirim ke email Anda.',
       ...(isTestOnly ? { dev_otp_code: code } : {}),
     };
   }
