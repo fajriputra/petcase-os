@@ -6,9 +6,12 @@ import {
   Globe2,
   HelpCircle,
   LayoutDashboard,
+  LayoutGrid,
   MessagesSquare,
+  Scale,
   ScrollText,
   ShieldCheck,
+  Smartphone,
   Wallet,
 } from 'lucide-react';
 import type { BadgeTone } from '@/components/ui/panel';
@@ -32,10 +35,13 @@ export const PLATFORM_NAV_ITEMS = [
     exact: false,
     children: [
       { href: '/platform/cms/articles', label: 'Artikel Panduan', icon: FileText },
-      { href: '/platform/cms/profile', label: 'Profil, Tentang & Hero', icon: Globe2 },
-      { href: '/platform/cms/faqs', label: 'FAQ & Panduan Bantuan', icon: HelpCircle },
+      { href: '/platform/cms/profile', label: 'Hero, Profil & Pengumuman', icon: Globe2 },
+      { href: '/platform/cms/landing', label: 'Konten Beranda B2B', icon: LayoutGrid },
+      { href: '/platform/cms/pawrents', label: 'Pawrents & Mobile App', icon: Smartphone },
+      { href: '/platform/cms/faqs', label: 'FAQ & Pusat Bantuan', icon: HelpCircle },
+      { href: '/platform/cms/legal', label: 'Dokumen Legal (UU PDP)', icon: Scale },
       { href: '/platform/cms/payments', label: 'Channel Pembayaran', icon: Wallet },
-      { href: '/platform/cms/plans', label: 'Harga & Kuota Paket', icon: CreditCard },
+      { href: '/platform/cms/plans', label: 'Harga, Kuota & Fitur Paket', icon: CreditCard },
     ],
   },
   { href: '/platform/community', label: 'Moderasi Komunitas', icon: MessagesSquare, exact: false },
@@ -49,11 +55,14 @@ export const PLATFORM_NAV_ITEMS = [
 ] as const;
 
 export const PLATFORM_CMS_SUBNAV_ITEMS = [
-  { id: 'articles', href: '/platform/cms/articles', label: 'Artikel' },
-  { id: 'profile', href: '/platform/cms/profile', label: 'Profil & Hero' },
-  { id: 'faqs', href: '/platform/cms/faqs', label: 'FAQ & Bantuan' },
-  { id: 'payments', href: '/platform/cms/payments', label: 'Pembayaran' },
-  { id: 'plans', href: '/platform/cms/plans', label: 'Paket' },
+  { id: 'articles', href: '/platform/cms/articles', label: 'Artikel Panduan' },
+  { id: 'profile', href: '/platform/cms/profile', label: 'Hero, Profil & Pengumuman' },
+  { id: 'landing', href: '/platform/cms/landing', label: 'Konten Beranda B2B' },
+  { id: 'pawrents', href: '/platform/cms/pawrents', label: 'Pawrents & Mobile App' },
+  { id: 'faqs', href: '/platform/cms/faqs', label: 'FAQ & Pusat Bantuan' },
+  { id: 'legal', href: '/platform/cms/legal', label: 'Dokumen Legal (UU PDP)' },
+  { id: 'payments', href: '/platform/cms/payments', label: 'Channel Pembayaran' },
+  { id: 'plans', href: '/platform/cms/plans', label: 'Harga, Kuota & Fitur Paket' },
 ] as const;
 
 export const PLATFORM_SUBSCRIPTION_STATUS_ITEMS = [

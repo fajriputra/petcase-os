@@ -5,10 +5,12 @@ import { useEffect, useState } from 'react';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { toast } from '@/stores/toast.store';
 import { PlatformCmsCoolpayPanel } from './platform-cms-coolpay-panel';
+import { PlatformCmsPlanPresentationsPanel } from './platform-cms-plan-presentations-panel';
 import { PlatformCmsPlanPricingPanel } from './platform-cms-plan-pricing-panel';
 import type {
   PlatformCmsTabProps,
   PlatformPlanDraft,
+  PlatformPlanPresentationsConfig,
   PlatformPlanUpdateResponse,
 } from './platform-console.types';
 import { buildInitialPlansDraft } from './platform-console.utils';
@@ -91,6 +93,23 @@ export function PlatformCmsPlansTab({
     onSettled: () => setSavingPlanCode(null),
   });
 
+  const savePresentationsMutation = useMutation({
+    mutationFn: (value: PlatformPlanPresentationsConfig) =>
+      apiRequest('/platform/cms/settings/plan_presentations', {
+        method: 'PUT',
+        body: { value },
+      }),
+    onSuccess: () => {
+      toast.success(
+        'Presentasi kartu paket & daftar fitur berhasil disimpan & langsung aktif di Beranda.',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['platform', 'cms', 'settings'] });
+      void queryClient.invalidateQueries({ queryKey: ['public', 'site-config'] });
+    },
+    onError: (err) =>
+      toast.error(describeApiError(err, 'Gagal menyimpan presentasi kartu paket.')),
+  });
+
   function toggleMethod(code: string) {
     setEnabledCoolpay((prev) =>
       prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code],
@@ -110,13 +129,21 @@ export function PlatformCmsPlansTab({
         />
       )}
       {(mode === 'all' || mode === 'plans') && (
-        <PlatformCmsPlanPricingPanel
-          plans={settings.plans}
-          drafts={plansDraft}
-          savingPlanCode={savingPlanCode}
-          onUpdateDraft={(code, next) => setPlansDraft((prev) => ({ ...prev, [code]: next }))}
-          onSavePlan={(code) => savePlanMutation.mutate(code)}
-        />
+        <>
+          <PlatformCmsPlanPricingPanel
+            plans={settings.plans}
+            drafts={plansDraft}
+            savingPlanCode={savingPlanCode}
+            onUpdateDraft={(code, next) => setPlansDraft((prev) => ({ ...prev, [code]: next }))}
+            onSavePlan={(code) => savePlanMutation.mutate(code)}
+          />
+          <PlatformCmsPlanPresentationsPanel
+            plans={settings.plans}
+            presentations={settings.plan_presentations}
+            saving={savePresentationsMutation.isPending}
+            onSave={(next) => savePresentationsMutation.mutate(next)}
+          />
+        </>
       )}
     </div>
   );

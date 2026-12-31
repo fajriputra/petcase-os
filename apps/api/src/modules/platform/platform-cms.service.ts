@@ -21,6 +21,13 @@ import {
   resolveArticleContentPayload,
 } from './article-richtext.util';
 import {
+  FALLBACK_ANNOUNCEMENT_BANNER,
+  FALLBACK_HOME_LANDING_SECTIONS,
+  FALLBACK_LEGAL_DOCUMENTS,
+  FALLBACK_PAWRENT_APP_CONTENT,
+  FALLBACK_PLAN_PRESENTATIONS,
+} from './platform-cms-extended.defaults';
+import {
   ACTIVE_SYNC_SUBSCRIPTION_STATUSES,
   ALLOWED_SETTING_KEYS,
   FALLBACK_ABOUT_CONFIG,
@@ -65,9 +72,11 @@ import type {
   BranchActiveCheckRow,
   CmsArticleFaq,
   CmsArticleSection,
+  CmsRichTextBlock,
   DeleteCmsArticleRow,
   OrgLatestSubForSyncRow,
   PlatformAboutConfig,
+  PlatformAnnouncementBannerConfig,
   PlatformAuditLogQueryInput,
   PlatformCmsArticleRow,
   PlatformCmsArticleView,
@@ -77,11 +86,15 @@ import type {
   PlatformHelpGuidesConfig,
   PlatformHomeFaqItem,
   PlatformHomeHeroConfig,
+  PlatformHomeLandingConfig,
+  PlatformLegalDocumentsConfig,
   PlatformOrganizationOptionRow,
   PlatformOrganizationOptionView,
   PlatformOrgBasicRow,
   PlatformOrgIdRow,
   PlatformOverviewCountsRow,
+  PlatformPawrentAppConfig,
+  PlatformPlanPresentationsConfig,
   PlatformPlanUpdateResult,
   PlatformPlanUpdateRow,
   PlatformSiteProfileConfig,
@@ -106,6 +119,14 @@ import {
 } from './platform-cms.validators';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isRichTextBlock(value: unknown): value is CmsRichTextBlock {
+  return isPlainRecord(value) && typeof value.html === 'string' && value.html.trim().length > 0;
+}
 
 function slugifyTitle(raw: string): string {
   return raw
@@ -262,16 +283,98 @@ export class PlatformCmsService {
     ]);
 
     const byKey = new Map(settingsRes.rows.map((r) => [r.key, r.value_json]));
-    const rawProfile = (byKey.get('site_profile') ?? {}) as Partial<PlatformSiteProfileConfig>;
-    const rawAbout = (byKey.get('about_content') ?? {}) as Partial<PlatformAboutConfig>;
-    const rawHero = (byKey.get('home_hero') ?? {}) as Partial<PlatformHomeHeroConfig>;
-    const rawHelp = (byKey.get('help_guides') ?? {}) as Partial<PlatformHelpGuidesConfig>;
+    const rawProfile = (
+      isPlainRecord(byKey.get('site_profile')) ? byKey.get('site_profile') : {}
+    ) as Partial<PlatformSiteProfileConfig>;
+    const rawAbout = (
+      isPlainRecord(byKey.get('about_content')) ? byKey.get('about_content') : {}
+    ) as Partial<PlatformAboutConfig>;
+    const rawHero = (
+      isPlainRecord(byKey.get('home_hero')) ? byKey.get('home_hero') : {}
+    ) as Partial<PlatformHomeHeroConfig>;
+    const rawHelp = (
+      isPlainRecord(byKey.get('help_guides')) ? byKey.get('help_guides') : {}
+    ) as Partial<PlatformHelpGuidesConfig>;
     const rawFaqs = byKey.get('home_faqs');
+    const rawAnnouncement = (
+      isPlainRecord(byKey.get('announcement_banner')) ? byKey.get('announcement_banner') : {}
+    ) as Partial<PlatformAnnouncementBannerConfig>;
+    const rawLegal = (
+      isPlainRecord(byKey.get('legal_documents')) ? byKey.get('legal_documents') : {}
+    ) as Partial<PlatformLegalDocumentsConfig>;
+    const rawPlanPres = (
+      isPlainRecord(byKey.get('plan_presentations')) ? byKey.get('plan_presentations') : {}
+    ) as Partial<PlatformPlanPresentationsConfig>;
+    const rawPawrent = (
+      isPlainRecord(byKey.get('pawrent_app_content')) ? byKey.get('pawrent_app_content') : {}
+    ) as Partial<PlatformPawrentAppConfig>;
+    const rawHomeLanding = (
+      isPlainRecord(byKey.get('home_landing_sections')) ? byKey.get('home_landing_sections') : {}
+    ) as Partial<PlatformHomeLandingConfig>;
+
     const envAdminWa = this.config.get('ADMIN_WHATSAPP_NUMBER')?.trim();
     const mergedSiteProfile: PlatformSiteProfileConfig = {
       ...FALLBACK_SITE_PROFILE,
       ...rawProfile,
       ...(envAdminWa ? { support_whatsapp: envAdminWa } : {}),
+    };
+
+    const legalDocuments: PlatformLegalDocumentsConfig = {
+      privacy: {
+        ...FALLBACK_LEGAL_DOCUMENTS.privacy,
+        ...(isPlainRecord(rawLegal.privacy) ? rawLegal.privacy : {}),
+        content_rich: isRichTextBlock(rawLegal.privacy?.content_rich)
+          ? rawLegal.privacy.content_rich
+          : FALLBACK_LEGAL_DOCUMENTS.privacy.content_rich,
+      },
+      terms: {
+        ...FALLBACK_LEGAL_DOCUMENTS.terms,
+        ...(isPlainRecord(rawLegal.terms) ? rawLegal.terms : {}),
+        content_rich: isRichTextBlock(rawLegal.terms?.content_rich)
+          ? rawLegal.terms.content_rich
+          : FALLBACK_LEGAL_DOCUMENTS.terms.content_rich,
+      },
+    };
+
+    const planPresentations: PlatformPlanPresentationsConfig = {
+      items:
+        Array.isArray(rawPlanPres.items) && rawPlanPres.items.length > 0
+          ? rawPlanPres.items
+          : FALLBACK_PLAN_PRESENTATIONS.items,
+    };
+
+    const pawrentAppContent: PlatformPawrentAppConfig = {
+      ...FALLBACK_PAWRENT_APP_CONTENT,
+      ...rawPawrent,
+      home_benefits: Array.isArray(rawPawrent.home_benefits)
+        ? rawPawrent.home_benefits
+        : FALLBACK_PAWRENT_APP_CONTENT.home_benefits,
+      app_features: Array.isArray(rawPawrent.app_features)
+        ? rawPawrent.app_features
+        : FALLBACK_PAWRENT_APP_CONTENT.app_features,
+      app_steps: Array.isArray(rawPawrent.app_steps)
+        ? rawPawrent.app_steps
+        : FALLBACK_PAWRENT_APP_CONTENT.app_steps,
+      mobile_about_pillars: Array.isArray(rawPawrent.mobile_about_pillars)
+        ? rawPawrent.mobile_about_pillars
+        : FALLBACK_PAWRENT_APP_CONTENT.mobile_about_pillars,
+    };
+
+    const homeLandingSections: PlatformHomeLandingConfig = {
+      ...FALLBACK_HOME_LANDING_SECTIONS,
+      ...rawHomeLanding,
+      modules: Array.isArray(rawHomeLanding.modules)
+        ? rawHomeLanding.modules
+        : FALLBACK_HOME_LANDING_SECTIONS.modules,
+      advantages: Array.isArray(rawHomeLanding.advantages)
+        ? rawHomeLanding.advantages
+        : FALLBACK_HOME_LANDING_SECTIONS.advantages,
+      trust_cards: Array.isArray(rawHomeLanding.trust_cards)
+        ? rawHomeLanding.trust_cards
+        : FALLBACK_HOME_LANDING_SECTIONS.trust_cards,
+      onboarding_steps: Array.isArray(rawHomeLanding.onboarding_steps)
+        ? rawHomeLanding.onboarding_steps
+        : FALLBACK_HOME_LANDING_SECTIONS.onboarding_steps,
     };
 
     return {
@@ -284,6 +387,11 @@ export class PlatformCmsService {
         pawrent_guides: Array.isArray(rawHelp.pawrent_guides) ? rawHelp.pawrent_guides : [],
       },
       home_faqs: Array.isArray(rawFaqs) ? (rawFaqs as PlatformHomeFaqItem[]) : [],
+      announcement_banner: { ...FALLBACK_ANNOUNCEMENT_BANNER, ...rawAnnouncement },
+      legal_documents: legalDocuments,
+      plan_presentations: planPresentations,
+      pawrent_app_content: pawrentAppContent,
+      home_landing_sections: homeLandingSections,
       coolpay_enabled_methods: coolpayMethods,
       plans: plans.map((p) => ({
         id: p.id,

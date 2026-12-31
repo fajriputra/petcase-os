@@ -7,7 +7,10 @@ import {
 const VALID_CMS_SECTIONS: ReadonlySet<string> = new Set<PlatformCmsSectionId>([
   'articles',
   'profile',
+  'landing',
+  'pawrents',
   'faqs',
+  'legal',
   'payments',
   'plans',
   'site',

@@ -1,6 +1,14 @@
 import { HttpStatus } from '@nestjs/common';
 import { DomainException } from '../../common/exceptions/domain.exception';
-import { assertSafeWebhookUrl } from '../integrations/ssrf-guard.util';
+import {
+  resolveTextWithRich,
+  validateAnnouncementBanner,
+  validateHomeLandingSections,
+  validateLegalDocuments,
+  validatePawrentAppContent,
+  validatePlanPresentations,
+  validateSafeUrlOrRelative,
+} from './platform-cms-extended.validators';
 import { ENTERPRISE_PLAN_CODE } from './platform-cms.constants';
 import type { UpdatePlatformPlanDto } from './platform-cms.dto';
 import type {
@@ -8,13 +16,13 @@ import type {
   CmsArticleSection,
   PlatformAboutConfig,
   PlatformGlobalAuditView,
+  PlatformHelpGuideEntry,
   PlatformHelpGuidesConfig,
   PlatformHomeFaqItem,
   PlatformHomeHeroConfig,
   PlatformSiteProfileConfig,
 } from './platform-cms.types';
 
-const SAFE_RELATIVE_PATH_RE = /^\/(?![/\\])[^\s\\]*$/;
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^\+?[0-9\s\-()]{8,25}$/;
 const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -30,40 +38,6 @@ function fail422(message: string): never {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function validateSafeUrlOrRelative(raw: string, fieldLabel: string, maxLen: number): string {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    fail422(`${fieldLabel} tidak boleh kosong.`);
-  }
-  if (trimmed.length > maxLen) {
-    fail422(`${fieldLabel} maksimal ${maxLen} karakter.`);
-  }
-  const lower = trimmed.toLowerCase();
-  if (
-    lower.startsWith('javascript:') ||
-    lower.startsWith('data:') ||
-    lower.startsWith('vbscript:') ||
-    trimmed.startsWith('//') ||
-    trimmed.startsWith('/\\') ||
-    trimmed.includes('\\') ||
-    /\s/.test(trimmed)
-  ) {
-    fail422(`${fieldLabel} menggunakan skema atau karakter tautan yang tidak diizinkan.`);
-  }
-  if (SAFE_RELATIVE_PATH_RE.test(trimmed)) {
-    return trimmed;
-  }
-  if (trimmed.startsWith('/')) {
-    fail422(`${fieldLabel} harus berupa path relatif (/...) yang valid.`);
-  }
-  try {
-    assertSafeWebhookUrl(trimmed);
-  } catch {
-    fail422(`${fieldLabel} hanya menerima path relatif (/...) atau URL publik https:// yang aman.`);
-  }
-  return trimmed;
 }
 
 export function validateSafeDiscoverHref(href: string): string {
@@ -309,14 +283,44 @@ export function validateSiteSettingPayload(
       if (!isPlainObject(value)) {
         fail422('Pengaturan about_content wajib berupa objek JSON.');
       }
+      const lead = resolveTextWithRich({
+        obj: value,
+        plainField: 'lead',
+        richField: 'lead_rich',
+        label: 'Paragraf Pembuka',
+        mode: 'mini',
+        minLen: 10,
+        maxLen: 1200,
+      });
+      const b2bDesc = resolveTextWithRich({
+        obj: value,
+        plainField: 'b2b_description',
+        richField: 'b2b_description_rich',
+        label: 'Deskripsi B2B',
+        mode: 'mini',
+        minLen: 10,
+        maxLen: 800,
+      });
+      const b2cDesc = resolveTextWithRich({
+        obj: value,
+        plainField: 'b2c_description',
+        richField: 'b2c_description_rich',
+        label: 'Deskripsi B2C',
+        mode: 'mini',
+        minLen: 10,
+        maxLen: 800,
+      });
       const sanitized: PlatformAboutConfig = {
         eyebrow: requireStringField(value, 'eyebrow', 'Label Atas (Eyebrow)', 2, 100),
         headline: requireStringField(value, 'headline', 'Judul Utama Tentang', 5, 220),
-        lead: requireStringField(value, 'lead', 'Paragraf Pembuka', 10, 1200),
+        lead: lead.plain,
+        ...(lead.rich ? { lead_rich: lead.rich } : {}),
         b2b_title: requireStringField(value, 'b2b_title', 'Judul Kartu B2B', 2, 120),
-        b2b_description: requireStringField(value, 'b2b_description', 'Deskripsi B2B', 10, 800),
+        b2b_description: b2bDesc.plain,
+        ...(b2bDesc.rich ? { b2b_description_rich: b2bDesc.rich } : {}),
         b2c_title: requireStringField(value, 'b2c_title', 'Judul Kartu B2C', 2, 120),
-        b2c_description: requireStringField(value, 'b2c_description', 'Deskripsi B2C', 10, 800),
+        b2c_description: b2cDesc.plain,
+        ...(b2cDesc.rich ? { b2c_description_rich: b2cDesc.rich } : {}),
       };
       return sanitized as unknown as Record<string, unknown>;
     }
@@ -363,10 +367,20 @@ export function validateSiteSettingPayload(
         if (rawId.length > 80) {
           fail422(`ID FAQ ke-${idx + 1} maksimal 80 karakter.`);
         }
+        const answer = resolveTextWithRich({
+          obj: item,
+          plainField: 'answer',
+          richField: 'answer_rich',
+          label: `Jawaban FAQ ke-${idx + 1}`,
+          mode: 'mini',
+          minLen: 3,
+          maxLen: 2000,
+        });
         return {
           id: rawId,
           question: requireStringField(item, 'question', `Pertanyaan FAQ ke-${idx + 1}`, 3, 300),
-          answer: requireStringField(item, 'answer', `Jawaban FAQ ke-${idx + 1}`, 3, 2000),
+          answer: answer.plain,
+          ...(answer.rich ? { answer_rich: answer.rich } : {}),
         };
       });
       return sanitized;
@@ -377,7 +391,7 @@ export function validateSiteSettingPayload(
         fail422('Pengaturan help_guides wajib berupa objek JSON.');
       }
       const headline = requireStringField(value, 'headline', 'Judul Pusat Bantuan', 3, 200);
-      const parseGuideList = (list: unknown, groupLabel: string) => {
+      const parseGuideList = (list: unknown, groupLabel: string): PlatformHelpGuideEntry[] => {
         if (!Array.isArray(list)) {
           fail422(`${groupLabel} wajib berupa array.`);
         }
@@ -388,6 +402,15 @@ export function validateSiteSettingPayload(
           if (!isPlainObject(item)) {
             fail422(`Item ke-${idx + 1} pada ${groupLabel} tidak valid.`);
           }
+          const detail = resolveTextWithRich({
+            obj: item,
+            plainField: 'detail',
+            richField: 'detail_rich',
+            label: `Detail panduan ke-${idx + 1} (${groupLabel})`,
+            mode: 'mini',
+            minLen: 5,
+            maxLen: 1000,
+          });
           return {
             title: requireStringField(
               item,
@@ -396,13 +419,8 @@ export function validateSiteSettingPayload(
               2,
               180,
             ),
-            detail: requireStringField(
-              item,
-              'detail',
-              `Detail panduan ke-${idx + 1} (${groupLabel})`,
-              5,
-              1000,
-            ),
+            detail: detail.plain,
+            ...(detail.rich ? { detail_rich: detail.rich } : {}),
           };
         });
       };
@@ -439,6 +457,21 @@ export function validateSiteSettingPayload(
       }
       return { enabled_codes: cleaned };
     }
+
+    case 'announcement_banner':
+      return validateAnnouncementBanner(value) as unknown as Record<string, unknown>;
+
+    case 'legal_documents':
+      return validateLegalDocuments(value) as unknown as Record<string, unknown>;
+
+    case 'plan_presentations':
+      return validatePlanPresentations(value) as unknown as Record<string, unknown>;
+
+    case 'pawrent_app_content':
+      return validatePawrentAppContent(value) as unknown as Record<string, unknown>;
+
+    case 'home_landing_sections':
+      return validateHomeLandingSections(value) as unknown as Record<string, unknown>;
 
     default:
       fail422(`Kunci pengaturan '${key}' tidak didukung.`);

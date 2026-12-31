@@ -3,9 +3,10 @@
 import { Clock, Mail, MessageSquare, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { HomeFooter } from '@/components/home/home-footer';
+import { RichTextRenderer } from '@/components/rich-text/rich-text-renderer';
 import { resolveAdminWhatsappDigits } from '@/components/shared/whatsapp-floating-button.utils';
+import { Skeleton } from '@/components/ui/feedback';
 import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
-import { HELP_BUSINESS_GUIDES, HELP_PAWRENT_GUIDES } from './public-pages.constants';
 import { PublicNavbar } from './public-navbar';
 
 export function HelpCenterView() {
@@ -16,14 +17,8 @@ export function HelpCenterView() {
     ? profile?.support_whatsapp?.trim()
     : null;
 
-  const businessGuides =
-    help?.business_guides && help.business_guides.length > 0
-      ? help.business_guides
-      : HELP_BUSINESS_GUIDES;
-  const pawrentGuides =
-    help?.pawrent_guides && help.pawrent_guides.length > 0
-      ? help.pawrent_guides
-      : HELP_PAWRENT_GUIDES;
+  const businessGuides = help?.business_guides ?? [];
+  const pawrentGuides = help?.pawrent_guides ?? [];
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
@@ -70,24 +65,70 @@ export function HelpCenterView() {
           <section className="rounded-2xl border border-line bg-white p-6">
             <h2 className="font-display text-xl text-ink">Panduan Pemilik Bisnis</h2>
             <div className="mt-4 space-y-4">
-              {businessGuides.map((g) => (
-                <div key={g.title} className="rounded-xl border border-line bg-paper/35 p-4">
-                  <p className="text-sm font-semibold text-ink">{g.title}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-soft">{g.detail}</p>
-                </div>
-              ))}
+              {siteConfig.isLoading && businessGuides.length === 0 ? (
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <Skeleton key={idx} className="h-24 w-full rounded-xl" />
+                ))
+              ) : businessGuides.length > 0 ? (
+                businessGuides.map((g, idx) => {
+                  const detailHtml = g.detail_rich?.html?.trim() ?? '';
+                  return (
+                    <div
+                      key={`${g.title}-${idx}`}
+                      className="rounded-xl border border-line bg-paper/35 p-4"
+                    >
+                      <p className="text-sm font-semibold text-ink">{g.title}</p>
+                      {detailHtml ? (
+                        <RichTextRenderer
+                          html={detailHtml}
+                          className="mt-1.5 !text-xs !leading-relaxed !text-ink-soft [&>*+*]:!mt-1.5"
+                        />
+                      ) : (
+                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">{g.detail}</p>
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-ink-mute">
+                  Panduan pemilik bisnis sedang diperbarui.
+                </p>
+              )}
             </div>
           </section>
 
           <section className="rounded-2xl border border-line bg-white p-6">
             <h2 className="font-display text-xl text-ink">Panduan Pemilik Hewan</h2>
             <div className="mt-4 space-y-4">
-              {pawrentGuides.map((g) => (
-                <div key={g.title} className="rounded-xl border border-line bg-paper/35 p-4">
-                  <p className="text-sm font-semibold text-ink">{g.title}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-soft">{g.detail}</p>
-                </div>
-              ))}
+              {siteConfig.isLoading && pawrentGuides.length === 0 ? (
+                Array.from({ length: 3 }).map((_, idx) => (
+                  <Skeleton key={idx} className="h-24 w-full rounded-xl" />
+                ))
+              ) : pawrentGuides.length > 0 ? (
+                pawrentGuides.map((g, idx) => {
+                  const detailHtml = g.detail_rich?.html?.trim() ?? '';
+                  return (
+                    <div
+                      key={`${g.title}-${idx}`}
+                      className="rounded-xl border border-line bg-paper/35 p-4"
+                    >
+                      <p className="text-sm font-semibold text-ink">{g.title}</p>
+                      {detailHtml ? (
+                        <RichTextRenderer
+                          html={detailHtml}
+                          className="mt-1.5 !text-xs !leading-relaxed !text-ink-soft [&>*+*]:!mt-1.5"
+                        />
+                      ) : (
+                        <p className="mt-1 text-xs leading-relaxed text-ink-soft">{g.detail}</p>
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-xs text-ink-mute">
+                  Panduan pemilik hewan sedang diperbarui.
+                </p>
+              )}
             </div>
           </section>
         </div>

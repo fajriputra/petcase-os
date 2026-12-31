@@ -2,10 +2,38 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type {
+  CoolpayPaymentMethodOption,
   PlatformCmsArticleItem,
-  PublicSiteConfigResponse,
+  PlatformPlanEntry,
 } from '@/components/platform/platform-console.types';
 import { apiRequest } from '@/lib/api-client';
+import type {
+  PlatformAboutConfig,
+  PlatformAnnouncementBannerConfig,
+  PlatformHelpGuidesConfig,
+  PlatformHomeFaqItem,
+  PlatformHomeHeroConfig,
+  PlatformHomeLandingConfig,
+  PlatformLegalDocumentsConfig,
+  PlatformPawrentAppConfig,
+  PlatformPlanPresentationsConfig,
+  PlatformSiteProfileConfig,
+} from '@/lib/cms-site-config.types';
+
+export interface PublicSiteConfigResponse {
+  site_profile: PlatformSiteProfileConfig;
+  about_content: PlatformAboutConfig;
+  home_hero?: PlatformHomeHeroConfig;
+  help_guides: PlatformHelpGuidesConfig;
+  home_faqs: PlatformHomeFaqItem[];
+  announcement_banner?: PlatformAnnouncementBannerConfig;
+  legal_documents?: PlatformLegalDocumentsConfig;
+  plan_presentations?: PlatformPlanPresentationsConfig;
+  pawrent_app_content?: PlatformPawrentAppConfig;
+  home_landing_sections?: PlatformHomeLandingConfig;
+  coolpay_enabled_methods: CoolpayPaymentMethodOption[];
+  plans: PlatformPlanEntry[];
+}
 
 export function usePublicSiteConfig(enabled = true) {
   return useQuery({

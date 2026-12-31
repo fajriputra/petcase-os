@@ -321,7 +321,7 @@ Jaga keamanan akun dan data kesehatan anabul Anda melalui menu **Keamanan Akun**
 - **Passkey (Sidik Jari / Face ID):** Daftarkan perangkat pribadi Anda agar proses masuk jauh lebih cepat dan aman dari pencurian kata sandi. Anda dapat melihat dan menghapus Passkey perangkat lama kapan saja.
 
 ### 8.2 Hak Privasi & Cara Menghapus Akun (UU PDP) di `/account-deletion`
-Pawsnora menghormati hak privasi Anda sesuai Undang-Undang Pelindungan Data Pribadi (UU PDP). Informasi lengkap mengenai pengelolaan data tersedia di halaman **Kebijakan Privasi** (`/privacy`) dan **Syarat & Ketentuan** (`/terms`).
+Pawsnora menghormati hak privasi Anda sesuai Undang-Undang Pelindungan Data Pribadi (UU PDP). Naskah terbaru **Kebijakan Privasi** (`/privacy`), **Syarat & Ketentuan** (`/terms`), **Pusat Bantuan** (`/help`), **Tentang Pawsnora** (`/about`), serta pengumuman penting layanan (jika sedang aktif di bagian atas Beranda) selalu diperbarui langsung dan otomatis tampil seragam di **Situs Web maupun Aplikasi Mobile** tanpa perlu memperbarui aplikasi.
 
 Jika suatu saat Anda ingin menghapus akun Pawsnora Anda:
 1. Masuk ke akun Anda, lalu buka halaman **Penghapusan Akun** (`/account-deletion`).

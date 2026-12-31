@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
+import type { CanonicalPlanCode } from '@/lib/cms-site-config.types';
 
-export type HomeAudienceMode = 'business' | 'pet_parent';
+export type { CanonicalPlanCode };
 
 export interface HomeCategoryShortcut {
   readonly id: string;
@@ -15,57 +16,6 @@ export interface HomeQuickFilter {
   readonly id: 'all' | 'emergency' | 'ecommerce' | 'clinic' | 'petshop';
   readonly label: string;
 }
-
-export interface HomeStepItem {
-  readonly step: string;
-  readonly title: string;
-  readonly description: string;
-  readonly icon: LucideIcon;
-}
-
-export interface HomePainComparisonRow {
-  readonly manual: string;
-  readonly modern: string;
-}
-
-export interface HomeOutcomeCard {
-  readonly title: string;
-  readonly description: string;
-  readonly icon: LucideIcon;
-}
-
-export interface HomeModuleTab {
-  readonly id: 'grooming' | 'pos' | 'hotel' | 'clinic' | 'chat' | 'loyalty';
-  readonly label: string;
-  readonly headline: string;
-  readonly summary: string;
-  readonly bullets: readonly string[];
-  readonly previewTitle: string;
-  readonly previewBadge: string;
-  readonly previewMetrics: readonly { readonly label: string; readonly value: string }[];
-  readonly previewRows: readonly {
-    readonly title: string;
-    readonly detail: string;
-    readonly status: string;
-  }[];
-  readonly icon: LucideIcon;
-}
-
-export interface HomeAdvantageCard {
-  readonly badge: string;
-  readonly title: string;
-  readonly description: string;
-  readonly icon: LucideIcon;
-}
-
-export interface HomeTrustCard {
-  readonly badge: string;
-  readonly title: string;
-  readonly description: string;
-  readonly icon: LucideIcon;
-}
-
-export type CanonicalPlanCode = 'PETSHOP_STARTER' | 'CLINIC_PRO' | 'HOSPITAL_ENTERPRISE';
 
 export interface PublicPlanApiItem {
   readonly code: string;
@@ -104,10 +54,5 @@ export interface HomePricingComparisonRow {
   readonly professional: string | boolean;
   readonly enterprise: string | boolean;
   readonly requiredModules?: readonly string[];
-}
-
-export interface HomeFaqItem {
-  readonly id: string;
-  readonly question: string;
-  readonly answer: string;
+  readonly hardwareTierRow?: boolean;
 }

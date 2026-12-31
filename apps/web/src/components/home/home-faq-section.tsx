@@ -2,27 +2,39 @@
 
 import { ChevronDown } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { RichTextRenderer } from '@/components/rich-text/rich-text-renderer';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/feedback';
 import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { cn } from '@/lib/cn';
-import { HOME_FAQ_ITEMS } from './home.constants';
 
 export function HomeFaqSection() {
   const siteConfigQuery = usePublicSiteConfig();
-  const faqItems = useMemo(() => {
-    const live = siteConfigQuery.data?.home_faqs;
-    return live && live.length > 0 ? live : HOME_FAQ_ITEMS;
-  }, [siteConfigQuery.data?.home_faqs]);
+  const faqItems = useMemo(
+    () => siteConfigQuery.data?.home_faqs ?? [],
+    [siteConfigQuery.data?.home_faqs],
+  );
 
-  const [openIds, setOpenIds] = useState<string[]>([HOME_FAQ_ITEMS[0]?.id ?? 'trial']);
-  const allOpen = faqItems.length > 0 && openIds.length >= faqItems.length;
+  const [openIds, setOpenIds] = useState<string[] | null>(null);
+  const effectiveOpenIds = useMemo(
+    () => (openIds !== null ? openIds : faqItems[0] ? [faqItems[0].id] : []),
+    [openIds, faqItems],
+  );
+  const allOpen = faqItems.length > 0 && effectiveOpenIds.length >= faqItems.length;
 
   function toggleOne(id: string) {
-    setOpenIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    setOpenIds((prev) => {
+      const current = prev !== null ? prev : faqItems[0] ? [faqItems[0].id] : [];
+      return current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+    });
   }
 
   function toggleAll() {
     setOpenIds(allOpen ? [] : faqItems.map((item) => item.id));
+  }
+
+  if (!siteConfigQuery.isLoading && faqItems.length === 0) {
+    return null;
   }
 
   return (
@@ -36,45 +48,63 @@ export function HomeFaqSection() {
             Jawaban Cepat Sebelum Anda Memulai
           </h2>
         </div>
-        <Button type="button" variant="secondary" size="sm" onClick={toggleAll}>
-          {allOpen ? 'Tutup Semua' : 'Buka Semua'}
-        </Button>
+        {faqItems.length > 0 && (
+          <Button type="button" variant="secondary" size="sm" onClick={toggleAll}>
+            {allOpen ? 'Tutup Semua' : 'Buka Semua'}
+          </Button>
+        )}
       </div>
 
-      <div className="mt-6 space-y-2.5">
-        {faqItems.map((item) => {
-          const isOpen = openIds.includes(item.id);
-          return (
-            <div
-              key={item.id}
-              className="overflow-hidden rounded-xl border border-line bg-white transition-colors"
-            >
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => toggleOne(item.id)}
-                className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
+      {siteConfigQuery.isLoading && faqItems.length === 0 ? (
+        <div className="mt-6 space-y-2.5">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-14 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : (
+        <div className="mt-6 space-y-2.5">
+          {faqItems.map((item) => {
+            const isOpen = effectiveOpenIds.includes(item.id);
+            const answerHtml = item.answer_rich?.html?.trim() ?? '';
+            return (
+              <div
+                key={item.id}
+                className="overflow-hidden rounded-xl border border-line bg-white transition-colors"
               >
-                <span className="text-sm font-semibold text-ink sm:text-[15px]">
-                  {item.question}
-                </span>
-                <ChevronDown
-                  className={cn(
-                    'h-4 w-4 shrink-0 text-ink-mute transition-transform',
-                    isOpen && 'rotate-180 text-forest-700',
-                  )}
-                  aria-hidden="true"
-                />
-              </button>
-              {isOpen && (
-                <div className="border-t border-line/70 bg-paper/30 px-5 py-3.5 text-sm leading-relaxed text-ink-soft">
-                  {item.answer}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleOne(item.id)}
+                  className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
+                >
+                  <span className="text-sm font-semibold text-ink sm:text-[15px]">
+                    {item.question}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      'h-4 w-4 shrink-0 text-ink-mute transition-transform',
+                      isOpen && 'rotate-180 text-forest-700',
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+                {isOpen && (
+                  <div className="border-t border-line/70 bg-paper/30 px-5 py-3.5 text-sm leading-relaxed text-ink-soft">
+                    {answerHtml ? (
+                      <RichTextRenderer
+                        html={answerHtml}
+                        className="!text-sm !leading-relaxed !text-ink-soft [&>*+*]:!mt-2"
+                      />
+                    ) : (
+                      item.answer
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

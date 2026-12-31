@@ -1,4 +1,49 @@
 import type { ReactNode } from 'react';
+import type {
+  CanonicalPlanCode,
+  CmsRichTextBlock,
+  PlatformAboutConfig,
+  PlatformAnnouncementBannerConfig,
+  PlatformAnnouncementTone,
+  PlatformFeatureCardItem,
+  PlatformHelpGuideEntry,
+  PlatformHelpGuidesConfig,
+  PlatformHomeFaqItem,
+  PlatformHomeHeroConfig,
+  PlatformHomeLandingConfig,
+  PlatformHomeModuleTabItem,
+  PlatformLegalDocumentEntry,
+  PlatformLegalDocumentsConfig,
+  PlatformMobileAboutPillar,
+  PlatformPawrentAppConfig,
+  PlatformPlanPresentationItem,
+  PlatformPlanPresentationsConfig,
+  PlatformSiteProfileConfig,
+  PlatformStepCardItem,
+} from '@/lib/cms-site-config.types';
+
+export type {
+  CanonicalPlanCode,
+  CmsRichTextBlock,
+  PlatformAboutConfig,
+  PlatformAnnouncementBannerConfig,
+  PlatformAnnouncementTone,
+  PlatformFeatureCardItem,
+  PlatformHelpGuideEntry,
+  PlatformHelpGuidesConfig,
+  PlatformHomeFaqItem,
+  PlatformHomeHeroConfig,
+  PlatformHomeLandingConfig,
+  PlatformHomeModuleTabItem,
+  PlatformLegalDocumentEntry,
+  PlatformLegalDocumentsConfig,
+  PlatformMobileAboutPillar,
+  PlatformPawrentAppConfig,
+  PlatformPlanPresentationItem,
+  PlatformPlanPresentationsConfig,
+  PlatformSiteProfileConfig,
+  PlatformStepCardItem,
+};
 
 export interface MaintenanceCycleSummary {
   executed_at: string;
@@ -194,48 +239,11 @@ export interface PlatformCmsArticleReportItem {
   created_at: string;
 }
 
-export interface PlatformSiteProfile {
-  brand_name: string;
-  tagline: string;
-  description: string;
-  support_email: string;
-  support_whatsapp: string;
-  support_hours: string;
-  whatsapp_sla_label: string;
-  footer_summary: string;
-  country_served: string;
-}
-
-export interface PlatformAboutContent {
-  eyebrow: string;
-  headline: string;
-  lead: string;
-  b2b_title: string;
-  b2b_description: string;
-  b2c_title: string;
-  b2c_description: string;
-}
-
-export interface PlatformHomeHeroContent {
-  eyebrow: string;
-  headline: string;
-  subheadline: string;
-  primary_cta_label: string;
-  secondary_cta_label: string;
-  trust_note: string;
-}
-
-export interface PlatformHelpGuidesContent {
-  headline: string;
-  business_guides: Array<{ title: string; detail: string }>;
-  pawrent_guides: Array<{ title: string; detail: string }>;
-}
-
-export interface PlatformHomeFaqEntry {
-  id: string;
-  question: string;
-  answer: string;
-}
+export type PlatformSiteProfile = PlatformSiteProfileConfig;
+export type PlatformAboutContent = PlatformAboutConfig;
+export type PlatformHomeHeroContent = PlatformHomeHeroConfig;
+export type PlatformHelpGuidesContent = PlatformHelpGuidesConfig;
+export type PlatformHomeFaqEntry = PlatformHomeFaqItem;
 
 export interface CoolpayPaymentMethodOption {
   code: string;
@@ -272,17 +280,22 @@ export interface PlatformPlanUpdateResponse {
 }
 
 export interface PublicSiteConfigResponse {
-  site_profile: PlatformSiteProfile;
-  about_content: PlatformAboutContent;
-  home_hero?: PlatformHomeHeroContent;
-  help_guides: PlatformHelpGuidesContent;
-  home_faqs: PlatformHomeFaqEntry[];
+  site_profile: PlatformSiteProfileConfig;
+  about_content: PlatformAboutConfig;
+  home_hero?: PlatformHomeHeroConfig;
+  help_guides: PlatformHelpGuidesConfig;
+  home_faqs: PlatformHomeFaqItem[];
+  announcement_banner?: PlatformAnnouncementBannerConfig;
+  legal_documents?: PlatformLegalDocumentsConfig;
+  plan_presentations?: PlatformPlanPresentationsConfig;
+  pawrent_app_content?: PlatformPawrentAppConfig;
+  home_landing_sections?: PlatformHomeLandingConfig;
   coolpay_enabled_methods: CoolpayPaymentMethodOption[];
   plans: PlatformPlanEntry[];
 }
 
 export interface AdminCmsSettingsResponse extends PublicSiteConfigResponse {
-  home_hero: PlatformHomeHeroContent;
+  home_hero: PlatformHomeHeroConfig;
   coolpay_catalog: CoolpayPaymentMethodOption[];
   coolpay_runtime: {
     configured: boolean;

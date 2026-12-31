@@ -4,6 +4,7 @@ import { RevealOnScroll } from '@/components/motion/reveal-on-scroll';
 import { PublicNavbar } from '@/components/public/public-navbar';
 import { useAutoGpsLocation } from '@/hooks/use-auto-gps';
 import { HomeAdvantageGridSection } from './home-advantage-grid-section';
+import { HomeAnnouncementBanner } from './home-announcement-banner';
 import { HomeBottomCtaSection } from './home-bottom-cta-section';
 import { HomeFaqSection } from './home-faq-section';
 import { HomeFeaturedDirectory } from './home-featured-directory';
@@ -36,6 +37,7 @@ export function HomePageContent() {
   return (
     <div className="flex min-h-screen flex-col bg-paper">
       <PublicNavbar />
+      <HomeAnnouncementBanner />
       <main className="flex-1">
         <HomeHeroSection
           gpsActive={Boolean(coords)}

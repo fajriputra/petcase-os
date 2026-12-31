@@ -1,22 +1,31 @@
+'use client';
+
 import { ArrowRight, Compass, HeartHandshake } from 'lucide-react';
 import Link from 'next/link';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 
 export function HomeBottomCtaSection() {
+  const siteConfig = usePublicSiteConfig();
+  const landing = siteConfig.data?.home_landing_sections;
+
+  const eyebrow = landing?.bottom_cta_eyebrow?.trim() || 'Mulai Bersama Pawsnora';
+  const headline =
+    landing?.bottom_cta_headline?.trim() ||
+    'Bangun standar pelayanan hewan yang modern, tertib, dan terukur dari hari pertama';
+  const description =
+    landing?.bottom_cta_description?.trim() ||
+    'Daftar sebagai Pemilik Bisnis untuk mulai mengelola toko/klinik, atau jelajahi direktori mitra & Portal Anabul secara gratis.';
+
   return (
     <section className="mx-auto max-w-6xl px-4 pb-10 sm:px-6 sm:pb-12">
       <div className="bg-ruled overflow-hidden rounded-2xl bg-forest-950 p-5 text-paper sm:p-10">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0 max-w-2xl">
-            <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-50">
-              Mulai Bersama Pawsnora
-            </p>
+            <p className="font-mono text-xs uppercase tracking-[0.12em] text-clay-50">{eyebrow}</p>
             <h2 className="mt-2 font-display text-2xl leading-snug text-paper sm:text-3xl">
-              Bangun standar pelayanan hewan yang modern, tertib, dan terukur dari hari pertama
+              {headline}
             </h2>
-            <p className="mt-2 text-sm text-paper/75">
-              Daftar sebagai Pemilik Bisnis untuk mulai mengelola toko/klinik, atau jelajahi
-              direktori mitra & Portal Anabul secara gratis.
-            </p>
+            <p className="mt-2 text-sm text-paper/75">{description}</p>
           </div>
           <div className="flex w-full shrink-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap">
             <Link

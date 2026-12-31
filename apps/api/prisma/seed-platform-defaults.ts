@@ -1,7 +1,17 @@
+import {
+  buildParagraphRichBlock,
+  DEFAULT_ANNOUNCEMENT_BANNER,
+  DEFAULT_HOME_LANDING_SECTIONS,
+  DEFAULT_LEGAL_DOCUMENTS,
+  DEFAULT_PAWRENT_APP_CONTENT,
+  DEFAULT_PLAN_PRESENTATIONS,
+} from './seed-cms-extended-defaults.ts';
+
 /**
  * Data bawaan awal CMS Pemilik SaaS (artikel panduan, profil situs, FAQ, Pusat Bantuan, Tentang,
- * presentasi paket, dan kanal CoolPay). Disemai idempoten via `ON CONFLICT DO NOTHING`
- * sehingga perubahan konten oleh Pemilik SaaS di Konsol /platform tidak pernah tertimpa.
+ * presentasi paket, kanal CoolPay, dokumen legal UU PDP, landing page B2B, dan konten Pawrents/Mobile).
+ * Disemai idempoten via `ON CONFLICT DO NOTHING` sehingga perubahan konten oleh Pemilik SaaS
+ * di Konsol /platform tidak pernah tertimpa.
  */
 
 export interface SeedCmsArticle {
@@ -299,12 +309,21 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
     eyebrow: 'Tentang Pawsnora',
     headline: 'Infrastruktur Digital Terpadu untuk Ekosistem Perawatan Hewan Indonesia',
     lead: 'Pawsnora dibangun untuk menjembatani dua sisi utama industri pet care di Indonesia: pelaku usaha (petshop, salon grooming, pet hotel, praktik dokter hewan, klinik hewan, hingga rumah sakit hewan multi-cabang) dan jutaan pemilik hewan yang membutuhkan akses layanan terpercaya secara cepat.',
+    lead_rich: buildParagraphRichBlock(
+      'Pawsnora dibangun untuk menjembatani dua sisi utama industri pet care di Indonesia: pelaku usaha (petshop, salon grooming, pet hotel, praktik dokter hewan, klinik hewan, hingga rumah sakit hewan multi-cabang) dan jutaan pemilik hewan yang membutuhkan akses layanan terpercaya secara cepat.',
+    ),
     b2b_title: 'Untuk Mitra Bisnis (B2B)',
     b2b_description:
       'Arsitektur modular multi-tenant dengan isolasi data hingga lapisan database, buku besar inventaris anti-negatif, rekam medis SOAP terkunci, serta akuntansi buku besar double-entry.',
+    b2b_description_rich: buildParagraphRichBlock(
+      'Arsitektur modular multi-tenant dengan isolasi data hingga lapisan database, buku besar inventaris anti-negatif, rekam medis SOAP terkunci, serta akuntansi buku besar double-entry.',
+    ),
     b2c_title: 'Untuk Pemilik Hewan (B2C)',
     b2c_description:
       'Direktori berbasis lokasi GPS, pencari klinik darurat IGD 24 jam, belanja toko online cabang dengan kurir, buku vaksin digital, foto harian pet hotel, Komunitas Anabul, panduan terkurasi, dan chat cabang gratis selamanya.',
+    b2c_description_rich: buildParagraphRichBlock(
+      'Direktori berbasis lokasi GPS, pencari klinik darurat IGD 24 jam, belanja toko online cabang dengan kurir, buku vaksin digital, foto harian pet hotel, Komunitas Anabul, panduan terkurasi, dan chat cabang gratis selamanya.',
+    ),
   },
   help_guides: {
     headline: 'Kami Siap Membantu Tim Bisnis & Pemilik Anabul',
@@ -425,4 +444,9 @@ export const DEFAULT_PLATFORM_SITE_SETTINGS: Record<string, unknown> = {
       'RETAIL_DANDAN',
     ],
   },
+  announcement_banner: DEFAULT_ANNOUNCEMENT_BANNER,
+  legal_documents: DEFAULT_LEGAL_DOCUMENTS,
+  plan_presentations: DEFAULT_PLAN_PRESENTATIONS,
+  pawrent_app_content: DEFAULT_PAWRENT_APP_CONTENT,
+  home_landing_sections: DEFAULT_HOME_LANDING_SECTIONS,
 };

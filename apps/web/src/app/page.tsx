@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { HOME_FAQ_ITEMS } from '@/components/home/home.constants';
 import { HomePageContent } from '@/components/home/home-page-content';
 import { JsonLd } from '@/components/seo/json-ld';
 import { fetchPublicSiteConfigServer } from '@/lib/public-server-api';
@@ -33,21 +32,17 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage() {
   const siteConfig = await fetchPublicSiteConfigServer();
-  const faqs =
-    siteConfig?.home_faqs && siteConfig.home_faqs.length > 0
-      ? siteConfig.home_faqs
-      : HOME_FAQ_ITEMS;
+  const faqs = siteConfig?.home_faqs ?? [];
+  const jsonLdEntries = [
+    buildOrganizationJsonLd(siteConfig?.site_profile),
+    buildWebsiteJsonLd(siteConfig?.site_profile),
+    buildSoftwareApplicationJsonLd(siteConfig?.plans),
+    ...(faqs.length > 0 ? [buildFaqJsonLd(faqs)] : []),
+  ];
 
   return (
     <>
-      <JsonLd
-        data={[
-          buildOrganizationJsonLd(siteConfig?.site_profile),
-          buildWebsiteJsonLd(siteConfig?.site_profile),
-          buildSoftwareApplicationJsonLd(siteConfig?.plans),
-          buildFaqJsonLd(faqs),
-        ]}
-      />
+      <JsonLd data={jsonLdEntries} />
       <HomePageContent />
     </>
   );

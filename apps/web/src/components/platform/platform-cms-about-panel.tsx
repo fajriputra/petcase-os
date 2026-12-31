@@ -2,41 +2,65 @@
 
 import { Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { RichTextEditor } from '@/components/rich-text/rich-text-editor';
+import { richTextHtmlToPlainText } from '@/components/rich-text/rich-text.utils';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { Field, Input } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { toast } from '@/stores/toast.store';
+import { buildRichBlock } from './platform-cms-defaults';
 import type {
   PlatformAboutContent,
   PlatformCmsSettingsSectionProps,
 } from './platform-console.types';
+
+function hydrateAbout(source: PlatformAboutContent): PlatformAboutContent {
+  return {
+    ...source,
+    lead_rich: buildRichBlock(source.lead_rich, source.lead),
+    b2b_description_rich: buildRichBlock(source.b2b_description_rich, source.b2b_description),
+    b2c_description_rich: buildRichBlock(source.b2c_description_rich, source.b2c_description),
+  };
+}
 
 export function PlatformCmsAboutPanel({
   settings,
   saving,
   onSaveSetting,
 }: PlatformCmsSettingsSectionProps) {
-  const [about, setAbout] = useState<PlatformAboutContent>(settings.about_content);
+  const [about, setAbout] = useState<PlatformAboutContent>(() =>
+    hydrateAbout(settings.about_content),
+  );
+  const [baselineJson, setBaselineJson] = useState(() =>
+    JSON.stringify(hydrateAbout(settings.about_content)),
+  );
+  const [resetKey, setResetKey] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setAbout(settings.about_content);
+    const next = hydrateAbout(settings.about_content);
+    setAbout(next);
+    setBaselineJson(JSON.stringify(next));
     setErrors({});
   }, [settings.about_content]);
 
-  const isDirty = JSON.stringify(about) !== JSON.stringify(settings.about_content);
+  const isDirty = JSON.stringify(about) !== baselineJson;
 
   function handleSave() {
     const nextErrors: Record<string, string> = {};
+    const plainLead = about.lead.trim();
+    const plainB2b = about.b2b_description.trim();
+    const plainB2c = about.b2c_description.trim();
+
     if (about.eyebrow.trim().length < 2) nextErrors.eyebrow = 'Eyebrow minimal 2 karakter.';
     if (about.headline.trim().length < 5) nextErrors.headline = 'Judul utama minimal 5 karakter.';
-    if (about.lead.trim().length < 10) nextErrors.lead = 'Paragraf pembuka minimal 10 karakter.';
+    if (plainLead.length < 10) nextErrors.lead = 'Paragraf pembuka minimal 10 karakter.';
     if (about.b2b_title.trim().length < 2) nextErrors.b2b_title = 'Judul kartu B2B wajib diisi.';
-    if (about.b2b_description.trim().length < 10) {
+    if (plainB2b.length < 10) {
       nextErrors.b2b_description = 'Deskripsi B2B minimal 10 karakter.';
     }
     if (about.b2c_title.trim().length < 2) nextErrors.b2c_title = 'Judul kartu B2C wajib diisi.';
-    if (about.b2c_description.trim().length < 10) {
+    if (plainB2c.length < 10) {
       nextErrors.b2c_description = 'Deskripsi B2C minimal 10 karakter.';
     }
 
@@ -47,13 +71,24 @@ export function PlatformCmsAboutPanel({
     }
 
     setErrors({});
-    onSaveSetting('about_content', about);
+    onSaveSetting('about_content', {
+      eyebrow: about.eyebrow.trim(),
+      headline: about.headline.trim(),
+      lead: plainLead,
+      lead_rich: about.lead_rich,
+      b2b_title: about.b2b_title.trim(),
+      b2b_description: plainB2b,
+      b2b_description_rich: about.b2b_description_rich,
+      b2c_title: about.b2c_title.trim(),
+      b2c_description: plainB2c,
+      b2c_description_rich: about.b2c_description_rich,
+    });
   }
 
   return (
     <Panel
       title="Halaman Tentang Pawsnora (/about)"
-      description="Atur narasi pengenalan platform untuk mitra bisnis (B2B) dan pemilik hewan (B2C)."
+      description="Atur narasi pengenalan platform untuk mitra bisnis (B2B) dan pemilik hewan (B2C) dengan dukungan format teks kaya."
       actions={isDirty ? <Badge tone="warn">Belum disimpan</Badge> : undefined}
     >
       <div className="space-y-4">
@@ -74,16 +109,29 @@ export function PlatformCmsAboutPanel({
           </Field>
         </div>
 
-        <Field label="Paragraf Pembuka" htmlFor="ab-lead" required error={errors.lead}>
-          <Textarea
-            id="ab-lead"
-            rows={3}
-            value={about.lead}
-            onChange={(e) => setAbout({ ...about, lead: e.target.value })}
+        <Field
+          label="Paragraf Pembuka"
+          required
+          hint="Mendukung cetak tebal, miring, daftar poin, dan tautan."
+          error={errors.lead}
+        >
+          <RichTextEditor
+            key={`ab-lead-${resetKey}`}
+            variant="mini"
+            valueJson={about.lead_rich?.json ?? null}
+            valueHtml={about.lead_rich?.html ?? ''}
+            placeholder="Tulis pengantar singkat tentang misi Pawsnora…"
+            onChange={({ json, html }) =>
+              setAbout((prev) => ({
+                ...prev,
+                lead: richTextHtmlToPlainText(html),
+                lead_rich: { html, json },
+              }))
+            }
           />
         </Field>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-xl border border-line bg-paper/35 p-3.5">
             <Field label="Judul Kartu B2B" htmlFor="ab-b2b-title" required error={errors.b2b_title}>
               <Input
@@ -94,15 +142,22 @@ export function PlatformCmsAboutPanel({
             </Field>
             <Field
               label="Deskripsi Mitra Bisnis (B2B)"
-              htmlFor="ab-b2b"
               required
               error={errors.b2b_description}
             >
-              <Textarea
-                id="ab-b2b"
-                rows={3}
-                value={about.b2b_description}
-                onChange={(e) => setAbout({ ...about, b2b_description: e.target.value })}
+              <RichTextEditor
+                key={`ab-b2b-${resetKey}`}
+                variant="mini"
+                valueJson={about.b2b_description_rich?.json ?? null}
+                valueHtml={about.b2b_description_rich?.html ?? ''}
+                placeholder="Jelaskan manfaat sistem operasional Pawsnora untuk mitra bisnis…"
+                onChange={({ json, html }) =>
+                  setAbout((prev) => ({
+                    ...prev,
+                    b2b_description: richTextHtmlToPlainText(html),
+                    b2b_description_rich: { html, json },
+                  }))
+                }
               />
             </Field>
           </div>
@@ -117,15 +172,22 @@ export function PlatformCmsAboutPanel({
             </Field>
             <Field
               label="Deskripsi Pemilik Hewan (B2C)"
-              htmlFor="ab-b2c"
               required
               error={errors.b2c_description}
             >
-              <Textarea
-                id="ab-b2c"
-                rows={3}
-                value={about.b2c_description}
-                onChange={(e) => setAbout({ ...about, b2c_description: e.target.value })}
+              <RichTextEditor
+                key={`ab-b2c-${resetKey}`}
+                variant="mini"
+                valueJson={about.b2c_description_rich?.json ?? null}
+                valueHtml={about.b2c_description_rich?.html ?? ''}
+                placeholder="Jelaskan manfaat direktori, toko online & Portal Anabul untuk Pawrents…"
+                onChange={({ json, html }) =>
+                  setAbout((prev) => ({
+                    ...prev,
+                    b2c_description: richTextHtmlToPlainText(html),
+                    b2c_description_rich: { html, json },
+                  }))
+                }
               />
             </Field>
           </div>
@@ -138,7 +200,8 @@ export function PlatformCmsAboutPanel({
               variant="secondary"
               disabled={saving}
               onClick={() => {
-                setAbout(settings.about_content);
+                setAbout(hydrateAbout(settings.about_content));
+                setResetKey((k) => k + 1);
                 setErrors({});
               }}
             >

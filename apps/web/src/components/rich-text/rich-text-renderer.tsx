@@ -9,6 +9,8 @@ import { injectHeadingIdsAndExtractToc, legacySectionsToHtml } from './rich-text
 export function RichTextRenderer({
   html,
   legacySections,
+  compact = false,
+  inline = false,
   className,
   onHeadingsResolved,
 }: RichTextRendererProps) {
@@ -46,7 +48,15 @@ export function RichTextRenderer({
   return (
     <>
       <div
-        className={cn('pawsnora-prose', className)}
+        className={cn(
+          'pawsnora-prose',
+          compact &&
+            !inline &&
+            '!text-sm !leading-relaxed [&>*+*]:!mt-1.5 [&_p]:!my-1 [&_p:first-child]:!mt-0 [&_p:last-child]:!mb-0 [&_ul]:!my-1 [&_ol]:!my-1 [&_li]:!mt-0.5',
+          inline &&
+            '!text-inherit !leading-relaxed [&>*+*]:!mt-1 [&_p]:!m-0 [&_ul]:!my-1 [&_ol]:!my-1',
+          className,
+        )}
         onClick={(e) => {
           const target = e.target as HTMLElement | null;
           if (target && target.tagName === 'IMG') {

@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { RichTextRenderer } from '@/components/rich-text/rich-text-renderer';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Alert, Skeleton } from '@/components/ui/feedback';
 import { Field, Textarea } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
+import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import {
   ApiClientError,
   apiRequest,
@@ -24,6 +26,15 @@ import { PublicNavbar } from './public-navbar';
 
 export function AccountDeletionView() {
   const queryClient = useQueryClient();
+  const siteConfig = usePublicSiteConfig();
+  const pawrent = siteConfig.data?.pawrent_app_content;
+  const deletionTitle =
+    pawrent?.account_deletion_title?.trim() || 'Permintaan Penghapusan Akun Mandiri';
+  const deletionInfoHtml = pawrent?.account_deletion_info_rich?.html?.trim() ?? '';
+  const deletionInfoPlain =
+    pawrent?.account_deletion_info?.trim() ||
+    'Sesuai prinsip perlindungan data pribadi, Anda dapat mengajukan penghapusan akun pribadi Anda. Rekam medis historis dan faktur yang terikat kewajiban hukum akan dipseudonimisasi tanpa merusak integritas catatan klinis/keuangan.';
+
   const [confirmOpen, setConfirmOpen] = useState(false);
   const form = useZodForm(accountDeletionSchema, { reason: '' });
 
@@ -84,14 +95,17 @@ export function AccountDeletionView() {
           <p className="font-mono text-xs uppercase tracking-[0.12em] text-danger-600">
             Hak Privasi Pengguna · UU PDP
           </p>
-          <h1 className="mt-1.5 font-display text-3xl tracking-tight text-ink">
-            Permintaan Penghapusan Akun Mandiri
-          </h1>
-          <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
-            Sesuai prinsip perlindungan data pribadi, Anda dapat mengajukan penghapusan akun pribadi
-            Anda. Rekam medis historis dan faktur yang terikat kewajiban hukum akan dipseudonimisasi
-            tanpa merusak integritas catatan klinis/keuangan.
-          </p>
+          <h1 className="mt-1.5 font-display text-3xl tracking-tight text-ink">{deletionTitle}</h1>
+          {deletionInfoHtml ? (
+            <div className="mt-3 rounded-xl border border-line bg-white p-4">
+              <RichTextRenderer
+                html={deletionInfoHtml}
+                className="!text-sm !leading-relaxed !text-ink-soft [&>*+*]:!mt-2"
+              />
+            </div>
+          ) : (
+            <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">{deletionInfoPlain}</p>
+          )}
         </div>
 
         {sessionState === 'checking' || statusQuery.isLoading ? (

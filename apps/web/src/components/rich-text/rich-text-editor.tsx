@@ -126,15 +126,39 @@ function ToolbarButton({
   );
 }
 
+const DEFAULT_VARIANT_PLACEHOLDERS = {
+  full: 'Tulis panduan lengkap di sini… Gunakan judul, checklist, tabel, atau sisipkan foto agar mudah dibaca.',
+  mini: 'Tulis penjelasan rapi di sini… Gunakan cetak tebal, daftar poin, atau tautan bila diperlukan.',
+  inline: 'Tulis teks singkat di sini…',
+} as const;
+
+const DEFAULT_VARIANT_MIN_HEIGHTS = {
+  full: 'min-h-[280px]',
+  mini: 'min-h-[120px]',
+  inline: 'min-h-[84px]',
+} as const;
+
 export function RichTextEditor({
   valueJson,
   valueHtml,
-  placeholder = 'Tulis panduan lengkap di sini… Gunakan judul, checklist, tabel, atau sisipkan foto agar mudah dibaca.',
-  minHeightClassName = 'min-h-[280px]',
+  placeholder,
+  minHeightClassName,
+  variant = 'full',
+  hideStats,
+  hideImageUpload = false,
   disabled = false,
   uploadEndpoint = '/guides/media/upload',
   onChange,
 }: RichTextEditorProps) {
+  const isFull = variant === 'full';
+  const isInline = variant === 'inline';
+  const showStrike = !isInline;
+  const showLists = !isInline;
+  const resolvedPlaceholder = placeholder ?? DEFAULT_VARIANT_PLACEHOLDERS[variant];
+  const resolvedMinHeight = minHeightClassName ?? DEFAULT_VARIANT_MIN_HEIGHTS[variant];
+  const showStats = hideStats !== undefined ? !hideStats : isFull;
+  const showImageUpload = isFull && !hideImageUpload;
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastEmittedHtmlRef = useRef<string | null>(null);
   const lastEmittedJsonRef = useRef<Record<string, unknown> | null>(null);
@@ -148,7 +172,12 @@ export function RichTextEditor({
     editable: !disabled,
     extensions: [
       StarterKit.configure({
-        heading: { levels: [2, 3] },
+        heading: isFull ? { levels: [2, 3] } : false,
+        blockquote: isFull ? {} : false,
+        horizontalRule: isFull ? {} : false,
+        bulletList: isInline ? false : {},
+        orderedList: isInline ? false : {},
+        strike: isInline ? false : {},
         link: {
           openOnClick: false,
           autolink: true,
@@ -158,25 +187,32 @@ export function RichTextEditor({
           },
         },
       }),
-      ApiMediaImage.configure({
-        allowBase64: false,
-        HTMLAttributes: {
-          class: 'my-4 max-h-96 rounded-xl border border-line object-cover',
-        },
-      }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      TableKit.configure({
-        table: { resizable: false },
-      }),
-      Placeholder.configure({ placeholder }),
+      ...(isFull
+        ? [
+            ApiMediaImage.configure({
+              allowBase64: false,
+              HTMLAttributes: {
+                class: 'my-4 max-h-96 rounded-xl border border-line object-cover',
+              },
+            }),
+            TaskList,
+            TaskItem.configure({ nested: true }),
+            TableKit.configure({
+              table: { resizable: false },
+            }),
+          ]
+        : []),
+      Placeholder.configure({ placeholder: resolvedPlaceholder }),
     ],
     content: valueJson ?? valueHtml ?? '',
     editorProps: {
       attributes: {
         class: cn(
-          'pawsnora-prose focus:outline-none px-4 py-3 text-sm leading-relaxed text-ink',
-          minHeightClassName,
+          'pawsnora-prose focus:outline-none text-sm leading-relaxed text-ink',
+          isFull
+            ? 'px-4 py-3'
+            : 'px-3.5 py-2.5 [&>*+*]:!mt-1.5 [&_p]:!my-1 [&_p:first-child]:!mt-0 [&_ul]:!my-1 [&_ol]:!my-1',
+          resolvedMinHeight,
         ),
       },
     },
@@ -185,7 +221,9 @@ export function RichTextEditor({
       const json = ed.getJSON() as Record<string, unknown>;
       lastEmittedHtmlRef.current = html;
       lastEmittedJsonRef.current = json;
-      setStats(countWordsFromHtml(html));
+      if (showStats) {
+        setStats(countWordsFromHtml(html));
+      }
       onChange({ json, html });
     },
   });
@@ -280,25 +318,34 @@ export function RichTextEditor({
   return (
     <div className="overflow-hidden rounded-xl border border-line-strong bg-white focus-within:border-forest-700 focus-within:ring-2 focus-within:ring-forest-700/15">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-line bg-paper/75 px-2.5 py-2">
-        <ToolbarButton
-          title="Judul Bagian (H2)"
-          active={editor?.isActive('heading', { level: 2 })}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
-        >
-          <Heading2 className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton
-          title="Subjudul (H3)"
-          active={editor?.isActive('heading', { level: 3 })}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
-        >
-          <Heading3 className="h-4 w-4" />
-        </ToolbarButton>
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-1 border-b border-line bg-paper/75',
+          isFull ? 'px-2.5 py-2' : 'px-2 py-1.5',
+        )}
+      >
+        {isFull && (
+          <>
+            <ToolbarButton
+              title="Judul Bagian (H2)"
+              active={editor?.isActive('heading', { level: 2 })}
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+            >
+              <Heading2 className="h-4 w-4" />
+            </ToolbarButton>
+            <ToolbarButton
+              title="Subjudul (H3)"
+              active={editor?.isActive('heading', { level: 3 })}
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
+            >
+              <Heading3 className="h-4 w-4" />
+            </ToolbarButton>
 
-        <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+            <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+          </>
+        )}
 
         <ToolbarButton
           title="Tebal (Bold)"
@@ -324,70 +371,81 @@ export function RichTextEditor({
         >
           <UnderlineIcon className="h-4 w-4" />
         </ToolbarButton>
-        <ToolbarButton
-          title="Coret"
-          active={editor?.isActive('strike')}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleStrike().run()}
-        >
-          <Strikethrough className="h-4 w-4" />
-        </ToolbarButton>
+        {showStrike && (
+          <ToolbarButton
+            title="Coret"
+            active={editor?.isActive('strike')}
+            disabled={disabled || !editor}
+            onClick={() => editor?.chain().focus().toggleStrike().run()}
+          >
+            <Strikethrough className="h-4 w-4" />
+          </ToolbarButton>
+        )}
 
-        <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
+        {showLists && (
+          <>
+            <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
 
-        <ToolbarButton
-          title="Daftar Poin"
-          active={editor?.isActive('bulletList')}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleBulletList().run()}
-        >
-          <List className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton
-          title="Daftar Bernomor"
-          active={editor?.isActive('orderedList')}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-        >
-          <ListOrdered className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton
-          title="Checklist Perawatan"
-          active={editor?.isActive('taskList')}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleTaskList().run()}
-        >
-          <CheckSquare className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton
-          title="Kutipan / Tips Penting"
-          active={editor?.isActive('blockquote')}
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().toggleBlockquote().run()}
-        >
-          <Quote className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton
-          title="Sisipkan Tabel (3×3)"
-          active={editor?.isActive('table')}
-          disabled={disabled || !editor}
-          onClick={() =>
-            editor
-              ?.chain()
-              .focus()
-              .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-              .run()
-          }
-        >
-          <TableIcon className="h-4 w-4" />
-        </ToolbarButton>
-        <ToolbarButton
-          title="Garis Pemisah"
-          disabled={disabled || !editor}
-          onClick={() => editor?.chain().focus().setHorizontalRule().run()}
-        >
-          <Minus className="h-4 w-4" />
-        </ToolbarButton>
+            <ToolbarButton
+              title="Daftar Poin"
+              active={editor?.isActive('bulletList')}
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().toggleBulletList().run()}
+            >
+              <List className="h-4 w-4" />
+            </ToolbarButton>
+            <ToolbarButton
+              title="Daftar Bernomor"
+              active={editor?.isActive('orderedList')}
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().toggleOrderedList().run()}
+            >
+              <ListOrdered className="h-4 w-4" />
+            </ToolbarButton>
+          </>
+        )}
+
+        {isFull && (
+          <>
+            <ToolbarButton
+              title="Checklist Perawatan"
+              active={editor?.isActive('taskList')}
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().toggleTaskList().run()}
+            >
+              <CheckSquare className="h-4 w-4" />
+            </ToolbarButton>
+            <ToolbarButton
+              title="Kutipan / Tips Penting"
+              active={editor?.isActive('blockquote')}
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().toggleBlockquote().run()}
+            >
+              <Quote className="h-4 w-4" />
+            </ToolbarButton>
+            <ToolbarButton
+              title="Sisipkan Tabel (3×3)"
+              active={editor?.isActive('table')}
+              disabled={disabled || !editor}
+              onClick={() =>
+                editor
+                  ?.chain()
+                  .focus()
+                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                  .run()
+              }
+            >
+              <TableIcon className="h-4 w-4" />
+            </ToolbarButton>
+            <ToolbarButton
+              title="Garis Pemisah"
+              disabled={disabled || !editor}
+              onClick={() => editor?.chain().focus().setHorizontalRule().run()}
+            >
+              <Minus className="h-4 w-4" />
+            </ToolbarButton>
+          </>
+        )}
 
         <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
 
@@ -412,24 +470,28 @@ export function RichTextEditor({
             <Unlink className="h-4 w-4" />
           </ToolbarButton>
         )}
-        <ToolbarButton
-          title="Unggah & Sisipkan Gambar (JPG/PNG/WebP maks 5 MB)"
-          disabled={disabled || !editor || uploadingImage}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {uploadingImage ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ImagePlus className="h-4 w-4" />
-          )}
-        </ToolbarButton>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="hidden"
-          onChange={(e) => void handleImageSelected(e.target.files?.[0])}
-        />
+        {showImageUpload && (
+          <>
+            <ToolbarButton
+              title="Unggah & Sisipkan Gambar (JPG/PNG/WebP maks 5 MB)"
+              disabled={disabled || !editor || uploadingImage}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploadingImage ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ImagePlus className="h-4 w-4" />
+              )}
+            </ToolbarButton>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => void handleImageSelected(e.target.files?.[0])}
+            />
+          </>
+        )}
 
         <span className="mx-0.5 h-5 w-px bg-line" aria-hidden="true" />
 
@@ -483,12 +545,14 @@ export function RichTextEditor({
 
       <EditorContent editor={editor} />
 
-      <div className="flex items-center justify-between border-t border-line bg-paper/45 px-3.5 py-1.5 text-[11px] text-ink-mute">
-        <span>
-          {stats.wordCount} kata · Estimasi baca ±{stats.readingMinutes} menit
-        </span>
-        <span>Konten disanitasi otomatis saat disimpan</span>
-      </div>
+      {showStats && (
+        <div className="flex items-center justify-between border-t border-line bg-paper/45 px-3.5 py-1.5 text-[11px] text-ink-mute">
+          <span>
+            {stats.wordCount} kata · Estimasi baca ±{stats.readingMinutes} menit
+          </span>
+          <span>Konten disanitasi otomatis saat disimpan</span>
+        </div>
+      )}
     </div>
   );
 }

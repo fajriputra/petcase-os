@@ -1,5 +1,7 @@
 import type {
+  CanonicalPlanCode,
   PlatformAboutConfig,
+  PlatformAnnouncementTone,
   PlatformHelpGuidesConfig,
   PlatformHomeHeroConfig,
   PlatformSiteProfileConfig,
@@ -12,6 +14,57 @@ export const ALLOWED_SETTING_KEYS = new Set([
   'help_guides',
   'home_faqs',
   'coolpay_payment_methods',
+  'announcement_banner',
+  'legal_documents',
+  'plan_presentations',
+  'pawrent_app_content',
+  'home_landing_sections',
+]);
+
+export const ALLOWED_CMS_ICON_KEYS: ReadonlySet<string> = new Set([
+  'Award',
+  'BarChart3',
+  'BedDouble',
+  'BellRing',
+  'BookOpen',
+  'Building2',
+  'CalendarCheck2',
+  'Camera',
+  'Clock',
+  'CreditCard',
+  'FileCheck2',
+  'FlaskConical',
+  'Globe2',
+  'HeartHandshake',
+  'Home',
+  'MapPin',
+  'MessageSquare',
+  'MessagesSquare',
+  'Package',
+  'QrCode',
+  'Scissors',
+  'ShieldCheck',
+  'ShoppingBag',
+  'Siren',
+  'Sparkles',
+  'Stethoscope',
+  'Store',
+  'Tag',
+  'TrendingUp',
+  'Truck',
+  'Users',
+]);
+
+export const CANONICAL_PLAN_CODES: readonly CanonicalPlanCode[] = [
+  'PETSHOP_STARTER',
+  'CLINIC_PRO',
+  'HOSPITAL_ENTERPRISE',
+];
+
+export const ALLOWED_ANNOUNCEMENT_TONES: ReadonlySet<PlatformAnnouncementTone> = new Set([
+  'forest',
+  'warn',
+  'info',
 ]);
 
 export const PLATFORM_ORG_SCAN_LIMIT = 200;

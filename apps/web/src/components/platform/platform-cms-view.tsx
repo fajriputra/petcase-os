@@ -6,6 +6,9 @@ import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { apiRequest } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { PlatformCmsArticlesTab } from './platform-cms-articles-tab';
+import { PlatformCmsLandingPanel } from './platform-cms-landing-panel';
+import { PlatformCmsLegalPanel } from './platform-cms-legal-panel';
+import { PlatformCmsPawrentsPanel } from './platform-cms-pawrents-panel';
 import { PlatformCmsPlansTab } from './platform-cms-plans-tab';
 import { PlatformCmsSettingsTab } from './platform-cms-settings-tab';
 import { PLATFORM_CMS_SUBNAV_ITEMS } from './platform-console.constants';
@@ -13,9 +16,18 @@ import type { AdminCmsSettingsResponse } from './platform-console.types';
 import { isMfaRequiredError } from './platform-console.utils';
 import { PlatformShell } from './platform-shell';
 
-export type PlatformCmsSectionId = 'articles' | 'profile' | 'faqs' | 'payments' | 'plans' | 'site';
+export type PlatformCmsSectionId =
+  | 'articles'
+  | 'profile'
+  | 'landing'
+  | 'pawrents'
+  | 'faqs'
+  | 'legal'
+  | 'payments'
+  | 'plans'
+  | 'site';
 
-type NormalizedPlatformCmsSection = 'articles' | 'profile' | 'faqs' | 'payments' | 'plans';
+type NormalizedPlatformCmsSection = Exclude<PlatformCmsSectionId, 'site'>;
 
 const CMS_SECTION_HEADER: Record<
   NormalizedPlatformCmsSection,
@@ -27,14 +39,29 @@ const CMS_SECTION_HEADER: Record<
       'Kelola artikel edukasi SEO, panduan kesehatan hewan, gambar sampul, dan atribusi dokter mitra secara dinamis.',
   },
   profile: {
-    title: 'Profil, Tentang & Hero Beranda',
+    title: 'Hero, Profil & Pengumuman',
     description:
-      'Ubah konten Hero Beranda, identitas merek, kontak dukungan, dan narasi halaman Tentang tanpa deploy ulang.',
+      'Atur Banner Pengumuman Global (Web & Mobile), Hero Beranda, profil merek, kontak dukungan, dan halaman Tentang.',
+  },
+  landing: {
+    title: 'Konten Beranda B2B (/)',
+    description:
+      'Kelola 6 Tab Modul Showcase, 12 Kartu Keunggulan, Kartu Kepercayaan, Langkah Onboarding, dan Banner CTA Bawah.',
+  },
+  pawrents: {
+    title: 'Pawrents & Mobile App (/app)',
+    description:
+      'Atur konten pemilik hewan di Beranda, fitur & langkah halaman /app, banner aplikasi mobile, dan info hapus akun UU PDP.',
   },
   faqs: {
-    title: 'FAQ & Panduan Bantuan',
+    title: 'FAQ & Pusat Bantuan',
     description:
       'Kelola daftar pertanyaan umum (FAQ) beranda serta panduan Pusat Bantuan untuk bisnis dan pemilik hewan.',
+  },
+  legal: {
+    title: 'Dokumen Legal (UU PDP)',
+    description:
+      'Kelola naskah resmi Kebijakan Privasi (/privacy) dan Syarat & Ketentuan (/terms) yang tersinkron ke Web dan Mobile.',
   },
   payments: {
     title: 'Channel Pembayaran CoolPay',
@@ -42,9 +69,9 @@ const CMS_SECTION_HEADER: Record<
       'Aktifkan atau nonaktifkan metode pembayaran CoolPay yang tampil pada Checkout SaaS dan Beranda.',
   },
   plans: {
-    title: 'Harga & Kuota Paket',
+    title: 'Harga, Kuota & Fitur Paket',
     description:
-      'Atur nama, harga bulanan/tahunan, deskripsi, serta batas cabang & staf dengan sinkronisasi otomatis ke organisasi aktif.',
+      'Atur harga bulanan/tahunan, batas cabang & staf (sinkron otomatis ke organisasi aktif), serta daftar fitur kartu paket.',
   },
 };
 
@@ -104,8 +131,14 @@ export function PlatformCmsView({ section = 'articles' }: { section?: PlatformCm
         ) : settingsQuery.data ? (
           normalizedSection === 'profile' ? (
             <PlatformCmsSettingsTab settings={settingsQuery.data} mode="profile" />
+          ) : normalizedSection === 'landing' ? (
+            <PlatformCmsLandingPanel settings={settingsQuery.data} />
+          ) : normalizedSection === 'pawrents' ? (
+            <PlatformCmsPawrentsPanel settings={settingsQuery.data} />
           ) : normalizedSection === 'faqs' ? (
             <PlatformCmsSettingsTab settings={settingsQuery.data} mode="faqs" />
+          ) : normalizedSection === 'legal' ? (
+            <PlatformCmsLegalPanel settings={settingsQuery.data} />
           ) : normalizedSection === 'payments' ? (
             <PlatformCmsPlansTab settings={settingsQuery.data} mode="payments" />
           ) : (
