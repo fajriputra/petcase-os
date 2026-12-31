@@ -67,6 +67,7 @@ export function BranchStorefrontBookingTab({
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [serviceSearch, setServiceSearch] = useState('');
+  const [selectedUserPetId, setSelectedUserPetId] = useState<string | null>(null);
 
   // State jadwal visual (diisi pada client mount agar bebas hydration mismatch)
   const [quickDates, setQuickDates] = useState<QuickBookingDateOption[]>([]);
@@ -154,7 +155,8 @@ export function BranchStorefrontBookingTab({
     const raw = petsQuery.data ?? [];
     const seen = new Set<string>();
     return raw.filter((pet) => {
-      const key = `${pet.name.trim().toLowerCase()}|${pet.species_name.trim().toLowerCase()}`;
+      const species = (pet.species_label ?? pet.species_name).trim().toLowerCase();
+      const key = `${pet.name.trim().toLowerCase()}|${species}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -292,6 +294,7 @@ export function BranchStorefrontBookingTab({
           customer_email: values.customer_email || undefined,
           pet_name: values.pet_name,
           species_label: values.species_label,
+          user_pet_id: selectedUserPetId ?? undefined,
           requested_start_at: new Date(values.requested_start_at).toISOString(),
           notes: values.notes || undefined,
           voucher_code:
@@ -311,6 +314,7 @@ export function BranchStorefrontBookingTab({
       });
       setSelectedTime('');
       setCustomTimeMode(false);
+      setSelectedUserPetId(null);
       handlePromoChange('');
       setConsentAccepted(false);
       setConsentError(null);
@@ -729,17 +733,19 @@ export function BranchStorefrontBookingTab({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {registeredPets.map((pet) => {
+                    const petSpecies = pet.species_label ?? pet.species_name;
                     const isPicked =
                       form.values.pet_name.trim().toLowerCase() === pet.name.trim().toLowerCase() &&
                       form.values.species_label.trim().toLowerCase() ===
-                        pet.species_name.trim().toLowerCase();
+                        petSpecies.trim().toLowerCase();
                     return (
                       <button
                         key={pet.id}
                         type="button"
                         onClick={() => {
                           form.setValue('pet_name', pet.name);
-                          form.setValue('species_label', pet.species_name);
+                          form.setValue('species_label', petSpecies);
+                          setSelectedUserPetId(pet.user_pet_id ?? null);
                         }}
                         className={cn(
                           'touch-press inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all',
@@ -750,7 +756,7 @@ export function BranchStorefrontBookingTab({
                       >
                         <PawPrint className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>
-                          {pet.name} · {pet.species_name}
+                          {pet.name} · {petSpecies}
                         </span>
                       </button>
                     );
@@ -807,7 +813,10 @@ export function BranchStorefrontBookingTab({
                   placeholder="Contoh: Mochi"
                   invalid={Boolean(form.errors.pet_name)}
                   value={form.values.pet_name}
-                  onChange={(e) => form.setValue('pet_name', e.target.value)}
+                  onChange={(e) => {
+                    setSelectedUserPetId(null);
+                    form.setValue('pet_name', e.target.value);
+                  }}
                 />
               </Field>
               <Field
@@ -822,7 +831,10 @@ export function BranchStorefrontBookingTab({
                   searchPlaceholder="Cari spesies (Kucing, Anjing, Kelinci…)"
                   value={form.values.species_label}
                   options={speciesOptions}
-                  onValueChange={(next) => form.setValue('species_label', next)}
+                  onValueChange={(next) => {
+                    setSelectedUserPetId(null);
+                    form.setValue('species_label', next);
+                  }}
                 />
               </Field>
             </div>

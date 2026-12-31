@@ -8,7 +8,12 @@ export const PORTAL_SELECT_USER_PROFILE_SQL = `
 export const PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL = `
   SELECT id
   FROM users
-  WHERE phone = $1 AND id <> $2 AND is_active = true
+  WHERE (
+      ($1::text IS NOT NULL AND phone_normalized = $1::text)
+      OR phone = $2
+    )
+    AND id <> $3::uuid
+    AND is_active = true
   LIMIT 1
 `;
 
@@ -39,22 +44,28 @@ export const PORTAL_SELECT_LINKED_CUSTOMERS_SQL = `
 
 export const PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL = `
   UPDATE customers
-  SET portal_user_id = $1, updated_at = NOW()
+  SET portal_user_id = $1::uuid, updated_at = NOW()
   WHERE portal_user_id IS NULL
-    AND phone = $2
     AND deleted_at IS NULL
-    AND (email IS NULL OR LOWER(email) = LOWER($3))
+    AND is_pseudonymized = false
+    AND (
+      (
+        (phone = $2 OR ($4::text IS NOT NULL AND phone_normalized = $4::text))
+        AND (email IS NULL OR LOWER(email) = LOWER($3))
+      )
+      OR (email IS NOT NULL AND LOWER(email) = LOWER($3))
+    )
   RETURNING id, organization_id, full_name
 `;
 
 export const PORTAL_LINK_CUSTOMERS_BY_PHONE_AND_EMAIL_SQL = `
   UPDATE customers
-  SET portal_user_id = $1, updated_at = NOW()
+  SET portal_user_id = $1::uuid, updated_at = NOW()
   WHERE portal_user_id IS NULL
-    AND phone = $2
     AND deleted_at IS NULL
+    AND is_pseudonymized = false
     AND email IS NOT NULL
-    AND LOWER(email) = LOWER($3)
+    AND LOWER(email) = LOWER($2)
   RETURNING id, organization_id, full_name
 `;
 
@@ -134,7 +145,7 @@ export const PORTAL_SELECT_ORDER_EVENTS_BATCH_SQL = `
 
 export const PORTAL_SELECT_PETS_BY_CUSTOMERS_SQL = `
   SELECT DISTINCT ON (p.id)
-         p.id, p.organization_id, po.customer_id, p.name,
+         p.id, p.user_pet_id, p.organization_id, po.customer_id, p.name,
          s.code AS species_code, s.name AS species_name, b.name AS breed_name,
          p.gender::text AS gender, p.is_neutered, p.birth_date, p.microchip_no, p.color,
          (
@@ -174,11 +185,13 @@ export const PORTAL_SELECT_PETS_BY_CUSTOMERS_SQL = `
 `;
 
 export const PORTAL_SELECT_PET_OWNERSHIP_CHECK_SQL = `
-  SELECT p.id, p.organization_id, po.customer_id, p.name,
+  SELECT p.id, p.user_pet_id, up.owner_user_id AS active_user_pet_owner_id,
+         p.organization_id, po.customer_id, p.name,
          s.code AS species_code, s.name AS species_name, b.name AS breed_name,
          p.gender::text AS gender, p.is_neutered, p.birth_date, p.microchip_no, p.color
   FROM pet_owners po
   JOIN pets p ON p.id = po.pet_id AND p.organization_id = po.organization_id
+  LEFT JOIN user_pets up ON up.id = p.user_pet_id AND up.deleted_at IS NULL
   JOIN species s ON s.id = p.species_id
   LEFT JOIN breeds b ON b.id = p.breed_id
   WHERE po.organization_id = $1

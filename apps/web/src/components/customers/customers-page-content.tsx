@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Pencil, Plus, Search, Trash2, UsersRound } from 'lucide-react';
+import { Pencil, Plus, QrCode, Search, Trash2, UsersRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CustomerDetailDrawer } from '@/components/customers/customer-detail-drawer';
 import { CustomerForm } from '@/components/customers/customer-form';
@@ -12,6 +12,7 @@ import {
 } from '@/components/customers/customers.constants';
 import type { CustomerItem, CustomerListPayload } from '@/components/customers/customers.types';
 import { DataTable } from '@/components/data-table';
+import { ClinicQrCheckinDrawer } from '@/components/patients/clinic-qr-checkin-drawer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -31,10 +32,12 @@ import { toast } from '@/stores/toast.store';
 export function CustomersPageContent({
   orgId,
   orgSlug,
+  branchId,
   can,
 }: {
   orgId: string;
   orgSlug: string;
+  branchId?: string;
   can: (p: string) => boolean;
 }) {
   const queryClient = useQueryClient();
@@ -45,6 +48,7 @@ export function CustomersPageContent({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [qrCheckinOpen, setQrCheckinOpen] = useState(false);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<CustomerItem | null>(null);
@@ -59,6 +63,7 @@ export function CustomersPageContent({
 
   const isMobile = useIsMobile();
   const canManage = can('customer.manage');
+  const canScanQr = canManage || can('patient.manage');
   const canPseudonymize = can('customer.privacy.pseudonymize');
   const filterKey = `${debouncedSearch.trim()}|${isActive}|${sort}`;
   const pagination = useServerPagination(10, filterKey);
@@ -234,14 +239,28 @@ export function CustomersPageContent({
           />
         </div>
 
-        {canManage && (
-          <Button
-            type="button"
-            iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => setCreateOpen(true)}
-          >
-            Tambah Pelanggan
-          </Button>
+        {(canManage || canScanQr) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canScanQr && (
+              <Button
+                type="button"
+                variant="secondary"
+                iconLeft={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setQrCheckinOpen(true)}
+              >
+                Pindai QR Pawrent
+              </Button>
+            )}
+            {canManage && (
+              <Button
+                type="button"
+                iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setCreateOpen(true)}
+              >
+                Tambah Pelanggan
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -379,6 +398,13 @@ export function CustomersPageContent({
           />
         )}
       </Drawer>
+
+      <ClinicQrCheckinDrawer
+        open={qrCheckinOpen}
+        onClose={() => setQrCheckinOpen(false)}
+        orgId={orgId}
+        branchId={branchId}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

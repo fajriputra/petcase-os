@@ -325,6 +325,7 @@ export interface PublicBookingView {
   customer_email: string | null;
   pet_name: string;
   species_label: string;
+  user_pet_id?: string | null;
   requested_start_at: string;
   notes: string | null;
   voucher_code: string | null;

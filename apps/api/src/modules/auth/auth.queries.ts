@@ -12,7 +12,7 @@ export const VERIFY_EMAIL_UPDATE_USERS_SQL = `
   UPDATE users
   SET email_verified_at = COALESCE(email_verified_at, NOW()), updated_at = NOW()
   WHERE id = $1
-  RETURNING id, email, full_name, phone, principal_type::text AS principal_type, is_active
+  RETURNING id, email, full_name, phone, phone_verified_at, principal_type::text AS principal_type, is_active
 `;
 
 export const RESEND_VERIFICATION_SELECT_USERS_SQL = `SELECT email, full_name, principal_type::text AS principal_type, email_verified_at FROM users WHERE id = $1 LIMIT 1`;
@@ -259,7 +259,7 @@ export const ISSUE_SESSION_INSERT_USER_SESSIONS_SQL = `
 `;
 
 export const OAUTH_SELECT_USER_BY_IDENTITY_SQL = `
-  SELECT u.id, u.email, u.full_name, u.phone, u.principal_type, u.is_active
+  SELECT u.id, u.email, u.full_name, u.phone, u.phone_verified_at, u.principal_type, u.is_active
   FROM user_identities ui
   JOIN users u ON u.id = ui.user_id
   WHERE ui.provider = $1 AND ui.provider_subject = $2
@@ -267,7 +267,7 @@ export const OAUTH_SELECT_USER_BY_IDENTITY_SQL = `
 `;
 
 export const OAUTH_SELECT_USER_BY_EMAIL_SQL = `
-  SELECT id, email, full_name, phone, principal_type, is_active
+  SELECT id, email, full_name, phone, phone_verified_at, principal_type, is_active
   FROM users
   WHERE LOWER(email) = $1
   LIMIT 1
@@ -282,7 +282,7 @@ export const OAUTH_INSERT_USER_SQL = `
     gen_random_uuid(), $1, NULL, $2, NULL, $3::"PrincipalType",
     true, NOW(), NOW(), NOW(), NOW()
   )
-  RETURNING id, email, full_name, phone, principal_type, is_active
+  RETURNING id, email, full_name, phone, phone_verified_at, principal_type, is_active
 `;
 
 export const OAUTH_TOUCH_USER_LOGIN_SQL = `

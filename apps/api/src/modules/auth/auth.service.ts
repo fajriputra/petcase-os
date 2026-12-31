@@ -31,6 +31,7 @@ import {
 } from '../../common/auth/account-policy';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { PortalSyncService } from '../portal/portal-sync.service';
 import type {
   ForgotPasswordDto,
   GoogleOAuthCallbackDto,
@@ -153,6 +154,7 @@ export class AuthService {
     private readonly cache: AuthCacheService,
     private readonly audit: AuditService,
     private readonly accountEmail: AccountEmailService,
+    private readonly portalSync: PortalSyncService,
   ) {}
 
   async register(
@@ -283,6 +285,15 @@ export class AuthService {
       ipAddress: meta.ip,
       userAgent: meta.userAgent,
       metadata: { principal_type: user.principal_type },
+    });
+
+    await this.portalSync.claimCustomersForVerifiedUserBestEffort({
+      userId: user.id,
+      email: user.email,
+      emailVerified: true,
+      phone: user.phone,
+      phoneVerified: Boolean(user.phone_verified_at),
+      correlationId: meta.correlationId,
     });
 
     // Pemilik bisnis (TENANT_STAFF) langsung diterbitkan sesi 1x agar menuju /onboarding tanpa login ulang.
@@ -1428,6 +1439,15 @@ export class AuthService {
       await client.query(OAUTH_UPSERT_IDENTITY_SQL, [existingUser.id, 'GOOGLE', googleSub, email]);
 
       return { user: existingUser, isNewUser: createdNew };
+    });
+
+    await this.portalSync.claimCustomersForVerifiedUserBestEffort({
+      userId: user.id,
+      email: user.email,
+      emailVerified: true,
+      phone: user.phone,
+      phoneVerified: Boolean(user.phone_verified_at),
+      correlationId: meta.correlationId,
     });
 
     const tokens = await this.issueSession({

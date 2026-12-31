@@ -513,16 +513,34 @@ export const INSERT_PUBLIC_BOOKING_SQL = `
   INSERT INTO public_booking_requests (
     id, organization_id, branch_id, booking_code, service_id, service_name_snapshot,
     service_price_snapshot, discount_amount, deposit_required_amount, deposit_paid_amount, deposit_status,
-    customer_name, customer_phone, customer_email, pet_name, species_label,
+    customer_name, customer_phone, customer_email, pet_name, species_label, user_pet_id,
     requested_start_at, notes, voucher_code, status, created_at, updated_at
   )
   VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5,
     $14::numeric(20,4), $15::numeric(20,4), $16::numeric(20,4), 0, $17,
-    $6, $7, $8, $9, $10,
+    $6, $7, $8, $9, $10, $18::uuid,
     $11, $12, $13, 'PENDING', NOW(), NOW()
   )
   RETURNING *
+`;
+
+export const VERIFY_ACTIVE_USER_PET_SQL = `
+  SELECT id, owner_user_id
+  FROM user_pets
+  WHERE id = $1::uuid AND deleted_at IS NULL
+  LIMIT 1
+`;
+
+export const ECOMMERCE_FIND_VERIFIED_PORTAL_USERS_SQL = `
+  SELECT id
+  FROM users
+  WHERE is_active = true
+    AND (
+      ($1::text IS NOT NULL AND email_verified_at IS NOT NULL AND LOWER(email) = LOWER($1::text))
+      OR ($2::text IS NOT NULL AND phone_verified_at IS NOT NULL AND phone_normalized = $2::text)
+    )
+  LIMIT 2
 `;
 
 export const UPDATE_PUBLIC_BOOKING_DEPOSIT_PROOF_SQL = `
@@ -1057,11 +1075,25 @@ export const DECREMENT_PROMO_VOUCHER_USAGE_BY_CODE_SQL = `
 
 export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PUBLIC_BOOKING_REQUESTS_SQL = `SELECT * FROM public_booking_requests WHERE organization_id = $1 AND id = $2 FOR UPDATE`;
 
-export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_CUSTOMERS_SQL = `SELECT id FROM customers WHERE organization_id = $1 AND phone = $2 AND deleted_at IS NULL LIMIT 1`;
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_CUSTOMERS_SQL = `
+  SELECT id, portal_user_id
+  FROM customers
+  WHERE organization_id = $1
+    AND deleted_at IS NULL
+    AND (phone = $2 OR ($3::text IS NOT NULL AND phone_normalized = $3::text))
+  ORDER BY (portal_user_id IS NOT NULL) DESC, created_at ASC
+  LIMIT 1
+`;
 
-export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_CUSTOMERS_SQL = `INSERT INTO customers (id, organization_id, code, full_name, phone, email, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NOW(), NOW())
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_CUSTOMERS_SQL = `INSERT INTO customers (id, organization_id, portal_user_id, code, full_name, phone, email, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $6::uuid, $2, $3, $4, $5, NOW(), NOW())
            RETURNING id`;
+
+export const CONVERT_ONLINE_BOOKING_LINK_CUSTOMER_PORTAL_USER_SQL = `
+  UPDATE customers
+  SET portal_user_id = $3::uuid, updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2 AND portal_user_id IS NULL
+`;
 
 export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_SQL = `SELECT id FROM species
          WHERE lower(name) LIKE '%' || lower($1) || '%' OR lower(code) = lower($1)
@@ -1069,14 +1101,27 @@ export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_SQL = `SELECT 
 
 export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_2_SQL = `SELECT id FROM species ORDER BY code ASC LIMIT 1`;
 
-export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PETS_SQL = `SELECT p.id FROM pets p
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PETS_SQL = `SELECT p.id, p.user_pet_id FROM pets p
          JOIN pet_owners po ON po.pet_id = p.id AND po.organization_id = p.organization_id AND po.valid_until IS NULL
-         WHERE p.organization_id = $1 AND po.customer_id = $2 AND lower(p.name) = lower($3) AND p.deleted_at IS NULL
+         WHERE p.organization_id = $1
+           AND po.customer_id = $2
+           AND p.deleted_at IS NULL
+           AND (
+             ($4::uuid IS NOT NULL AND p.user_pet_id = $4::uuid)
+             OR lower(p.name) = lower($3)
+           )
+         ORDER BY ($4::uuid IS NOT NULL AND p.user_pet_id = $4::uuid) DESC, p.created_at ASC
          LIMIT 1`;
 
-export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PETS_SQL = `INSERT INTO pets (id, organization_id, species_id, name, created_at, updated_at)
-           VALUES (gen_random_uuid(), $1, $2, $3, NOW(), NOW())
+export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PETS_SQL = `INSERT INTO pets (id, organization_id, species_id, name, user_pet_id, created_at, updated_at)
+           VALUES (gen_random_uuid(), $1, $2, $3, $4::uuid, NOW(), NOW())
            RETURNING id`;
+
+export const CONVERT_ONLINE_BOOKING_LINK_PET_USER_PET_SQL = `
+  UPDATE pets
+  SET user_pet_id = $3::uuid, updated_at = NOW()
+  WHERE organization_id = $1 AND id = $2 AND user_pet_id IS NULL
+`;
 
 export const CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PET_OWNERS_SQL = `INSERT INTO pet_owners (id, organization_id, pet_id, customer_id, relationship, is_primary, valid_from, created_at, updated_at)
            VALUES (gen_random_uuid(), $1, $2, $3, 'OWNER', true, NOW(), NOW(), NOW())

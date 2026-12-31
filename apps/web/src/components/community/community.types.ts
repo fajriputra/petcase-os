@@ -383,6 +383,11 @@ export interface CommunityPortalPetOption {
   id: string;
   name: string;
   species_name: string;
+  species_label?: string | null;
   breed_name: string | null;
   organization_name?: string;
+  source?: 'CLINIC_LINKED' | 'PERSONAL_ONLY' | 'UNIFIED';
+  user_pet_id?: string | null;
+  primary_clinic_pet_id?: string | null;
+  photo_url?: string | null;
 }

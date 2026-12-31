@@ -9,10 +9,12 @@ import {
   Megaphone,
   Monitor,
   Plus,
+  QrCode,
   Search,
   Timer,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { ClinicQrCheckinDrawer } from '@/components/patients/clinic-qr-checkin-drawer';
 import { QueueTicketCard } from '@/components/scheduling/queue-ticket-card';
 import { QueueTicketCreateForm } from '@/components/scheduling/queue-ticket-create-form';
 import { QueueTvDisplay } from '@/components/scheduling/queue-tv-display';
@@ -56,8 +58,10 @@ export function QueuesPageContent({
   const [tvMode, setTvMode] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [qrCheckinOpen, setQrCheckinOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const canManage = can('scheduling.appointment.manage');
+  const canScanQr = canManage || can('patient.manage') || can('customer.manage');
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 30_000);
@@ -348,15 +352,29 @@ export function QueuesPageContent({
             </Button>
           </div>
 
-          {canManage && branchId && (
-            <Button
-              type="button"
-              variant="secondary"
-              iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => setCreateOpen(true)}
-            >
-              Tiket Walk-In
-            </Button>
+          {(canManage || canScanQr) && branchId && (
+            <div className="flex flex-wrap items-center gap-2">
+              {canScanQr && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  iconLeft={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setQrCheckinOpen(true)}
+                >
+                  Pindai QR Pawrent
+                </Button>
+              )}
+              {canManage && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setCreateOpen(true)}
+                >
+                  Tiket Walk-In
+                </Button>
+              )}
+            </div>
           )}
         </div>
 
@@ -589,6 +607,14 @@ export function QueuesPageContent({
         onClose={() => setTvMode(false)}
         activeTickets={activeOverviewTickets}
         upcomingTickets={waitingQueueSorted}
+      />
+
+      <ClinicQrCheckinDrawer
+        open={qrCheckinOpen}
+        onClose={() => setQrCheckinOpen(false)}
+        orgId={orgId}
+        branchId={branchId}
+        defaultCreateQueue
       />
 
       <Drawer

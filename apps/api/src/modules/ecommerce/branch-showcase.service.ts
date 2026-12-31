@@ -925,12 +925,12 @@ export class BranchShowcaseService {
   }
 
   /**
-   * Unggah gambar publik lintas-konteks (artikel /guides, momen komunitas, komentar)
+   * Unggah gambar publik lintas-konteks (artikel /guides, momen komunitas, komentar, foto profil anabul)
    * dengan validasi magic bytes, pemindaian ClamAV, penghapusan EXIF, dan tanda tangan HMAC.
    */
   async uploadGlobalPublicImage(params: {
     ownerUserId: string;
-    folder: 'guide-media' | 'community-photos' | 'community-comments';
+    folder: 'guide-media' | 'community-photos' | 'community-comments' | 'portal-pets';
     dataUrl: string;
   }): Promise<{ assetId: string; objectKey: string; signedUrl: string; mimeType: string; sizeBytes: number }> {
     const match = /^data:([^;]+);base64,(.+)$/.exec(params.dataUrl.trim());
@@ -973,7 +973,10 @@ export class BranchShowcaseService {
     const ext = detected === 'image/png' ? 'png' : detected === 'image/webp' ? 'webp' : 'jpg';
     const assetId = crypto.randomUUID();
     const safeOwner = params.ownerUserId.replace(/[^a-zA-Z0-9-]/g, '');
-    const objectKey = `public/${params.folder}/${safeOwner}/${assetId}.${ext}`;
+    const objectKey =
+      params.folder === 'portal-pets'
+        ? `portal-pets/${safeOwner}/${assetId}.${ext}`
+        : `public/${params.folder}/${safeOwner}/${assetId}.${ext}`;
 
     await this.storage.putObjectBuffer({
       objectKey,

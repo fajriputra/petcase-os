@@ -3,13 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
-  CalendarPlus,
-  FileCheck2,
   HeartHandshake,
   KeyRound,
   Link2,
   MessagesSquare,
   PenSquare,
+  Plus,
+  QrCode,
   ShieldCheck,
   UserCircle2,
 } from 'lucide-react';
@@ -17,31 +17,38 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { CommunityIdentitiesResponse } from '@/components/community/community.types';
+import { PortalCheckinQrDrawer } from '@/components/portal/portal-checkin-qr-drawer';
+import { PortalMergeSuggestionsBanner } from '@/components/portal/portal-merge-suggestions-banner';
+import { PortalPersonalPetDrawer } from '@/components/portal/portal-personal-pet-drawer';
+import {
+  PortalPassportTabContent,
+  PortalUnifiedPetsCardsList,
+} from '@/components/portal/portal-pets-passport-section';
 import { CalendarSyncPanel } from '@/components/shared/calendar-sync-panel';
 import { Button } from '@/components/ui/button';
-import { EmptyState, Skeleton } from '@/components/ui/feedback';
-import { CodeInput, PhoneInput, Select } from '@/components/ui/field';
+import { Skeleton } from '@/components/ui/feedback';
+import { CodeInput, PhoneInput } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
+import {
+  usePetMergeSuggestions,
+  usePortalUnifiedPassport,
+  usePortalUnifiedPets,
+} from '@/hooks/use-portal-personal-pets';
 import { usePortalRealtime } from '@/hooks/use-portal-realtime';
 import { apiRequest, describeApiError, hasBrowserSessionHint } from '@/lib/api-client';
-import { buildGoogleCalendarUrl } from '@/lib/calendar-links';
 import { cn } from '@/lib/cn';
-import { formatDateTime, formatEnumLabel } from '@/lib/format';
+import type { PortalUnifiedPetItem } from '@/lib/portal-pets.types';
 import { toast } from '@/stores/toast.store';
 import { PortalArticlesTab } from './portal-articles-tab';
 import { PortalChatTab } from './portal-chat-tab';
 import { PortalLiveTab } from './portal-live-tab';
 import { PortalMembershipCardsSection } from './portal-membership-cards-section';
 import { PortalOrdersBookingsTab } from './portal-orders-bookings-tab';
-import { PortalPrescriptionsSection } from './portal-prescriptions-section';
-import { PortalVisitSummariesSection } from './portal-visit-summaries-section';
 import { PORTAL_TABS, type PortalTabId } from './portal.constants';
 import type {
   PortalDashboardPayload,
-  PortalHealthPassportResponse,
   PortalLinkPhoneResponse,
   PortalMembershipCardItem,
-  PortalPetSummaryItem,
   PortalPhoneOtpRequestResponse,
 } from './portal.types';
 
@@ -62,6 +69,10 @@ export function PortalAuthenticatedDashboard() {
   const [otpCode, setOtpCode] = useState('');
   const [otpSentForPhone, setOtpSentForPhone] = useState<string | null>(null);
   const [selectedPetId, setSelectedPetId] = useState<string>('');
+  const [petDrawerOpen, setPetDrawerOpen] = useState(false);
+  const [editingPet, setEditingPet] = useState<PortalUnifiedPetItem | null>(null);
+  const [qrDrawerOpen, setQrDrawerOpen] = useState(false);
+  const [qrInitialPetId, setQrInitialPetId] = useState<string | null>(null);
 
   useEffect(() => {
     setHasSession(hasBrowserSessionHint());
@@ -83,11 +94,13 @@ export function PortalAuthenticatedDashboard() {
   const isAuthenticated = hasSession && !dashQuery.isError && Boolean(dashQuery.data);
   usePortalRealtime(isAuthenticated);
 
-  const petsQuery = useQuery({
-    queryKey: ['portal', 'me', 'pets'],
-    enabled: isAuthenticated && (tab === 'passport' || tab === 'overview' || tab === 'articles'),
-    queryFn: async () => (await apiRequest<PortalPetSummaryItem[]>('/portal/me/pets')).data,
-  });
+  const petsQuery = usePortalUnifiedPets(
+    isAuthenticated && (tab === 'passport' || tab === 'overview' || tab === 'articles' || qrDrawerOpen),
+  );
+
+  const mergeSuggestionsQuery = usePetMergeSuggestions(
+    isAuthenticated && (tab === 'overview' || tab === 'passport'),
+  );
 
   const membershipCardsQuery = useQuery({
     queryKey: ['portal', 'me', 'membership-cards'],
@@ -110,18 +123,12 @@ export function PortalAuthenticatedDashboard() {
     ? `/community/u/${encodeURIComponent(communityHandle)}`
     : '/community';
 
-  const activePetId = selectedPetId || petsQuery.data?.[0]?.id || '';
+  const unifiedPets = petsQuery.data ?? [];
+  const activePet =
+    unifiedPets.find((p) => p.id === selectedPetId) ?? unifiedPets[0] ?? null;
+  const activePetId = activePet?.id ?? '';
 
-  const passportQuery = useQuery({
-    queryKey: ['portal', 'me', 'passport', activePetId],
-    enabled: isAuthenticated && tab === 'passport' && Boolean(activePetId),
-    queryFn: async () =>
-      (
-        await apiRequest<PortalHealthPassportResponse>(
-          `/portal/me/pets/${activePetId}/health-passport`,
-        )
-      ).data,
-  });
+  const passportQuery = usePortalUnifiedPassport(activePet, isAuthenticated && tab === 'passport');
 
   const requestPhoneOtpMutation = useMutation({
     mutationFn: () =>
@@ -236,10 +243,37 @@ export function PortalAuthenticatedDashboard() {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Badge tone="forest">{dash.summary.pets_count} Anabul</Badge>
-          <Badge tone="ok">{dash.summary.linked_clinics_count} Klinik Terhubung</Badge>
-          <Badge tone="warn">{dash.summary.unread_chat_count} Chat Belum Dibaca</Badge>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <div className="flex flex-wrap gap-2">
+            <Badge tone="forest">{dash.summary.pets_count} Anabul</Badge>
+            <Badge tone="ok">{dash.summary.linked_clinics_count} Klinik Terhubung</Badge>
+            <Badge tone="warn">{dash.summary.unread_chat_count} Chat Belum Dibaca</Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              iconLeft={<QrCode className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => {
+                setQrInitialPetId(null);
+                setQrDrawerOpen(true);
+              }}
+            >
+              QR Check-In Klinik
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => {
+                setEditingPet(null);
+                setPetDrawerOpen(true);
+              }}
+            >
+              + Tambah Anabul
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -264,6 +298,7 @@ export function PortalAuthenticatedDashboard() {
 
       {tab === 'overview' && (
         <div className="space-y-4">
+          <PortalMergeSuggestionsBanner suggestions={mergeSuggestionsQuery.data ?? []} />
           <PortalMembershipCardsSection cards={membershipCardsQuery.data ?? []} />
           <div className="flex flex-col gap-4 rounded-xl border border-forest-700/20 bg-gradient-to-r from-forest-50/75 via-paper/80 to-amber-50/45 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-start gap-3">
@@ -406,29 +441,42 @@ export function PortalAuthenticatedDashboard() {
                 )}
               </div>
             </Panel>
-            <Panel title="Anabul Terdaftar">
-              {(petsQuery.data ?? []).length === 0 ? (
-                <p className="text-sm text-ink-soft">
-                  Belum ada anabul tertaut. Gunakan formulir tautkan nomor HP di samping.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {(petsQuery.data ?? []).map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between rounded-lg border border-line bg-paper/40 px-3 py-2 text-sm"
-                    >
-                      <div>
-                        <p className="font-semibold text-ink">{p.name}</p>
-                        <p className="text-xs text-ink-soft">
-                          {p.species_name} · {p.organization_name}
-                        </p>
-                      </div>
-                      <Badge tone="forest">{p.vaccinations_count} Vaksin</Badge>
-                    </div>
-                  ))}
-                </div>
-              )}
+            <Panel
+              title="Anabul Terdaftar"
+              actions={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  iconLeft={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => {
+                    setEditingPet(null);
+                    setPetDrawerOpen(true);
+                  }}
+                >
+                  Tambah
+                </Button>
+              }
+            >
+              <PortalUnifiedPetsCardsList
+                pets={unifiedPets}
+                onOpenPassport={(petId) => {
+                  setSelectedPetId(petId);
+                  setTab('passport');
+                }}
+                onEditPersonalPet={(pet) => {
+                  setEditingPet(pet);
+                  setPetDrawerOpen(true);
+                }}
+                onCreatePersonalPet={() => {
+                  setEditingPet(null);
+                  setPetDrawerOpen(true);
+                }}
+                onOpenCheckinQr={(userPetId) => {
+                  setQrInitialPetId(userPetId ?? null);
+                  setQrDrawerOpen(true);
+                }}
+              />
             </Panel>
           </div>
           <CalendarSyncPanel audience="pet_parent" returnPath="/portal" />
@@ -436,95 +484,27 @@ export function PortalAuthenticatedDashboard() {
       )}
 
       {tab === 'passport' && (
-        <div className="space-y-4">
-          {(petsQuery.data ?? []).length === 0 ? (
-            <EmptyState
-              icon={<FileCheck2 className="h-5 w-5" aria-hidden="true" />}
-              title="Buku Vaksin Digital belum terisi"
-              description="Tautkan nomor telepon Anda dengan klinik hewan agar kartu vaksinasi anabul muncul otomatis."
-            />
-          ) : (
-            <>
-              <div className="max-w-xs">
-                <Select
-                  value={activePetId}
-                  placeholder="Pilih anabul…"
-                  options={(petsQuery.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
-                  onChange={(e) => setSelectedPetId(e.target.value)}
-                />
-              </div>
-              {passportQuery.data && (
-                <div className="space-y-4">
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <Panel
-                      title={`Health Passport · ${passportQuery.data.pet.name}`}
-                      description={`Kode Paspor: ${passportQuery.data.passport_code}`}
-                    >
-                      {passportQuery.data.vaccinations.length === 0 ? (
-                        <p className="text-sm text-ink-soft">Belum ada catatan vaksinasi.</p>
-                      ) : (
-                        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                          {passportQuery.data.vaccinations.map((v) => (
-                            <div
-                              key={v.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-paper/40 p-3 text-xs"
-                            >
-                              <div>
-                                <p className="font-semibold text-ink">{v.vaccine_name}</p>
-                                <p className="text-ink-soft">
-                                  Tanggal: {formatDateTime(v.administered_at)} · Booster:{' '}
-                                  {v.next_due_date ?? '—'}
-                                </p>
-                              </div>
-                              {v.next_due_date && (
-                                <a
-                                  href={buildGoogleCalendarUrl({
-                                    title: `Booster Vaksin ${v.vaccine_name}: ${passportQuery.data.pet.name}`,
-                                    startsAt: v.next_due_date,
-                                    allDay: true,
-                                    details: `Pengingat jadwal booster vaksin ${v.vaccine_name} untuk anabul ${passportQuery.data.pet.name} (Pawsnora).`,
-                                  })}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-forest-300 bg-white px-2.5 text-[11px] font-medium text-forest-800 hover:bg-forest-50"
-                                >
-                                  <CalendarPlus className="h-3 w-3" aria-hidden="true" />
-                                  <span>+ Google Calendar</span>
-                                </a>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </Panel>
-                    <Panel title="Alergi & Riwayat Berat Badan">
-                      <div className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
-                        {passportQuery.data.allergies.map((a) => (
-                          <Badge key={a.id} tone="danger">
-                            Alergi: {a.allergen_name} ({formatEnumLabel(a.severity)})
-                          </Badge>
-                        ))}
-                        {passportQuery.data.weight_history.map((w) => (
-                          <div
-                            key={w.id}
-                            className="flex justify-between rounded-lg border border-line px-3 py-2"
-                          >
-                            <span>{formatDateTime(w.measured_at)}</span>
-                            <span className="font-mono font-semibold">{w.weight_kg} kg</span>
-                          </div>
-                        ))}
-                      </div>
-                    </Panel>
-                  </div>
-                  <PortalPrescriptionsSection
-                    prescriptions={passportQuery.data.prescriptions ?? []}
-                  />
-                  <PortalVisitSummariesSection encounters={passportQuery.data.encounters ?? []} />
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        <PortalPassportTabContent
+          pets={unifiedPets}
+          activePet={activePet}
+          activePetId={activePetId}
+          onSelectPetId={setSelectedPetId}
+          passport={passportQuery.data}
+          passportLoading={passportQuery.isLoading}
+          mergeSuggestions={mergeSuggestionsQuery.data ?? []}
+          onCreatePersonalPet={() => {
+            setEditingPet(null);
+            setPetDrawerOpen(true);
+          }}
+          onEditPersonalPet={(pet) => {
+            setEditingPet(pet);
+            setPetDrawerOpen(true);
+          }}
+          onOpenCheckinQr={(userPetId) => {
+            setQrInitialPetId(userPetId ?? null);
+            setQrDrawerOpen(true);
+          }}
+        />
       )}
 
       {tab === 'orders' && <PortalOrdersBookingsTab enabled={isAuthenticated} />}
@@ -534,9 +514,28 @@ export function PortalAuthenticatedDashboard() {
         <PortalArticlesTab
           enabled={isAuthenticated}
           emailVerified={Boolean(dash.profile.email_verified_at)}
-          pets={petsQuery.data ?? []}
+          pets={unifiedPets}
         />
       )}
+
+      <PortalPersonalPetDrawer
+        open={petDrawerOpen}
+        onClose={() => {
+          setPetDrawerOpen(false);
+          setEditingPet(null);
+        }}
+        editingPet={editingPet}
+        onSaved={(saved) => {
+          setSelectedPetId(saved.id);
+        }}
+      />
+
+      <PortalCheckinQrDrawer
+        open={qrDrawerOpen}
+        onClose={() => setQrDrawerOpen(false)}
+        pets={unifiedPets}
+        initialSelectedUserPetId={qrInitialPetId}
+      />
     </section>
   );
 }

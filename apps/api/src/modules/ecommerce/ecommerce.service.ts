@@ -17,6 +17,7 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { decryptAesGcm } from '../../common/security/crypto.util';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
 import { requireOrgBranchContext } from '../../common/utils/context.util';
+import { normalizeIndonesianPhone } from '../../common/utils/phone-normalize.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
@@ -107,6 +108,8 @@ import {
   COUNT_PUBLIC_BRANCH_PRODUCTS_SQL,
   COUNT_STOREFRONT_ORDERS_SQL,
   CONVERT_ONLINE_BOOKING_INSERT_GROOMING_BOOKING_SQL,
+  CONVERT_ONLINE_BOOKING_LINK_CUSTOMER_PORTAL_USER_SQL,
+  CONVERT_ONLINE_BOOKING_LINK_PET_USER_PET_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENTS_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_APPOINTMENT_SERVICES_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_CUSTOMERS_SQL,
@@ -118,6 +121,8 @@ import {
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SERVICES_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_2_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_SQL,
+  ECOMMERCE_FIND_VERIFIED_PORTAL_USERS_SQL,
+  VERIFY_ACTIVE_USER_PET_SQL,
   CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_UPDATE_PUBLIC_BOOKING_REQUESTS_SQL,
   CONVERT_ONLINE_BOOKING_UPDATE_GROOMING_SQL,
   CREATE_PUBLIC_STOREFRONT_ORDER_SELECT_PRODUCT_VARIANTS_SQL,
@@ -719,6 +724,17 @@ export class EcommerceService {
           depositValue: Number(profile.booking_deposit_value ?? 0),
         });
 
+        let validUserPetId: string | null = null;
+        if (dto.user_pet_id) {
+          const upRes = await client.query<{ id: string; owner_user_id: string }>(
+            VERIFY_ACTIVE_USER_PET_SQL,
+            [dto.user_pet_id],
+          );
+          if (upRes.rows[0]) {
+            validUserPetId = upRes.rows[0].id;
+          }
+        }
+
         const res = await client.query<Record<string, unknown>>(INSERT_PUBLIC_BOOKING_SQL, [
           profile.organization_id,
           profile.branch_id,
@@ -737,6 +753,7 @@ export class EcommerceService {
           discountAmount,
           depositRequiredAmount,
           depositStatus,
+          validUserPetId,
         ]);
         const row = res.rows[0];
         if (!row) {
@@ -4227,13 +4244,30 @@ export class EcommerceService {
         });
       }
 
-      // 1. Cari atau buat Customer berdasarkan nomor telepon
+      // 1. Cari atau buat Customer berdasarkan nomor telepon (+ auto-link verified portal_user_id)
       const custPhone = String(booking.customer_phone).trim();
-      const existingCust = await client.query<CreatePublicStorefrontOrderQueryRow4>(
+      const custPhoneNormalized = normalizeIndonesianPhone(custPhone);
+      const custEmail = booking.customer_email
+        ? String(booking.customer_email).trim().toLowerCase()
+        : null;
+
+      let matchedPortalUserId: string | null = null;
+      if (custEmail || custPhoneNormalized) {
+        const verifiedUsers = await client.query<{ id: string }>(
+          ECOMMERCE_FIND_VERIFIED_PORTAL_USERS_SQL,
+          [custEmail, custPhoneNormalized],
+        );
+        if (verifiedUsers.rows.length === 1) {
+          matchedPortalUserId = verifiedUsers.rows[0]!.id;
+        }
+      }
+
+      const existingCust = await client.query<{ id: string; portal_user_id: string | null }>(
         CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_CUSTOMERS_SQL,
-        [orgId, custPhone],
+        [orgId, custPhone, custPhoneNormalized],
       );
       let customerId = existingCust.rows[0]?.id;
+      let customerPortalUserId = existingCust.rows[0]?.portal_user_id ?? null;
       if (!customerId) {
         const custCode = `CUS-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
         const createdCust = await client.query<CreatePublicStorefrontOrderQueryRow4>(
@@ -4243,13 +4277,34 @@ export class EcommerceService {
             custCode,
             String(booking.customer_name),
             custPhone,
-            booking.customer_email ? String(booking.customer_email) : null,
+            custEmail,
+            matchedPortalUserId,
           ],
         );
         customerId = createdCust.rows[0]!.id;
+        customerPortalUserId = matchedPortalUserId;
+      } else if (!customerPortalUserId && matchedPortalUserId) {
+        await client.query(CONVERT_ONLINE_BOOKING_LINK_CUSTOMER_PORTAL_USER_SQL, [
+          orgId,
+          customerId,
+          matchedPortalUserId,
+        ]);
+        customerPortalUserId = matchedPortalUserId;
       }
 
-      // 2. Cari spesies & buat/temukan Pet + PetOwner
+      // 2. Cari spesies & buat/temukan Pet + PetOwner (+ link user_pet_id bila valid)
+      let validBookingUserPetId: string | null = null;
+      if (booking.user_pet_id) {
+        const upRes = await client.query<{ id: string; owner_user_id: string }>(
+          VERIFY_ACTIVE_USER_PET_SQL,
+          [String(booking.user_pet_id)],
+        );
+        const up = upRes.rows[0];
+        if (up && (!customerPortalUserId || customerPortalUserId === up.owner_user_id)) {
+          validBookingUserPetId = up.id;
+        }
+      }
+
       const speciesRes = await client.query<CreatePublicStorefrontOrderQueryRow4>(
         CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_SPECIES_SQL,
         [String(booking.species_label)],
@@ -4269,21 +4324,27 @@ export class EcommerceService {
         });
       }
 
-      const existingPet = await client.query<CreatePublicStorefrontOrderQueryRow4>(
+      const existingPet = await client.query<{ id: string; user_pet_id: string | null }>(
         CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_PETS_SQL,
-        [orgId, customerId, String(booking.pet_name)],
+        [orgId, customerId, String(booking.pet_name), validBookingUserPetId],
       );
       let petId = existingPet.rows[0]?.id;
       if (!petId) {
         const createdPet = await client.query<CreatePublicStorefrontOrderQueryRow4>(
           CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PETS_SQL,
-          [orgId, speciesId, String(booking.pet_name)],
+          [orgId, speciesId, String(booking.pet_name), validBookingUserPetId],
         );
         petId = createdPet.rows[0]!.id;
         await client.query(CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_INSERT_PET_OWNERS_SQL, [
           orgId,
           petId,
           customerId,
+        ]);
+      } else if (validBookingUserPetId && !existingPet.rows[0]?.user_pet_id) {
+        await client.query(CONVERT_ONLINE_BOOKING_LINK_PET_USER_PET_SQL, [
+          orgId,
+          petId,
+          validBookingUserPetId,
         ]);
       }
 
@@ -5654,6 +5715,7 @@ export class EcommerceService {
       customer_email: row.customer_email ? String(row.customer_email) : null,
       pet_name: String(row.pet_name),
       species_label: String(row.species_label),
+      user_pet_id: row.user_pet_id ? String(row.user_pet_id) : null,
       requested_start_at: new Date(String(row.requested_start_at)).toISOString(),
       notes: row.notes ? String(row.notes) : null,
       voucher_code: row.voucher_code ? String(row.voucher_code) : null,
@@ -5854,7 +5916,7 @@ export class EcommerceService {
     const custRes = custPhone
       ? await client.query<{ id: string }>(
           CONVERT_ONLINE_BOOKING_TO_APPOINTMENT_SELECT_CUSTOMERS_SQL,
-          [params.orgId, custPhone],
+          [params.orgId, custPhone, normalizeIndonesianPhone(custPhone)],
         )
       : { rows: [] as Array<{ id: string }> };
     const customerId = custRes.rows[0]?.id ?? null;

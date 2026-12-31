@@ -1,3 +1,9 @@
+import type {
+  LinkedClinicPetRef,
+  PortalPetGender,
+  PortalPetSource,
+} from '@/lib/portal-pets.types';
+
 export interface PortalEncounterDiagnosisItem {
   code: string;
   display_name: string;
@@ -186,10 +192,24 @@ export interface PortalPetSummaryItem {
   id: string;
   name: string;
   species_name: string;
+  species_code?: string | null;
+  species_label?: string | null;
   breed_name: string | null;
   organization_name: string;
   latest_weight_kg: string | null;
   vaccinations_count: number;
+  source?: PortalPetSource;
+  user_pet_id?: string | null;
+  primary_clinic_pet_id?: string | null;
+  linked_clinics?: LinkedClinicPetRef[];
+  photo_url?: string | null;
+  allergies_note?: string | null;
+  temperament_note?: string | null;
+  gender?: PortalPetGender | string | null;
+  is_neutered?: boolean | null;
+  birth_date?: string | null;
+  color?: string | null;
+  microchip_no?: string | null;
 }
 
 export interface PortalGroomingLiveItem {

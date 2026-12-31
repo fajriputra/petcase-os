@@ -12,10 +12,16 @@ import {
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
 import { sha256Hex } from '../../common/security/crypto.util';
+import { normalizeIndonesianPhone } from '../../common/utils/phone-normalize.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { EcommerceService } from '../ecommerce/ecommerce.service';
+import {
+  PortalPersonalPetsService,
+  type ClinicPetSummaryRow,
+} from './portal-personal-pets.service';
+import type { PortalLinkedClinicPetRef } from './portal-personal-pets.types';
 import type { CreatePortalReviewDto, LinkPhoneDto, RequestPhoneLinkOtpDto } from './portal.dto';
 import {
   PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
@@ -111,6 +117,7 @@ export class PortalService {
     private readonly ecommerce: EcommerceService,
     private readonly cache: AuthCacheService,
     private readonly config: AppConfigService,
+    private readonly personalPets: PortalPersonalPetsService,
   ) {}
 
   async getDashboard(auth: AuthContext): Promise<PortalDashboardView> {
@@ -131,7 +138,8 @@ export class PortalService {
       },
     );
 
-    const pets = await this.loadPetsForLinkedClinics(linkedClinics);
+    const clinicPets = await this.loadPetsForLinkedClinics(linkedClinics);
+    const pets = await this.personalPets.buildUnifiedPetSummaries(profile.id, clinicPets);
     const { items: allBookings } = await this.listBookingsForProfile(profile);
     const { items: allOrders } = await this.listOrdersForProfile(profile);
     const allPosSales = await this.loadPosSalesForLinkedClinics(linkedClinics);
@@ -167,7 +175,9 @@ export class PortalService {
     dto: RequestPhoneLinkOtpDto,
     correlationId?: string,
   ): Promise<PortalPhoneOtpRequestResult> {
-    const normalizedPhone = dto.phone.trim();
+    const rawPhone = dto.phone.trim();
+    const canonicalPhone = normalizeIndonesianPhone(rawPhone);
+    const otpPhoneKey = canonicalPhone ?? rawPhone;
     const profile = await this.loadUserProfile(auth.userId);
     if (!profile.email_verified_at) {
       throw new DomainException({
@@ -180,7 +190,7 @@ export class PortalService {
 
     const otherOwner = await this.prisma.queryGlobal<{ id: string }>(
       PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
-      [normalizedPhone, auth.userId],
+      [canonicalPhone, rawPhone, auth.userId],
     );
     if (otherOwner.rows[0]) {
       throw new DomainException({
@@ -191,10 +201,10 @@ export class PortalService {
     }
 
     const otpCode = String(crypto.randomInt(100_000, 1_000_000));
-    const otpHash = sha256Hex(`${auth.userId}:${normalizedPhone}:${otpCode}`);
+    const otpHash = sha256Hex(`${auth.userId}:${otpPhoneKey}:${otpCode}`);
     const otpKey = `portal:phone-otp:${auth.userId}`;
     const record: PortalPhoneOtpRecord = {
-      phone: normalizedPhone,
+      phone: otpPhoneKey,
       otpHash,
       attempts: 0,
       expiresAt: Date.now() + PHONE_OTP_TTL_SECONDS * 1000,
@@ -214,7 +224,7 @@ export class PortalService {
     const isTestOnly = this.config.get('NODE_ENV') === 'test';
     return {
       sent: true,
-      phone: normalizedPhone,
+      phone: rawPhone,
       expires_in_seconds: PHONE_OTP_TTL_SECONDS,
       ...(isTestOnly ? { dev_otp_code: otpCode } : {}),
     };
@@ -225,7 +235,9 @@ export class PortalService {
     dto: LinkPhoneDto,
     correlationId?: string,
   ): Promise<PortalLinkPhoneResult> {
-    const normalizedPhone = dto.phone.trim();
+    const rawPhone = dto.phone.trim();
+    const canonicalPhone = normalizeIndonesianPhone(rawPhone);
+    const otpPhoneKey = canonicalPhone ?? rawPhone;
     const profile = await this.loadUserProfile(auth.userId);
     if (!profile.email_verified_at) {
       throw new DomainException({
@@ -238,7 +250,7 @@ export class PortalService {
 
     const otherOwner = await this.prisma.queryGlobal<{ id: string }>(
       PORTAL_CHECK_PHONE_OWNED_BY_OTHER_USER_SQL,
-      [normalizedPhone, auth.userId],
+      [canonicalPhone, rawPhone, auth.userId],
     );
     if (otherOwner.rows[0]) {
       throw new DomainException({
@@ -271,11 +283,11 @@ export class PortalService {
 
       const expectedBuf = Buffer.from(record.otpHash, 'hex');
       const actualBuf = Buffer.from(
-        sha256Hex(`${auth.userId}:${normalizedPhone}:${otpCode}`),
+        sha256Hex(`${auth.userId}:${otpPhoneKey}:${otpCode}`),
         'hex',
       );
       const isMatch =
-        record.phone === normalizedPhone &&
+        record.phone === otpPhoneKey &&
         expectedBuf.length === actualBuf.length &&
         crypto.timingSafeEqual(expectedBuf, actualBuf);
 
@@ -305,24 +317,26 @@ export class PortalService {
       phoneVerified = true;
       await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_VERIFIED_SQL, [
         auth.userId,
-        normalizedPhone,
+        rawPhone,
       ]);
     } else {
-      await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, normalizedPhone]);
+      await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, rawPhone]);
     }
 
     const { newlyLinkedIds, totalLinked } = await this.prisma.withPortalUserTransaction(
       {
         userId: auth.userId,
         email: profile.email,
-        phone: phoneVerified ? normalizedPhone : null,
+        phone: phoneVerified ? otpPhoneKey : null,
       },
       async (client) => {
         const updated = await client.query<LinkPhoneQueryRow>(
           phoneVerified
             ? PORTAL_LINK_CUSTOMERS_BY_PHONE_SQL
             : PORTAL_LINK_CUSTOMERS_BY_PHONE_AND_EMAIL_SQL,
-          [auth.userId, normalizedPhone, profile.email],
+          phoneVerified
+            ? [auth.userId, rawPhone, profile.email, canonicalPhone]
+            : [auth.userId, profile.email],
         );
         const countRes = await client.query<LinkPhoneQueryRow2>(PORTAL_COUNT_LINKED_CUSTOMERS_SQL, [
           auth.userId,
@@ -349,7 +363,7 @@ export class PortalService {
     });
 
     return {
-      phone: normalizedPhone,
+      phone: rawPhone,
       phone_verified: phoneVerified,
       newly_linked_count: newlyLinkedIds.length,
       total_linked_customers: totalLinked,
@@ -363,7 +377,8 @@ export class PortalService {
   ): Promise<PortalPetSummaryView[] | EnvelopedPayload<PortalPetSummaryView[]>> {
     const profile = await this.loadUserProfile(auth.userId);
     const linkedClinics = await this.loadLinkedClinics(profile);
-    const allPets = await this.loadPetsForLinkedClinics(linkedClinics);
+    const clinicPets = await this.loadPetsForLinkedClinics(linkedClinics);
+    const allPets = await this.personalPets.buildUnifiedPetSummaries(profile.id, clinicPets);
     const pag = parsePaginationQuery(query.page, query.page_size, {
       defaultPageSize: 10,
       maxPageSize: 50,
@@ -378,10 +393,16 @@ export class PortalService {
   async getPetHealthPassport(auth: AuthContext, petId: string): Promise<PortalHealthPassportView> {
     const profile = await this.loadUserProfile(auth.userId);
     const linkedClinics = await this.loadLinkedClinics(profile);
+
+    // 1. Jika petId adalah profil anabul pribadi (user_pets.id) milik user -> bangun Unified Passport lintas-klinik
+    if (await this.personalPets.hasOwnedPersonalPet(profile.id, petId)) {
+      return this.personalPets.buildUnifiedPassportForUserPet(profile, linkedClinics, petId);
+    }
+
     const groups = this.groupByOrganization(linkedClinics);
 
     for (const group of groups) {
-      const passport = await this.prisma.withTenantTransaction(
+      const match = await this.prisma.withTenantTransaction(
         group.organizationId,
         async (client) => {
           const petRes = await client.query<Record<string, unknown>>(
@@ -391,6 +412,15 @@ export class PortalService {
           const petRow = petRes.rows[0];
           if (!petRow) {
             return null;
+          }
+
+          // Bila rekam klinik ini tertaut ke user_pet aktif milik user, delegasikan ke Unified Passport
+          if (
+            petRow.user_pet_id &&
+            petRow.active_user_pet_owner_id &&
+            String(petRow.active_user_pet_owner_id) === profile.id
+          ) {
+            return { linkedUserPetId: String(petRow.user_pet_id) } as const;
           }
 
           const [branchRes, vacRes, weightRes, allergyRes, encRes, rxRes] = await Promise.all([
@@ -465,16 +495,33 @@ export class PortalService {
           }
 
           const latestWeight = weightRes.rows[0];
+          const primaryBranchName = branchRes.rows[0]?.name ?? null;
+          const singleClinicRef: PortalLinkedClinicPetRef = {
+            organization_id: group.organizationId,
+            organization_name: group.organizationName,
+            organization_slug: group.organizationSlug,
+            pet_id: String(petRow.id),
+            clinic_pet_id: String(petRow.id),
+            customer_id: String(petRow.customer_id),
+            clinic_pet_name: String(petRow.name),
+            primary_branch_name: primaryBranchName,
+            species_code: String(petRow.species_code),
+            species_name: String(petRow.species_name),
+            breed_name: petRow.breed_name ? String(petRow.breed_name) : null,
+            microchip_no: petRow.microchip_no ? String(petRow.microchip_no) : null,
+          };
+
           const petSummary: PortalPetSummaryView = {
             id: String(petRow.id),
             organization_id: group.organizationId,
             organization_name: group.organizationName,
             organization_slug: group.organizationSlug,
-            primary_branch_name: branchRes.rows[0]?.name ?? null,
+            primary_branch_name: primaryBranchName,
             customer_id: String(petRow.customer_id),
             name: String(petRow.name),
             species_code: String(petRow.species_code),
             species_name: String(petRow.species_name),
+            species_label: String(petRow.species_name),
             breed_name: petRow.breed_name ? String(petRow.breed_name) : null,
             gender: String(petRow.gender),
             is_neutered: petRow.is_neutered == null ? null : Boolean(petRow.is_neutered),
@@ -489,79 +536,117 @@ export class PortalService {
               : null,
             active_allergies_count: allergyRes.rows.length,
             vaccinations_count: vacRes.rows.length,
+            source: 'CLINIC_LINKED',
+            user_pet_id: null,
+            primary_clinic_pet_id: String(petRow.id),
+            linked_clinics: [singleClinicRef],
+            photo_url: null,
+            allergies_note: null,
+            temperament_note: null,
           };
 
           const passportCode = `PCO-VP-${String(petRow.id).slice(0, 8).toUpperCase()}`;
 
           return {
-            passport_code: passportCode,
-            generated_at: new Date().toISOString(),
-            pet: petSummary,
-            vaccinations: vacRes.rows.map((v) => ({
-              id: String(v.id),
-              vaccine_name: String(v.vaccine_name),
-              manufacturer: v.manufacturer ? String(v.manufacturer) : null,
-              batch_number: v.batch_number ? String(v.batch_number) : null,
-              dose_description: v.dose_description ? String(v.dose_description) : null,
-              administered_at: new Date(String(v.administered_at)).toISOString(),
-              next_due_date: v.next_due_date
-                ? new Date(String(v.next_due_date)).toISOString().slice(0, 10)
-                : null,
-              branch_name: v.branch_name ? String(v.branch_name) : null,
-              administered_by_name: v.administered_by_name ? String(v.administered_by_name) : null,
-              provenance: String(v.provenance),
-              notes: v.notes ? String(v.notes) : null,
-            })),
-            weight_history: weightRes.rows.map((w) => ({
-              id: String(w.id),
-              encounter_id: w.encounter_id ? String(w.encounter_id) : null,
-              weight_kg: String(w.weight_kg),
-              provenance: String(w.provenance),
-              measured_at: new Date(String(w.measured_at)).toISOString(),
-            })),
-            allergies: allergyRes.rows.map((a) => ({
-              id: String(a.id),
-              allergen_name: String(a.allergen_name),
-              allergen_category: a.allergen_category ? String(a.allergen_category) : null,
-              reaction: a.reaction ? String(a.reaction) : null,
-              severity: String(a.severity),
-              provenance: String(a.provenance),
-              notes: a.notes ? String(a.notes) : null,
-            })),
-            encounters: encRes.rows.map((e) => ({
-              id: String(e.id),
-              organization_slug: group.organizationSlug,
-              branch_code: e.branch_code ? String(e.branch_code) : null,
-              branch_name: e.branch_name ? String(e.branch_name) : null,
-              occurred_at: new Date(String(e.occurred_at)).toISOString(),
-              status: String(e.status),
-              chief_complaint: e.chief_complaint ? String(e.chief_complaint) : null,
-              assessment: e.assessment ? String(e.assessment) : null,
-              plan: e.plan ? String(e.plan) : null,
-              finalized_at: e.finalized_at ? new Date(String(e.finalized_at)).toISOString() : null,
-              attending_vet_name: e.attending_vet_name ? String(e.attending_vet_name) : null,
-              diagnoses: diagByEncounter.get(String(e.id)) ?? [],
-            })),
-            prescriptions: rxRes.rows.map((rx) => ({
-              id: String(rx.id),
-              encounter_id: String(rx.encounter_id),
-              branch_name: rx.branch_name ? String(rx.branch_name) : null,
-              prescribed_by_name: rx.prescribed_by_name ? String(rx.prescribed_by_name) : null,
-              status: String(rx.status),
-              authorized_at: rx.authorized_at
-                ? new Date(String(rx.authorized_at)).toISOString()
-                : null,
-              expires_at: rx.expires_at ? new Date(String(rx.expires_at)).toISOString() : null,
-              notes: rx.notes ? String(rx.notes) : null,
-              created_at: new Date(String(rx.created_at)).toISOString(),
-              items: rxItemsByRx.get(String(rx.id)) ?? [],
-            })),
-          } satisfies PortalHealthPassportView;
+            passport: {
+              passport_code: passportCode,
+              generated_at: new Date().toISOString(),
+              pet: petSummary,
+              personal_pet: null,
+              linked_clinics: [singleClinicRef],
+              vaccinations: vacRes.rows.map((v) => ({
+                id: String(v.id),
+                vaccine_name: String(v.vaccine_name),
+                manufacturer: v.manufacturer ? String(v.manufacturer) : null,
+                batch_number: v.batch_number ? String(v.batch_number) : null,
+                dose_description: v.dose_description ? String(v.dose_description) : null,
+                administered_at: new Date(String(v.administered_at)).toISOString(),
+                next_due_date: v.next_due_date
+                  ? new Date(String(v.next_due_date)).toISOString().slice(0, 10)
+                  : null,
+                branch_name: v.branch_name ? String(v.branch_name) : null,
+                administered_by_name: v.administered_by_name ? String(v.administered_by_name) : null,
+                provenance: String(v.provenance),
+                notes: v.notes ? String(v.notes) : null,
+                source: 'CLINIC_VERIFIED' as const,
+                is_official_certificate_eligible: true,
+                record_kind: 'VACCINE' as const,
+                clinic_name: group.organizationName,
+                clinic_or_vet_note: null,
+                organization_id: group.organizationId,
+                book_photo_url: null,
+              })),
+              weight_history: weightRes.rows.map((w) => ({
+                id: String(w.id),
+                encounter_id: w.encounter_id ? String(w.encounter_id) : null,
+                weight_kg: String(w.weight_kg),
+                provenance: String(w.provenance),
+                measured_at: new Date(String(w.measured_at)).toISOString(),
+                source: 'CLINIC_VERIFIED' as const,
+                clinic_name: group.organizationName,
+                organization_id: group.organizationId,
+                note: null,
+              })),
+              allergies: allergyRes.rows.map((a) => ({
+                id: String(a.id),
+                allergen_name: String(a.allergen_name),
+                allergen_category: a.allergen_category ? String(a.allergen_category) : null,
+                reaction: a.reaction ? String(a.reaction) : null,
+                severity: String(a.severity),
+                provenance: String(a.provenance),
+                notes: a.notes ? String(a.notes) : null,
+                source: 'CLINIC_VERIFIED' as const,
+                clinic_name: group.organizationName,
+                organization_id: group.organizationId,
+              })),
+              encounters: encRes.rows.map((e) => ({
+                id: String(e.id),
+                organization_id: group.organizationId,
+                organization_slug: group.organizationSlug,
+                clinic_name: group.organizationName,
+                branch_code: e.branch_code ? String(e.branch_code) : null,
+                branch_name: e.branch_name ? String(e.branch_name) : null,
+                occurred_at: new Date(String(e.occurred_at)).toISOString(),
+                status: String(e.status),
+                chief_complaint: e.chief_complaint ? String(e.chief_complaint) : null,
+                assessment: e.assessment ? String(e.assessment) : null,
+                plan: e.plan ? String(e.plan) : null,
+                finalized_at: e.finalized_at ? new Date(String(e.finalized_at)).toISOString() : null,
+                attending_vet_name: e.attending_vet_name ? String(e.attending_vet_name) : null,
+                diagnoses: diagByEncounter.get(String(e.id)) ?? [],
+              })),
+              prescriptions: rxRes.rows.map((rx) => ({
+                id: String(rx.id),
+                organization_id: group.organizationId,
+                clinic_name: group.organizationName,
+                encounter_id: String(rx.encounter_id),
+                branch_name: rx.branch_name ? String(rx.branch_name) : null,
+                prescribed_by_name: rx.prescribed_by_name ? String(rx.prescribed_by_name) : null,
+                status: String(rx.status),
+                authorized_at: rx.authorized_at
+                  ? new Date(String(rx.authorized_at)).toISOString()
+                  : null,
+                expires_at: rx.expires_at ? new Date(String(rx.expires_at)).toISOString() : null,
+                notes: rx.notes ? String(rx.notes) : null,
+                created_at: new Date(String(rx.created_at)).toISOString(),
+                items: rxItemsByRx.get(String(rx.id)) ?? [],
+              })),
+            } satisfies PortalHealthPassportView,
+          } as const;
         },
       );
 
-      if (passport) {
-        return passport;
+      if (match && 'linkedUserPetId' in match && match.linkedUserPetId) {
+        if (await this.personalPets.hasOwnedPersonalPet(profile.id, match.linkedUserPetId)) {
+          return this.personalPets.buildUnifiedPassportForUserPet(
+            profile,
+            linkedClinics,
+            match.linkedUserPetId,
+          );
+        }
+      }
+      if (match && 'passport' in match && match.passport) {
+        return match.passport;
       }
     }
 
@@ -970,7 +1055,9 @@ export class PortalService {
     return {
       userId: profile.id,
       email: profile.email_verified_at ? profile.email : null,
-      phone: profile.phone_verified_at ? profile.phone : null,
+      phone: profile.phone_verified_at
+        ? (normalizeIndonesianPhone(profile.phone) ?? profile.phone)
+        : null,
     };
   }
 
@@ -1018,9 +1105,9 @@ export class PortalService {
 
   private async loadPetsForLinkedClinics(
     linkedClinics: PortalLinkedClinicView[],
-  ): Promise<PortalPetSummaryView[]> {
+  ): Promise<ClinicPetSummaryRow[]> {
     const groups = this.groupByOrganization(linkedClinics);
-    const pets: PortalPetSummaryView[] = [];
+    const pets: ClinicPetSummaryRow[] = [];
 
     for (const group of groups) {
       const orgPets = await this.prisma.withTenantTransaction(
@@ -1041,6 +1128,7 @@ export class PortalService {
             (row) =>
               ({
                 id: String(row.id),
+                user_pet_id: row.user_pet_id ? String(row.user_pet_id) : null,
                 organization_id: group.organizationId,
                 organization_name: group.organizationName,
                 organization_slug: group.organizationSlug,
@@ -1063,7 +1151,7 @@ export class PortalService {
                   : null,
                 active_allergies_count: Number(row.active_allergies_count ?? 0),
                 vaccinations_count: Number(row.vaccinations_count ?? 0),
-              }) satisfies PortalPetSummaryView,
+              }) satisfies ClinicPetSummaryRow,
           );
         },
       );

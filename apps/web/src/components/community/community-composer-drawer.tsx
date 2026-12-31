@@ -25,7 +25,7 @@ import {
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { apiRequest, describeApiError } from '@/lib/api-client';
+import { apiRequest, describeApiError, hasBrowserSessionHint } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { extractList } from '@/lib/extract-list';
 import { readFileAsDataUrl, resolveApiMediaUrl } from '@/lib/media-url';
@@ -148,15 +148,15 @@ export function CommunityComposerDrawer({
     queryFn: async () => (await apiRequest<CommunityIdentitiesResponse>('/community/me/identities')).data,
   });
 
-  // Fetch user's portal pets (best-effort; non-portal users may simply get empty list)
+  // Fetch user's unified portal pets (personal + clinic-linked; zero 401 calls for guests)
   const portalPetsQuery = useQuery<CommunityPortalPetOption[]>({
     queryKey: ['portal', 'me', 'pets', 'community-tag'],
-    enabled: open && !isEditMode,
+    enabled: open && !isEditMode && hasBrowserSessionHint(),
     retry: false,
     staleTime: 2 * 60_000,
     queryFn: async () => {
       try {
-        const res = await apiRequest<unknown>('/portal/me/pets?page=1&page_size=20');
+        const res = await apiRequest<unknown>('/portal/me/pets?page=1&page_size=50');
         return extractList<CommunityPortalPetOption>(res.data);
       } catch {
         return [];
@@ -415,10 +415,11 @@ export function CommunityComposerDrawer({
       const picked = portalPets.find((p) => p.id === selectedPortalPetId);
       if (picked) {
         petTagPayload = {
-          pet_id: picked.id,
+          pet_id: picked.primary_clinic_pet_id ?? picked.user_pet_id ?? picked.id,
           name: picked.name,
-          species: picked.species_name,
+          species: picked.species_label ?? picked.species_name,
           breed: picked.breed_name || undefined,
+          photo_url: picked.photo_url || undefined,
         };
       }
     } else if (petTagMode === 'manual' && manualPetName.trim()) {
@@ -1075,6 +1076,13 @@ export function CommunityComposerDrawer({
                 <div className="flex flex-wrap gap-2">
                   {portalPets.map((pet) => {
                     const active = selectedPortalPetId === pet.id;
+                    const petSpecies = pet.species_label ?? pet.species_name;
+                    const sourceBadge =
+                      pet.source === 'PERSONAL_ONLY'
+                        ? 'Profil Pribadi'
+                        : pet.source === 'UNIFIED'
+                          ? 'Terpadu'
+                          : null;
                     return (
                       <button
                         key={pet.id}
@@ -1090,8 +1098,9 @@ export function CommunityComposerDrawer({
                         <span>🐾</span>
                         <span>{pet.name}</span>
                         <span className="font-normal text-ink-mute">
-                          · {pet.species_name}
+                          · {petSpecies}
                           {pet.breed_name ? ` ${pet.breed_name}` : ''}
+                          {sourceBadge ? ` · ${sourceBadge}` : ''}
                         </span>
                       </button>
                     );

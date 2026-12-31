@@ -273,13 +273,15 @@ Jika Anda berbelanja atau melakukan booking sebagai tamu (tanpa akun), cukup buk
 
 ---
 
-### 7.3 Menautkan Nomor HP dengan Verifikasi OTP 6 Digit
-Pernah membawa anabul ke klinik, salon grooming, atau petshop mitra Pawsnora secara langsung sebelum membuat akun? Anda **tidak perlu memasukkan ulang data anabul dari awal**!
-1. Setelah masuk ke **Portal Anabul** (`/portal`), buka tab pertama **Ringkasan & Tautkan HP**.
-2. Masukkan **Nomor HP / WhatsApp** yang biasa Anda daftarkan di klinik/petshop, lalu klik **Kirim Kode OTP**.
-3. Masukkan **kode OTP 6 digit** yang dikirimkan untuk membuktikan bahwa nomor tersebut benar milik Anda, lalu klik **Tautkan Nomor HP**.
-4. **Mengapa verifikasi OTP 6 digit penting?** Langkah ini melindungi privasi catatan kesehatan anabul dan poin member Anda agar tidak bisa diklaim oleh orang lain yang sekadar mengetahui nomor HP Anda.
-5. Begitu terverifikasi (ditandai lencana **Nomor Terverifikasi**), seluruh **profil anabul, buku vaksin, kartu member QR, poin loyalitas, serta riwayat kunjungan & belanja kasir** dari klinik/petshop mitra langsung terhubung otomatis!
+### 7.3 Sinkronisasi Otomatis Akun Klinik & Menautkan Nomor HP (OTP 6 Digit)
+Pernah membawa anabul ke klinik, salon grooming, atau petshop mitra Pawsnora secara langsung sebelum membuat akun? Anda **tidak perlu memasukkan ulang riwayat kunjungan dari awal**!
+- **Sinkronisasi Otomatis lewat Email:** Begitu Anda mendaftar menggunakan email yang sama dengan yang pernah dicatat klinik lalu menyelesaikan **verifikasi email** (atau masuk dengan Google), sistem otomatis menautkan seluruh riwayat anabul, buku vaksin, poin member, dan nota cabang Anda secara permanen.
+- **Menautkan Nomor HP (Bila Klinik Hanya Mencatat Nomor HP):**
+  1. Setelah masuk ke **Portal Anabul** (`/portal`), buka tab pertama **Ringkasan & Tautkan HP**.
+  2. Masukkan **Nomor HP / WhatsApp** yang biasa Anda daftarkan di klinik/petshop (format `0812...`, `62812...`, maupun `+62812...` otomatis diselaraskan), lalu klik **Kirim Kode OTP**.
+  3. Masukkan **kode OTP 6 digit** yang dikirimkan untuk membuktikan bahwa nomor tersebut benar milik Anda, lalu klik **Tautkan Nomor HP**.
+  4. **Mengapa verifikasi OTP 6 digit penting?** Langkah ini melindungi privasi catatan kesehatan anabul dan poin member Anda agar tidak bisa diklaim oleh orang lain yang sekadar mengetahui nomor HP Anda.
+  5. Begitu terverifikasi (ditandai lencana **Nomor Terverifikasi**), seluruh **profil anabul, buku vaksin, kartu member QR, poin loyalitas, serta riwayat kunjungan & belanja kasir** dari klinik/petshop mitra langsung terhubung otomatis!
 
 ---
 
@@ -290,8 +292,11 @@ Di situs web (`/portal`), seluruh fitur tersusun rapi dalam **6 tab navigasi**; 
 1. **Profil & Kartu Member QR *(Tab: Ringkasan & Tautkan HP)*:**
    - Menampilkan kartu keanggotaan digital Anda dari setiap klinik/petshop mitra lengkap dengan **kode QR Member**, **tingkatan member** (*Bronze*, *Silver*, *Gold*, *Platinum*), dan **jumlah poin aktif**.
    - Saat berbelanja langsung di cabang fisik, cukup **tunjukkan QR Member** ini kepada petugas cabang untuk langsung menikmati diskon tier dan menambah poin belanja.
-2. **Paspor Kesehatan & Buku Vaksin Digital *(Tab: Buku Vaksin & Kunjungan Dokter)*:**
-   - Pilih nama anabul Anda untuk melihat catatan kesehatan lengkap: tren berat badan, daftar alergi & kondisi kronis, riwayat kunjungan dokter, resep obat, serta **Buku Vaksin Digital** lengkap dengan **tanggal jadwal vaksin booster berikutnya** (beserta tombol 1-klik simpan ke kalender).
+2. **Profil Anabul Mandiri, Paspor Kesehatan Lintas Klinik & QR Check-In Klinik *(Tab: Buku Vaksin & Kunjungan Dokter / Tab Anabul Mobile)*:**
+   - **Tambah & Kelola Anabul Sendiri (`+ Tambah Anabul`):** Belum pernah datang ke klinik mitra atau baru mengadopsi anabul baru? Anda dapat langsung menambahkan profil anabul pribadi sendiri (foto, nama, spesies & ras, kelamin, steril, tanggal lahir, warna, berat awal, mikrochip, alergi, & karakter) di Portal Web maupun Aplikasi Mobile — langsung siap dipakai 1-klik saat **Booking Online 24/7** dan **Tag Anabul di Komunitas**!
+   - **Catat Berat & Vaksin / Perawatan Mandiri Berlabel Jelas:** Di dalam Paspor Kesehatan anabul pribadi, Anda bisa menambahkan **Catatan Berat Mandiri** serta **Catatan Vaksin, Obat Cacing, Obat Kutu, atau Perawatan Rutin Mandiri** (bahkan melampirkan foto buku vaksin kertas lama Anda) agar tetap mendapat pengingat booster. Semua catatan yang Anda input sendiri selalu ditandai **`Catatan Mandiri · Belum Diverifikasi Klinik`** *(arsip pribadi untuk pengingat, bukan sertifikat vaksin resmi klinik)*, terpisah jelas dari catatan dokter yang bertanda **`✓ Terverifikasi Klinik`** (yang selalu terjaga keasliannya).
+   - **Gabungkan Profil 1-Klik (*Smart Merge*):** Jika anabul yang sudah Anda buat sendiri di HP kemudian didaftarkan juga oleh suatu klinik, cukup ketuk **Gabungkan Profil** agar keduanya menyatu menjadi **1 kartu & 1 Paspor Kesehatan Lintas Klinik** tanpa duplikasi.
+   - **Daftar Cepat Tanpa Antre Ketik Manual lewat `QR Check-In Klinik` (`PCO-CHK-...`):** Saat datang *walk-in* ke klinik atau petshop mitra Pawsnora mana pun, ketuk tombol **`QR Check-In Klinik`** (Web) atau **`QR Check-In`** (Mobile) untuk menampilkan kode QR sementara yang berlaku **10 menit**. Tunjukkan ke resepsionis agar data Anda & anabul langsung terisi dalam 5 detik! Demi privasi UU PDP, secara bawaan klinik hanya menerima data identitas dasar Anda; Anda bisa menyalakan toggle opsional ***"Bagikan ringkasan vaksin & alergi lintas klinik"*** bila ingin membantu dokter mengetahui riwayat vaksin/alergi anabul dari klinik sebelumnya (catatan SOAP, diagnosis, resep, dan biaya klinik lain **tidak pernah** dibagikan).
 3. **Riwayat Aktivitas Lengkap *(Tab: Pesanan, Booking & Nota Cabang)*:**
    - Menyimpan 3 jenis transaksi sekaligus di satu tempat:
      - **Pesanan Toko Online** (`ORD-...`, lengkap dengan pelacakan kurir & bukti bayar).

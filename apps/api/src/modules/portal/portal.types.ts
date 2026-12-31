@@ -1,4 +1,10 @@
 import type { PrincipalType } from '../../common/auth/auth.types';
+import type {
+  PersonalPetCareKind,
+  PortalLinkedClinicPetRef,
+  PortalPersonalPetView,
+  PortalPetSource,
+} from './portal-personal-pets.types';
 
 export interface PortalUserProfile {
   id: string;
@@ -165,6 +171,7 @@ export interface PortalPetSummaryView {
   name: string;
   species_code: string;
   species_name: string;
+  species_label?: string;
   breed_name: string | null;
   gender: string;
   is_neutered: boolean | null;
@@ -175,6 +182,15 @@ export interface PortalPetSummaryView {
   latest_weight_measured_at: string | null;
   active_allergies_count: number;
   vaccinations_count: number;
+  source?: PortalPetSource;
+  user_pet_id?: string | null;
+  primary_clinic_pet_id?: string | null;
+  linked_clinics?: PortalLinkedClinicPetRef[];
+  photo_url?: string | null;
+  allergies_note?: string | null;
+  temperament_note?: string | null;
+  self_weight_logs_count?: number;
+  self_vaccine_logs_count?: number;
 }
 
 export interface PortalMembershipCardView {
@@ -205,6 +221,8 @@ export interface PortalPrescriptionItemView {
 
 export interface PortalPrescriptionView {
   id: string;
+  organization_id?: string;
+  clinic_name?: string;
   encounter_id: string;
   branch_name: string | null;
   prescribed_by_name: string | null;
@@ -225,6 +243,8 @@ export interface PortalHealthPassportView {
   passport_code: string;
   generated_at: string;
   pet: PortalPetSummaryView;
+  personal_pet?: PortalPersonalPetView | null;
+  linked_clinics?: PortalLinkedClinicPetRef[];
   vaccinations: Array<{
     id: string;
     vaccine_name: string;
@@ -237,6 +257,13 @@ export interface PortalHealthPassportView {
     administered_by_name: string | null;
     provenance: string;
     notes: string | null;
+    source?: 'CLINIC_VERIFIED' | 'SELF_RECORDED';
+    is_official_certificate_eligible?: boolean;
+    record_kind?: PersonalPetCareKind;
+    clinic_name?: string | null;
+    clinic_or_vet_note?: string | null;
+    organization_id?: string | null;
+    book_photo_url?: string | null;
   }>;
   weight_history: Array<{
     id: string;
@@ -244,6 +271,11 @@ export interface PortalHealthPassportView {
     weight_kg: string;
     provenance: string;
     measured_at: string;
+    source?: 'CLINIC_VERIFIED' | 'SELF_RECORDED';
+    clinic_name?: string | null;
+    clinic_or_vet_note?: string | null;
+    organization_id?: string | null;
+    note?: string | null;
   }>;
   allergies: Array<{
     id: string;
@@ -253,10 +285,15 @@ export interface PortalHealthPassportView {
     severity: string;
     provenance: string;
     notes: string | null;
+    source?: 'CLINIC_VERIFIED';
+    clinic_name?: string;
+    organization_id?: string;
   }>;
   encounters: Array<{
     id: string;
+    organization_id?: string;
     organization_slug: string;
+    clinic_name?: string;
     branch_code: string | null;
     branch_name: string | null;
     occurred_at: string;

@@ -8,6 +8,7 @@ import {
   type EnvelopedPayload,
 } from '../../common/http/pagination.util';
 import { DocumentSequenceService } from '../../common/sequences/document-sequence.service';
+import { normalizeIndonesianPhone } from '../../common/utils/phone-normalize.util';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CUSTOMER_CODE_PREFIX, CUSTOMER_DOC_TYPE } from './customers.constants';
@@ -34,6 +35,7 @@ import type {
 } from './customers.types';
 import {
   CREATE_INSERT_CUSTOMERS_SQL,
+  FIND_VERIFIED_PORTAL_USERS_BY_CONTACT_SQL,
   GET_BY_ID_SELECT_CUSTOMERS_SQL,
   GET_BY_ID_SELECT_CUSTOMER_ADDRESSES_SQL,
   GET_BY_ID_SELECT_CUSTOMER_CONTACTS_SQL,
@@ -253,13 +255,29 @@ export class CustomersService {
         prefix: CUSTOMER_CODE_PREFIX,
       });
 
+      const cleanEmail = dto.email ? dto.email.trim().toLowerCase() : null;
+      const cleanPhone = dto.phone ? dto.phone.trim() : null;
+      const normalizedPhone = normalizeIndonesianPhone(cleanPhone);
+
+      let matchedPortalUserId: string | null = null;
+      if (cleanEmail || normalizedPhone) {
+        const matchedUsers = await client.query<{ id: string }>(
+          FIND_VERIFIED_PORTAL_USERS_BY_CONTACT_SQL,
+          [cleanEmail, normalizedPhone],
+        );
+        if (matchedUsers.rows.length === 1) {
+          matchedPortalUserId = matchedUsers.rows[0]!.id;
+        }
+      }
+
       const res = await client.query<CustomerDbRow>(CREATE_INSERT_CUSTOMERS_SQL, [
         orgId,
         seq.formattedCode,
         dto.full_name.trim(),
-        dto.email ? dto.email.trim().toLowerCase() : null,
-        dto.phone ? dto.phone.trim() : null,
+        cleanEmail,
+        cleanPhone,
         dto.notes ? dto.notes.trim() : null,
+        matchedPortalUserId,
       ]);
 
       const created = res.rows[0]!;

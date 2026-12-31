@@ -158,6 +158,7 @@ export interface HandleGoogleOAuthCallbackQueryRow {
   email: string;
   full_name: string;
   phone: string | null;
+  phone_verified_at: Date | null;
   principal_type: PrincipalType;
   is_active: boolean;
 }
@@ -177,6 +178,7 @@ export interface VerifyEmailUserRow {
   email: string;
   full_name: string;
   phone: string | null;
+  phone_verified_at: Date | null;
   principal_type: PrincipalType;
   is_active: boolean;
 }

@@ -251,9 +251,14 @@ Seluruh pekerjaan front-office berada di grup menu **Resepsionis & Pendaftaran**
 
 ### 3.1 Pelanggan (`/org/[slug]/customers`)
 
-1. **Tambah Pelanggan Baru:** Klik **Pelanggan baru** → isi nama lengkap, nomor HP/WhatsApp, email, alamat, dan **Wilayah Indonesia Berjenjang** → klik **Simpan**.
-2. **Ubah Data Pelanggan:** Cari pelanggan lewat kotak pencarian (nama/telepon/email) → klik **Ubah** untuk memperbarui kontak atau alamat.
-3. **Anonimisasi UU PDP:** Apabila pemilik hewan meminta hak penghapusan data pribadi sesuai UU Pelindungan Data Pribadi, buka detail/edit pelanggan (memerlukan izin privasi) → klik **Anonimisasi UU PDP**. Data identitas pribadi (nama, telepon, email, alamat) disamarkan permanen, sementara catatan keuangan, pajak, dan arsip rekam medis tetap utuh sesuai kewajiban hukum.
+1. **Tambah Pelanggan Baru & Sinkronisasi Otomatis Akun Pawrent:** Klik **Pelanggan baru** → isi nama lengkap, nomor HP/WhatsApp (format `08...`, `62...`, atau `+62...` otomatis dinormalisasi seragam), email, alamat, dan **Wilayah Indonesia Berjenjang** → klik **Simpan**. Jika email atau nomor HP yang diisi sudah dimiliki oleh akun Pemilik Anabul Pawsnora yang terverifikasi, profil pelanggan ini **otomatis terhubung permanen** ke Portal Anabul mereka (tanpa membuat akun baru secara sepihak).
+2. **Pendaftaran *Walk-In* 5 Detik lewat `Pindai QR Pawrent`:** Di bagian atas halaman **Pelanggan**, **Pasien Hewan**, maupun **Antrean Cabang**, tersedia tombol **`Pindai QR Pawrent`**:
+   - Minta pemilik anabul menunjukkan **QR Check-In Klinik (`PCO-CHK-...`)** dari HP-nya (berlaku 10 menit demi privasi).
+   - Pindai langsung memakai **Scanner Barcode/QR USB** cabang, kamera perangkat, atau ketik kodenya secara manual → data pemilik & daftar anabulnya langsung tampil otomatis tanpa mengetik ulang!
+   - Jika pemilik menyalakan opsi persetujuan privasi (*opt-in*) di HP-nya, dokter/staf juga dapat melihat **ringkasan alergi & vaksin lintas klinik** (hanya baca; catatan SOAP, diagnosis, resep, dan tagihan klinik lain tetap rahasia terisolasi).
+   - Centang anabul yang berkunjung (dan centang **Langsung masukkan ke Antrean Cabang hari ini** bila perlu) → klik **Daftarkan & Check-In**. Pelanggan, pasien hewan, tautan akun Portal (nol duplikasi), serta tiket antrean langsung terbuat dalam 1 klik!
+3. **Ubah Data Pelanggan:** Cari pelanggan lewat kotak pencarian (nama/telepon/email) → klik **Ubah** untuk memperbarui kontak atau alamat.
+4. **Anonimisasi UU PDP:** Apabila pemilik hewan meminta hak penghapusan data pribadi sesuai UU Pelindungan Data Pribadi, buka detail/edit pelanggan (memerlukan izin privasi) → klik **Anonimisasi UU PDP**. Data identitas pribadi (nama, telepon, email, alamat) disamarkan permanen, sementara catatan keuangan, pajak, dan arsip rekam medis tetap utuh sesuai kewajiban hukum.
 
 ### 3.2 Pasien Hewan 360 (`/org/[slug]/patients`)
 

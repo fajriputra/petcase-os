@@ -21,13 +21,24 @@ export const GET_BY_ID_SELECT_CUSTOMER_ADDRESSES_SQL = `
   ORDER BY is_primary DESC, created_at ASC
 `;
 
+export const FIND_VERIFIED_PORTAL_USERS_BY_CONTACT_SQL = `
+  SELECT id
+  FROM users
+  WHERE is_active = true
+    AND (
+      ($1::text IS NOT NULL AND email_verified_at IS NOT NULL AND LOWER(email) = LOWER($1::text))
+      OR ($2::text IS NOT NULL AND phone_verified_at IS NOT NULL AND phone_normalized = $2::text)
+    )
+  LIMIT 2
+`;
+
 export const CREATE_INSERT_CUSTOMERS_SQL = `
   INSERT INTO customers (
-    id, organization_id, code, full_name, email, phone, notes,
+    id, organization_id, portal_user_id, code, full_name, email, phone, notes,
     is_active, is_pseudonymized, loyalty_points_balance, created_at, updated_at
   )
   VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, $5, $6,
+    gen_random_uuid(), $1, $7::uuid, $2, $3, $4, $5, $6,
     true, false, 0, NOW(), NOW()
   )
   RETURNING id, organization_id, code, full_name, email, phone, notes,

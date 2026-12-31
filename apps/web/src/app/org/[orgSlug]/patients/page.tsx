@@ -13,8 +13,13 @@ export default function PatientsPage() {
       permission="patient.read"
       description="Daftar pasien hewan lintas cabang dengan indikator alergi aktif dan berat terakhir."
     >
-      {({ org, can }) => (
-        <PatientsPageContent orgId={org.organization_id} orgSlug={params.orgSlug} can={can} />
+      {({ org, activeBranchId, can }) => (
+        <PatientsPageContent
+          orgId={org.organization_id}
+          orgSlug={params.orgSlug}
+          branchId={activeBranchId}
+          can={can}
+        />
       )}
     </WorkspaceShell>
   );

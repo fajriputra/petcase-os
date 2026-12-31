@@ -2,10 +2,11 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, PawPrint, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, PawPrint, Pencil, Plus, QrCode, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { DataTable } from '@/components/data-table';
+import { ClinicQrCheckinDrawer } from '@/components/patients/clinic-qr-checkin-drawer';
 import { PetCreateForm } from '@/components/patients/pet-create-form';
 import { PetEditDrawer } from '@/components/patients/pet-edit-drawer';
 import { PET_GENDER_LABELS } from '@/components/patients/patients.constants';
@@ -27,10 +28,12 @@ import { toast } from '@/stores/toast.store';
 export function PatientsPageContent({
   orgId,
   orgSlug,
+  branchId,
   can,
 }: {
   orgId: string;
   orgSlug: string;
+  branchId?: string;
   can: (p: string) => boolean;
 }) {
   const queryClient = useQueryClient();
@@ -39,10 +42,12 @@ export function PatientsPageContent({
   const [speciesId, setSpeciesId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [qrCheckinOpen, setQrCheckinOpen] = useState(false);
   const [editingPet, setEditingPet] = useState<PetSummaryItem | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PetSummaryItem | null>(null);
   const isMobile = useIsMobile();
   const canManage = can('patient.manage');
+  const canScanQr = canManage || can('customer.manage');
   const filterKey = `${debouncedSearch.trim()}|${speciesId}`;
   const pagination = useServerPagination(10, filterKey);
 
@@ -232,14 +237,28 @@ export function PatientsPageContent({
           </Select>
         </div>
 
-        {canManage && (
-          <Button
-            type="button"
-            iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => setCreateOpen(true)}
-          >
-            Tambah Pasien
-          </Button>
+        {(canManage || canScanQr) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canScanQr && (
+              <Button
+                type="button"
+                variant="secondary"
+                iconLeft={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setQrCheckinOpen(true)}
+              >
+                Pindai QR Pawrent
+              </Button>
+            )}
+            {canManage && (
+              <Button
+                type="button"
+                iconLeft={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setCreateOpen(true)}
+              >
+                Tambah Pasien
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -322,6 +341,13 @@ export function PatientsPageContent({
         onClose={() => setEditingPet(null)}
         orgId={orgId}
         pet={editingPet}
+      />
+
+      <ClinicQrCheckinDrawer
+        open={qrCheckinOpen}
+        onClose={() => setQrCheckinOpen(false)}
+        orgId={orgId}
+        branchId={branchId}
       />
 
       <ConfirmDialog

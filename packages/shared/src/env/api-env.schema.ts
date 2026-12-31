@@ -104,6 +104,18 @@ export const ApiEnvSchema = z.object({
   // Gateway WA Scan QR (WAHA / Evolution API compatible — otomatis LIVE bila URL terisi)
   WHATSAPP_QR_GATEWAY_URL: optionalUrl,
   WHATSAPP_QR_GATEWAY_API_KEY: optionalNonEmptyString,
+
+  // Asisten AI Klinis & Admin Terkendali (Google Gemini API — opsional)
+  GEMINI_API_KEY: optionalNonEmptyString,
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  GEMINI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(12000),
+
+  // Push Notification Mobile (Expo Push API — opsional; token EAS untuk keamanan tinggi)
+  EXPO_ACCESS_TOKEN: optionalNonEmptyString,
+  EXPO_PUSH_DISABLED: booleanFromEnv.default(false),
+
+  // QR Check-In Walk-In Universal Pemilik Anabul (masa berlaku token QR dalam detik, default 10 menit)
+  QR_CHECKIN_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
 });
 
 export type ApiEnv = z.infer<typeof ApiEnvSchema>;

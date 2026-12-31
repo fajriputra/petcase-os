@@ -267,6 +267,10 @@ export class PublicBookingCreateDto {
   @MaxLength(60)
   species_label!: string;
 
+  @IsOptional()
+  @IsUUID()
+  user_pet_id?: string;
+
   @IsISO8601()
   requested_start_at!: string;
 

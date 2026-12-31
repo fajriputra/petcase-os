@@ -15,8 +15,13 @@ export default function CustomersPage() {
         `Basis data pemilik hewan lintas cabang untuk ${label.toLowerCase()}, dilengkapi kontrol privasi data.`
       }
     >
-      {({ org, can }) => (
-        <CustomersPageContent orgId={org.organization_id} orgSlug={params.orgSlug} can={can} />
+      {({ org, activeBranchId, can }) => (
+        <CustomersPageContent
+          orgId={org.organization_id}
+          orgSlug={params.orgSlug}
+          branchId={activeBranchId}
+          can={can}
+        />
       )}
     </WorkspaceShell>
   );
