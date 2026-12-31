@@ -111,7 +111,7 @@ Pilih 1 perintah sesuai jenis perubahan Anda:
 | **Ada perubahan `schema.prisma` / migrasi DB baru** | `./scripts/deploy-ec2.sh migrate` |
 | **Hanya ubah Backend (`apps/api`)** | `./scripts/deploy-ec2.sh api` |
 | **Hanya ubah Frontend (`apps/web`)** | `./scripts/deploy-ec2.sh web` |
-| **Hanya ubah API key di `.env.prod`** *(Midtrans, Resend, Google, dll.)* | `./scripts/deploy-ec2.sh env` |
+| **Hanya ubah API key di `.env.prod`** *(CoolPay, Resend, Gemini, Expo Push, Google, dll.)* | `./scripts/deploy-ec2.sh env` |
 | **Aktifkan / update Evolution API v2 (WhatsApp Scan QR)** | `./scripts/deploy-ec2.sh whatsapp` |
 | **Isi ulang data demo** | `./scripts/deploy-ec2.sh demo` |
 
@@ -141,6 +141,7 @@ curl -s http://127.0.0.1/api/v1/health/ready
    APP_PUBLIC_URL=https://pawsnora.com
    CORS_ORIGINS=https://pawsnora.com
    NEXT_PUBLIC_API_BASE_URL=https://pawsnora.com/api/v1
+   NEXT_PUBLIC_SITE_URL=https://pawsnora.com
    COOKIE_SECURE=true
    WEBAUTHN_RP_ID=pawsnora.com
    WEBAUTHN_ORIGIN=https://pawsnora.com
