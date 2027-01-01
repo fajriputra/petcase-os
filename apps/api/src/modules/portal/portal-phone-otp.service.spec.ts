@@ -130,4 +130,134 @@ describe('PortalService.requestPhoneLinkOtp (Email & WhatsApp delivery)', () => 
     });
     expect(consumeJson).toHaveBeenCalled();
   });
+
+  it('rejects requestPhoneLinkOtp with 409 CONFLICT when the exact phone is already OTP-verified', async () => {
+    const queryGlobal = jest
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: DEMO_AUTH.userId,
+            email: DEMO_AUTH.email,
+            full_name: 'Ayu Pramesti',
+            phone: '087770121814',
+            principal_type: 'PORTAL_CUSTOMER',
+            email_verified_at: new Date('2026-12-01T00:00:00Z'),
+            phone_verified_at: new Date('2026-12-20T00:00:00Z'),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const service = new PortalService(
+      { queryGlobal } as never,
+      { recordBestEffort: jest.fn() } as never,
+      {} as never,
+      { setJson: jest.fn(), consumeJson: jest.fn(), deleteKey: jest.fn(), getJson: jest.fn() } as never,
+      { get: jest.fn(() => 'production') } as never,
+      {} as never,
+      { sendActionEmail: jest.fn() } as never,
+    );
+
+    await expect(
+      service.requestPhoneLinkOtp(DEMO_AUTH, { phone: '+62 877-7012-1814' }),
+    ).rejects.toMatchObject({
+      status: HttpStatus.CONFLICT,
+      code: 'CONFLICT',
+    });
+  });
+});
+
+describe('PortalService.linkPhone (preserve verified status on re-sync)', () => {
+  it('preserves phone_verified_at without wiping it when re-syncing the same already-verified phone without OTP', async () => {
+    const queryGlobal = jest
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: DEMO_AUTH.userId,
+            email: DEMO_AUTH.email,
+            full_name: 'Ayu Pramesti',
+            phone: '087770121814',
+            principal_type: 'PORTAL_CUSTOMER',
+            email_verified_at: new Date('2026-12-01T00:00:00Z'),
+            phone_verified_at: new Date('2026-12-20T00:00:00Z'),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const clientQuery = jest
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'cust-1', organization_id: 'org-1', full_name: 'Ayu' }] })
+      .mockResolvedValueOnce({ rows: [{ cnt: 2 }] });
+
+    const withPortalUserTransaction = jest.fn(async (_ctx, fn) => fn({ query: clientQuery }));
+    const recordBestEffort = jest.fn().mockResolvedValue(undefined);
+
+    const service = new PortalService(
+      { queryGlobal, withPortalUserTransaction } as never,
+      { recordBestEffort } as never,
+      {} as never,
+      { setJson: jest.fn(), consumeJson: jest.fn(), deleteKey: jest.fn(), getJson: jest.fn() } as never,
+      { get: jest.fn(() => 'production') } as never,
+      {} as never,
+      { sendActionEmail: jest.fn() } as never,
+    );
+
+    const result = await service.linkPhone(DEMO_AUTH, { phone: '+6287770121814' });
+
+    expect(result.phone_verified).toBe(true);
+    expect(result.newly_linked_count).toBe(1);
+    expect(result.total_linked_customers).toBe(2);
+    // Must ONLY call SELECT profile + SELECT otherOwner, NEVER UPDATE phone_verified_at = NULL
+    expect(queryGlobal).toHaveBeenCalledTimes(2);
+    expect(withPortalUserTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ phone: '+6287770121814' }),
+      expect.any(Function),
+    );
+  });
+
+  it('resets phone_verified_at to NULL when switching to a different phone number without OTP', async () => {
+    const queryGlobal = jest
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: DEMO_AUTH.userId,
+            email: DEMO_AUTH.email,
+            full_name: 'Ayu Pramesti',
+            phone: '087770121814',
+            principal_type: 'PORTAL_CUSTOMER',
+            email_verified_at: new Date('2026-12-01T00:00:00Z'),
+            phone_verified_at: new Date('2026-12-20T00:00:00Z'),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: DEMO_AUTH.userId }] });
+
+    const clientQuery = jest
+      .fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ cnt: 1 }] });
+
+    const withPortalUserTransaction = jest.fn(async (_ctx, fn) => fn({ query: clientQuery }));
+
+    const service = new PortalService(
+      { queryGlobal, withPortalUserTransaction } as never,
+      { recordBestEffort: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      { setJson: jest.fn(), consumeJson: jest.fn(), deleteKey: jest.fn(), getJson: jest.fn() } as never,
+      { get: jest.fn(() => 'production') } as never,
+      {} as never,
+      { sendActionEmail: jest.fn() } as never,
+    );
+
+    const result = await service.linkPhone(DEMO_AUTH, { phone: '081299998888' });
+
+    expect(result.phone_verified).toBe(false);
+    expect(queryGlobal).toHaveBeenCalledTimes(3);
+    expect(String(queryGlobal.mock.calls[2]?.[0])).toContain('phone_verified_at = NULL');
+  });
 });

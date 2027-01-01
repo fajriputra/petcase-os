@@ -4,11 +4,17 @@ import {
   type ValidationError,
   ValidationPipe,
 } from '@nestjs/common';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseEnvelopeInterceptor } from './common/http/response-envelope.interceptor';
 import { AppConfigService } from './config/app-config.service';
+
+const BITESHIP_WEBHOOK_PATHS = new Set([
+  '/api/v1/webhooks/shipping/biteship',
+  '/api/v1/public/webhooks/shipping/biteship',
+]);
 
 function flattenValidationErrors(
   errors: ValidationError[],
@@ -41,6 +47,36 @@ export function configureApiApp(app: INestApplication): void {
   };
   httpServer.set?.('trust proxy', 1);
   app.use(helmet());
+
+  // Biteship Dashboard dapat mengirim probe registrasi POST dengan Content-Type: application/json
+  // dan body whitespace / "null". Ubah khusus probe kosong tersebut menjadi {} agar tidak gagal 400
+  // di JSON body-parser sebelum mencapai handler (payload non-kosong tetap ditolak normal).
+  app.use(
+    (
+      err: unknown,
+      req: Request & { rawBody?: Buffer },
+      _res: Response,
+      next: NextFunction,
+    ): void => {
+      const parseErr = err as { status?: number; type?: string } | null;
+      if (
+        parseErr &&
+        parseErr.status === 400 &&
+        parseErr.type === 'entity.parse.failed' &&
+        req.method === 'POST' &&
+        BITESHIP_WEBHOOK_PATHS.has(req.path)
+      ) {
+        const trimmedRaw = (req.rawBody ? req.rawBody.toString('utf8') : '').trim();
+        if (trimmedRaw === '' || trimmedRaw === 'null') {
+          req.body = {};
+          req.rawBody = Buffer.from('');
+          next();
+          return;
+        }
+      }
+      next(err);
+    },
+  );
   app.enableCors({
     origin: config.corsOrigins,
     credentials: true,

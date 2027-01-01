@@ -152,6 +152,13 @@ curl -s http://127.0.0.1/api/v1/health/ready
    docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.prod up -d --build web api caddy
    ```
 
+### 4B. URL Webhook Pihak Ketiga (Produksi)
+
+| Integrasi | URL Webhook yang Didaftarkan | Catatan Autentikasi |
+|---|---|---|
+| **CoolPay** *(Dashboard CoolPay → Integrasi → Callback)* | `https://pawsnora.com/api/v1/webhooks/payments/coolpay` | Header `X-CoolPay-Signature: sha256=<hex>` diverifikasi otomatis terhadap `COOLPAY_WEBHOOK_SECRET` |
+| **Biteship** *(Dashboard Biteship → Webhooks)* | `https://pawsnora.com/api/v1/webhooks/shipping/biteship?token=<BITESHIP_WEBHOOK_SECRET>` | Probe registrasi `POST` body kosong membalas `200 OK`; seluruh event `order.status`/`order.waybill_id`/`order.price` diverifikasi ketat via `?token=` (wajib sama dengan `BITESHIP_WEBHOOK_SECRET` di `.env.prod`) |
+
 ---
 
 ## 5. Monitoring, Logs & Backup Database PostgreSQL

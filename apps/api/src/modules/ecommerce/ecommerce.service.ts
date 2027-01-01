@@ -3860,6 +3860,20 @@ export class EcommerceService {
     meta: { rawBody?: Buffer; biteshipSignature?: string },
     queryToken?: string,
   ): Promise<{ status: string; order_number?: string }> {
+    // Biteship Dashboard mengirimkan probe registrasi POST dengan body kosong ("" atau "{}")
+    // tanpa header tanda tangan dan mewajibkan 200 OK agar URL webhook bisa didaftarkan.
+    // Probe kosong tidak membaca/mengubah data apa pun; setiap payload non-kosong tetap
+    // diverifikasi fail-closed via ?token=<BITESHIP_WEBHOOK_SECRET> atau x-biteship-signature (HIGH-10).
+    const trimmedRaw = (meta.rawBody ? meta.rawBody.toString('utf8') : '').trim();
+    const isEmptyPayload =
+      payload == null ||
+      (typeof payload === 'object' &&
+        !Array.isArray(payload) &&
+        Object.keys(payload).length === 0);
+    if (isEmptyPayload && (trimmedRaw === '' || trimmedRaw === '{}')) {
+      return { status: 'WEBHOOK_VERIFIED' };
+    }
+
     const rawBody = meta.rawBody ? meta.rawBody.toString('utf8') : JSON.stringify(payload ?? {});
     if (!this.courierGateway.verifyBiteshipWebhook(rawBody, meta.biteshipSignature, queryToken)) {
       throw new DomainException({
@@ -3867,10 +3881,6 @@ export class EcommerceService {
         code: 'UNAUTHENTICATED',
         message: 'Tanda tangan webhook Biteship tidak valid.',
       });
-    }
-
-    if (!payload || Object.keys(payload).length === 0) {
-      return { status: 'WEBHOOK_VERIFIED' };
     }
 
     const waybillId = payload?.courier_waybill_id?.trim() || '';
@@ -3886,7 +3896,9 @@ export class EcommerceService {
     const mappedStatus: StorefrontOrderStatus | null =
       rawStatus === 'delivered'
         ? 'COMPLETED'
-        : ['picked', 'dropping_off', 'on_hold', 'confirmed', 'allocated'].includes(rawStatus)
+        : ['picked', 'picking_up', 'dropping_off', 'on_hold', 'confirmed', 'allocated'].includes(
+              rawStatus,
+            )
           ? 'SHIPPED'
           : ['cancelled', 'rejected', 'disposed', 'returned'].includes(rawStatus)
             ? 'CANCELLED'

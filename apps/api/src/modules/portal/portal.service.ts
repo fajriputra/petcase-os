@@ -14,7 +14,10 @@ import {
 import { formatEmailDateTime } from '../../common/mail/mail-template.builder';
 import { MailService } from '../../common/mail/mail.service';
 import { sha256Hex } from '../../common/security/crypto.util';
-import { normalizeIndonesianPhone } from '../../common/utils/phone-normalize.util';
+import {
+  normalizeIndonesianPhone,
+  phonesMatchNormalized,
+} from '../../common/utils/phone-normalize.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -202,6 +205,15 @@ export class PortalService {
         status: HttpStatus.CONFLICT,
         code: 'CONFLICT',
         message: 'Nomor telepon tersebut sudah tertaut ke akun pengguna lain.',
+      });
+    }
+
+    if (profile.phone_verified_at && phonesMatchNormalized(profile.phone, rawPhone)) {
+      throw new DomainException({
+        status: HttpStatus.CONFLICT,
+        code: 'CONFLICT',
+        message:
+          'Nomor telepon ini sudah terverifikasi pada akun Anda. Gunakan Sinkronkan Ulang Klinik tanpa perlu kode OTP baru.',
       });
     }
 
@@ -446,7 +458,13 @@ export class PortalService {
         rawPhone,
       ]);
     } else {
-      await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, rawPhone]);
+      const isSameAlreadyVerifiedPhone =
+        Boolean(profile.phone_verified_at) && phonesMatchNormalized(profile.phone, rawPhone);
+      if (isSameAlreadyVerifiedPhone) {
+        phoneVerified = true;
+      } else {
+        await this.prisma.queryGlobal(PORTAL_UPDATE_USER_PHONE_SQL, [auth.userId, rawPhone]);
+      }
     }
 
     const { newlyLinkedIds, totalLinked } = await this.prisma.withPortalUserTransaction(

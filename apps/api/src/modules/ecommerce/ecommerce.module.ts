@@ -10,10 +10,11 @@ import { GeocodingService } from './geocoding.service';
 import { GoogleReviewsSyncService } from './google-reviews-sync.service';
 import { PublicDirectoryController } from './public-directory.controller';
 import { PublicOrderPaymentStreamGuard } from './public-order-payment-stream.guard';
+import { ShippingWebhooksController } from './shipping-webhooks.controller';
 
 @Module({
   imports: [InventoryModule, SubscriptionsModule, FilesModule],
-  controllers: [PublicDirectoryController, EcommerceController],
+  controllers: [PublicDirectoryController, ShippingWebhooksController, EcommerceController],
   providers: [
     EcommerceService,
     BranchShowcaseService,
