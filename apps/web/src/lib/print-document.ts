@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { formatEnumLabel, formatMoney } from './format';
+import { formatDateTime, formatEnumLabel, formatMoney, formatTimeAmPm } from './format';
 import { resolveApiMediaUrl } from './media-url';
 import { getSiteUrl } from './seo';
 
@@ -300,7 +300,7 @@ export function printThermalPosReceipt(receipt: {
         ${receipt.branch_address ? `<p>${escapeHtml(receipt.branch_address)}</p>` : ''}
         ${receipt.branch_phone ? `<p>Telp: ${escapeHtml(receipt.branch_phone)}</p>` : ''}
         <p style="margin-top:4px;">${escapeHtml(receipt.sale_number)}</p>
-        ${receipt.completed_at ? `<p>${escapeHtml(new Date(receipt.completed_at).toLocaleString('id-ID'))}</p>` : ''}
+        ${receipt.completed_at ? `<p>${escapeHtml(formatDateTime(receipt.completed_at))}</p>` : ''}
       </div>
       <div style="margin-bottom:6px;">
         ${receipt.cashier_name ? `<div class="row"><span class="muted">Kasir</span><span>${escapeHtml(receipt.cashier_name)}</span></div>` : ''}
@@ -414,7 +414,7 @@ export function printInvoiceDocument(inv: {
       <div class="box" style="display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;">
         <div>
           <div class="row"><span class="muted">No. Faktur</span><span class="bold" style="font-family:ui-monospace,Menlo,monospace;">${escapeHtml(inv.invoice_number)}</span></div>
-          <div class="row"><span class="muted">Tanggal</span><span class="bold">${escapeHtml(new Date(inv.created_at).toLocaleString('id-ID'))}</span></div>
+          <div class="row"><span class="muted">Tanggal</span><span class="bold">${escapeHtml(formatDateTime(inv.created_at))}</span></div>
           <div class="row"><span class="muted">Status</span><span class="bold">${escapeHtml(formatEnumLabel(inv.status))}</span></div>
         </div>
         <div>
@@ -756,8 +756,8 @@ export function printSubscriptionReceiptDocument(inv: {
           ${inv.tax_registration_no ? `<p class="muted" style="margin:3px 0 0;">NPWP: ${escapeHtml(inv.tax_registration_no)}</p>` : ''}
         </div>
         <div style="text-align:right;">
-          <p class="muted" style="margin:0 0 3px;">Tanggal Terbit: <strong style="color:#14241B;">${escapeHtml(new Date(inv.issued_at).toLocaleString('id-ID'))}</strong></p>
-          ${inv.settled_at ? `<p class="muted" style="margin:2px 0;">Tanggal Lunas: <strong style="color:#14241B;">${escapeHtml(new Date(inv.settled_at).toLocaleString('id-ID'))}</strong></p>` : ''}
+          <p class="muted" style="margin:0 0 3px;">Tanggal Terbit: <strong style="color:#14241B;">${escapeHtml(formatDateTime(inv.issued_at))}</strong></p>
+          ${inv.settled_at ? `<p class="muted" style="margin:2px 0;">Tanggal Lunas: <strong style="color:#14241B;">${escapeHtml(formatDateTime(inv.settled_at))}</strong></p>` : ''}
           <p class="muted" style="margin:2px 0;">Metode: <strong style="color:#14241B;">${escapeHtml(providerLabel)} · ${escapeHtml(methodLabel)}</strong></p>
           <p class="muted" style="margin:2px 0;font-family:ui-monospace,Menlo,monospace;">Ref: ${escapeHtml(inv.payment_reference)}</p>
         </div>
@@ -812,13 +812,11 @@ function formatPrintDate(iso: string | null | undefined, withTime = false): stri
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return withTime
-    ? d.toLocaleString('id-ID', {
+    ? `${d.toLocaleDateString('id-ID', {
         day: 'numeric',
         month: 'long',
         year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+      })}, ${formatTimeAmPm(d)}`
     : d.toLocaleDateString('id-ID', {
         day: 'numeric',
         month: 'long',

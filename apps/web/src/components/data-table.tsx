@@ -181,7 +181,7 @@ export function DataTable<TData>({
                           key={header.id}
                           onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                           className={cn(
-                            'select-none whitespace-nowrap px-5 py-3',
+                            'select-none whitespace-nowrap px-3.5 py-3 xl:px-5',
                             canSort ? 'cursor-pointer hover:text-ink' : '',
                           )}
                         >
@@ -217,7 +217,7 @@ export function DataTable<TData>({
                 {desktopRows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-paper/45">
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-5 py-3.5 align-middle text-ink">
+                      <td key={cell.id} className="px-3.5 py-3.5 align-middle text-ink xl:px-5">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}

@@ -188,7 +188,7 @@ export function WorkspaceShellInner({
   const canSwitchOrg = (orgsQuery.data?.length ?? 0) > 1 || Boolean(user?.can_create_organization);
 
   return (
-    <div className="min-h-screen bg-paper lg:grid lg:h-dvh lg:grid-cols-[272px_minmax(0,1fr)] lg:overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
+    <div className="min-h-screen bg-paper lg:grid lg:h-dvh lg:grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[272px_minmax(0,1fr)] lg:overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
       {menuOpen && (
         <div
           className="fixed inset-0 z-[55] animate-fade-in bg-ink/45 backdrop-blur-[2px] lg:hidden print:hidden"
@@ -235,7 +235,7 @@ export function WorkspaceShellInner({
 
         <main
           className={cn(
-            'mx-auto w-full flex-1 px-3.5 py-4 sm:px-7 sm:py-7 print:max-w-none print:p-0',
+            'mx-auto w-full flex-1 px-4 py-4 sm:px-6 sm:py-7 lg:px-6 xl:px-8 print:max-w-none print:p-0',
             wide ? 'max-w-[1440px]' : 'max-w-6xl',
           )}
         >

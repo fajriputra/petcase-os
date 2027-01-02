@@ -8,6 +8,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, Reservasi, BI, Email OTP & UU PDP', () => {
   let app: INestApplication | undefined;
@@ -28,7 +29,11 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
     createPresignedPutUrl: jest.fn().mockResolvedValue('http://localhost:9000/mock-put'),
     createPresignedGetUrl: jest.fn().mockResolvedValue('http://localhost:9000/mock-get'),
     headObject: jest.fn().mockResolvedValue({ contentLength: 100, contentType: 'image/png' }),
-    readObjectHeadBytes: jest.fn().mockResolvedValue(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
+    readObjectHeadBytes: jest
+      .fn()
+      .mockResolvedValue(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+      ),
     checkHealth: jest.fn().mockResolvedValue({ status: 'up', latency_ms: 1 }),
     onModuleDestroy: jest.fn(),
   };
@@ -49,17 +54,17 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
   async function bootstrapOrg(tag: string) {
     const email = `p2-${tag}-${runSuffix}@test.petcare.local`;
     createdEmails.push(email);
-    const regRes = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const regPool = ownerDbPool();
+    let token: string;
+    try {
+      ({ accessToken: token } = await registerVerifiedBearerUser(httpServer(), regPool, {
         email,
         password: 'TestPassword#2026',
         full_name: `Pemilik ${tag}`,
-        transport: 'BEARER',
-      })
-      .expect(201);
-
-    const token = regRes.body.data.access_token as string;
+      }));
+    } finally {
+      await regPool.end();
+    }
     const slug = `p2-${tag}-${runSuffix}`;
     const orgRes = await request(httpServer())
       .post('/api/v1/organizations')
@@ -178,6 +183,10 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
         await client.query(`DELETE FROM branch_operating_hours WHERE organization_id = $1`, [
           orgId,
         ]);
+        await client.query(`UPDATE branches SET static_qris_file_asset_id = NULL WHERE organization_id = $1`, [
+          orgId,
+        ]);
+        await client.query(`DELETE FROM file_assets WHERE organization_id = $1`, [orgId]);
         await client.query(`DELETE FROM branches WHERE organization_id = $1`, [orgId]);
         await client.query(`DELETE FROM organization_localizations WHERE organization_id = $1`, [
           orgId,
@@ -289,6 +298,30 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
       .expect(201);
 
     // 4. Checkout Publik Toko Online dengan Kurir GoSend (validasi alamat wajib!)
+    // Pasang QRIS Statis cabang lewat API 3-langkah agar metode QRIS_STATIC tersedia untuk kurir pihak ketiga
+    const qrisUpRes = await request(httpServer())
+      .post('/api/v1/files/upload-url')
+      .set(tenantA.headers)
+      .send({
+        owner_resource_type: 'BRANCH',
+        owner_resource_id: tenantA.branchId,
+        original_file_name: 'qris-alpha.png',
+        declared_mime_type: 'image/png',
+        size_bytes: 100,
+      })
+      .expect(201);
+    const qrisFileId = qrisUpRes.body.data.file_asset_id as string;
+    await request(httpServer())
+      .post(`/api/v1/files/${qrisFileId}/confirm`)
+      .set(tenantA.headers)
+      .send({})
+      .expect(200);
+    await request(httpServer())
+      .put(`/api/v1/branches/${tenantA.branchId}/static-qris`)
+      .set(tenantA.headers)
+      .send({ file_asset_id: qrisFileId, merchant_name: 'Klinik Alpha' })
+      .expect(200);
+
     await request(httpServer())
       .post('/api/v1/public/storefront/orders')
       .send({
@@ -298,6 +331,7 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
         customer_phone: '081299990001',
         delivery_method: 'THIRD_PARTY_COURIER',
         courier_provider: 'GOSEND',
+        payment_method: 'QRIS_STATIC',
         items: [{ product_variant_id: variantId, quantity: '2' }],
       })
       .expect(422);
@@ -311,6 +345,7 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
         customer_phone: '081299990001',
         delivery_method: 'THIRD_PARTY_COURIER',
         courier_provider: 'GOSEND',
+        payment_method: 'QRIS_STATIC',
         shipping_address: 'Jl. Kemang Selatan No. 5, Jakarta Selatan',
         items: [{ product_variant_id: variantId, quantity: '2' }],
       })
@@ -330,7 +365,17 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
       true,
     );
 
-    // Kirim pesanan dengan nomor resi -> mengonsumsi reservasi & memotong saldo via ledger
+    // Verifikasi bayar -> kemas -> kirim dengan nomor resi -> mengonsumsi reservasi & memotong saldo via ledger
+    await request(httpServer())
+      .post(`/api/v1/ecommerce/orders/${orderId}/advance-status`)
+      .set(tenantA.headers)
+      .send({ status: 'PAID', description: 'Pembayaran QRIS diverifikasi' })
+      .expect(201);
+    await request(httpServer())
+      .post(`/api/v1/ecommerce/orders/${orderId}/advance-status`)
+      .set(tenantA.headers)
+      .send({ status: 'PACKING', description: 'Sedang dikemas' })
+      .expect(201);
     const shipRes = await request(httpServer())
       .post(`/api/v1/ecommerce/orders/${orderId}/advance-status`)
       .set(tenantA.headers)
@@ -351,6 +396,7 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
     expect(trackRes.body.data.tracking_events.length).toBeGreaterThanOrEqual(2);
 
     // 5. Booking Online Publik 24/7 + Ulasan + Balasan
+    const futureBookingStart = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const bkRes = await request(httpServer())
       .post('/api/v1/public/bookings')
       .send({
@@ -361,7 +407,7 @@ describe('Fase 2 (EP-14 & EP-15) — Direktori Publik, Toko Online/Kurir, Lab, R
         customer_phone: '081233344455',
         pet_name: 'Mochi',
         species_label: 'Kucing Persia',
-        requested_start_at: '2026-12-25T09:00:00.000Z',
+        requested_start_at: futureBookingStart,
       })
       .expect(201);
     const bookingCode = bkRes.body.data.booking_code as string;

@@ -1,4 +1,5 @@
 import type { SelectOption } from '@/components/ui/select.types';
+import { formatHmToAmPm } from '@/lib/format';
 
 export const INTEGRATIONS_TABS = [
   { id: 'credentials', label: 'Kunci Integrasi', permission: 'integration.credential.manage' },
@@ -192,7 +193,7 @@ export const WIB_RUN_HOUR_OPTIONS: readonly SelectOption<string>[] = Array.from(
   { length: 13 },
   (_, idx) => {
     const hour = idx + 8;
-    const label = `${String(hour).padStart(2, '0')}:00 WIB`;
+    const label = `${formatHmToAmPm(`${String(hour).padStart(2, '0')}:00`)} WIB`;
     return { value: String(hour), label };
   },
 );
@@ -201,6 +202,6 @@ export const QUIET_HOUR_OPTIONS: readonly SelectOption<string>[] = Array.from(
   { length: 24 },
   (_, hour) => ({
     value: String(hour),
-    label: `${String(hour).padStart(2, '0')}:00 WIB`,
+    label: `${formatHmToAmPm(`${String(hour).padStart(2, '0')}:00`)} WIB`,
   }),
 );

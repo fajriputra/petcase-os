@@ -28,6 +28,7 @@ import type { MyOrganizationSummary } from '@/components/workspace-shell.types';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { extractList } from '@/lib/extract-list';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { printSurgeryReportA4 } from '@/lib/print-document';
 import { toast } from '@/stores/toast.store';
@@ -394,7 +395,7 @@ export function SurgeryDetailWorkspace({
 
       <Panel
         title={`${s.procedure_name} — ${s.pet_name ?? s.pet_id}`}
-        description={`Jadwal: ${s.scheduled_at ? new Date(s.scheduled_at).toLocaleString('id-ID') : 'Belum dijadwalkan'} · Daftar periksa: ${s.checklists.length} · Persetujuan ditandatangani: ${s.signed_consents_count ?? 0}`}
+        description={`Jadwal: ${s.scheduled_at ? formatDateTime(s.scheduled_at) : 'Belum dijadwalkan'} · Daftar periksa: ${s.checklists.length} · Persetujuan ditandatangani: ${s.signed_consents_count ?? 0}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={meta.tone}>{meta.label}</Badge>

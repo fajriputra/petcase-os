@@ -2016,6 +2016,34 @@ export class ClinicalService {
     return wrapOptionalPagination({ items: result.items }, result.meta);
   }
 
+  private assertValidVaccinationDateRange(
+    administeredAt: Date | string | null | undefined,
+    nextDueDate: Date | string | null | undefined,
+  ): void {
+    if (!administeredAt || !nextDueDate) return;
+    const administeredDateOnly =
+      administeredAt instanceof Date
+        ? administeredAt.toISOString().slice(0, 10)
+        : /^\d{4}-\d{2}-\d{2}/.test(administeredAt.trim())
+          ? administeredAt.trim().slice(0, 10)
+          : formatDateOnly(new Date(administeredAt));
+    const nextDueDateOnly =
+      nextDueDate instanceof Date
+        ? nextDueDate.toISOString().slice(0, 10)
+        : /^\d{4}-\d{2}-\d{2}/.test(nextDueDate.trim())
+          ? nextDueDate.trim().slice(0, 10)
+          : formatDateOnly(new Date(nextDueDate));
+    if (!administeredDateOnly || !nextDueDateOnly) return;
+    if (nextDueDateOnly < administeredDateOnly) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message:
+          'Tanggal jadwal vaksin berikutnya (booster) tidak boleh lebih awal dari tanggal pemberian vaksin.',
+      });
+    }
+  }
+
   async createVaccination(
     auth: AuthContext,
     dto: CreateVaccinationDto,
@@ -2023,6 +2051,10 @@ export class ClinicalService {
   ): Promise<VaccinationCreatedView> {
     const orgId = auth.organizationId as string;
     const branchId = auth.activeBranchId as string;
+
+    if (dto.next_due_date) {
+      this.assertValidVaccinationDateRange(dto.administered_at ?? new Date(), dto.next_due_date);
+    }
 
     const created = await this.prisma.withTenantTransaction(orgId, async (client) => {
       const petRes = await client.query<CreateEncounterQueryRow>(CREATE_ENCOUNTER_SELECT_PETS_SQL, [
@@ -2134,6 +2166,7 @@ export class ClinicalService {
         branch_id: string;
         pet_id: string;
         vaccine_name: string;
+        administered_at: Date;
         next_due_date: Date | null;
       }>(SELECT_VACCINATION_FOR_UPDATE_SQL, [vaccinationId, orgId]);
       const existing = existingRes.rows[0];
@@ -2152,6 +2185,12 @@ export class ClinicalService {
           message: 'Catatan vaksinasi ini milik cabang lain.',
         });
       }
+
+      const effectiveAdministeredAt =
+        dto.administered_at !== undefined ? dto.administered_at : existing.administered_at;
+      const effectiveNextDueDate =
+        dto.next_due_date !== undefined ? dto.next_due_date : existing.next_due_date;
+      this.assertValidVaccinationDateRange(effectiveAdministeredAt, effectiveNextDueDate);
 
       const sets: string[] = ['updated_at = NOW()'];
       const vals: unknown[] = [vaccinationId, orgId, branchId];

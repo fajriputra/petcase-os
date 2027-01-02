@@ -181,6 +181,7 @@ export function PortalSelfVaccineDrawer({
   const [notes, setNotes] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
+  const [nextDueDateError, setNextDueDateError] = useState<string | null>(null);
 
   const createVaccineMutation = useCreatePersonalVaccineLog();
   const uploadPhotoMutation = useUploadPersonalPetPhoto();
@@ -196,6 +197,7 @@ export function PortalSelfVaccineDrawer({
     setNotes('');
     setNameError(null);
     setDateError(null);
+    setNextDueDateError(null);
   }, [open]);
 
   const isBusy = createVaccineMutation.isPending || uploadPhotoMutation.isPending;
@@ -239,6 +241,19 @@ export function PortalSelfVaccineDrawer({
       hasErr = true;
     } else {
       setDateError(null);
+    }
+
+    if (
+      administeredAt.trim() &&
+      nextDueDate.trim() &&
+      nextDueDate.trim().slice(0, 10) < administeredAt.trim().slice(0, 10)
+    ) {
+      setNextDueDateError(
+        'Jadwal booster berikutnya tidak boleh lebih awal dari tanggal pemberian.',
+      );
+      hasErr = true;
+    } else {
+      setNextDueDateError(null);
     }
 
     if (hasErr) return;
@@ -354,6 +369,7 @@ export function PortalSelfVaccineDrawer({
               onChange={(e) => {
                 setAdministeredAt(e.target.value);
                 if (dateError) setDateError(null);
+                if (nextDueDateError) setNextDueDateError(null);
               }}
             />
           </Field>
@@ -362,13 +378,18 @@ export function PortalSelfVaccineDrawer({
             label="Jadwal booster berikutnya (opsional)"
             htmlFor="self-vax-next"
             hint="Isi tanggal agar dapat langsung ditambahkan ke Google Calendar."
+            error={nextDueDateError ?? undefined}
           >
             <Input
               id="self-vax-next"
               type="date"
               min={administeredAt || undefined}
+              invalid={Boolean(nextDueDateError)}
               value={nextDueDate}
-              onChange={(e) => setNextDueDate(e.target.value)}
+              onChange={(e) => {
+                setNextDueDate(e.target.value);
+                if (nextDueDateError) setNextDueDateError(null);
+              }}
             />
           </Field>
         </div>

@@ -26,6 +26,8 @@ export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) 
   const qc = useQueryClient();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingTransfer, setEditingTransfer] = useState<StockTransferItem | null>(null);
+  const [shippingTransfer, setShippingTransfer] = useState<StockTransferItem | null>(null);
+  const [receivingTransfer, setReceivingTransfer] = useState<StockTransferItem | null>(null);
   const [deletingTransfer, setDeletingTransfer] = useState<StockTransferItem | null>(null);
 
   const pagination = useServerPagination(10);
@@ -89,9 +91,13 @@ export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) 
       }),
     onSuccess: () => {
       toast.success('Stok keluar (Transfer Out) berhasil dikirim ke gudang tujuan.');
+      setShippingTransfer(null);
       void qc.invalidateQueries({ queryKey: ['inventory', orgId] });
     },
-    onError: (e) => toast.error(describeApiError(e, 'Gagal mengirim transfer stok.')),
+    onError: (e) => {
+      toast.error(describeApiError(e, 'Gagal mengirim transfer stok.'));
+      setShippingTransfer(null);
+    },
   });
 
   const receiveMut = useMutation({
@@ -104,9 +110,13 @@ export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) 
       }),
     onSuccess: () => {
       toast.success('Stok masuk (Transfer In) berhasil diterima di gudang tujuan.');
+      setReceivingTransfer(null);
       void qc.invalidateQueries({ queryKey: ['inventory', orgId] });
     },
-    onError: (e) => toast.error(describeApiError(e, 'Gagal menerima transfer stok.')),
+    onError: (e) => {
+      toast.error(describeApiError(e, 'Gagal menerima transfer stok.'));
+      setReceivingTransfer(null);
+    },
   });
 
   const deleteMut = useMutation({
@@ -217,10 +227,11 @@ export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) 
                             <Trash2 className="h-3.5 w-3.5 text-danger-600" />
                           </Button>
                           <Button
+                            type="button"
                             size="sm"
-                            loading={shipMut.isPending}
+                            disabled={shipMut.isPending}
                             iconLeft={<Truck className="h-3.5 w-3.5" />}
-                            onClick={() => shipMut.mutate({ id: tr.id, version: tr.version })}
+                            onClick={() => setShippingTransfer(tr)}
                           >
                             Kirim (Transfer Out)
                           </Button>
@@ -228,10 +239,11 @@ export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) 
                       )}
                       {tr.status === 'SHIPPED' && (
                         <Button
+                          type="button"
                           size="sm"
-                          loading={receiveMut.isPending}
+                          disabled={receiveMut.isPending}
                           iconLeft={<CheckCircle2 className="h-3.5 w-3.5" />}
-                          onClick={() => receiveMut.mutate({ id: tr.id, version: tr.version })}
+                          onClick={() => setReceivingTransfer(tr)}
                         >
                           Terima (Transfer In)
                         </Button>
@@ -262,6 +274,59 @@ export function StockTransfersTab({ orgId, canManage }: StockTransfersTabProps) 
         onClose={() => {
           setDrawerOpen(false);
           setEditingTransfer(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(shippingTransfer)}
+        tone="primary"
+        title="Kirim transfer stok (Transfer Out)?"
+        description={
+          shippingTransfer ? (
+            <>
+              Transfer <strong>{shippingTransfer.transfer_number}</strong> dari{' '}
+              <strong>{shippingTransfer.source_warehouse_name}</strong> ke{' '}
+              <strong>{shippingTransfer.destination_warehouse_name}</strong> (
+              {shippingTransfer.lines.length} baris item) akan dikirim dan langsung mengurangi stok
+              gudang asal di buku besar secara permanen.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, kirim stok"
+        loading={shipMut.isPending}
+        onCancel={() => {
+          if (!shipMut.isPending) setShippingTransfer(null);
+        }}
+        onConfirm={() => {
+          if (shippingTransfer) {
+            shipMut.mutate({ id: shippingTransfer.id, version: shippingTransfer.version });
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(receivingTransfer)}
+        tone="primary"
+        title="Terima transfer stok (Transfer In)?"
+        description={
+          receivingTransfer ? (
+            <>
+              Transfer <strong>{receivingTransfer.transfer_number}</strong> dari{' '}
+              <strong>{receivingTransfer.source_warehouse_name}</strong> akan dicatat masuk ke
+              gudang tujuan <strong>{receivingTransfer.destination_warehouse_name}</strong> (
+              {receivingTransfer.lines.length} baris item) dan menambah saldo stok secara permanen.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, terima stok"
+        loading={receiveMut.isPending}
+        onCancel={() => {
+          if (!receiveMut.isPending) setReceivingTransfer(null);
+        }}
+        onConfirm={() => {
+          if (receivingTransfer) {
+            receiveMut.mutate({ id: receivingTransfer.id, version: receivingTransfer.version });
+          }
         }}
       />
 

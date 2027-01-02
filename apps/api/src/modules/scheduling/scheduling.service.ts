@@ -581,7 +581,12 @@ export class SchedulingService {
           RESCHEDULE_APPOINTMENT_SELECT_APPOINTMENT_RESOURCES_SQL,
           [orgId, appointmentId],
         );
-        resourceIds = curRes.rows.map((r) => r.resource_id);
+        resourceIds = [...new Set(curRes.rows.map((r) => r.resource_id))];
+        if (resourceIds.length > 0) {
+          // Kunci baris resources dalam urutan deterministik (ORDER BY id ASC FOR UPDATE)
+          // sebelum menyentuh GiST exclusion constraint agar jadwal ulang paralel bebas deadlock 40P01.
+          await client.query(CREATE_APPOINTMENT_SELECT_RESOURCES_SQL, [orgId, resourceIds]);
+        }
       }
 
       // Nonaktifkan alokasi lama lalu masukkan alokasi baru dalam transaksi atomik

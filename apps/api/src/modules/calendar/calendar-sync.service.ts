@@ -59,12 +59,26 @@ function formatLocation(branchName: string, address?: string | null, city?: stri
   return [branchName, address, city].filter((v): v is string => Boolean(v && v.trim())).join(', ');
 }
 
-function formatLocalDateTime(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('id-ID', {
-    dateStyle: 'full',
-    timeStyle: 'short',
+function formatLocalTimeAmPm(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
     timeZone: normalizeCalendarTimeZone(timeZone),
+  }).formatToParts(date);
+  const hour = parts.find((p) => p.type === 'hour')?.value ?? '12';
+  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  const dayPeriod = (parts.find((p) => p.type === 'dayPeriod')?.value ?? 'AM').toUpperCase();
+  return `${hour}:${minute} ${dayPeriod}`;
+}
+
+function formatLocalDateTime(date: Date, timeZone: string): string {
+  const safeTz = normalizeCalendarTimeZone(timeZone);
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'full',
+    timeZone: safeTz,
   }).format(date);
+  return `${datePart}, ${formatLocalTimeAmPm(date, safeTz)}`;
 }
 
 function formatLocalTimeRange(startsAt: Date, endsAt: Date, timeZone: string, tzLabel: string): string {
@@ -83,10 +97,7 @@ function formatLocalTimeRange(startsAt: Date, endsAt: Date, timeZone: string, tz
   }).format(endsAt);
 
   if (startDay === endDay) {
-    const endTime = new Intl.DateTimeFormat('id-ID', {
-      timeStyle: 'short',
-      timeZone: safeTz,
-    }).format(endsAt);
+    const endTime = formatLocalTimeAmPm(endsAt, safeTz);
     return `${formatLocalDateTime(startsAt, safeTz)} – ${endTime} ${tzLabel}`;
   }
   return `${formatLocalDateTime(startsAt, safeTz)} – ${formatLocalDateTime(endsAt, safeTz)} ${tzLabel}`;

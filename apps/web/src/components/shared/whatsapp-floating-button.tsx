@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { usePublicSiteConfig } from '@/hooks/use-public-site-config';
 import { cn } from '@/lib/cn';
 import { getWebEnv } from '@/lib/env';
@@ -13,16 +14,22 @@ import {
 
 export function WhatsappFloatingButton({ className }: WhatsappFloatingButtonProps) {
   const pathname = usePathname();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const isHidden = shouldHideFloatingWhatsapp(pathname);
   const envWa = getWebEnv().NEXT_PUBLIC_ADMIN_WHATSAPP_NUMBER;
   const hasEnvWa = Boolean(resolveAdminWhatsappDigits(envWa, null));
-  const siteConfig = usePublicSiteConfig(!isHidden && !hasEnvWa);
+  const siteConfig = usePublicSiteConfig(mounted && !isHidden && !hasEnvWa);
 
   if (isHidden) {
     return null;
   }
 
-  const siteWa = siteConfig.data?.site_profile?.support_whatsapp;
+  const siteWa = mounted ? siteConfig.data?.site_profile?.support_whatsapp : undefined;
   const phoneDigits = resolveAdminWhatsappDigits(envWa, siteWa);
 
   if (!phoneDigits) {
@@ -46,7 +53,7 @@ export function WhatsappFloatingButton({ className }: WhatsappFloatingButtonProp
         title="Chat Admin Pawsnora via WhatsApp"
         className="group relative inline-flex items-center gap-2.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
       >
-        <span className="pointer-events-none hidden select-none items-center gap-1.5 rounded-full border border-line bg-white/95 px-3.5 py-2 text-xs font-semibold text-ink shadow-md backdrop-blur-sm transition-all duration-200 group-hover:-translate-x-0.5 group-hover:border-[#25D366]/50 group-hover:text-forest-800 sm:inline-flex">
+        <span className="pointer-events-none hidden select-none items-center gap-1.5 rounded-full border border-line bg-white/95 px-3.5 py-2 text-xs font-semibold text-ink shadow-md backdrop-blur-sm transition-all duration-200 group-hover:-translate-x-0.5 group-hover:border-[#25D366]/50 group-hover:text-forest-800 lg:inline-flex">
           <span className="h-2 w-2 rounded-full bg-[#25D366]" aria-hidden="true" />
           <span>Chat Admin Pawsnora</span>
         </span>

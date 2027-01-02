@@ -21,9 +21,9 @@ export function mapCategoryToQueueServiceType(
  * Mengembalikan tanggal ISO `YYYY-MM-DD` sesuai zona waktu Indonesia Barat (`Asia/Jakarta`),
  * menghindari pergeseran tanggal UTC (`toISOString()`) pada jam 00:00–06:59 WIB.
  */
-export function getLocalIsoDate(date: Date = new Date()): string {
+export function getLocalIsoDate(date: Date = new Date(), timeZone = 'Asia/Jakarta'): string {
   try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(date);
+    return new Intl.DateTimeFormat('en-CA', { timeZone }).format(date);
   } catch {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');

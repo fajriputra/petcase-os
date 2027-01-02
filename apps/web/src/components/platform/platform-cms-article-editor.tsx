@@ -146,7 +146,7 @@ export function PlatformCmsArticleEditor({
         />
       </Field>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Kategori" htmlFor="cms-cat" error={errors.category}>
           <Select
             id="cms-cat"
@@ -316,7 +316,7 @@ export function PlatformCmsArticleEditor({
         </Field>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Nama Dokter / Penulis" htmlFor="cms-auth-name">
           <Input
             id="cms-auth-name"

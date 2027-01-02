@@ -57,8 +57,8 @@ describe('ecommerce-geo.helpers', () => {
       now: new Date('2026-12-25T04:00:00Z'),
     });
     expect(openNow.is_open_now).toBe(true);
-    expect(openNow.open_status_label).toContain('Buka');
-    expect(openNow.open_status_label).toContain('21:00 WIB');
+    expect(openNow.open_status_label).toBe('Buka · Tutup 09:00 PM WIB');
+    expect(openNow.today_hours_label).toBe('08:00 AM – 09:00 PM WIB');
 
     // 15:00 UTC = 22:00 WIB (sudah tutup)
     const closedNow = evaluateBranchOpenStatus({
@@ -72,6 +72,18 @@ describe('ecommerce-geo.helpers', () => {
     });
     expect(closedNow.is_open_now).toBe(false);
     expect(closedNow.open_status_label).toContain('Tutup');
+    expect(closedNow.today_hours_label).toBe('08:00 AM – 09:00 PM WIB');
+
+    // Fallback tanpa rincian jam operasional juga memakai format AM/PM
+    const fallbackOpen = evaluateBranchOpenStatus({
+      is24Hours: false,
+      province: 'Bali',
+      operatingHoursJson: [],
+      now: new Date('2026-12-25T02:00:00Z'), // 10:00 WITA
+    });
+    expect(fallbackOpen.is_open_now).toBe(true);
+    expect(fallbackOpen.open_status_label).toBe('Buka · Tutup 08:00 PM WITA');
+    expect(fallbackOpen.today_hours_label).toBe('08:00 AM – 08:00 PM WITA');
   });
 
   it('mendukung cabang tutup hari libur dan jam melewati tengah malam', () => {
@@ -95,6 +107,8 @@ describe('ecommerce-geo.helpers', () => {
       now: new Date('2026-12-24T18:00:00Z'),
     });
     expect(overnight.is_open_now).toBe(true);
+    expect(overnight.open_status_label).toBe('Buka · Tutup 02:00 AM WIB');
+    expect(overnight.today_hours_label).toBe('06:00 PM – 02:00 AM WIB');
   });
 
   it('menghitung bounding box spasial yang mencakup radius secara simetris', () => {

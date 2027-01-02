@@ -313,7 +313,7 @@ export function CommunityFeedView() {
       </div>
 
       {/* Layout 3-Kolom Responsif */}
-      <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[232px_minmax(0,1fr)_276px]">
+      <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[216px_minmax(0,1fr)] xl:grid-cols-[232px_minmax(0,1fr)_276px]">
         {/* KOLOM KIRI: Menu Linimasa & Profil Saya (Desktop) */}
         <aside className="hidden lg:block">
           <div className="sticky top-20 space-y-4">
@@ -675,8 +675,8 @@ export function CommunityFeedView() {
         </section>
 
         {/* KOLOM KANAN: Trending #Hashtag, Etika Komunitas & Tautan Cepat */}
-        <aside className="space-y-4">
-          <div className="space-y-4 lg:sticky lg:top-20">
+        <aside className="hidden space-y-4 xl:block">
+          <div className="space-y-4 xl:sticky xl:top-20">
             {/* Trending #Hashtag */}
             <div className="rounded-2xl border border-line bg-white p-4 shadow-xs">
               <div className="flex items-center gap-2">

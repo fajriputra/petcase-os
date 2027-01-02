@@ -8,6 +8,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 describe('Milestone M6 — Grooming, Boarding, Rawat Inap, IGD & Bedah 8-Langkah', () => {
   let app: INestApplication | undefined;
@@ -49,17 +50,18 @@ describe('Milestone M6 — Grooming, Boarding, Rawat Inap, IGD & Bedah 8-Langkah
   async function bootstrapOrg(tag: string) {
     const email = `m6-${tag}-${runSuffix}@test.petcare.local`;
     createdEmails.push(email);
-    const regRes = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const pool = ownerDbPool();
+    let accessToken: string;
+    let userId: string;
+    try {
+      ({ accessToken, userId } = await registerVerifiedBearerUser(httpServer(), pool, {
         email,
         password: 'TestPassword#2026',
         full_name: `Dokter ${tag}`,
-        transport: 'BEARER',
-      })
-      .expect(201);
-    const accessToken = regRes.body.data.access_token as string;
-    const userId = regRes.body.data.user.id as string;
+      }));
+    } finally {
+      await pool.end();
+    }
 
     const orgRes = await request(httpServer())
       .post('/api/v1/organizations')

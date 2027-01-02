@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { DomainException } from '../../common/exceptions/domain.exception';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import {
@@ -383,7 +384,15 @@ export class PaymentGatewayAdapterService {
       if (recovered) {
         return mapCoolpayTransactionToChargeResult(input, recovered, chargeContext, apiKey);
       }
-      throw networkErr;
+      this.logger.warn(
+        { err: networkErr instanceof Error ? networkErr.message : String(networkErr), merchantRef },
+        'Koneksi ke CoolPay API gagal saat membuat transaksi',
+      );
+      throw new DomainException({
+        status: HttpStatus.BAD_GATEWAY,
+        code: 'DEPENDENCY_UNAVAILABLE',
+        message: 'Gateway pembayaran CoolPay sedang tidak dapat dihubungi. Silakan coba beberapa saat lagi.',
+      });
     }
 
     if (resp.status >= 500) {
@@ -406,7 +415,11 @@ export class PaymentGatewayAdapterService {
         { status: resp.status, merchantRef, msg: errMsg },
         'CoolPay API menolak permintaan pembuatan transaksi',
       );
-      throw new Error(`CoolPay charge gagal (${resp.status}): ${errMsg}`);
+      throw new DomainException({
+        status: HttpStatus.BAD_GATEWAY,
+        code: 'DEPENDENCY_UNAVAILABLE',
+        message: `Gateway pembayaran CoolPay menolak permintaan (${resp.status}): ${errMsg}`,
+      });
     }
 
     return mapCoolpayTransactionToChargeResult(input, tx, chargeContext, apiKey);

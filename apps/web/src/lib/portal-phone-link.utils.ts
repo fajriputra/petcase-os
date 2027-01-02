@@ -1,3 +1,5 @@
+import { formatDateTime } from './format';
+
 export interface PortalPhoneLinkViewState {
   savedPhone: string | null;
   isVerified: boolean;
@@ -54,11 +56,5 @@ export function formatPortalVerifiedAt(iso?: string | null): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  return formatDateTime(date);
 }

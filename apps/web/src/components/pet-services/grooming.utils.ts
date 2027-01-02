@@ -1,3 +1,4 @@
+import { formatTimeAmPm } from '@/lib/format';
 import type {
   GroomingBookingItem,
   GroomingChecklistStageValue,
@@ -42,14 +43,9 @@ export function formatGroomingScheduleRange(
     month: 'short',
     year: 'numeric',
   }).format(start);
-  const timeFmt = new Intl.DateTimeFormat('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
   const timeLabel = Number.isNaN(end.getTime())
-    ? timeFmt.format(start)
-    : `${timeFmt.format(start)}–${timeFmt.format(end)}`;
+    ? formatTimeAmPm(start)
+    : `${formatTimeAmPm(start)} – ${formatTimeAmPm(end)}`;
   return { dateLabel, timeLabel };
 }
 

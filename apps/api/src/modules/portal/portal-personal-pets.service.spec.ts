@@ -634,4 +634,58 @@ describe('PortalPersonalPetsService', () => {
       }),
     ).rejects.toMatchObject({ status: 409 });
   });
+
+  it('rejects addVaccineLog with 422 VALIDATION_ERROR when next_due_date is earlier than administered_at', async () => {
+    const { service, queryGlobal } = makeDeps();
+    const petId = 'aaaa1111-1111-4111-8111-111111111111';
+
+    await expect(
+      service.addVaccineLog(mockAuth, petId, {
+        vaccine_name: 'Rabies',
+        administered_at: '2026-10-15',
+        next_due_date: '2026-10-14',
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message:
+        'Tanggal jadwal vaksin berikutnya (booster) tidak boleh lebih awal dari tanggal pemberian vaksin.',
+    });
+    expect(queryGlobal).not.toHaveBeenCalled();
+  });
+
+  it('allows addVaccineLog when next_due_date equals administered_at', async () => {
+    const { service, queryGlobal } = makeDeps();
+    const petId = 'aaaa1111-1111-4111-8111-111111111111';
+
+    queryGlobal
+      .mockResolvedValueOnce({ rows: [{ id: petId }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'vac-same-day',
+            user_pet_id: petId,
+            owner_user_id: mockAuth.userId,
+            record_kind: 'VACCINE',
+            vaccine_name: 'Rabies',
+            administered_at: new Date('2026-10-15T00:00:00.000Z'),
+            next_due_date: new Date('2026-10-15T00:00:00.000Z'),
+            clinic_or_vet_note: null,
+            book_photo_url: null,
+            notes: null,
+            created_at: now,
+            updated_at: now,
+          },
+        ],
+      });
+
+    const vac = await service.addVaccineLog(mockAuth, petId, {
+      vaccine_name: 'Rabies',
+      administered_at: '2026-10-15',
+      next_due_date: '2026-10-15',
+    });
+
+    expect(vac.administered_at).toBe('2026-10-15');
+    expect(vac.next_due_date).toBe('2026-10-15');
+  });
 });

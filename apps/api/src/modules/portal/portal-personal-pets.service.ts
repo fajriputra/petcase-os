@@ -474,6 +474,19 @@ export class PortalPersonalPetsService {
     userPetId: string,
     dto: CreatePersonalPetVaccineDto,
   ): Promise<PortalPersonalPetVaccineLogView> {
+    if (dto.next_due_date) {
+      const administeredDateOnly = dto.administered_at.trim().slice(0, 10);
+      const nextDueDateOnly = dto.next_due_date.trim().slice(0, 10);
+      if (nextDueDateOnly < administeredDateOnly) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message:
+            'Tanggal jadwal vaksin berikutnya (booster) tidak boleh lebih awal dari tanggal pemberian vaksin.',
+        });
+      }
+    }
+
     const validatedBookPhoto = this.validateOptionalPetMediaUrl(dto.book_photo_url);
 
     const owned = await this.prisma.queryGlobal<{ id: string }>(PERSONAL_PETS_SELECT_BY_ID_SQL, [

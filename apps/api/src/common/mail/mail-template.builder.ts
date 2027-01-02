@@ -96,12 +96,22 @@ export function formatEmailDateTime(date: Date | string, timeZone?: string | nul
     return typeof date === 'string' ? date : '-';
   }
   const tz = resolveSafeTimeZone(timeZone);
-  const formatted = new Intl.DateTimeFormat('id-ID', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
     timeZone: tz,
   }).format(parsed);
-  return `${formatted} ${resolveTimeZoneShortLabel(tz)}`;
+  const timeParts = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: tz,
+  }).formatToParts(parsed);
+  const hour = timeParts.find((p) => p.type === 'hour')?.value ?? '12';
+  const minute = timeParts.find((p) => p.type === 'minute')?.value ?? '00';
+  const dayPeriod = (timeParts.find((p) => p.type === 'dayPeriod')?.value ?? 'AM').toUpperCase();
+  return `${datePart}, ${hour}:${minute} ${dayPeriod} ${resolveTimeZoneShortLabel(tz)}`;
 }
 
 function resolveSafeTimeZone(raw?: string | null): string {

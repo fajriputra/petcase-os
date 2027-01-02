@@ -280,13 +280,20 @@ Seluruh pekerjaan front-office berada di grup menu **Resepsionis & Pendaftaran**
    - **Selesai / Batalkan:** Tutup janji temu setelah layanan selesai atau jika dibatalkan.
 4. **Undangan Kalender `.ics` Otomatis:** Setiap pembuatan, perubahan jadwal, pergantian dokter, atau pembatalan janji temu otomatis mengirimkan email undangan kalender (`.ics`) dengan pengingat H-1 hari & H-1 jam ke pelanggan dan dokter terkait (dokter lama otomatis menerima pembatalan `.ics` bila jadwal dialihkan ke dokter lain). Tersedia juga tombol 1-klik **Tambah ke Google Calendar** dan **Unduh `.ics`**.
 
-### 3.4 Antrean Cabang (`/org/[slug]/queues`)
+### 3.4 Antrean Cabang (`/org/[slug]/queues`) & Mode Layar TV Ruang Tunggu (`/org/[slug]/queues/tv`)
 
-1. **Tambah Antrean *Walk-In*:** Klik **Tambah Antrean** → pilih pasien, jenis layanan cabang, dan **Prioritas**:
-   - **Normal (`0`)** untuk kunjungan rutin.
-   - **Darurat (`10`)** untuk kasus mendesak — tiket otomatis melonjak ke urutan paling atas papan antrean.
-2. **Alur Layanan Antrean:** Klik **Panggil** (memanggil pemilik ke ruang periksa/loket) → klik **Mulai Layani** saat pemeriksaan dimulai → klik **Selesai** setelah tuntas.
-3. **Layar TV Antrean:** Anda dapat menampilkan papan antrean cabang pada layar ruang tunggu agar pelanggan melihat nomor giliran secara transparan.
+1. **Tambah Antrean *Walk-In*:** Klik **Tiket Walk-In** → pilih pasien, jenis layanan cabang, dan **Tingkat Triase / Prioritas**:
+   - **Kontrol / Standar (`0`)** atau **Reguler (`3`)** untuk kunjungan rutin.
+   - **Prioritas Tinggi (`7`)** atau **Darurat / Kritis (`10`)** untuk kasus mendesak — tiket otomatis melonjak ke urutan teratas papan antrean.
+2. **Alur Layanan Antrean (Monitor 1 — Meja Resepsionis):** Klik **Panggil Berikutnya** atau tombol **Panggil** pada tiket → klik **Mulai Layani** saat pemeriksaan dimulai → klik **Selesai** setelah tuntas (tersedia pula **Panggil Ulang**, **Lewati**, & **Batalkan**). Seluruh cap waktu tampil jelas dengan format **AM/PM** (mis. `09:30 AM` / `02:15 PM`).
+3. **Mode Layar TV Terpisah + Pengumuman Audio Real-Time (Monitor 2 / Smart TV):**
+   - Klik **`Buka Layar TV (Monitor 2)`** di toolbar `/org/[slug]/queues` untuk membuka halaman khusus `/org/[slug]/queues/tv` di **tab/jendela terpisah** tanpa mengganggu monitor aksi resepsionis. Geser tab tersebut ke layar kedua / Smart TV ruang tunggu lalu klik **`Layar Penuh`**.
+   - **100% *View-Only* (Tanpa Tombol Aksi Antrean):** Layar TV hanya menampilkan nomor yang sedang dipanggil, layanan aktif di ruang lain, jam real-time **AM/PM** sesuai zona waktu cabang (`WIB`/`WITA`/`WIT`), serta daftar **Antrean Berikutnya (Harap Bersiap)**.
+   - **Audio Bel & Pengumuman Suara Otomatis:** Klik **`Aktifkan Suara`** sekali pada layar TV (untuk membuka izin autoplay browser). Setelah aktif, layar TV tersinkronisasi **real-time (SSE)** dengan meja resepsionis:
+     - Saat resepsionis klik **Panggil** / **Panggil Ulang** → layar TV membunyikan bel 3-nada + pengumuman suara Bahasa Indonesia (*"Nomor antrean..., silakan menuju loket..."*).
+     - Saat antrean aktif ditandai **Selesai** dan masih ada pasien menunggu → layar TV membunyikan bel 2-nada lembut + menyorot antrean urutan teratas dengan lencana **Harap Bersiap** dan pengumuman suara persiapan.
+   - **Filter per Loket (Opsional):** Jika cabang memiliki lebih dari 1 TV (mis. ruang tunggu Klinik vs ruang tunggu Grooming), pilih filter loket di pojok kanan atas Layar TV.
+4. **Dukungan Multi-Perangkat (Desktop, Tablet iPad Portrait/Landscape, & Mobile):** Seluruh papan antrean, kasir POS (termasuk bilah keranjang sticky), rekam medis, hingga Konsol CMS otomatis menyesuaikan tata letak secara responsif untuk layar **Desktop**, **Tablet (`768px–1024px`)**, dan **Ponsel (`390px`)**.
 
 ### 3.5 Chat & Tele-Triage (`/org/[slug]/chat`)
 

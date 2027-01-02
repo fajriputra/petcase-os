@@ -169,9 +169,9 @@ eas build --platform android --profile preview
   - [ ] Splash screen & transisi ke Beranda mulus
   - [ ] Registrasi / Login (kata sandi & OTP email) berjalan normal
   - [ ] Izin Lokasi GPS & pencarian cabang terdekat / IGD 24 jam bekerja
-  - [ ] Izin Kamera & Galeri (upload foto profil anabul, foto chat cabang, bukti QRIS, post komunitas)
+  - [ ] Izin Kamera & Galeri (upload foto profil anabul, foto chat cabang, bukti QRIS, post komunitas — `app.config.ts` sudah bebas izin `READ_MEDIA_IMAGES` sehingga mematuhi kebijakan Android System Photo Picker Google Play)
   - [ ] **M33 Portal Anabul:** `+ Tambah Anabul`, catat berat/vaksin mandiri, tampilkan modal **`QR Check-In`** (`PCO-CHK-...`) & uji pindai dari Dashboard Bisnis
-  - [ ] **M32 Push Notification:** Izinkan notifikasi di HP, pastikan `POST /me/devices` sukses, lalu tes mention/chat/hewan hilang masuk ke bar notifikasi HP
+  - [ ] **M32 Push Notification:** Izinkan notifikasi di HP, pastikan `POST /me/devices` sukses, lalu tes mention/chat 2-arah (Push Notif aktif tanpa membakar kuota email)/hewan hilang masuk ke bar notifikasi HP saat layar terkunci
   - [ ] Belanja Toko Online (voucher, ongkir, checkout) & Booking Online 24/7
   - [ ] Halaman Legal (`/legal/privacy`, `/legal/terms`), Bantuan, & Penghapusan Akun Mandiri tampil rapi
 

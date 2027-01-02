@@ -66,6 +66,22 @@ function getGroomingInvoiceBadgeMeta(status?: string | null): {
   }
 }
 
+function getGroomingDeleteBlockReason(booking: GroomingBookingItem): string | null {
+  if (booking.status === 'COMPLETED') {
+    return 'Sesi grooming yang sudah selesai tidak dapat dihapus demi keutuhan riwayat layanan.';
+  }
+  if (Number(booking.deposit_paid_amount ?? 0) > 0) {
+    return 'Jadwal grooming yang sudah memiliki pembayaran DP tidak dapat dihapus; gunakan pembatalan jadwal.';
+  }
+  if (booking.invoice_id && booking.invoice_status !== 'VOIDED') {
+    return 'Jadwal grooming ini terhubung dengan faktur aktif. Batalkan (void) faktur terlebih dahulu sebelum menghapus.';
+  }
+  if (booking.public_booking_id) {
+    return 'Jadwal grooming dari booking online publik tidak dapat dihapus; gunakan pembatalan status.';
+  }
+  return null;
+}
+
 export function GroomingBoardPanel({
   orgId,
   orgSlug,
@@ -273,6 +289,7 @@ export function GroomingBoardPanel({
           const nextAction = canManage ? getDefaultGroomingNextAction(b) : null;
           const canEdit = canManage && !GROOMING_TERMINAL_STATUSES.has(b.status);
           const canDelete = canManage && b.status !== 'COMPLETED';
+          const deleteBlockReason = getGroomingDeleteBlockReason(b);
           const canBill =
             canIssueInvoice && b.status !== 'CANCELLED' && b.status !== 'NO_SHOW';
           const showViewInvoice = Boolean(b.invoice_id && canViewInvoiceDrawer);
@@ -331,6 +348,8 @@ export function GroomingBoardPanel({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  disabled={Boolean(deleteBlockReason)}
+                  title={deleteBlockReason ?? undefined}
                   className="text-danger-700 hover:bg-danger-50 hover:text-danger-800"
                   iconLeft={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
                   onClick={() => setDeletingBooking(b)}

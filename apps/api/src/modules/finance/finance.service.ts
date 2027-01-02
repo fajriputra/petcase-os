@@ -1423,18 +1423,24 @@ export class FinanceService {
         }
         const pay = pRes.rows[0];
         if (pay) {
-          await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL, [
-            org.id,
-            provider,
-            eventId,
-            params.payload.event_type ?? params.payload.event ?? 'payment.settled',
-            sha256Hex(params.rawBody),
-            JSON.stringify({
-              event_id: eventId,
-              provider_ref: providerRef,
-              status: normalizedStatus,
-            }),
-          ]);
+          const payEvtRes = await client.query<{ id: string }>(
+            HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL,
+            [
+              org.id,
+              provider,
+              eventId,
+              params.payload.event_type ?? params.payload.event ?? 'payment.settled',
+              sha256Hex(params.rawBody),
+              JSON.stringify({
+                event_id: eventId,
+                provider_ref: providerRef,
+                status: normalizedStatus,
+              }),
+            ],
+          );
+          if (payEvtRes.rows.length === 0) {
+            return { status: 'IGNORED_DUPLICATE' as const, provider_event_id: eventId };
+          }
 
           if (pay.status === 'PENDING' && normalizedStatus === 'SUCCEEDED') {
             if (incomingGrossAmount !== undefined) {
@@ -1562,20 +1568,26 @@ export class FinanceService {
             }
           }
 
-          await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL, [
-            org.id,
-            provider,
-            eventId,
-            params.payload.event_type ?? params.payload.event ?? 'storefront.order.payment.settled',
-            sha256Hex(params.rawBody),
-            JSON.stringify({
-              event_id: eventId,
-              provider_ref: providerRef,
-              order_id: ord.order_id,
-              order_number: ord.order_number,
-              status: normalizedStatus,
-            }),
-          ]);
+          const ordEvtRes = await client.query<{ id: string }>(
+            HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL,
+            [
+              org.id,
+              provider,
+              eventId,
+              params.payload.event_type ?? params.payload.event ?? 'storefront.order.payment.settled',
+              sha256Hex(params.rawBody),
+              JSON.stringify({
+                event_id: eventId,
+                provider_ref: providerRef,
+                order_id: ord.order_id,
+                order_number: ord.order_number,
+                status: normalizedStatus,
+              }),
+            ],
+          );
+          if (ordEvtRes.rows.length === 0) {
+            return { status: 'IGNORED_DUPLICATE' as const, provider_event_id: eventId };
+          }
 
           if (normalizedStatus === 'SUCCEEDED') {
             if (ord.order_status === 'CANCELLED') {
@@ -1700,20 +1712,26 @@ export class FinanceService {
           };
         }
 
-        await client.query(HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL, [
-          org.id,
-          provider,
-          eventId,
-          params.payload.event_type ?? params.payload.event ?? 'subscription.payment.settled',
-          sha256Hex(params.rawBody),
-          JSON.stringify({
-            event_id: eventId,
-            provider_ref: providerRef,
-            status: normalizedStatus,
-            subscription_id: subOutcome.subscriptionId ?? null,
-            plan_code: subOutcome.planCode ?? null,
-          }),
-        ]);
+        const subEvtRes = await client.query<{ id: string }>(
+          HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL,
+          [
+            org.id,
+            provider,
+            eventId,
+            params.payload.event_type ?? params.payload.event ?? 'subscription.payment.settled',
+            sha256Hex(params.rawBody),
+            JSON.stringify({
+              event_id: eventId,
+              provider_ref: providerRef,
+              status: normalizedStatus,
+              subscription_id: subOutcome.subscriptionId ?? null,
+              plan_code: subOutcome.planCode ?? null,
+            }),
+          ],
+        );
+        if (subEvtRes.rows.length === 0) {
+          return { status: 'IGNORED_DUPLICATE' as const, provider_event_id: eventId };
+        }
 
         if (subOutcome.terminalStatus || subOutcome.latePaymentAlert) {
           postCommitSub = {

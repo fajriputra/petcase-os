@@ -218,13 +218,13 @@ export function HomePricingSection() {
 
         {/* Kartu Paket */}
         {siteConfigQuery.isLoading && tiers.length === 0 ? (
-          <div className="mt-8 grid gap-5 lg:grid-cols-3">
+          <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 3 }).map((_, idx) => (
               <Skeleton key={idx} className="h-96 w-full rounded-2xl" />
             ))}
           </div>
         ) : tiers.length > 0 ? (
-          <div className="mt-8 grid gap-5 lg:grid-cols-3">
+          <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {tiers.map((tier) => {
               const displayMonthly = annual ? tier.annualMonthlyEquivalent : tier.monthlyPrice;
               return (

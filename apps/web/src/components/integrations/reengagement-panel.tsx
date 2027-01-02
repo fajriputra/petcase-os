@@ -21,7 +21,7 @@ import { Badge, Panel } from '@/components/ui/panel';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
-import { formatDateTime, formatEnumLabel } from '@/lib/format';
+import { formatDateTime, formatEnumLabel, formatHmToAmPm, formatTimeAmPm } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import { REENGAGEMENT_SEGMENT_OPTIONS, WIB_RUN_HOUR_OPTIONS } from './integrations.constants';
 import type {
@@ -332,7 +332,7 @@ export function ReengagementPanel({ orgId, orgSlug, branchId }: ReengagementPane
           <Badge tone={autoEnabled ? 'ok' : 'neutral'}>
             <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
             {autoEnabled
-              ? `Aktif · Pukul ${String(parseRunHourSafe(autoHour, 10)).padStart(2, '0')}:00 WIB`
+              ? `Aktif · Pukul ${formatHmToAmPm(`${String(parseRunHourSafe(autoHour, 10)).padStart(2, '0')}:00`)} WIB`
               : 'Nonaktif'}
           </Badge>
         }
@@ -450,8 +450,8 @@ export function ReengagementPanel({ orgId, orgSlug, branchId }: ReengagementPane
             onRetry={() => void candidatesQuery.refetch()}
           />
 
-          <div className="grid gap-4 lg:grid-cols-5">
-            <div className="space-y-2.5 lg:col-span-3">
+          <div className="grid gap-4 xl:grid-cols-5">
+            <div className="space-y-2.5 xl:col-span-3">
               <Field label="Templat Pesan WhatsApp" htmlFor="reeng-tpl" required>
                 <Textarea
                   id="reeng-tpl"
@@ -480,17 +480,13 @@ export function ReengagementPanel({ orgId, orgSlug, branchId }: ReengagementPane
               </div>
             </div>
 
-            <div className="lg:col-span-2">
+            <div className="xl:col-span-2">
               <p className="mb-1.5 text-[13px] font-medium text-ink">Pratinjau Gelembung WhatsApp</p>
               <div className="rounded-2xl border border-line bg-[#efeae2] p-3.5 shadow-inner">
                 <div className="ml-auto max-w-[92%] rounded-2xl rounded-tr-sm bg-[#d9fdd3] px-3.5 py-2.5 text-xs leading-relaxed text-[#111b21] shadow-xs">
                   <p className="whitespace-pre-wrap break-words">{renderedPreview}</p>
                   <p className="mt-1.5 text-right font-mono text-[10px] text-[#667781]">
-                    {new Date().toLocaleTimeString('id-ID', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}{' '}
-                    ✓✓
+                    {formatTimeAmPm(new Date())} ✓✓
                   </p>
                 </div>
                 <p className="mt-2 text-[10px] text-ink-mute">

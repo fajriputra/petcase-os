@@ -29,6 +29,7 @@ export function MeSecurityView() {
   const [mfaDraft, setMfaDraft] = useState<MfaEnrollResult | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [deviceName, setDeviceName] = useState('');
+  const [confirmResetMfa, setConfirmResetMfa] = useState(false);
   const [pendingDeletePasskey, setPendingDeletePasskey] = useState<UserPasskeyItem | null>(null);
 
   useEffect(() => {
@@ -55,12 +56,16 @@ export function MeSecurityView() {
   const enrollMfaMutation = useMutation({
     mutationFn: () => apiRequest<MfaEnrollResult>('/me/mfa/enroll', { method: 'POST', body: {} }),
     onSuccess: (res) => {
+      setConfirmResetMfa(false);
       setMfaDraft(res.data);
       toast.success(
         'QR Code & kunci aplikasi autentikator berhasil dibuat. Pindai lalu masukkan kode 6 digit.',
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      setConfirmResetMfa(false);
+      toast.error(e.message);
+    },
   });
 
   const confirmMfaMutation = useMutation({
@@ -231,7 +236,13 @@ export function MeSecurityView() {
                     type="button"
                     size="sm"
                     loading={enrollMfaMutation.isPending}
-                    onClick={() => enrollMfaMutation.mutate()}
+                    onClick={() => {
+                      if (profile.mfa_enabled) {
+                        setConfirmResetMfa(true);
+                      } else {
+                        enrollMfaMutation.mutate();
+                      }
+                    }}
                     iconLeft={<KeyRound className="h-4 w-4" />}
                   >
                     {profile.mfa_enabled ? 'Atur Ulang Autentikator' : 'Aktifkan Verifikasi 2 Langkah'}
@@ -337,6 +348,18 @@ export function MeSecurityView() {
                 Kelola Penghapusan Akun
               </Link>
             </div>
+            <ConfirmDialog
+              open={confirmResetMfa}
+              onCancel={() => {
+                if (!enrollMfaMutation.isPending) setConfirmResetMfa(false);
+              }}
+              onConfirm={() => enrollMfaMutation.mutate()}
+              loading={enrollMfaMutation.isPending}
+              tone="danger"
+              title="Atur ulang aplikasi autentikator?"
+              description="QR Code dan kunci rahasia baru akan dibuat. Aplikasi autentikator lama Anda akan digantikan setelah kode 6 digit dari autentikator baru berhasil dikonfirmasi."
+              confirmLabel="Ya, atur ulang autentikator"
+            />
             <ConfirmDialog
               open={Boolean(pendingDeletePasskey)}
               onCancel={() => setPendingDeletePasskey(null)}

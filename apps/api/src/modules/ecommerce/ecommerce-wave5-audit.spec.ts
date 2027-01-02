@@ -1086,6 +1086,7 @@ describe('Wave 5 Audit Fixes — E-Commerce API', () => {
         },
       });
 
+      const futureStart = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const created = await service.createPublicBooking({
         org_slug: 'klinik-sehat',
         branch_code: 'JKT-01',
@@ -1095,7 +1096,7 @@ describe('Wave 5 Audit Fixes — E-Commerce API', () => {
         customer_phone: '081234567890',
         pet_name: 'Mochi',
         species_label: 'Anjing',
-        requested_start_at: '2026-12-30T09:00:00Z',
+        requested_start_at: futureStart,
       });
 
       expect(insertCalls[0]![4]).toBe('Grooming Lengkap Anjing');

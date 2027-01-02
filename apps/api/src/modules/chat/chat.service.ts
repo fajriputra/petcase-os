@@ -16,7 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { detectMimeFromMagicBytes } from '../files/files.constants';
 import { stripImageMetadata } from '../files/image-sanitizer.util';
 import { AutoNotificationService } from '../notifications/auto-notification.service';
-import type { TransactionalEmailParams } from '../notifications/auto-notification.types';
+import { ExpoPushService } from '../notifications/expo-push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import type {
   CreatePortalChatThreadDto,
@@ -71,6 +71,7 @@ export class ChatService {
     private readonly storage: StorageService,
     private readonly config: AppConfigService,
     private readonly autoNotify: AutoNotificationService,
+    private readonly expoPush: ExpoPushService,
   ) {}
 
   async listPortalThreads(
@@ -367,7 +368,7 @@ export class ChatService {
       },
     );
 
-    // Notifikasi cabang via In-App, WA & Email (dibatasi 1x/30 menit per thread, tanpa memuat isi klinis/PII mentah)
+    // Notifikasi cabang via In-App, Push Notification, SSE Realtime & WA cabang (tanpa email agar hemat kuota)
     await this.notifyBranchIncomingChat(organizationId, branchId, threadId, user.full_name, false);
 
     this.realtime.publishBranchEvent({
@@ -399,9 +400,8 @@ export class ChatService {
         if (!target) return null;
         const label = isNewThread ? 'Percakapan chat baru' : 'Pesan chat baru';
         const msg = `${label} dari ${senderName} di ${target.branch_name}. Buka menu Chat & Konsultasi di Dashboard Bisnis untuk membaca dan membalas.`;
-        let insertedInApp = false;
         if (target.admin_user_id) {
-          insertedInApp = await this.autoNotify.enqueueInAppInTx(client, {
+          await this.autoNotify.enqueueInAppInTx(client, {
             organizationId,
             recipientUserId: target.admin_user_id,
             subject: `${label} — ${senderName}`,
@@ -409,7 +409,7 @@ export class ChatService {
             idempotencyKey: `auto:chat-in-inapp:${threadId}:${chatWindowBucket}`,
           });
         }
-        const insertedWa = await this.autoNotify.enqueueWhatsappInTx(client, {
+        await this.autoNotify.enqueueWhatsappInTx(client, {
           organizationId,
           recipientUserId: target.admin_user_id,
           recipientPhone: target.admin_phone ?? target.branch_phone,
@@ -417,36 +417,28 @@ export class ChatService {
           body: msg,
           idempotencyKey: `auto:chat-in-wa:${threadId}:${chatWindowBucket}`,
         });
-        return (insertedInApp || insertedWa) && target.admin_email
+        return target.admin_user_id
           ? {
-              to: target.admin_email,
-              subject: `${label} dari ${senderName} — ${target.branch_name}`,
-              heading: `${label} dari pemilik anabul (${senderName})`,
-              body: `Ada pesan baru dari ${senderName} di ${target.branch_name}. Demi menjaga privasi konsultasi, silakan buka Dashboard ${target.organization_name} untuk membaca dan membalas.`,
-              brandName: target.organization_name,
-              brandSubtitle: target.branch_name,
-              badge: {
-                text: isNewThread ? 'CHAT BARU MASUK' : 'PESAN PELANGGAN BARU',
-                tone: 'info' as const,
-              },
-              details: [
-                { label: 'Pengirim', value: senderName, emphasize: true },
-                { label: 'Cabang Tujuan', value: target.branch_name },
-                { label: 'Aktivitas', value: label },
-                { label: 'Kanal', value: 'Chat & Konsultasi Portal Anabul' },
-              ],
-              noticeBox: {
-                tone: 'info' as const,
-                title: 'Privasi Konsultasi Terjaga',
-                text: 'Isi pesan tidak ditampilkan dalam email demi melindungi privasi percakapan dan data klinis pelanggan. Buka Dashboard Bisnis untuk membalas.',
-              },
-              actionLabel: 'Buka Chat & Konsultasi',
-              actionUrl: `${this.autoNotify.webBaseUrl}/org/${target.organization_slug}/chat`,
+              adminUserId: target.admin_user_id,
+              title: `${label} — ${senderName}`,
+              body: msg,
             }
           : null;
       })
-      .then((emailJob) => {
-        if (emailJob) this.autoNotify.sendBusinessEmailBestEffort(emailJob);
+      .then((pushJob) => {
+        if (!pushJob) return;
+        void this.expoPush
+          .sendToUsers({
+            userIds: [pushJob.adminUserId],
+            title: pushJob.title,
+            body: pushJob.body,
+            category: 'transactional',
+            data: {
+              event_type: 'chat.message.received',
+              thread_id: threadId,
+            },
+          })
+          .catch(() => undefined);
       })
       .catch(() => undefined);
   }
@@ -554,8 +546,7 @@ export class ChatService {
             ? 'VETERINARIAN'
             : 'STAFF';
 
-    const { messageView, portalUserId, customerReplyEmail } =
-      await this.prisma.withTenantTransaction(
+    const { messageView, portalUserId } = await this.prisma.withTenantTransaction(
       orgId,
       async (client) => {
         const threadRes = await client.query<Record<string, unknown>>(
@@ -619,11 +610,9 @@ export class ChatService {
         const targetPortalUserId = threadRow.portal_user_id
           ? String(threadRow.portal_user_id)
           : null;
-        let customerReplyEmail: TransactionalEmailParams | null = null;
 
         let recipientName = 'Pemilik Anabul';
         let recipientPhone: string | null = null;
-        let recipientEmail: string | null = null;
         const orgLabel = threadRow.organization_name ? String(threadRow.organization_name) : null;
         let branchLabel = threadRow.branch_name
           ? String(threadRow.branch_name)
@@ -638,97 +627,65 @@ export class ChatService {
           if (contact) {
             recipientName = contact.customer_name ?? recipientName;
             recipientPhone = contact.customer_phone;
-            recipientEmail = contact.customer_email;
             branchLabel = contact.branch_name ?? branchLabel;
           }
         }
-        if ((!recipientPhone || !recipientEmail) && targetPortalUserId) {
+        if (!recipientPhone && targetPortalUserId) {
           const portalUserRes = await client.query<{
             full_name: string;
-            email: string;
             phone: string | null;
-          }>(`SELECT full_name, email, phone FROM users WHERE id = $1 LIMIT 1`, [
+          }>(`SELECT full_name, phone FROM users WHERE id = $1 LIMIT 1`, [
             targetPortalUserId,
           ]);
           const pu = portalUserRes.rows[0];
           if (pu) {
             recipientName = recipientName === 'Pemilik Anabul' ? pu.full_name : recipientName;
             recipientPhone = recipientPhone ?? pu.phone;
-            recipientEmail = recipientEmail ?? pu.email;
           }
         }
 
-        const resolvedBrand = orgLabel ?? branchLabel;
-        if (recipientPhone || recipientEmail) {
-          // Pesan aman tanpa isi teks mentah (melindungi privasi chat telemedicine & PII)
+        // Notifikasi balasan chat menggunakan Push Notification + SSE Realtime + In-App (+ WA cabang bila aktif), tanpa email.
+        if (recipientPhone || targetPortalUserId) {
           const msg = `Halo ${recipientName}, ${auth.fullName} dari ${branchLabel} telah membalas percakapan Anda. Buka Portal Anabul untuk membaca dan melanjutkan percakapan.`;
-          const waInserted = recipientPhone
-            ? await this.autoNotify.enqueueWhatsappInTx(client, {
-                organizationId: orgId,
-                recipientCustomerId: customerId,
-                recipientUserId: targetPortalUserId,
-                recipientPhone,
-                subject: `Balasan Chat dari ${branchLabel}`,
-                body: msg,
-                idempotencyKey: `auto:chat-reply-wa:${threadId}:${replyBucket}`,
-              })
-            : false;
-
-          // Throttle email secara atomik via In-App delivery marker (1x/30 menit meski tanpa nomor HP)
-          let emailAllowed = waInserted;
-          if (!waInserted && recipientEmail && targetPortalUserId) {
-            emailAllowed = await this.autoNotify.enqueueInAppInTx(client, {
+          if (recipientPhone) {
+            await this.autoNotify.enqueueWhatsappInTx(client, {
+              organizationId: orgId,
+              recipientCustomerId: customerId,
+              recipientUserId: targetPortalUserId,
+              recipientPhone,
+              subject: `Balasan Chat dari ${branchLabel}`,
+              body: msg,
+              idempotencyKey: `auto:chat-reply-wa:${threadId}:${replyBucket}`,
+            });
+          }
+          if (targetPortalUserId) {
+            await this.autoNotify.enqueueInAppInTx(client, {
               organizationId: orgId,
               recipientUserId: targetPortalUserId,
               subject: `Balasan Chat dari ${branchLabel}`,
               body: msg,
-              idempotencyKey: `auto:chat-reply-email-gate:${threadId}:${replyBucket}`,
+              idempotencyKey: `auto:chat-reply-inapp:${threadId}:${replyBucket}`,
             });
-          }
-          if (recipientEmail && emailAllowed) {
-            const subjectSuffix =
-              orgLabel && orgLabel !== branchLabel ? ` — ${orgLabel}` : '';
-            customerReplyEmail = {
-              to: recipientEmail,
-              subject: `Balasan Pesan dari ${branchLabel}${subjectSuffix}`,
-              heading: `${auth.fullName} membalas pesan Anda`,
-              body: msg,
-              brandName: resolvedBrand,
-              brandSubtitle: branchLabel,
-              badge: { text: 'BALASAN CHAT', tone: 'forest' },
-              details: [
-                { label: 'Dibalas Oleh', value: auth.fullName, emphasize: true },
-                { label: 'Cabang', value: branchLabel },
-                { label: 'Penerima', value: recipientName },
-                { label: 'Kanal', value: 'Chat & Konsultasi Portal Anabul' },
-              ],
-              noticeBox: {
-                tone: 'info',
-                title: 'Privasi Percakapan',
-                text: 'Demi menjaga kerahasiaan konsultasi kesehatan anabul Anda, isi pesan hanya dapat dibaca setelah masuk ke Portal Anabul.',
-              },
-              actionLabel: 'Baca & Balas di Portal Anabul',
-            };
           }
         }
 
         return {
           messageView: this.mapMessageRow(row),
           portalUserId: targetPortalUserId,
-          customerReplyEmail,
         };
       },
     );
 
-    if (customerReplyEmail) {
-      this.autoNotify.sendCustomerEmailBestEffort(customerReplyEmail);
-    }
     if (portalUserId) {
+      const trimmedBody = dto.body.trim();
+      const pushBody = trimmedBody
+        ? `${auth.fullName}: ${trimmedBody.slice(0, 80)}`
+        : `${auth.fullName} mengirim lampiran foto baru.`;
       this.realtime.publishPortalEvent({
         userId: portalUserId,
         eventType: 'chat.reply.received',
         title: 'Balasan Baru dari Cabang',
-        message: `${auth.fullName}: ${dto.body.trim().slice(0, 80)}`,
+        message: pushBody,
         invalidateKeys: ['portal-chat-threads', 'portal-chat-messages', 'portal-dashboard'],
       });
     }

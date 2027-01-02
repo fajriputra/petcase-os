@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Field, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { createAnesthesiaSchema } from './surgery.schemas';
@@ -101,7 +102,7 @@ export function SurgeryAnesthesiaCard({
                 )}
                 {ar.finalized_at && (
                   <p className="mt-1 text-forest-700">
-                    Terkunci: {new Date(ar.finalized_at).toLocaleString('id-ID')}
+                    Terkunci: {formatDateTime(ar.finalized_at)}
                   </p>
                 )}
               </div>

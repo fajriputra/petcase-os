@@ -43,6 +43,7 @@ import {
   BOOKING_TIME_SLOTS,
   composeLocalDateTimeValue,
   formatBookingDateLong,
+  formatBookingSlotAmPm,
   formatServiceCategoryLabel,
   generateQuickBookingDates,
   isTimeSlotPastForDate,
@@ -342,7 +343,7 @@ export function BranchStorefrontBookingTab({
     Boolean(selectedDate) && !quickDates.some((d) => d.dateValue === selectedDate);
   const formattedSchedulePreview =
     selectedDate && selectedTime
-      ? `${formatBookingDateLong(selectedDate)} · ${selectedTime}`
+      ? `${formatBookingDateLong(selectedDate)} · ${formatBookingSlotAmPm(selectedTime)}`
       : null;
 
   return (
@@ -652,7 +653,7 @@ export function BranchStorefrontBookingTab({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {BOOKING_TIME_SLOTS.map((slot) => {
                   const isPast = isTimeSlotPastForDate(selectedDate, slot);
                   const isSelected = selectedTime === slot;
@@ -666,7 +667,7 @@ export function BranchStorefrontBookingTab({
                         handleSelectTime(slot);
                       }}
                       className={cn(
-                        'touch-press flex h-10 items-center justify-center gap-1.5 rounded-xl border font-mono text-xs font-semibold transition-all',
+                        'touch-press flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 font-mono text-xs font-semibold transition-all',
                         isSelected
                           ? 'border-forest-700 bg-forest-700 text-white shadow-sm'
                           : isPast
@@ -675,7 +676,7 @@ export function BranchStorefrontBookingTab({
                       )}
                     >
                       <Clock className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
-                      <span>{slot}</span>
+                      <span>{formatBookingSlotAmPm(slot)}</span>
                     </button>
                   );
                 })}

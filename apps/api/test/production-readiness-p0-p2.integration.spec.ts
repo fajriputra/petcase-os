@@ -10,6 +10,7 @@ import { configureApiApp } from '../src/create-app';
 import { WEBHOOK_DEFAULT_SECRET } from '../src/modules/finance/finance.constants';
 import { QueueWorkersService } from '../src/queue/workers/queue-workers.service';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Google Reviews & Biteship', () => {
   let app: INestApplication | undefined;
@@ -137,24 +138,15 @@ describe('Kesiapan Produksi P0–P2 — Monetisasi SaaS Webhook, Lifecycle, Goog
     const email = `prod-p0-${runSuffix}@test.petcare.local`;
     createdEmails.push(email);
 
-    const regRes = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const pool = ownerDbPool();
+    let accessToken: string;
+    try {
+      ({ accessToken } = await registerVerifiedBearerUser(httpServer(), pool, {
         email,
         password: 'PasswordKuat123!',
         full_name: 'Owner Uji Produksi',
         account_type: 'business',
-        transport: 'BEARER',
-      })
-      .expect(201);
-
-    const accessToken = regRes.body.data.access_token as string;
-    const pool = ownerDbPool();
-    try {
-      await pool.query(
-        `UPDATE users SET email_verified_at = NOW() WHERE LOWER(email) = LOWER($1)`,
-        [email],
-      );
+      }));
     } finally {
       await pool.end();
     }

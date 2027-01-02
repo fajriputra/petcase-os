@@ -21,6 +21,8 @@ export const CREATE_APPOINTMENT_SELECT_RESOURCES_SQL = `
   SELECT id, branch_id, is_active
   FROM resources
   WHERE organization_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+  ORDER BY id ASC
+  FOR UPDATE
 `;
 
 export const CREATE_APPOINTMENT_INSERT_APPOINTMENTS_SQL = `

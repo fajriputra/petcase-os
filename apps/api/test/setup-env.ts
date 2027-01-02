@@ -18,3 +18,6 @@ process.env['STORAGE_SECRET_ACCESS_KEY'] ??= 'petcare_minio_dev_password';
 process.env['STORAGE_FORCE_PATH_STYLE'] ??= 'true';
 process.env['JWT_ACCESS_SECRET'] ??= 'a'.repeat(32);
 process.env['CREDENTIAL_ENCRYPTION_KEY_BASE64'] ??= 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+// Pastikan uji integrasi berjalan deterministik tanpa memanggil gateway pembayaran/kurir live internet
+process.env['COOLPAY_API_KEY'] = '';
+process.env['BITESHIP_API_KEY'] = '';

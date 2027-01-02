@@ -304,7 +304,7 @@ export function PlatformShell({
   }
 
   return (
-    <div className="min-h-screen bg-paper lg:grid lg:h-dvh lg:grid-cols-[272px_minmax(0,1fr)] lg:overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
+    <div className="min-h-screen bg-paper lg:grid lg:h-dvh lg:grid-cols-[232px_minmax(0,1fr)] xl:grid-cols-[272px_minmax(0,1fr)] lg:overflow-hidden print:block print:h-auto print:overflow-visible print:bg-white">
       {menuOpen && (
         <div
           className="fixed inset-0 z-[55] animate-fade-in bg-ink/45 backdrop-blur-[2px] lg:hidden print:hidden"
@@ -349,7 +349,7 @@ export function PlatformShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-3.5 py-5 pb-24 sm:px-7 sm:py-7 lg:pb-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 pt-5 pb-6 sm:px-6 sm:pt-7 lg:px-6 lg:pb-8 xl:px-8">
           {mfaBlocked ? (
             <PlatformMfaRequiredCard />
           ) : (

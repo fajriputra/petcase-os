@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
 import { DecimalUnitInput, Input } from '@/components/ui/field';
@@ -39,6 +40,7 @@ export function StockCountDetailDrawer({
   const qc = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, LineDraft>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmApproveOpen, setConfirmApproveOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['inventory', orgId, 'stock-count-detail', countId],
@@ -103,6 +105,7 @@ export function StockCountDetailDrawer({
         body: { version },
       }),
     onSuccess: () => {
+      setConfirmApproveOpen(false);
       toast.success('Stock opname disetujui dan selisih stok berhasil diposting ke buku besar.');
       void qc.invalidateQueries({ queryKey: ['inventory', orgId] });
       onClose();
@@ -167,6 +170,7 @@ export function StockCountDetailDrawer({
   const busy = saveLinesMut.isPending || approveMut.isPending;
 
   return (
+    <>
     <Drawer
       open={open}
       onClose={() => !busy && onClose()}
@@ -204,7 +208,7 @@ export function StockCountDetailDrawer({
               type="button"
               loading={approveMut.isPending}
               iconLeft={<CheckCircle2 className="h-4 w-4" />}
-              onClick={() => approveMut.mutate({ id: sc.id, version: sc.version })}
+              onClick={() => setConfirmApproveOpen(true)}
             >
               Setujui &amp; Posting
             </Button>
@@ -277,7 +281,7 @@ export function StockCountDetailDrawer({
             </Alert>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-line bg-white">
-              <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[540px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-line bg-paper/50 text-[11px] uppercase text-ink-mute">
                     <th className="px-3.5 py-2.5">Produk / Varian</th>
@@ -385,5 +389,23 @@ export function StockCountDetailDrawer({
         </form>
       )}
     </Drawer>
+
+    <ConfirmDialog
+      open={confirmApproveOpen && Boolean(sc)}
+      title="Setujui & posting stock opname?"
+      description={
+        sc
+          ? `Menyetujui opname ${sc.count_number} (${sc.warehouse_name}) akan memposting seluruh penyesuaian selisih stok (${varianceSummary ? `${varianceSummary.countedCount} item terhitung, ${varianceSummary.surplusCount} lebih, ${varianceSummary.deficitCount} kurang` : `${sc.lines.length} baris`}) secara permanen ke buku besar inventaris.`
+          : ''
+      }
+      confirmLabel="Ya, setujui & posting"
+      loading={approveMut.isPending}
+      onCancel={() => setConfirmApproveOpen(false)}
+      onConfirm={() => {
+        if (!sc) return;
+        approveMut.mutate({ id: sc.id, version: sc.version });
+      }}
+    />
+    </>
   );
 }

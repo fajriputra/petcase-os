@@ -52,6 +52,7 @@ export const VERIFY_MFA_LOGIN_SELECT_MFA_FACTORS_SQL = `
   SELECT id, encrypted_secret, recovery_code_hashes
   FROM mfa_factors
   WHERE user_id = $1 AND is_verified = true
+  ORDER BY verified_at DESC NULLS LAST, created_at DESC
   LIMIT 1
 `;
 
@@ -123,7 +124,9 @@ export const ENROLL_MFA_INSERT_MFA_FACTORS_SQL = `
 
 export const CONFIRM_MFA_SELECT_MFA_FACTORS_SQL = `SELECT id, encrypted_secret FROM mfa_factors WHERE user_id = $1 AND is_verified = false ORDER BY created_at DESC LIMIT 1`;
 
-export const CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL = `UPDATE mfa_factors SET is_verified = true, verified_at = NOW(), updated_at = NOW() WHERE id = $1`;
+export const CONFIRM_MFA_DELETE_OTHER_MFA_FACTORS_SQL = `DELETE FROM mfa_factors WHERE user_id = $1 AND id <> $2`;
+
+export const CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL = `UPDATE mfa_factors SET is_verified = true, verified_at = NOW(), updated_at = NOW() WHERE id = $1 AND user_id = $2 RETURNING id`;
 
 export const GET_ME_SELECT_USERS_SQL = `
   SELECT id, email, full_name, phone, principal_type, is_active, email_verified_at, last_login_at

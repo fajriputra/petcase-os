@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { Pool } from 'pg';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { AppConfigService } from '../src/config/app-config.service';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
 
@@ -167,6 +168,7 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
       .post('/api/v1/auth/register')
       .send({ email: ownerBEmail, password: 'PasswordKuat!123', full_name: 'Owner Klinik B' })
       .expect(201);
+    await markEmailsVerified([ownerAEmail, ownerBEmail]);
 
     // 2. Uji Cookie + CSRF pada mutasi & Refresh Reuse Detection
     const cookieLogin = await request(httpServer())
@@ -262,6 +264,18 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
     expect(overBranchRes.body.error.sub_code).toBe('ENTITLEMENT_REQUIRED');
 
     // 5. Pemilik yang belum verifikasi email tidak boleh mengubah paket / mengundang staf
+    const unverifyPool = new Pool({
+      connectionString:
+        process.env['DIRECT_DATABASE_URL'] ??
+        'postgresql://petcare_owner:petcare_owner_dev_password@localhost:5433/petcare_os?schema=public',
+    });
+    try {
+      await unverifyPool.query(`UPDATE users SET email_verified_at = NULL WHERE email = $1`, [
+        ownerAEmail,
+      ]);
+    } finally {
+      await unverifyPool.end();
+    }
     const unverifiedPlan = await request(httpServer())
       .post('/api/v1/subscription/change-plan')
       .set('Authorization', `Bearer ${accessA}`)
@@ -290,8 +304,12 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
     expect(blockedUpgrade.body.error.sub_code).toBe('PAYMENT_REQUIRED_FOR_UPGRADE');
 
     // Upgrade paket secara idempoten (mode uji direct change-plan untuk menguji replay & conflict)
-    const prevAllowDirect = process.env['ALLOW_DIRECT_PLAN_CHANGE'];
-    process.env['ALLOW_DIRECT_PLAN_CHANGE'] = 'true';
+    const appConfig = app!.get(AppConfigService);
+    const origGet = appConfig.get.bind(appConfig);
+    const cfgSpy = jest.spyOn(appConfig, 'get').mockImplementation((key) => {
+      if (key === 'ALLOW_DIRECT_PLAN_CHANGE') return true as never;
+      return origGet(key);
+    });
     const idemKey = `upgrade-${runSuffix}`;
     try {
       const upgrade1 = await request(httpServer())
@@ -324,8 +342,7 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
       expect(upgradeConflict.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
       expect(upgradeConflict.body.error.sub_code).toBe('IDEMPOTENCY_PAYLOAD_MISMATCH');
     } finally {
-      if (prevAllowDirect === undefined) delete process.env['ALLOW_DIRECT_PLAN_CHANGE'];
-      else process.env['ALLOW_DIRECT_PLAN_CHANGE'] = prevAllowDirect;
+      cfgSpy.mockRestore();
     }
 
     // Setelah upgrade ke CLINIC_PRO, pembuatan cabang ke-2 berhasil
@@ -423,6 +440,20 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
       .post('/api/v1/auth/register')
       .send({ email: staffEmail, password: 'PasswordStaf!123', full_name: 'Staf Resepsionis' })
       .expect(201);
+    await markEmailsVerified([staffEmail]);
+
+    // Daftar cabang EXPLICIT kosong wajib ditolak 422
+    await request(httpServer())
+      .post('/api/v1/memberships/invite')
+      .set('Authorization', `Bearer ${accessA}`)
+      .set('X-Organization-Id', orgAId)
+      .send({
+        email: staffEmail,
+        full_name: 'Staf Resepsionis',
+        branch_scope_mode: 'EXPLICIT',
+        branch_ids: [],
+      })
+      .expect(422);
 
     const inviteRes = await request(httpServer())
       .post('/api/v1/memberships/invite')
@@ -432,7 +463,7 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
         email: staffEmail,
         full_name: 'Staf Resepsionis',
         branch_scope_mode: 'EXPLICIT',
-        branch_ids: [],
+        branch_ids: [branchA1Id],
       })
       .expect(201);
     const staffMembershipId = inviteRes.body.data.id as string;
@@ -451,24 +482,7 @@ describe('Milestone M1A — Auth, Onboarding, Multi-Branch, RBAC, Entitlement & 
       .expect(200);
     const staffAccess = staffLogin.body.data.access_token as string;
 
-    // Daftar cabang EXPLICIT kosong -> gagal tertutup 403 BRANCH_ACCESS_DENIED
-    const failClosedBranch = await request(httpServer())
-      .get(`/api/v1/branches/${branchA1Id}/operating-hours`)
-      .set('Authorization', `Bearer ${staffAccess}`)
-      .set('X-Organization-Id', orgAId)
-      .set('X-Branch-Id', branchA1Id)
-      .expect(403);
-    expect(failClosedBranch.body.error.sub_code).toBe('BRANCH_ACCESS_DENIED');
-
-    // Berikan akses Cabang 1 saja kepada staf
-    await request(httpServer())
-      .put(`/api/v1/memberships/${staffMembershipId}/branches`)
-      .set('Authorization', `Bearer ${accessA}`)
-      .set('X-Organization-Id', orgAId)
-      .send({ branch_scope_mode: 'EXPLICIT', branch_ids: [branchA1Id] })
-      .expect(200);
-
-    // Sekarang akses Cabang 1 lulus 200, sedangkan Cabang 2 tetap ditolak 403 BRANCH_ACCESS_DENIED!
+    // Akses Cabang 1 lulus 200, sedangkan Cabang 2 tetap ditolak 403 BRANCH_ACCESS_DENIED!
     await request(httpServer())
       .get(`/api/v1/branches/${branchA1Id}/operating-hours`)
       .set('Authorization', `Bearer ${staffAccess}`)

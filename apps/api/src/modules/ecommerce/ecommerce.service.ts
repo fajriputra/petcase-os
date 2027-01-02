@@ -657,6 +657,16 @@ export class EcommerceService {
   }
 
   async createPublicBooking(dto: PublicBookingCreateDto): Promise<PublicBookingView> {
+    const requestedStartMs = new Date(dto.requested_start_at).getTime();
+    if (!Number.isFinite(requestedStartMs) || requestedStartMs < Date.now() - 15 * 60_000) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message:
+          'Tanggal dan jam kunjungan tidak boleh di masa lalu. Silakan pilih jadwal mendatang.',
+      });
+    }
+
     const profile = await this.resolvePublicProfile(dto.org_slug, dto.branch_code);
     if (!profile.accepts_online_booking) {
       throw new DomainException({
@@ -979,7 +989,12 @@ export class EcommerceService {
     }
     const view = this.mapBookingRow(row);
     let depositQrisInstruction: PublicBookingDepositQrisInstructionView | null = null;
-    if (view.deposit_status === 'PENDING' && Number(view.deposit_required_amount) > 0) {
+    if (
+      view.status !== 'REJECTED' &&
+      view.status !== 'CONVERTED' &&
+      view.deposit_status === 'PENDING' &&
+      Number(view.deposit_required_amount) > 0
+    ) {
       const orgId = String(row.organization_id);
       depositQrisInstruction = await this.prisma.withTenantTransaction(orgId, (client) =>
         this.loadBranchDepositQrisInTx(
@@ -5359,7 +5374,11 @@ export class EcommerceService {
           outcome: 'SUCCESS',
           correlationId,
         });
-        const view = this.mapBookingRow(row);
+        const mappedView = this.mapBookingRow(row);
+        const view: PublicBookingView =
+          mappedView.status === 'REJECTED'
+            ? { ...mappedView, deposit_qris_instruction: null }
+            : mappedView;
         const msg =
           status === 'CONFIRMED'
             ? `Halo ${view.customer_name}, kabar baik! Booking ${view.booking_code} (${view.service_name_snapshot} untuk ${view.pet_name}) telah DIKONFIRMASI.`

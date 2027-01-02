@@ -18,6 +18,7 @@ import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import {
@@ -346,7 +347,7 @@ export function AdmissionsPanel({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-ink-soft">
-                        Masuk: {new Date(adm.admitted_at).toLocaleString('id-ID')}
+                        Masuk: {formatDateTime(adm.admitted_at)}
                         {adm.active_bed_code
                           ? ` · Tempat Tidur ${adm.active_bed_code} (${adm.active_ward_name ?? ''})`
                           : ' · Belum ditempatkan'}

@@ -705,7 +705,7 @@ export function PlatformCmsModuleTabDrawer({
             {draft.preview_rows.map((row, idx) => (
               <div
                 key={`mod-r-${idx}`}
-                className="grid gap-2 rounded-lg border border-line bg-paper/35 p-2.5 sm:grid-cols-[1fr_1fr_120px_auto]"
+                className="grid gap-2 rounded-lg border border-line bg-paper/35 p-2.5 sm:grid-cols-2"
               >
                 <Input
                   placeholder="Judul baris…"
@@ -743,20 +743,22 @@ export function PlatformCmsModuleTabDrawer({
                     }))
                   }
                 />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Hapus baris pratinjau"
-                  onClick={() =>
-                    setDraft((p) => ({
-                      ...p,
-                      preview_rows: p.preview_rows.filter((_, i) => i !== idx),
-                    }))
-                  }
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-clay-600" />
-                </Button>
+                <div className="flex items-center justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Hapus baris pratinjau"
+                    onClick={() =>
+                      setDraft((p) => ({
+                        ...p,
+                        preview_rows: p.preview_rows.filter((_, i) => i !== idx),
+                      }))
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-clay-600" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>

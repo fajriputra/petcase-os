@@ -483,13 +483,13 @@ export function SubscriptionCheckoutPanel({
             Metode Pembayaran
           </p>
           {optionsQuery.isLoading ? (
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               <Skeleton className="h-28 w-full" />
               <Skeleton className="h-28 w-full" />
               <Skeleton className="h-28 w-full" />
             </div>
           ) : (
-            <div className="grid gap-3 lg:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {groupedPaymentMethods.map(({ group, items }) => (
                 <div
                   key={group}

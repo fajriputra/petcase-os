@@ -72,8 +72,10 @@ export function LabOrderDetailPageContent({
   const sampleForm = useZodForm(createLabSampleSchema, LAB_SAMPLE_CREATE_INITIAL);
   const resultForm = useZodForm(createLabResultSchema, LAB_RESULT_CREATE_INITIAL);
 
+  const labOrderQueryKey = ['lab-order', orgId, branchId ?? 'org', orderId] as const;
+
   const orderQuery = useQuery({
-    queryKey: ['lab-order', orgId, branchId ?? 'org', orderId],
+    queryKey: labOrderQueryKey,
     queryFn: async () =>
       (
         await apiRequest<LabOrderItem>(`/laboratory/orders/${orderId}`, {
@@ -108,7 +110,7 @@ export function LabOrderDetailPageContent({
       sampleForm.reset(LAB_SAMPLE_CREATE_INITIAL);
       setShowSampleDrawer(false);
       toast.success('Sampel laboratorium berhasil dicatat.');
-      void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
+      void queryClient.invalidateQueries({ queryKey: labOrderQueryKey });
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal mencatat sampel.')),
   });
@@ -133,7 +135,7 @@ export function LabOrderDetailPageContent({
       resultForm.reset(LAB_RESULT_CREATE_INITIAL);
       setShowResultDrawer(false);
       toast.success('Parameter hasil laboratorium berhasil ditambahkan.');
-      void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
+      void queryClient.invalidateQueries({ queryKey: labOrderQueryKey });
     },
     onError: (err) => toast.error(describeApiError(err, 'Gagal menyimpan hasil parameter.')),
   });
@@ -148,7 +150,10 @@ export function LabOrderDetailPageContent({
     onSuccess: () => {
       setConfirmVerify(false);
       toast.success('Hasil laboratorium terverifikasi dan dikunci secara permanen.');
-      void queryClient.invalidateQueries({ queryKey: ['lab-order', orgId, orderId] });
+      void queryClient.invalidateQueries({ queryKey: labOrderQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: tenantQueryKey(orgId, branchId ?? null, 'lab-orders'),
+      });
     },
     onError: (err) => {
       setConfirmVerify(false);

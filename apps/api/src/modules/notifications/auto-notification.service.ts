@@ -170,14 +170,25 @@ export class AutoNotificationService {
   }
 
   formatDateTimeInTimezone(date: Date, timeZone?: string | null): string {
+    if (Number.isNaN(date.getTime())) return '-';
     const tz = this.normalizeTimeZone(timeZone);
-    const formatted = new Intl.DateTimeFormat('id-ID', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
+    const datePart = new Intl.DateTimeFormat('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
       timeZone: tz,
     }).format(date);
+    const timeParts = new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: tz,
+    }).formatToParts(date);
+    const hour = timeParts.find((p) => p.type === 'hour')?.value ?? '12';
+    const minute = timeParts.find((p) => p.type === 'minute')?.value ?? '00';
+    const dayPeriod = (timeParts.find((p) => p.type === 'dayPeriod')?.value ?? 'AM').toUpperCase();
     const label = this.resolveTimeZoneLabel(tz);
-    return `${formatted} ${label}`;
+    return `${datePart}, ${hour}:${minute} ${dayPeriod} ${label}`;
   }
 
   private normalizeTimeZone(tz?: string | null): string {

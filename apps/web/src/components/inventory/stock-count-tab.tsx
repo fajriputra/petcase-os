@@ -5,6 +5,7 @@ import { ClipboardEdit, Eye, EyeOff, Package, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Drawer } from '@/components/ui/drawer';
 import { EmptyState } from '@/components/ui/feedback';
 import { Field, Select } from '@/components/ui/field';
@@ -53,6 +54,7 @@ export function StockCountTab({
   const [selectedWh, setSelectedWh] = useState(branchWarehouses[0]?.id ?? '');
   const [blindMode, setBlindMode] = useState<'DEFAULT' | 'BLIND' | 'OPEN'>('DEFAULT');
   const [activeCountId, setActiveCountId] = useState<string | null>(null);
+  const [approvingCount, setApprovingCount] = useState<StockCountItem | null>(null);
 
   useEffect(() => {
     if (!branchWarehouses.some((w) => w.id === selectedWh)) {
@@ -132,9 +134,13 @@ export function StockCountTab({
       }),
     onSuccess: () => {
       toast.success('Opname disetujui dan selisih stok dicatat ke ledger.');
+      setApprovingCount(null);
       void queryClient.invalidateQueries({ queryKey: ['inventory', orgId] });
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal menyetujui opname.')),
+    onError: (err) => {
+      toast.error(describeApiError(err, 'Gagal menyetujui opname.'));
+      setApprovingCount(null);
+    },
   });
 
   const canCreate = canExecute && branchWarehouses.length > 0;
@@ -236,9 +242,10 @@ export function StockCountTab({
                       )}
                       {canApprove && sc.status === 'SUBMITTED' && (
                         <Button
+                          type="button"
                           size="sm"
-                          onClick={() => approveMutation.mutate({ id: sc.id, version: sc.version })}
-                          loading={approveMutation.isPending}
+                          disabled={approveMutation.isPending}
+                          onClick={() => setApprovingCount(sc)}
                         >
                           Setujui &amp; posting
                         </Button>
@@ -320,6 +327,32 @@ export function StockCountTab({
           </Field>
         </div>
       </Drawer>
+
+      <ConfirmDialog
+        open={Boolean(approvingCount)}
+        tone="primary"
+        title="Setujui & posting stock opname?"
+        description={
+          approvingCount ? (
+            <>
+              Dokumen opname <strong>{approvingCount.count_number}</strong> pada gudang{' '}
+              <strong>{approvingCount.warehouse_name}</strong> akan disetujui dan seluruh selisih
+              stok langsung diposting ke buku besar inventaris secara permanen. Tindakan ini tidak
+              dapat dibatalkan.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, setujui & posting"
+        loading={approveMutation.isPending}
+        onCancel={() => {
+          if (!approveMutation.isPending) setApprovingCount(null);
+        }}
+        onConfirm={() => {
+          if (approvingCount) {
+            approveMutation.mutate({ id: approvingCount.id, version: approvingCount.version });
+          }
+        }}
+      />
 
       <StockCountDetailDrawer
         open={Boolean(activeCountId)}

@@ -47,11 +47,13 @@ export function PublicNavbar() {
         ? 'Konsol Pemilik SaaS'
         : 'Buka Ruang Kerja';
   const workspaceShortLabel = user?.principal_type === 'PLATFORM_ADMIN' ? 'Konsol' : 'Bisnis';
+  const workspaceCompactLabel =
+    user?.principal_type === 'PORTAL_CUSTOMER' ? 'Portal' : workspaceShortLabel;
 
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-line/90 bg-paper/95 backdrop-blur-md transition-shadow print:hidden">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2.5 px-4 sm:px-6 lg:h-16">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:h-16 xl:gap-2.5">
           <Link href="/" className="touch-press shrink-0">
             <Wordmark />
           </Link>
@@ -65,7 +67,7 @@ export function PublicNavbar() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    'touch-press inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-all duration-200',
+                    'touch-press inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-[13px] font-medium transition-all duration-200 xl:px-2.5 xl:text-sm',
                     active
                       ? 'bg-forest-50 text-forest-800 shadow-2xs'
                       : 'text-ink-soft hover:bg-paper-deep hover:text-ink',
@@ -74,7 +76,7 @@ export function PublicNavbar() {
                   {Icon && (
                     <Icon
                       className={cn(
-                        'h-3.5 w-3.5 shrink-0',
+                        'hidden h-3.5 w-3.5 shrink-0 xl:inline',
                         item.urgent ? 'text-danger-600' : 'text-forest-700',
                       )}
                       aria-hidden="true"
@@ -86,18 +88,18 @@ export function PublicNavbar() {
             })}
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
             {user ? (
               <>
                 <GlobalNotificationsBell isAuthenticated />
                 <Link
                   href={workspaceHref}
-                  className="touch-press inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3 text-xs font-medium text-white transition-colors hover:bg-forest-800 sm:px-3.5 sm:text-sm"
+                  className="touch-press inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest-700 px-3 text-xs font-medium text-white transition-colors hover:bg-forest-800 sm:px-3.5 sm:text-sm lg:px-2.5 lg:text-[13px] xl:px-3.5 xl:text-sm"
                 >
                   <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">{workspaceLabel}</span>
-                  <span className="sm:hidden">
-                    {user.principal_type === 'PORTAL_CUSTOMER' ? 'Portal' : workspaceShortLabel}
+                  <span className="hidden sm:inline lg:hidden xl:inline">{workspaceLabel}</span>
+                  <span className="inline sm:hidden lg:inline xl:hidden">
+                    {workspaceCompactLabel}
                   </span>
                 </Link>
                 <button

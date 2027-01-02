@@ -8,6 +8,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 describe('Milestone M4 — Inventaris, Opname Buta, Pengadaan GRN & Farmasi FEFO (ADR-0004)', () => {
   let app: INestApplication | undefined;
@@ -49,17 +50,17 @@ describe('Milestone M4 — Inventaris, Opname Buta, Pengadaan GRN & Farmasi FEFO
   async function bootstrapOrg(tag: string) {
     const email = `m4-${tag}-${runSuffix}@test.petcare.local`;
     createdEmails.push(email);
-    const regRes = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const pool = ownerDbPool();
+    let accessToken: string;
+    try {
+      ({ accessToken } = await registerVerifiedBearerUser(httpServer(), pool, {
         email,
         password: 'TestPassword#2026',
         full_name: `Apoteker ${tag}`,
-        transport: 'BEARER',
-      })
-      .expect(201);
-
-    const accessToken = regRes.body.data.access_token as string;
+      }));
+    } finally {
+      await pool.end();
+    }
     const orgRes = await request(httpServer())
       .post('/api/v1/organizations')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -321,11 +322,17 @@ describe('Milestone M4 — Inventaris, Opname Buta, Pengadaan GRN & Farmasi FEFO
     const validCountLine = countRes.body.data.lines.find(
       (l: { batch_id: string }) => l.batch_id === batchValidId,
     );
+    const allCountLines = (countRes.body.data.lines as Array<{ id: string; batch_id: string }>).map(
+      (l) =>
+        l.id === validCountLine.id
+          ? { line_id: l.id, counted_quantity: '48', reason: '2 tablet rusak' }
+          : { line_id: l.id, counted_quantity: '10', reason: 'Sesuai fisik' },
+    );
     await request(httpServer())
       .put(`/api/v1/stock-counts/${countId}/lines`)
       .set(headersA)
       .send({
-        lines: [{ line_id: validCountLine.id, counted_quantity: '48', reason: '2 tablet rusak' }],
+        lines: allCountLines,
       })
       .expect(200);
 

@@ -12,6 +12,18 @@ export const BOOKING_TIME_SLOTS = [
   '19:00',
 ] as const;
 
+/** Mengubah slot `HH:mm` (24 jam) menjadi tampilan `hh:mm AM/PM` yang jelas. */
+export function formatBookingSlotAmPm(timeStr: string): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
+  if (!match) return timeStr;
+  const hh = Number.parseInt(match[1] ?? '', 10);
+  const mm = match[2] ?? '00';
+  if (!Number.isFinite(hh) || hh < 0 || hh > 23) return timeStr;
+  const period = hh >= 12 ? 'PM' : 'AM';
+  const hour12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${String(hour12).padStart(2, '0')}:${mm} ${period}`;
+}
+
 export interface QuickBookingDateOption {
   /** Format lokal YYYY-MM-DD */
   dateValue: string;

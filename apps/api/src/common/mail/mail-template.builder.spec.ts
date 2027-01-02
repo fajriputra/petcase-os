@@ -269,9 +269,12 @@ describe('mail-template.builder', () => {
       expect(formatEmailIdr('invalid')).toBe('Rp 0');
 
       const formatted = formatEmailDateTime(new Date('2026-12-29T10:30:00.000Z'), 'Asia/Jakarta');
-      expect(formatted).toContain('WIB');
+      expect(formatted).toContain('05:30 PM WIB');
+      expect(formatEmailDateTime(new Date('2026-12-29T02:15:00.000Z'), 'Asia/Jakarta')).toContain(
+        '09:15 AM WIB',
+      );
       expect(formatEmailDateTime(new Date('2026-12-29T10:30:00.000Z'), 'Asia/Makassar')).toContain(
-        'WITA',
+        '06:30 PM WITA',
       );
       expect(formatEmailDateTime(new Date('2026-12-29T10:30:00.000Z'), 'Invalid/Zone')).toContain(
         'WIB',

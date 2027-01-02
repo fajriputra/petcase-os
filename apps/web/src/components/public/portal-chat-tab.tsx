@@ -1,7 +1,7 @@
 'use client';
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ImagePlus, Loader2, MessageSquare, Send } from 'lucide-react';
+import { Archive, ImagePlus, Loader2, MessageSquare, Send } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
@@ -51,7 +51,10 @@ export function PortalChatTab({ enabled }: PortalChatTabProps) {
     enabled: enabled && Boolean(activeThreadId),
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
-      const res = await apiRequest<{ messages: PortalChatMessageItem[] }>(
+      const res = await apiRequest<{
+        thread?: PortalChatThreadItem;
+        messages: PortalChatMessageItem[];
+      }>(
         `/portal/chat/threads/${activeThreadId}/messages?page=${Number(pageParam)}&page_size=20`,
       );
       return { data: res.data, meta: res.meta };
@@ -64,6 +67,10 @@ export function PortalChatTab({ enabled }: PortalChatTabProps) {
       return undefined;
     },
   });
+
+  const activeThreadFromList = threadsFeed.items.find((t) => t.id === activeThreadId) ?? null;
+  const activeThread = messagesQuery.data?.pages[0]?.data.thread ?? activeThreadFromList;
+  const isActiveThreadArchived = activeThread?.status === 'ARCHIVED';
 
   const chronologicalMessages = useMemo(
     () =>
@@ -116,7 +123,7 @@ export function PortalChatTab({ enabled }: PortalChatTabProps) {
   });
 
   async function handlePortalPhotoSelect(file: File | undefined) {
-    if (!file || !activeThreadId) return;
+    if (!file || !activeThreadId || isActiveThreadArchived) return;
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Ukuran foto maksimal 5 MB.');
       return;
@@ -287,40 +294,47 @@ export function PortalChatTab({ enabled }: PortalChatTabProps) {
                 );
               })}
             </div>
-            <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-              <input
-                ref={chatPhotoInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => void handlePortalPhotoSelect(e.target.files?.[0])}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                loading={chatUploading}
-                iconLeft={<ImagePlus className="h-3.5 w-3.5" />}
-                onClick={() => chatPhotoInputRef.current?.click()}
-              >
-                Foto
-              </Button>
-              <Input
-                value={replyBody}
-                onChange={(e) => setReplyBody(e.target.value)}
-                placeholder="Ketik balasan Anda…"
-              />
-              <Button
-                type="button"
-                size="sm"
-                loading={sendMsgMutation.isPending}
-                disabled={!replyBody.trim()}
-                iconLeft={<Send className="h-3.5 w-3.5" />}
-                onClick={() => sendMsgMutation.mutate({ body: replyBody.trim() })}
-              >
-                Kirim
-              </Button>
-            </div>
+            {isActiveThreadArchived ? (
+              <div className="mt-3 flex items-center gap-2 rounded-lg border border-line bg-paper-deep/60 px-3.5 py-2.5 text-xs text-ink-soft">
+                <Archive className="h-4 w-4 shrink-0 text-ink-mute" aria-hidden="true" />
+                <span>Percakapan ini telah diarsipkan dan tidak lagi menerima pesan baru.</span>
+              </div>
+            ) : (
+              <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
+                <input
+                  ref={chatPhotoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => void handlePortalPhotoSelect(e.target.files?.[0])}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={chatUploading}
+                  iconLeft={<ImagePlus className="h-3.5 w-3.5" />}
+                  onClick={() => chatPhotoInputRef.current?.click()}
+                >
+                  Foto
+                </Button>
+                <Input
+                  value={replyBody}
+                  onChange={(e) => setReplyBody(e.target.value)}
+                  placeholder="Ketik balasan Anda…"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={sendMsgMutation.isPending}
+                  disabled={!replyBody.trim()}
+                  iconLeft={<Send className="h-3.5 w-3.5" />}
+                  onClick={() => sendMsgMutation.mutate({ body: replyBody.trim() })}
+                >
+                  Kirim
+                </Button>
+              </div>
+            )}
           </>
         )}
       </div>

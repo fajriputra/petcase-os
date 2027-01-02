@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { createRecoverySchema, createSurgicalNoteSchema } from './surgery.schemas';
@@ -154,7 +155,7 @@ export function SurgeryNotesRecoveryCard({
                   <p className="mt-1 text-ink-soft">Skor nyeri / analgesia: {r.pain_score_notes}</p>
                 )}
                 <p className="mt-1 text-[11px] text-ink-mute">
-                  Dicatat: {new Date(r.recorded_at).toLocaleString('id-ID')}
+                  Dicatat: {formatDateTime(r.recorded_at)}
                 </p>
               </div>
             ))}

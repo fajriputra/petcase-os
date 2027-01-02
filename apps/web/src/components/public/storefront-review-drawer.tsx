@@ -106,11 +106,20 @@ export function StorefrontReviewDrawer({ open, onClose, profile }: StorefrontRev
     const chips: BranchReferenceChip[] = [];
     const seen = new Set<string>();
 
+    const REVIEWABLE_ORDER_STATUSES = new Set([
+      'PAID',
+      'PACKING',
+      'READY_FOR_PICKUP',
+      'SHIPPED',
+      'COMPLETED',
+    ]);
+    const REVIEWABLE_BOOKING_STATUSES = new Set(['CONFIRMED', 'CONVERTED']);
+
     for (const order of ordersQuery.data ?? []) {
       if (
         order.organization_slug === profile.org_slug &&
         order.branch_code === profile.branch_code &&
-        order.status !== 'CANCELLED' &&
+        REVIEWABLE_ORDER_STATUSES.has(order.status) &&
         !seen.has(order.order_number)
       ) {
         seen.add(order.order_number);
@@ -126,7 +135,7 @@ export function StorefrontReviewDrawer({ open, onClose, profile }: StorefrontRev
       if (
         booking.organization_slug === profile.org_slug &&
         booking.branch_code === profile.branch_code &&
-        booking.status !== 'REJECTED' &&
+        REVIEWABLE_BOOKING_STATUSES.has(booking.status) &&
         !seen.has(booking.booking_code)
       ) {
         seen.add(booking.booking_code);

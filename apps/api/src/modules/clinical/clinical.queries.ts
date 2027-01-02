@@ -698,7 +698,7 @@ export const DELETE_PROCEDURE_EXECUTION_SQL = `
 // =============================================================================
 
 export const SELECT_VACCINATION_FOR_UPDATE_SQL = `
-  SELECT id, branch_id, pet_id, vaccine_name, next_due_date
+  SELECT id, branch_id, pet_id, vaccine_name, administered_at, next_due_date
   FROM vaccination_records
   WHERE id = $1 AND organization_id = $2
   FOR UPDATE

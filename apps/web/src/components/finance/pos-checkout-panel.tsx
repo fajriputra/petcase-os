@@ -706,7 +706,7 @@ export function PosCheckoutPanel({
           />
         ) : (
           <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {catalogVariants.map((v) => (
                 <PosProductTile
                   key={v.variantId}
@@ -735,7 +735,7 @@ export function PosCheckoutPanel({
 
       {/* Sticky Floating Bottom Cart Bar */}
       {cart.length > 0 && (
-        <div className="sticky bottom-4 z-30 print:hidden">
+        <div className="sticky bottom-20 z-30 lg:bottom-4 print:hidden">
           <div className="mx-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-forest-700/30 bg-forest-900 px-4 py-3.5 text-paper shadow-xl sm:px-5">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">

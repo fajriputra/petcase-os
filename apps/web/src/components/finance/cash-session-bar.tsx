@@ -5,6 +5,7 @@ import { Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { CurrencyInput } from '@/components/ui/field';
 import { ApiClientError, apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
@@ -32,6 +33,7 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
   const [countedClose, setCountedClose] = useState('');
   const [closeError, setCloseError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
+  const [confirmCloseAmount, setConfirmCloseAmount] = useState<string | null>(null);
 
   const query = useQuery<CashSessionQueryResult>({
     queryKey: ['finance', orgId, branchId, 'cash-sessions'],
@@ -91,6 +93,7 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
       }),
     onSuccess: () => {
       toast.success('Sesi kas ditutup & rekonsiliasi selisih tercatat.');
+      setConfirmCloseAmount(null);
       setClosing(false);
       setCountedClose('');
       setCloseError(null);
@@ -98,7 +101,10 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
         queryKey: ['finance', orgId, branchId, 'cash-sessions'],
       });
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal menutup sesi kas.')),
+    onError: (err) => {
+      setConfirmCloseAmount(null);
+      toast.error(describeApiError(err, 'Gagal menutup sesi kas.'));
+    },
   });
 
   function handleOpenSession() {
@@ -118,7 +124,7 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
       return;
     }
     setCloseError(null);
-    closeMutation.mutate(trimmed);
+    setConfirmCloseAmount(trimmed);
   }
 
   return (
@@ -199,7 +205,7 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
                   size="sm"
                   type="button"
                   onClick={handleCloseSession}
-                  loading={closeMutation.isPending}
+                  disabled={closeMutation.isPending}
                 >
                   Tutup &amp; hitung
                 </Button>
@@ -242,6 +248,58 @@ export function CashSessionBar({ orgId, branchId, canManage }: CashSessionBarPro
           {closeError}
         </p>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmCloseAmount && openSession)}
+        tone="primary"
+        title="Tutup & kunci shift kasir ini?"
+        description={
+          openSession && confirmCloseAmount ? (
+            <div className="space-y-2.5">
+              <p>
+                Sesi kas <strong className="font-mono">{openSession.session_number}</strong> akan
+                ditutup secara permanen dan rekonsiliasi selisih kas langsung dicatat.
+              </p>
+              <div className="space-y-1 rounded-lg border border-line bg-paper/50 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-ink-mute">Modal awal shift</span>
+                  <span className="font-mono font-medium text-ink">
+                    {formatMoney(openSession.opening_balance, openSession.currency_code)}
+                  </span>
+                </div>
+                {openSession.expected_close_amount !== null && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-ink-mute">Saldo kas tercatat sistem</span>
+                    <span className="font-mono font-medium text-ink">
+                      {formatMoney(openSession.expected_close_amount, openSession.currency_code)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-1.5">
+                  <span className="font-medium text-ink">Kas fisik aktual yang dikunci</span>
+                  <span className="font-mono font-semibold text-forest-800">
+                    {formatMoney(confirmCloseAmount, openSession.currency_code)}
+                  </span>
+                </div>
+              </div>
+              <p className="text-xs text-ink-mute">
+                Pastikan nominal kas fisik sudah dihitung ulang karena shift yang ditutup tidak
+                dapat dibuka kembali.
+              </p>
+            </div>
+          ) : null
+        }
+        confirmLabel="Ya, tutup & kunci shift"
+        loading={closeMutation.isPending}
+        onCancel={() => {
+          if (!closeMutation.isPending) setConfirmCloseAmount(null);
+        }}
+        onConfirm={() => {
+          if (confirmCloseAmount && openSession) {
+            closeMutation.mutate(confirmCloseAmount);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1296,7 +1296,13 @@ export const VERIFY_REVIEW_STOREFRONT_ORDER_SQL = `
   SELECT id FROM storefront_orders
   WHERE organization_id = $1 AND branch_id = $2
     AND upper(order_number) = upper($3)
-    AND status <> 'CANCELLED'::"StorefrontOrderStatus"
+    AND status IN (
+      'PAID'::"StorefrontOrderStatus",
+      'PACKING'::"StorefrontOrderStatus",
+      'READY_FOR_PICKUP'::"StorefrontOrderStatus",
+      'SHIPPED'::"StorefrontOrderStatus",
+      'COMPLETED'::"StorefrontOrderStatus"
+    )
   LIMIT 1
 `;
 
@@ -1304,7 +1310,10 @@ export const VERIFY_REVIEW_BOOKING_SQL = `
   SELECT id FROM public_booking_requests
   WHERE organization_id = $1 AND branch_id = $2
     AND upper(booking_code) = upper($3)
-    AND status <> 'REJECTED'::"PublicBookingStatus"
+    AND status IN (
+      'CONFIRMED'::"PublicBookingStatus",
+      'CONVERTED'::"PublicBookingStatus"
+    )
   LIMIT 1
 `;
 

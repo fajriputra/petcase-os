@@ -24,7 +24,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select } from '@/components/ui/field';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
-import { formatEnumLabel } from '@/lib/format';
+import { formatEnumLabel, formatTimeAmPm } from '@/lib/format';
 import { toast } from '@/stores/toast.store';
 import {
   QUEUE_SERVICE_LABELS,
@@ -121,11 +121,7 @@ export function QueueTicketCard({
   const showWaitTimer = st === 'WAITING' || st === 'SKIPPED' || st === 'CALLED';
   const wait = formatQueueWaitTime(ticket.created_at, nowMs);
   const isFinal = st === 'COMPLETED' || st === 'CANCELLED';
-  const entryTime = new Intl.DateTimeFormat('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Jakarta',
-  }).format(new Date(ticket.created_at));
+  const entryTime = formatTimeAmPm(ticket.created_at, 'Asia/Jakarta');
 
   const statusTone =
     st === 'CALLED'

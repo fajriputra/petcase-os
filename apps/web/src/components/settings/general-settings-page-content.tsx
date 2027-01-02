@@ -16,6 +16,7 @@ import { CheckboxField, FieldShell, NpwpInput, SelectField } from '@/components/
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { formatDateTime, formatTimeAmPm } from '@/lib/format';
 import { type OrgSettingsValues, orgSettingsSchema } from '@/lib/forms/schemas';
 import { useUnsavedChangesWarning } from '@/lib/forms/use-unsaved-warning';
 import { useZodForm } from '@/lib/forms/use-zod-form';
@@ -139,15 +140,18 @@ export function GeneralSettingsPageContent({
         year: 'numeric',
         timeZone: tz,
       }).format(nowTick);
-      const timePart = new Intl.DateTimeFormat(loc, {
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZoneName: 'short',
-        timeZone: tz,
-      }).format(nowTick);
-      return `${datePart} · ${timePart}`;
+      const timePart = formatTimeAmPm(nowTick, tz);
+      const tzShort =
+        tz === 'Asia/Makassar'
+          ? 'WITA'
+          : tz === 'Asia/Jayapura'
+            ? 'WIT'
+            : tz === 'Asia/Jakarta' || tz === 'Asia/Pontianak'
+              ? 'WIB'
+              : tz;
+      return `${datePart} · ${timePart} ${tzShort}`;
     } catch {
-      return nowTick.toLocaleString('id-ID');
+      return formatDateTime(nowTick);
     }
   }, [form.values.timezone, form.values.locale, nowTick]);
 

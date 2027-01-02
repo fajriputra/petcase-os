@@ -516,7 +516,7 @@ export const LIST_UPCOMING_APPOINTMENT_REMINDERS_TZ_SQL = `
          a.starts_at AS starts_at,
          TO_CHAR(
            a.starts_at AT TIME ZONE COALESCE(b.timezone, ol.timezone, o.timezone, 'Asia/Jakarta'),
-           'DD Mon YYYY HH24:MI'
+           'DD Mon YYYY HH12:MI AM'
          ) AS target_date
   FROM appointments a
   JOIN pets p ON p.id = a.pet_id AND p.organization_id = a.organization_id

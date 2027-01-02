@@ -24,15 +24,86 @@ export function formatRelativeTime(iso: string, now: Date = new Date()): string 
   return rtf.format(Math.round(diffSeconds / 60), 'minute');
 }
 
-export function formatDateTime(iso: string, timeZone?: string): string {
+export function formatHmToAmPm(hm?: string | null): string {
+  if (!hm) return '-';
+  const trimmed = hm.trim();
+  if (!trimmed) return '-';
+  if (/\b(am|pm)\b/i.test(trimmed)) {
+    const amPmMatch = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)$/i.exec(trimmed);
+    if (amPmMatch && amPmMatch[1] && amPmMatch[2] && amPmMatch[3]) {
+      const h = Number.parseInt(amPmMatch[1], 10);
+      if (Number.isFinite(h) && h >= 1 && h <= 12) {
+        return `${String(h).padStart(2, '0')}:${amPmMatch[2]} ${amPmMatch[3].toUpperCase()}`;
+      }
+    }
+    return trimmed;
+  }
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(trimmed);
+  if (!match || !match[1] || !match[2]) return trimmed;
+  const hh = Number.parseInt(match[1], 10);
+  const mm = match[2];
+  if (!Number.isFinite(hh) || hh < 0 || hh > 24) return trimmed;
+  const normalizedHour = hh === 24 ? 0 : hh;
+  const period = normalizedHour >= 12 ? 'PM' : 'AM';
+  const hour12 = normalizedHour % 12 === 0 ? 12 : normalizedHour % 12;
+  return `${String(hour12).padStart(2, '0')}:${mm} ${period}`;
+}
+
+export function formatTimeAmPm(
+  isoOrDate: string | Date | null | undefined,
+  timeZone?: string,
+): string {
+  if (!isoOrDate) return '-';
+  const parsed = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return typeof isoOrDate === 'string' ? isoOrDate : '-';
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+    timeZone,
+  }).formatToParts(parsed);
+  const hour = parts.find((p) => p.type === 'hour')?.value ?? '12';
+  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  const dayPeriod = (parts.find((p) => p.type === 'dayPeriod')?.value ?? 'AM').toUpperCase();
+  return `${hour}:${minute} ${dayPeriod}`;
+}
+
+export function formatDateTime(
+  iso: string | Date | null | undefined,
+  timeZone?: string,
+): string {
+  if (!iso) return '-';
+  const parsed = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return typeof iso === 'string' ? iso : '-';
+  }
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone,
+  }).format(parsed);
+  const timePart = formatTimeAmPm(parsed, timeZone);
+  return `${datePart}, ${timePart}`;
+}
+
+export function formatDate(
+  iso: string | Date | null | undefined,
+  timeZone?: string,
+): string {
+  if (!iso) return '-';
+  const parsed = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return typeof iso === 'string' ? iso : '-';
+  }
   return new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
     timeZone,
-  }).format(new Date(iso));
+  }).format(parsed);
 }
 
 export function formatLongDate(date: Date, timeZone?: string): string {

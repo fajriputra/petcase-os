@@ -8,6 +8,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Webhook Anti-SSRF (ADR-0013)', () => {
   let app: INestApplication | undefined;
@@ -49,16 +50,17 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
   async function bootstrapOrg(tag: string) {
     const email = `m7-${tag}-${runSuffix}@test.petcare.local`;
     createdEmails.push(email);
-    const regRes = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const pool = ownerDbPool();
+    let accessToken: string;
+    try {
+      ({ accessToken } = await registerVerifiedBearerUser(httpServer(), pool, {
         email,
         password: 'TestPassword#2026',
         full_name: `Admin ${tag}`,
-        transport: 'BEARER',
-      })
-      .expect(201);
-    const accessToken = regRes.body.data.access_token as string;
+      }));
+    } finally {
+      await pool.end();
+    }
     const orgRes = await request(httpServer())
       .post('/api/v1/organizations')
       .set('Authorization', `Bearer ${accessToken}`)
@@ -117,6 +119,9 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
           'approval_requests',
           'approval_steps',
           'approval_workflows',
+          'stock_count_lines',
+          'stock_counts',
+          'warehouses',
           'medical_access_logs',
           'outbox_events',
           'idempotency_records',
@@ -300,8 +305,8 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
       .post('/api/v1/webhook-endpoints')
       .set(headersA)
       .send({
-        url: 'https://hooks.partner-clinic.example/petcare-events',
-        subscribed_events: ['invoice.issued', 'payment.succeeded'],
+        url: 'https://example.com/petcare-events',
+        subscribed_events: ['invoice.issued', 'payment.settled'],
       })
       .expect(201);
     const whId = whRes.body.data.id as string;
@@ -325,15 +330,78 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
     // 5. GOVERNANCE: APPROVAL 2-LANGKAH, PROTOKOL, INSIDEN & LOG AKSES MEDIS
     // -------------------------------------------------------------------------
     const rolesRes = await request(httpServer()).get('/api/v1/roles').set(headersA).expect(200);
-    const roleId = (rolesRes.body.data[0]?.id ?? rolesRes.body.data.items?.[0]?.id) as string;
+    const allRoles = (Array.isArray(rolesRes.body.data)
+      ? rolesRes.body.data
+      : rolesRes.body.data.items) as Array<{ id: string; code: string }>;
+    const branchManagerRole = allRoles.find((r) => r.code === 'BRANCH_MANAGER') ?? allRoles[0]!;
+    const roleId = branchManagerRole.id;
+
+    // Buat dokumen target nyata (Stock Count) untuk divalidasi governance
+    const warehouseRes = await request(httpServer())
+      .post('/api/v1/warehouses')
+      .set(headersA)
+      .send({
+        code: `WH-M7-${runSuffix}`,
+        name: 'Gudang Uji Governance',
+        branch_id: orgA.branchId,
+        warehouse_type: 'GENERAL',
+      })
+      .expect(201);
+    const scRes = await request(httpServer())
+      .post('/api/v1/stock-counts')
+      .set(headersA)
+      .send({
+        warehouse_id: warehouseRes.body.data.id,
+        is_blind_count: true,
+        notes: 'Opname uji approval 2 tahap',
+      })
+      .expect(201);
+
+    // Siapkan penyetuju kedua (BRANCH_MANAGER) agar anti-self-approval tetap terverifikasi
+    const approverEmail = `m7-approver-${runSuffix}@test.petcare.local`;
+    createdEmails.push(approverEmail);
+    const approverPool = ownerDbPool();
+    let approverToken: string;
+    try {
+      ({ accessToken: approverToken } = await registerVerifiedBearerUser(
+        httpServer(),
+        approverPool,
+        {
+          email: approverEmail,
+          password: 'TestPassword#2026',
+          full_name: 'Manajer Penyetuju M7',
+        },
+      ));
+    } finally {
+      await approverPool.end();
+    }
+    const invRes = await request(httpServer())
+      .post('/api/v1/memberships/invite')
+      .set(headersA)
+      .send({
+        email: approverEmail,
+        full_name: 'Manajer Penyetuju M7',
+        branch_scope_mode: 'ALL_BRANCHES',
+      })
+      .expect(201);
+    await request(httpServer())
+      .put(`/api/v1/memberships/${invRes.body.data.id}/roles`)
+      .set(headersA)
+      .send({ assignments: [{ role_id: roleId, branch_id: orgA.branchId }] })
+      .expect(200);
+    const approverHeadersA = {
+      Authorization: `Bearer ${approverToken}`,
+      'X-Organization-Id': orgA.orgId,
+      'X-Branch-Id': orgA.branchId,
+    };
 
     const wfRes = await request(httpServer())
       .post('/api/v1/approval-workflows')
       .set(headersA)
       .send({
-        code: `PO-2STEP-${runSuffix}`,
-        name: 'Persetujuan PO 2 Tahap',
-        target_type: 'PURCHASE_ORDER',
+        code: `SC-2STEP-${runSuffix}`,
+        name: 'Persetujuan Opname 2 Tahap',
+        target_type: 'STOCK_COUNT',
         steps: [
           { step_order: 1, approver_role_id: roleId, min_amount_threshold: '1000000' },
           { step_order: 2, approver_role_id: roleId, min_amount_threshold: '5000000' },
@@ -346,14 +414,22 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
       .set(headersA)
       .send({
         approval_workflow_id: wfRes.body.data.id,
-        target_id: crypto.randomUUID(),
+        target_id: scRes.body.data.id,
       })
       .expect(201);
     const approvalId = appReqRes.body.data.id as string;
 
-    const step1Res = await request(httpServer())
+    // Pemohon tidak boleh menyetujui pengajuannya sendiri (anti-self-approval)
+    const selfApproveRes = await request(httpServer())
       .post(`/api/v1/approvals/${approvalId}/approve`)
       .set(headersA)
+      .send({ comment: 'Coba setujui sendiri' })
+      .expect(422);
+    expect(selfApproveRes.body.error.sub_code).toBe('SELF_APPROVAL_FORBIDDEN');
+
+    const step1Res = await request(httpServer())
+      .post(`/api/v1/approvals/${approvalId}/approve`)
+      .set(approverHeadersA)
       .send({ comment: 'OK tahap 1' })
       .expect(201);
     expect(step1Res.body.data.status).toBe('SUBMITTED');
@@ -361,7 +437,7 @@ describe('Milestone M7 — Tata Kelola, Kredensial AES-256-GCM, WA Gateway & Web
 
     const step2Res = await request(httpServer())
       .post(`/api/v1/approvals/${approvalId}/approve`)
-      .set(headersA)
+      .set(approverHeadersA)
       .send({ comment: 'OK tahap 2 final' })
       .expect(201);
     expect(step2Res.body.data.status).toBe('APPROVED');

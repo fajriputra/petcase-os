@@ -18,6 +18,7 @@ import { Panel } from '@/components/ui/panel';
 import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import { SURGERY_STATUS_META } from './surgery.constants';
@@ -207,7 +208,7 @@ export function SurgeryListPanel({
       cell: ({ row }) => (
         <span className="font-mono text-xs text-ink-soft">
           {row.original.scheduled_at
-            ? new Date(row.original.scheduled_at).toLocaleString('id-ID')
+            ? formatDateTime(row.original.scheduled_at)
             : 'Belum dijadwalkan'}
         </span>
       ),

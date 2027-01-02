@@ -80,29 +80,52 @@ export const addEncounterProcedureSchema = z.object({
 
 export type AddEncounterProcedureValues = z.infer<typeof addEncounterProcedureSchema>;
 
-export const createVaccinationSchema = z.object({
-  pet_id: z.string().uuid('Pilih pasien hewan terlebih dahulu.'),
-  vaccine_name: z.string().trim().min(2, 'Nama vaksin minimal 2 karakter.').max(160),
-  manufacturer: z.string().trim().max(160).optional(),
-  batch_number: z.string().trim().max(80).optional(),
-  dose_description: z.string().trim().max(160).optional(),
-  administered_at: z.string().optional(),
-  next_due_date: z.string().optional(),
-  notes: z.string().trim().max(1000).optional(),
-});
+const isNextDueDateOnOrAfterAdministered = (data: {
+  administered_at?: string;
+  next_due_date?: string;
+}): boolean => {
+  const administered = data.administered_at?.trim();
+  const nextDue = data.next_due_date?.trim();
+  if (!administered || !nextDue) return true;
+  return nextDue.slice(0, 10) >= administered.slice(0, 10);
+};
+
+const NEXT_DUE_DATE_ORDER_MESSAGE =
+  'Jadwal booster berikutnya tidak boleh lebih awal dari tanggal diberikan.';
+
+export const createVaccinationSchema = z
+  .object({
+    pet_id: z.string().uuid('Pilih pasien hewan terlebih dahulu.'),
+    vaccine_name: z.string().trim().min(2, 'Nama vaksin minimal 2 karakter.').max(160),
+    manufacturer: z.string().trim().max(160).optional(),
+    batch_number: z.string().trim().max(80).optional(),
+    dose_description: z.string().trim().max(160).optional(),
+    administered_at: z.string().optional(),
+    next_due_date: z.string().optional(),
+    notes: z.string().trim().max(1000).optional(),
+  })
+  .refine(isNextDueDateOnOrAfterAdministered, {
+    message: NEXT_DUE_DATE_ORDER_MESSAGE,
+    path: ['next_due_date'],
+  });
 
 export type CreateVaccinationValues = z.infer<typeof createVaccinationSchema>;
 
-export const updateVaccinationSchema = z.object({
-  vaccine_name: z.string().trim().min(2, 'Nama vaksin minimal 2 karakter.').max(160),
-  manufacturer: z.string().trim().max(160).optional(),
-  batch_number: z.string().trim().max(80).optional(),
-  dose_description: z.string().trim().max(160).optional(),
-  administered_at: z.string().optional(),
-  next_due_date: z.string().optional(),
-  is_shared_with_customer: z.boolean(),
-  notes: z.string().trim().max(1000).optional(),
-});
+export const updateVaccinationSchema = z
+  .object({
+    vaccine_name: z.string().trim().min(2, 'Nama vaksin minimal 2 karakter.').max(160),
+    manufacturer: z.string().trim().max(160).optional(),
+    batch_number: z.string().trim().max(80).optional(),
+    dose_description: z.string().trim().max(160).optional(),
+    administered_at: z.string().optional(),
+    next_due_date: z.string().optional(),
+    is_shared_with_customer: z.boolean(),
+    notes: z.string().trim().max(1000).optional(),
+  })
+  .refine(isNextDueDateOnOrAfterAdministered, {
+    message: NEXT_DUE_DATE_ORDER_MESSAGE,
+    path: ['next_due_date'],
+  });
 
 export type UpdateVaccinationValues = z.infer<typeof updateVaccinationSchema>;
 

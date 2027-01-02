@@ -26,6 +26,16 @@ import type {
   PortalPosSaleItem,
 } from './portal.types';
 
+const REVIEWABLE_ORDER_STATUSES = new Set([
+  'PAID',
+  'PACKING',
+  'READY_FOR_PICKUP',
+  'SHIPPED',
+  'COMPLETED',
+]);
+
+const REVIEWABLE_BOOKING_STATUSES = new Set(['CONFIRMED', 'CONVERTED']);
+
 export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProps) {
   const [reviewTarget, setReviewTarget] = useState<PortalReviewTarget | null>(null);
   const [reviewedRefs, setReviewedRefs] = useState<Record<string, true>>({});
@@ -87,7 +97,9 @@ export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProp
             <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
               {ordersFeed.items.map((order) => {
                 const canReview = Boolean(
-                  order.organization_slug && order.branch_code && order.status !== 'CANCELLED',
+                  order.organization_slug &&
+                    order.branch_code &&
+                    REVIEWABLE_ORDER_STATUSES.has(order.status),
                 );
                 const alreadyReviewed = Boolean(reviewedRefs[order.order_number]);
                 return (
@@ -197,7 +209,9 @@ export function PortalOrdersBookingsTab({ enabled }: PortalOrdersBookingsTabProp
             <div className="max-h-[34rem] space-y-3 overflow-y-auto pr-1">
               {bookingsFeed.items.map((bk) => {
                 const canReview = Boolean(
-                  bk.organization_slug && bk.branch_code && bk.status !== 'REJECTED',
+                  bk.organization_slug &&
+                    bk.branch_code &&
+                    REVIEWABLE_BOOKING_STATUSES.has(bk.status),
                 );
                 const alreadyReviewed = Boolean(reviewedRefs[bk.booking_code]);
                 return (

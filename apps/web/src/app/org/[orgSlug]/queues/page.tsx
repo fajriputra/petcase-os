@@ -14,11 +14,13 @@ export default function QueuesPage() {
       permission="scheduling.appointment.read"
       description="Papan antrean harian untuk pasien walk-in maupun hasil check-in janji temu."
     >
-      {({ org, activeBranchId, can }) => (
+      {({ org, activeBranchId, activeBranchCode, can }) => (
         <QueuesPageContent
           orgId={org.organization_id}
           orgSlug={params.orgSlug}
           branchId={activeBranchId}
+          branchCode={activeBranchCode}
+          timeZone={org.timezone}
           can={can}
         />
       )}

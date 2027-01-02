@@ -193,9 +193,25 @@ export class AuthTransportService {
       userAgent: meta.userAgent,
       correlationId: meta.correlationId || undefined,
     });
-    res.clearCookie('pc_access', { path: '/' });
-    res.clearCookie('pc_refresh', { path: '/api/v1/auth' });
-    res.clearCookie('pc_csrf', { path: '/' });
+    const isSecure = this.resolveCookieSecure();
+    res.clearCookie('pc_access', {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+    });
+    res.clearCookie('pc_refresh', {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/api/v1/auth',
+    });
+    res.clearCookie('pc_csrf', {
+      httpOnly: false,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+    });
     return data;
   }
 
@@ -343,12 +359,15 @@ export class AuthTransportService {
     };
   }
 
-  setAuthCookies(res: Response, tokens: SessionTokensResult): void {
+  private resolveCookieSecure(): boolean {
     const cookieSecureOverride = this.config.get('COOKIE_SECURE');
-    const isSecure =
-      cookieSecureOverride !== undefined
-        ? cookieSecureOverride
-        : this.config.get('WEB_BASE_URL').startsWith('https://');
+    return cookieSecureOverride !== undefined
+      ? cookieSecureOverride
+      : this.config.get('WEB_BASE_URL').startsWith('https://');
+  }
+
+  setAuthCookies(res: Response, tokens: SessionTokensResult): void {
+    const isSecure = this.resolveCookieSecure();
     res.cookie('pc_access', tokens.accessToken, {
       httpOnly: true,
       secure: isSecure,

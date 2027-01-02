@@ -177,7 +177,16 @@ free -h
 docker system df
 ```
 
-### Backup Database PostgreSQL (Manual ke File `.sql.gz`)
+### Backup Database PostgreSQL Otomatis ke Amazon S3 (Disarankan)
+Skrip otomatis mengompresi `pg_dump` ke `.sql.gz`, mengenkripsi `AES256` di S3 (`backups/postgres/`), dan otomatis membersihkan arsip lebih tua dari `BACKUP_RETENTION_DAYS` (default 14 hari):
+```bash
+cd ~/pawsnora
+./scripts/deploy-ec2.sh backup
+./scripts/deploy-ec2.sh setup-backup-cron
+crontab -l
+```
+
+### Backup Database PostgreSQL Manual (Lokal EC2 ke File `.sql.gz`)
 ```bash
 mkdir -p ~/backups
 docker exec pawsnora-postgres pg_dump -U petcare_owner -d petcare_os | gzip > ~/backups/petcare_os_$(date +%Y%m%d_%H%M%S).sql.gz
@@ -188,3 +197,30 @@ ls -lh ~/backups
 ```bash
 gunzip -c ~/backups/<nama-file-backup>.sql.gz | docker exec -i pawsnora-postgres psql -U petcare_owner -d petcare_os
 ```
+
+---
+
+## 6. Checklist Go-Live Produksi & 5 Smoke-Test Wajib
+
+Centang urutan berikut saat pertama kali naik ke **`https://pawsnora.com`**:
+
+- [ ] **Swap 4 GB Aktif (`t3.small` 2 GB RAM):** Verifikasi `free -h` menunjukkan swap `4.0Gi` sebelum menjalankan `./scripts/deploy-ec2.sh migrate` agar proses `docker build` tidak OOM-kill.
+- [ ] **DNS, Email & S3 Cloud:**
+  - Record **SPF, DKIM, & DMARC** domain `pawsnora.com` terverifikasi di Resend agar email verifikasi/OTP/billing tidak masuk Spam.
+  - Redirect **`www.pawsnora.com` → `https://pawsnora.com` (`301`/`308`)** aktif di Cloudflare/DNS (karena Caddy melayani apex domain `SITE_ADDRESS=pawsnora.com`).
+  - Bucket Amazon S3 Sydney **Block All Public Access = ON** (seluruh berkas privat via presigned URL / proxy API).
+- [ ] **Deploy 33 Migrasi (`m00`–`m33`) & Endpoint Wajib Play Store (`200 OK`):**
+  ```bash
+  cd ~/pawsnora && ./scripts/deploy-ec2.sh migrate
+  curl -sf https://pawsnora.com/api/v1/health/ready
+  curl -sI https://pawsnora.com/privacy | head -n 1
+  curl -sI https://pawsnora.com/terms | head -n 1
+  curl -sI https://pawsnora.com/account-deletion | head -n 1
+  ```
+- [ ] **Backup S3 & Cron Harian Aktif:** Jalankan `./scripts/deploy-ec2.sh backup` dan `./scripts/deploy-ec2.sh setup-backup-cron`, lalu cek arsip `.sql.gz` masuk di bucket S3 `backups/postgres/`.
+- [ ] **5 Smoke-Test Eksternal Live (~15 Menit):**
+  1. **CoolPay Live:** 1 transaksi QRIS nominal kecil → verifikasi webhook `POST https://pawsnora.com/api/v1/webhooks/payments/coolpay` (`200 OK`) langsung mengubah status UI ke `PAID` via SSE.
+  2. **Biteship Live:** 1 cek ongkir + buat order pengiriman + webhook `https://pawsnora.com/api/v1/webhooks/shipping/biteship?token=<BITESHIP_WEBHOOK_SECRET>`.
+  3. **Auth HTTPS & Email Resend:** 1× Google OAuth (Web & Mobile deep-link) + Passkey di HTTPS `https://pawsnora.com`, dan 1× email verifikasi masuk inbox Gmail (bukan Spam).
+  4. **HP Fisik Android (`.apk`) & iOS:** Uji GPS, kamera/galeri upload foto & video `<30s`, **Push Notification Chat 2-arah & Komunitas** masuk saat layar terkunci (0 email untuk chat), serta siapkan 1 akun demo reviewer Google Play/App Store (email terverifikasi, tanpa MFA, ≥1 anabul).
+  5. **Hardware & OG Preview:** Jika klinik memakai printer thermal/timbangan fisik, uji `apps/device-bridge` di PC kasir; share `https://pawsnora.com` di WhatsApp untuk memastikan pratinjau OG tampil rapi.

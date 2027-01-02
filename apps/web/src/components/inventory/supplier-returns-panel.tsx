@@ -34,6 +34,7 @@ export function SupplierReturnsPanel({
   const qc = useQueryClient();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRtv, setEditingRtv] = useState<SupplierReturnItem | null>(null);
+  const [shippingRtv, setShippingRtv] = useState<SupplierReturnItem | null>(null);
   const [deletingRtv, setDeletingRtv] = useState<SupplierReturnItem | null>(null);
   const pagination = useServerPagination(10);
 
@@ -137,10 +138,14 @@ export function SupplierReturnsPanel({
       }),
     onSuccess: () => {
       toast.success('Retur pemasok dikirim dan pergerakan stok RETURN tercatat.');
+      setShippingRtv(null);
       void qc.invalidateQueries({ queryKey: ['procurement', orgId, branchId, 'supplier-returns'] });
       void qc.invalidateQueries({ queryKey: ['inventory', orgId] });
     },
-    onError: (e) => toast.error(describeApiError(e, 'Gagal mengirim retur pemasok.')),
+    onError: (e) => {
+      toast.error(describeApiError(e, 'Gagal mengirim retur pemasok.'));
+      setShippingRtv(null);
+    },
   });
 
   const deleteMut = useMutation({
@@ -243,10 +248,11 @@ export function SupplierReturnsPanel({
                         <Trash2 className="h-3.5 w-3.5 text-danger-600" />
                       </Button>
                       <Button
+                        type="button"
                         size="sm"
-                        loading={shipMut.isPending}
+                        disabled={shipMut.isPending}
                         iconLeft={<Truck className="h-3.5 w-3.5" />}
-                        onClick={() => shipMut.mutate(rtv.id)}
+                        onClick={() => setShippingRtv(rtv)}
                       >
                         Kirim Retur
                       </Button>
@@ -278,6 +284,30 @@ export function SupplierReturnsPanel({
         onClose={() => {
           setDrawerOpen(false);
           setEditingRtv(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(shippingRtv)}
+        tone="primary"
+        title="Kirim retur barang ke pemasok?"
+        description={
+          shippingRtv ? (
+            <>
+              Retur <strong>{shippingRtv.return_number}</strong> ke{' '}
+              <strong>{shippingRtv.supplier_name}</strong> dari gudang{' '}
+              <strong>{shippingRtv.warehouse_name}</strong> ({shippingRtv.lines.length} baris item)
+              akan dikirim dan langsung memotong stok gudang di buku besar secara permanen.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, kirim retur"
+        loading={shipMut.isPending}
+        onCancel={() => {
+          if (!shipMut.isPending) setShippingRtv(null);
+        }}
+        onConfirm={() => {
+          if (shippingRtv) shipMut.mutate(shippingRtv.id);
         }}
       />
 

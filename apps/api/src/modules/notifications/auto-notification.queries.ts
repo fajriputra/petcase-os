@@ -116,7 +116,7 @@ export const LIST_UPCOMING_APPOINTMENT_REMINDERS_SQL = `
          COALESCE(a.reason, 'Janji Temu Klinik') AS label,
          TO_CHAR(
            a.starts_at AT TIME ZONE COALESCE(b.timezone, o.timezone, 'Asia/Jakarta'),
-           'DD Mon YYYY HH24:MI'
+           'DD Mon YYYY HH12:MI AM'
          ) AS target_date,
          COALESCE(b.timezone, o.timezone, 'Asia/Jakarta') AS timezone
   FROM appointments a

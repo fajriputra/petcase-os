@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/format';
 import type { BoardingStayItem } from './pet-services.types';
 
 const DAY_MS = 86_400_000;
@@ -49,27 +50,12 @@ export function formatBoardingDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(date);
+  return formatDateTime(date);
 }
 
 export function formatBoardingDateRange(startIso: string, endIso: string): string {
   const start = new Date(startIso);
   const end = new Date(endIso);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '—';
-  const fmt = new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  return `${fmt.format(start)} – ${fmt.format(end)}`;
+  return `${formatDateTime(start)} – ${formatDateTime(end)}`;
 }

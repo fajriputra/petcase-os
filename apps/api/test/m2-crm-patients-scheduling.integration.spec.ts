@@ -8,6 +8,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 describe('Milestone M2 — CRM Pelanggan, Pasien 360, Penjadwalan btree_gist & Antrean', () => {
   let app: INestApplication | undefined;
@@ -50,17 +51,17 @@ describe('Milestone M2 — CRM Pelanggan, Pasien 360, Penjadwalan btree_gist & A
     const email = `m2-${tag}-${runSuffix}@test.petcare.local`;
     createdEmails.push(email);
 
-    const regRes = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const pool = ownerDbPool();
+    let accessToken: string;
+    try {
+      ({ accessToken } = await registerVerifiedBearerUser(httpServer(), pool, {
         email,
         password: 'TestPassword#2026',
         full_name: `Owner ${tag}`,
-        transport: 'BEARER',
-      })
-      .expect(201);
-
-    const accessToken = regRes.body.data.access_token as string;
+      }));
+    } finally {
+      await pool.end();
+    }
     const orgRes = await request(httpServer())
       .post('/api/v1/organizations')
       .set('Authorization', `Bearer ${accessToken}`)

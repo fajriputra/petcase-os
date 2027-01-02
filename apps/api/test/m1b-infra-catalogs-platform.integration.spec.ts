@@ -10,6 +10,7 @@ import { OutboxService } from '../src/common/outbox/outbox.service';
 import { generateTotpCode, signAccessJwt } from '../src/common/security/crypto.util';
 import { configureApiApp } from '../src/create-app';
 import { StorageService } from '../src/storage/storage.service';
+import { registerVerifiedBearerUser } from './helpers/auth-test.helper';
 
 const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00]);
 const SVG_HEAD = Buffer.from(
@@ -219,27 +220,23 @@ describe('Milestone M1B — FileStorage 3-Langkah, Outbox Relay, MasterCatalogs 
     createdEmails.push(emailA, emailB, adminEmail);
 
     // 1. Siapkan Org A dan Org B
-    const regA = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+    const regPool = ownerDbPool();
+    let accessA: string;
+    let accessB: string;
+    try {
+      ({ accessToken: accessA } = await registerVerifiedBearerUser(httpServer(), regPool, {
         email: emailA,
         password: 'PasswordKuat!123',
         full_name: 'Owner M1B A',
-        transport: 'BEARER',
-      })
-      .expect(201);
-    const accessA = regA.body.data.access_token as string;
-
-    const regB = await request(httpServer())
-      .post('/api/v1/auth/register')
-      .send({
+      }));
+      ({ accessToken: accessB } = await registerVerifiedBearerUser(httpServer(), regPool, {
         email: emailB,
         password: 'PasswordKuat!123',
         full_name: 'Owner M1B B',
-        transport: 'BEARER',
-      })
-      .expect(201);
-    const accessB = regB.body.data.access_token as string;
+      }));
+    } finally {
+      await regPool.end();
+    }
 
     const orgARes = await request(httpServer())
       .post('/api/v1/organizations')

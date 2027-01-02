@@ -1,7 +1,7 @@
 'use client';
 
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ImagePlus, Loader2, MessageSquare, Send } from 'lucide-react';
+import { Archive, CheckCircle2, ImagePlus, Loader2, MessageSquare, Send } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { InfiniteScrollSentinel } from '@/components/shared/infinite-scroll-sentinel';
 import { Button } from '@/components/ui/button';
@@ -63,7 +63,9 @@ export function BranchChatInner({ orgId, branchId, canManage }: BranchChatInnerP
     },
   });
 
-  const activeThread = messagesQuery.data?.pages[0]?.data.thread ?? null;
+  const activeThreadFromList = threadsFeed.items.find((t) => t.id === activeId) ?? null;
+  const activeThread = messagesQuery.data?.pages[0]?.data.thread ?? activeThreadFromList;
+  const isActiveThreadArchived = activeThread?.status === 'ARCHIVED';
   const chronologicalMessages = useMemo(
     () =>
       [...(messagesQuery.data?.pages ?? [])].reverse().flatMap((page) => page.data.messages ?? []),
@@ -86,7 +88,7 @@ export function BranchChatInner({ orgId, branchId, canManage }: BranchChatInnerP
   });
 
   async function handleBranchPhotoSelect(file: File | undefined) {
-    if (!file || !activeId) return;
+    if (!file || !activeId || isActiveThreadArchived) return;
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Ukuran foto maksimal 5 MB.');
       return;
@@ -270,39 +272,46 @@ export function BranchChatInner({ orgId, branchId, canManage }: BranchChatInnerP
               })}
             </div>
 
-            {canManage && (
-              <div className="flex items-center gap-2">
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => void handleBranchPhotoSelect(e.target.files?.[0])}
-                />
-                <Button
-                  type="button"
-                  variant="secondary"
-                  loading={uploadingPhoto}
-                  iconLeft={<ImagePlus className="h-4 w-4" />}
-                  onClick={() => photoInputRef.current?.click()}
-                >
-                  Foto
-                </Button>
-                <Input
-                  value={replyBody}
-                  onChange={(e) => setReplyBody(e.target.value)}
-                  placeholder="Tulis balasan untuk pemilik hewan…"
-                />
-                <Button
-                  type="button"
-                  loading={sendMutation.isPending}
-                  disabled={!replyBody.trim()}
-                  iconLeft={<Send className="h-4 w-4" />}
-                  onClick={() => sendMutation.mutate({ body: replyBody.trim() })}
-                >
-                  Kirim Balasan
-                </Button>
+            {isActiveThreadArchived ? (
+              <div className="flex items-center gap-2 rounded-xl border border-line bg-paper-deep/60 px-4 py-3 text-xs text-ink-soft">
+                <Archive className="h-4 w-4 shrink-0 text-ink-mute" aria-hidden="true" />
+                <span>Percakapan ini telah diarsipkan dan tidak lagi menerima pesan baru.</span>
               </div>
+            ) : (
+              canManage && (
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => void handleBranchPhotoSelect(e.target.files?.[0])}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    loading={uploadingPhoto}
+                    iconLeft={<ImagePlus className="h-4 w-4" />}
+                    onClick={() => photoInputRef.current?.click()}
+                  >
+                    Foto
+                  </Button>
+                  <Input
+                    value={replyBody}
+                    onChange={(e) => setReplyBody(e.target.value)}
+                    placeholder="Tulis balasan untuk pemilik hewan…"
+                  />
+                  <Button
+                    type="button"
+                    loading={sendMutation.isPending}
+                    disabled={!replyBody.trim()}
+                    iconLeft={<Send className="h-4 w-4" />}
+                    onClick={() => sendMutation.mutate({ body: replyBody.trim() })}
+                  >
+                    Kirim Balasan
+                  </Button>
+                </div>
+              )
             )}
           </div>
         )}

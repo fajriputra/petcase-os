@@ -33,7 +33,7 @@ export function StorefrontRatingSummary({
 
   return (
     <section className="rounded-2xl border border-line bg-white p-5 shadow-sm sm:p-6">
-      <div className="grid gap-6 md:grid-cols-[200px_minmax(0,1fr)_220px] md:items-center">
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-[200px_minmax(0,1fr)_220px] lg:items-center">
         {/* Skor Hero Besar */}
         <div className="flex flex-col items-start border-b border-line/80 pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-6">
           <div className="flex items-baseline gap-1.5">
@@ -98,7 +98,7 @@ export function StorefrontRatingSummary({
         </div>
 
         {/* CTA Tulis Ulasan */}
-        <div className="flex flex-col items-start gap-2.5 border-t border-line/80 pt-4 md:items-end md:border-l md:border-t-0 md:pl-6 md:pt-0 md:text-right">
+        <div className="flex flex-col items-start gap-2.5 border-t border-line/80 pt-4 md:col-span-2 md:flex-row md:items-center md:justify-between lg:col-span-1 lg:flex-col lg:items-end lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0 lg:text-right">
           <p className="text-xs leading-relaxed text-ink-soft">
             Pernah berbelanja atau berkunjung ke <strong className="text-ink">{branchName}</strong>?
             Bagikan pengalaman Anda untuk membantu pemilik hewan lainnya.
@@ -107,7 +107,7 @@ export function StorefrontRatingSummary({
             type="button"
             iconLeft={<PenLine className="h-4 w-4" />}
             onClick={onOpenWriteReview}
-            className="w-full md:w-auto"
+            className="w-full shrink-0 md:w-auto"
           >
             Tulis Ulasan
           </Button>

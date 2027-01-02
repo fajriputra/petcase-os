@@ -256,6 +256,8 @@ export const HANDLE_INBOUND_PAYMENT_WEBHOOK_INSERT_PAYMENT_WEBHOOK_EVENTS_SQL = 
     gen_random_uuid(), $1, $2, $3, $4,
     true, $5, $6::jsonb, 'PROCESSED', NOW(), NOW()
   )
+  ON CONFLICT (provider, provider_event_id) DO NOTHING
+  RETURNING id
 `;
 
 export const HANDLE_INBOUND_PAYMENT_WEBHOOK_UPDATE_PAYMENTS_SQL = `

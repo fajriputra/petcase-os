@@ -16,6 +16,7 @@ import { usePetCombobox } from '@/hooks/use-entity-comboboxes';
 import { useServerPagination } from '@/hooks/use-server-pagination';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { toast } from '@/stores/toast.store';
 import {
@@ -30,6 +31,13 @@ import {
 } from './hospital.constants';
 import { createEmergencySchema, updateEmergencySchema } from './hospital.schemas';
 import type { EmergencyCaseItem } from './hospital.types';
+
+function getEmergencyDeleteBlockReason(ec: EmergencyCaseItem): string | null {
+  if (ec.invoice_id && ec.invoice_status !== 'VOIDED') {
+    return `Kasus IGD ini terhubung dengan faktur aktif${ec.invoice_number ? ` (#${ec.invoice_number})` : ''}. Batalkan (void) faktur terlebih dahulu sebelum menghapus.`;
+  }
+  return null;
+}
 
 export function EmergencyTriagePanel({
   orgId,
@@ -241,6 +249,7 @@ export function EmergencyTriagePanel({
                 : null;
               const showBillAction = canIssueInvoice && !ec.invoice_id;
               const showViewInvoiceAction = Boolean(ec.invoice_id && canViewInvoiceDrawer);
+              const deleteBlockReason = getEmergencyDeleteBlockReason(ec);
               return (
                 <div key={ec.id} className="rounded-xl border border-line bg-white p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -283,7 +292,7 @@ export function EmergencyTriagePanel({
                       </div>
                       <p className="mt-1.5 text-sm text-ink">{ec.chief_complaint}</p>
                       <p className="mt-1 font-mono text-xs text-ink-soft">
-                        Tiba: {new Date(ec.arrival_at).toLocaleString('id-ID')}
+                        Tiba: {formatDateTime(ec.arrival_at)}
                       </p>
                     </div>
                     {(canManage || showBillAction || showViewInvoiceAction) && (
@@ -329,6 +338,8 @@ export function EmergencyTriagePanel({
                               type="button"
                               size="sm"
                               variant="ghost"
+                              disabled={Boolean(deleteBlockReason)}
+                              title={deleteBlockReason ?? undefined}
                               className="text-danger-600 hover:bg-danger-50 hover:text-danger-700"
                               onClick={() => setDeleteTarget(ec)}
                             >

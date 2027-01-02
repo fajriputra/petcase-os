@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import type {
   CoolpayPaymentMethodOption,
   PlatformCmsArticleItem,
@@ -36,9 +37,15 @@ export interface PublicSiteConfigResponse {
 }
 
 export function usePublicSiteConfig(enabled = true) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   return useQuery({
     queryKey: ['public', 'site-config'],
-    enabled,
+    enabled: mounted && enabled,
     staleTime: 5 * 60 * 1000,
     retry: false,
     queryFn: async () =>

@@ -260,7 +260,7 @@ export function PlatformTenantsView() {
 
       <Panel>
         <div className="mb-4 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="relative sm:col-span-2">
               <Search
                 className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-mute"

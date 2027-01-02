@@ -88,7 +88,7 @@ export function Drawer({
         </div>
 
         {footer && (
-          <footer className="flex shrink-0 items-center justify-end gap-2.5 border-t border-line bg-paper px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-line bg-paper px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6">
             {footer}
           </footer>
         )}

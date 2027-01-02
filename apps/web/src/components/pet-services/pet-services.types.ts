@@ -41,6 +41,7 @@ export interface GroomingBookingItem {
   invoice_id?: string | null;
   invoice_number?: string | null;
   invoice_status?: string | null;
+  public_booking_id?: string | null;
   version: number;
   checklists?: GroomingChecklistItem[];
   status_photos?: GroomingStatusPhotoItem[];

@@ -1,4 +1,4 @@
-import { formatEnumLabel, formatMoney } from './format';
+import { formatDateTime, formatEnumLabel, formatMoney } from './format';
 
 function escapeHtml(raw: string | number | null | undefined): string {
   return String(raw ?? '')
@@ -40,13 +40,7 @@ function buildReportShellHtml(params: {
 }): string {
   const currency = params.currencyCode?.trim().toUpperCase() || 'IDR';
   const currencyLabel = currency === 'IDR' ? 'IDR (Rupiah)' : currency;
-  const printedAt = new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date());
+  const printedAt = formatDateTime(new Date());
 
   return `<!DOCTYPE html>
 <html lang="id">

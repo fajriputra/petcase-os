@@ -20,7 +20,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/panel';
 import { cn } from '@/lib/cn';
-import { businessTypeLabel } from '@/lib/format';
+import { businessTypeLabel, formatHmToAmPm } from '@/lib/format';
 import { resolveApiMediaUrl } from '@/lib/media-url';
 import {
   buildGoogleMapsRouteUrl,
@@ -434,7 +434,7 @@ export function StorefrontHeroBanner({
                       </dt>
                       <dd
                         className={cn(
-                          'font-mono',
+                          'whitespace-nowrap font-mono',
                           h.is_closed
                             ? 'text-rose-600'
                             : isToday
@@ -444,7 +444,7 @@ export function StorefrontHeroBanner({
                       >
                         {h.is_closed
                           ? 'Tutup'
-                          : `${h.open_time ?? '08:00'}–${h.close_time ?? '17:00'}`}
+                          : `${formatHmToAmPm(h.open_time ?? '08:00')} – ${formatHmToAmPm(h.close_time ?? '17:00')}`}
                       </dd>
                     </div>
                   );

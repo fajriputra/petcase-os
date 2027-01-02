@@ -83,6 +83,7 @@ import type {
   VerifyPasskeyRegisterQueryRow,
 } from './auth.types';
 import {
+  CONFIRM_MFA_DELETE_OTHER_MFA_FACTORS_SQL,
   CONFIRM_MFA_SELECT_MFA_FACTORS_SQL,
   CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL,
   DEVICE_TOKEN_DELETE_BY_ID_SQL,
@@ -906,7 +907,20 @@ export class AuthService {
       });
     }
 
-    await this.prisma.queryGlobal(CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL, [factor.id]);
+    await this.prisma.withGlobalTransaction(async (client) => {
+      await client.query(CONFIRM_MFA_DELETE_OTHER_MFA_FACTORS_SQL, [auth.userId, factor.id]);
+      const updated = await client.query<{ id: string }>(CONFIRM_MFA_UPDATE_MFA_FACTORS_SQL, [
+        factor.id,
+        auth.userId,
+      ]);
+      if (!updated.rows[0]) {
+        throw new DomainException({
+          status: HttpStatus.BAD_REQUEST,
+          code: 'VALIDATION_ERROR',
+          message: 'Tidak ada pendaftaran MFA yang menunggu konfirmasi.',
+        });
+      }
+    });
 
     const userRes = await this.prisma.queryGlobal<VerifyMfaLoginQueryRow2>(
       VERIFY_MFA_LOGIN_SELECT_USERS_SQL,

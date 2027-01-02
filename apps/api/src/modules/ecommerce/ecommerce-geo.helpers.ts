@@ -71,7 +71,13 @@ function formatHm(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const match = /^(\d{1,2}):(\d{2})/.exec(value.trim());
   if (!match || !match[1] || !match[2]) return null;
-  return `${match[1].padStart(2, '0')}:${match[2]}`;
+  const rawHour = Number(match[1]);
+  const minutes = match[2];
+  if (!Number.isInteger(rawHour) || rawHour < 0 || rawHour > 24) return null;
+  const normalizedHour = rawHour === 24 ? 0 : rawHour;
+  const period = normalizedHour >= 12 ? 'PM' : 'AM';
+  const hour12 = normalizedHour % 12 === 0 ? 12 : normalizedHour % 12;
+  return `${String(hour12).padStart(2, '0')}:${minutes} ${period}`;
 }
 
 /**
@@ -118,19 +124,19 @@ export function evaluateBranchOpenStatus(params: {
     return {
       is_open_now: true,
       open_status_label: 'Buka 24 Jam',
-      today_hours_label: '00:00 – 24:00',
+      today_hours_label: 'Buka 24 Jam',
     };
   }
 
   if (rawList.length === 0) {
-    // Fallback wajar bila profil publik belum menyimpan rincian jam: 08:00–20:00 lokal
+    // Fallback wajar bila profil publik belum menyimpan rincian jam: 08:00 AM–08:00 PM lokal
     const fallbackOpen = currentMinutes >= 8 * 60 && currentMinutes < 20 * 60;
     return {
       is_open_now: fallbackOpen,
       open_status_label: fallbackOpen
-        ? `Buka · Tutup 20:00 ${tz.code}`
-        : `Tutup · Buka 08:00 ${tz.code}`,
-      today_hours_label: `08:00 – 20:00 ${tz.code}`,
+        ? `Buka · Tutup 08:00 PM ${tz.code}`
+        : `Tutup · Buka 08:00 AM ${tz.code}`,
+      today_hours_label: `08:00 AM – 08:00 PM ${tz.code}`,
     };
   }
 

@@ -32,6 +32,7 @@ import type {
 export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelProps) {
   const qc = useQueryClient();
   const [copied, setCopied] = useState(false);
+  const [confirmRotateFeed, setConfirmRotateFeed] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   const connQuery = useQuery({
@@ -43,10 +44,14 @@ export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelPro
   const rotateFeedMutation = useMutation({
     mutationFn: () => apiRequest<CalendarConnectionStatus>('/calendar/feed/rotate', { method: 'POST' }),
     onSuccess: (res) => {
+      setConfirmRotateFeed(false);
       qc.setQueryData(['calendar', 'connection'], res.data);
-      toast.success('Tautan feed kalender rahasia berhasil direset. Langganan lama otomatis dicabut.');
+      toast.success('Tautan feed kalender rahasia berhasil dirotasi. Langganan lama otomatis dicabut.');
     },
-    onError: (err) => toast.error(describeApiError(err, 'Gagal mereset tautan feed kalender.')),
+    onError: (err) => {
+      setConfirmRotateFeed(false);
+      toast.error(describeApiError(err, 'Gagal merotasi tautan feed kalender.'));
+    },
   });
 
   const connectGoogleMutation = useMutation({
@@ -177,9 +182,9 @@ export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelPro
                   variant="ghost"
                   loading={rotateFeedMutation.isPending}
                   iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
-                  onClick={() => rotateFeedMutation.mutate()}
+                  onClick={() => setConfirmRotateFeed(true)}
                 >
-                  Reset Tautan
+                  Rotasi Tautan
                 </Button>
               </div>
 
@@ -279,6 +284,19 @@ export function CalendarSyncPanel({ audience, returnPath }: CalendarSyncPanelPro
           </div>
         )}
       </Panel>
+
+      <ConfirmDialog
+        open={confirmRotateFeed}
+        onCancel={() => {
+          if (!rotateFeedMutation.isPending) setConfirmRotateFeed(false);
+        }}
+        onConfirm={() => rotateFeedMutation.mutate()}
+        loading={rotateFeedMutation.isPending}
+        tone="danger"
+        title="Rotasi tautan feed kalender (.ics)?"
+        description="URL feed .ics yang lama akan langsung dinonaktifkan dan tidak lagi memperbarui jadwal. Semua perangkat yang menggunakan tautan lama harus berlangganan ulang dengan tautan baru."
+        confirmLabel="Ya, rotasi tautan"
+      />
 
       <ConfirmDialog
         open={confirmDisconnect}

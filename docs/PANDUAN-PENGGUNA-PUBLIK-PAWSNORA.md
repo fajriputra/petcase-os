@@ -277,11 +277,12 @@ Jika Anda berbelanja atau melakukan booking sebagai tamu (tanpa akun), cukup buk
 Pernah membawa anabul ke klinik, salon grooming, atau petshop mitra Pawsnora secara langsung sebelum membuat akun? Anda **tidak perlu memasukkan ulang riwayat kunjungan dari awal**!
 - **Sinkronisasi Otomatis lewat Email:** Begitu Anda mendaftar menggunakan email yang sama dengan yang pernah dicatat klinik lalu menyelesaikan **verifikasi email** (atau masuk dengan Google), sistem otomatis menautkan seluruh riwayat anabul, buku vaksin, poin member, dan nota cabang Anda secara permanen.
 - **Menautkan Nomor HP (Bila Klinik Hanya Mencatat Nomor HP):**
-  1. Setelah masuk ke **Portal Anabul** (`/portal`), buka tab pertama **Ringkasan & Tautkan HP**.
-  2. Masukkan **Nomor HP / WhatsApp** yang biasa Anda daftarkan di klinik/petshop (format `0812...`, `62812...`, maupun `+62812...` otomatis diselaraskan), lalu klik **Kirim Kode OTP**.
-  3. Masukkan **kode OTP 6 digit** yang dikirimkan untuk membuktikan bahwa nomor tersebut benar milik Anda, lalu klik **Tautkan Nomor HP**.
+  1. Setelah masuk ke **Portal Anabul** (`/portal`) atau tab **Anabul** pada Aplikasi Mobile, buka panel **Tautkan Nomor HP ke Klinik / Petshop**.
+  2. Masukkan **Nomor HP / WhatsApp** yang biasa Anda daftarkan di klinik/petshop (format `0812...`, `62812...`, maupun `+62812...` otomatis diselaraskan), lalu klik **Minta Kode OTP** — kode OTP 6 digit akan dikirimkan ke email terverifikasi Anda (serta WhatsApp bila aktif).
+  3. Masukkan **kode OTP 6 digit** tersebut lalu klik **Verifikasi & Tautkan**.
   4. **Mengapa verifikasi OTP 6 digit penting?** Langkah ini melindungi privasi catatan kesehatan anabul dan poin member Anda agar tidak bisa diklaim oleh orang lain yang sekadar mengetahui nomor HP Anda.
-  5. Begitu terverifikasi (ditandai lencana **Nomor Terverifikasi**), seluruh **profil anabul, buku vaksin, kartu member QR, poin loyalitas, serta riwayat kunjungan & belanja kasir** dari klinik/petshop mitra langsung terhubung otomatis!
+  5. Begitu terverifikasi (ditandai lencana **Nomor Terverifikasi**), **seluruh kolom input verifikasi OTP otomatis disembunyikan** dan diganti kartu status terverifikasi lengkap dengan waktu verifikasi (**AM/PM**). Bila di kemudian hari Anda mengunjungi klinik mitra baru, cukup klik **Sinkronkan Ulang Klinik** tanpa perlu meminta OTP ulang — atau klik **Ganti Nomor HP** bila ingin mengganti ke nomor lain.
+  6. Seluruh tampilan jadwal kunjungan, slot jam booking, jam operasional cabang, riwayat pesanan, dan pengingat email/WA ditampilkan jelas hingga format **AM/PM** (mis. `09:30 AM` / `02:15 PM`), serta Web Pawsnora sepenuhnya responsif dari **Ponsel**, **Tablet (`768px–1024px`)**, hingga **Desktop**.
 
 ---
 

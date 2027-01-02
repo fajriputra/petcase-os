@@ -5,6 +5,7 @@ import {
   Activity,
   CheckCircle2,
   Clock,
+  ExternalLink,
   ListOrdered,
   Megaphone,
   Monitor,
@@ -17,7 +18,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { ClinicQrCheckinDrawer } from '@/components/patients/clinic-qr-checkin-drawer';
 import { QueueTicketCard } from '@/components/scheduling/queue-ticket-card';
 import { QueueTicketCreateForm } from '@/components/scheduling/queue-ticket-create-form';
-import { QueueTvDisplay } from '@/components/scheduling/queue-tv-display';
 import {
   QUEUE_SERVICE_OPTIONS,
   QUEUE_STATUS_LABELS,
@@ -41,21 +41,24 @@ export function QueuesPageContent({
   orgId,
   orgSlug,
   branchId,
+  branchCode,
+  timeZone = 'Asia/Jakarta',
   can,
 }: {
   orgId: string;
   orgSlug: string;
   branchId: string | undefined;
+  branchCode?: string;
+  timeZone?: string;
   can: (p: string) => boolean;
 }) {
   const queryClient = useQueryClient();
-  const todayWib = getLocalIsoDate();
-  const [queueDate, setQueueDate] = useState(() => getLocalIsoDate());
+  const todayWib = getLocalIsoDate(new Date(), timeZone);
+  const [queueDate, setQueueDate] = useState(() => getLocalIsoDate(new Date(), timeZone));
   const [serviceType, setServiceType] = useState('');
   const [statusFilter, setStatusFilter] = useState<KpiFilter>('');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
-  const [tvMode, setTvMode] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [qrCheckinOpen, setQrCheckinOpen] = useState(false);
@@ -75,7 +78,7 @@ export function QueuesPageContent({
   const overviewQuery = useQuery({
     queryKey: ['queues', orgId, branchId, 'overview', queueDate, serviceType],
     enabled: Boolean(branchId),
-    refetchInterval: tvMode ? 10_000 : 30_000,
+    refetchInterval: 30_000,
     queryFn: async () => {
       const qs = new URLSearchParams({
         queue_date: queueDate,
@@ -346,10 +349,23 @@ export function QueuesPageContent({
                   : 'Panggil Berikutnya'}
               </Button>
             )}
-            <Button type="button" variant="secondary" onClick={() => setTvMode(true)}>
-              <Monitor className="h-4 w-4" aria-hidden="true" />
-              Mode Layar TV
-            </Button>
+            <a
+              href={`/org/${encodeURIComponent(orgSlug)}/queues/tv${(() => {
+                const qs = new URLSearchParams();
+                if (branchCode) qs.set('branch', branchCode);
+                if (serviceType) qs.set('service', serviceType);
+                if (queueDate) qs.set('date', queueDate);
+                const q = qs.toString();
+                return q ? `?${q}` : '';
+              })()}`}
+              target="pawsnora-queue-tv"
+              rel="noopener noreferrer"
+              className="touch-press inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-line-strong bg-white px-4 text-sm font-medium text-ink shadow-xs transition-colors hover:bg-paper-deep"
+            >
+              <Monitor className="h-4 w-4 text-forest-700" aria-hidden="true" />
+              <span>Buka Layar TV (Monitor 2)</span>
+              <ExternalLink className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+            </a>
           </div>
 
           {(canManage || canScanQr) && branchId && (
@@ -378,7 +394,7 @@ export function QueuesPageContent({
           )}
         </div>
 
-        <div className="grid gap-2.5 border-t border-line/70 pt-3 sm:grid-cols-2 lg:grid-cols-[1fr_180px_180px_auto]">
+        <div className="grid gap-2.5 border-t border-line/70 pt-3 sm:grid-cols-2 xl:grid-cols-[1fr_180px_180px_auto]">
           <div className="relative">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-mute"
@@ -488,7 +504,7 @@ export function QueuesPageContent({
           }
         />
       ) : isBoardMode ? (
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           <section className="space-y-3 rounded-xl border border-line/80 bg-paper/40 p-3.5">
             <div className="flex items-center justify-between px-1">
               <h3 className="text-xs font-bold uppercase tracking-wider text-ink-soft">
@@ -600,14 +616,6 @@ export function QueuesPageContent({
           />
         </div>
       )}
-
-      {/* Fullscreen Waiting Room TV Display */}
-      <QueueTvDisplay
-        open={tvMode}
-        onClose={() => setTvMode(false)}
-        activeTickets={activeOverviewTickets}
-        upcomingTickets={waitingQueueSorted}
-      />
 
       <ClinicQrCheckinDrawer
         open={qrCheckinOpen}

@@ -33,6 +33,7 @@ import type { MyOrganizationSummary } from '@/components/workspace-shell.types';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { extractList } from '@/lib/extract-list';
+import { formatDateTime } from '@/lib/format';
 import { useZodForm } from '@/lib/forms/use-zod-form';
 import { printAdmissionSummaryA4 } from '@/lib/print-document';
 import { toast } from '@/stores/toast.store';
@@ -489,7 +490,7 @@ export function AdmissionDetailPanel({
         <div className="grid gap-3 text-sm text-ink-soft sm:grid-cols-3">
           <div>
             <span className="text-xs text-ink-mute">Tanggal Masuk</span>
-            <p className="font-medium text-ink">{new Date(adm.admitted_at).toLocaleString('id-ID')}</p>
+            <p className="font-medium text-ink">{formatDateTime(adm.admitted_at)}</p>
           </div>
           <div>
             <span className="text-xs text-ink-mute">Tempat Tidur Aktif</span>
@@ -502,7 +503,7 @@ export function AdmissionDetailPanel({
           <div>
             <span className="text-xs text-ink-mute">Tanggal Selesai / Pulang</span>
             <p className="font-medium text-ink">
-              {adm.discharged_at ? new Date(adm.discharged_at).toLocaleString('id-ID') : 'Masih dirawat'}
+              {adm.discharged_at ? formatDateTime(adm.discharged_at) : 'Masih dirawat'}
             </p>
           </div>
         </div>
@@ -554,7 +555,7 @@ export function AdmissionDetailPanel({
                     {m.numeric_value ?? m.text_value ?? '—'} {m.unit ?? ''}
                   </span>
                   <span className="text-ink-soft">
-                    {new Date(m.observed_at).toLocaleString('id-ID')}
+                    {formatDateTime(m.observed_at)}
                   </span>
                 </div>
               ))}
@@ -600,9 +601,9 @@ export function AdmissionDetailPanel({
                     </Badge>
                   </div>
                   <p className="mt-1 text-ink-soft">
-                    Masuk: {new Date(ba.assigned_at).toLocaleString('id-ID')}
+                    Masuk: {formatDateTime(ba.assigned_at)}
                     {ba.released_at
-                      ? ` · Dilepas: ${new Date(ba.released_at).toLocaleString('id-ID')}`
+                      ? ` · Dilepas: ${formatDateTime(ba.released_at)}`
                       : ''}
                   </p>
                 </div>

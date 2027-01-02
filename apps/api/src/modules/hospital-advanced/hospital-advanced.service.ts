@@ -183,6 +183,14 @@ export class HospitalAdvancedService {
     correlationId: string,
   ): Promise<BloodBankUnitView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    const expiresAtMs = new Date(dto.expires_at).getTime();
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
+      throw new DomainException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        code: 'VALIDATION_ERROR',
+        message: 'Tanggal kedaluwarsa kantong darah harus di masa mendatang.',
+      });
+    }
     const manualUnitCode = normalizeManualCode(dto.unit_code);
     const normalizedSpeciesCode = dto.species_code.trim().toUpperCase();
     return this.prisma.withTenantTransaction(orgId, async (client) => {
@@ -274,6 +282,16 @@ export class HospitalAdvancedService {
     correlationId: string,
   ): Promise<BloodBankUnitView> {
     const { orgId, branchId } = requireOrgBranchContext(auth);
+    if (dto.expires_at !== undefined) {
+      const expiresAtMs = new Date(dto.expires_at).getTime();
+      if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) {
+        throw new DomainException({
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          code: 'VALIDATION_ERROR',
+          message: 'Tanggal kedaluwarsa kantong darah harus di masa mendatang.',
+        });
+      }
+    }
     const nextUnitCode = dto.unit_code !== undefined ? dto.unit_code.trim().toUpperCase() : null;
     return this.prisma.withTenantTransaction(orgId, async (client) => {
       const unitRes = await client.query<Record<string, unknown>>(

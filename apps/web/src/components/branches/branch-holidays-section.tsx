@@ -11,6 +11,7 @@ import { CheckboxField, TextField } from '@/components/ui/field';
 import { Badge, Panel } from '@/components/ui/panel';
 import { apiRequest, describeApiError } from '@/lib/api-client';
 import { extractList } from '@/lib/extract-list';
+import { formatHmToAmPm } from '@/lib/format';
 import { tenantQueryKey } from '@/lib/query-keys';
 import { toast } from '@/stores/toast.store';
 
@@ -249,8 +250,8 @@ export function BranchHolidaysSection({
                     <Badge tone="danger">Tutup Seharian</Badge>
                   ) : (
                     <Badge tone="warn">
-                      Jam Khusus {(h.open_time ?? '09:00').slice(0, 5)}–
-                      {(h.close_time ?? '15:00').slice(0, 5)}
+                      Jam Khusus {formatHmToAmPm((h.open_time ?? '09:00').slice(0, 5))} –{' '}
+                      {formatHmToAmPm((h.close_time ?? '15:00').slice(0, 5))}
                     </Badge>
                   )}
                   {canManage && (
